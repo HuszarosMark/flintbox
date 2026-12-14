@@ -1,0 +1,542 @@
+"""FastAPI server: REST API + WebSocket streaming for the web UI."""
+from __future__ import annotations
+
+import asyncio
+import base64
+import logging
+from contextlib import asynccontextmanager
+from pathlib import Path
+
+from fastapi import Body, FastAPI, HTTPException, WebSocket, WebSocketDisconnect
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
+
+from . import config, importers, plugins, store
+from .agent import Agent
+from .config import DATA_DIR, MEMORY_DIR, PERSONAS_DIR
+from .llm import LLM
+from .mcp_manager import MANAGER
+from .tools import REGISTRY, load_builtin
+from .tools.hermes import all_skills, parse_frontmatter
+
+log = logging.getLogger("flintbox")
+STATIC = Path(__file__).parent / "static"
+
+
+class Runner:
+    """Holds the live agent, its running task and connected UI sockets for one session."""
+
+    def __init__(self, sid: str):
+        self.sid = sid
+        self.sockets: set[WebSocket] = set()
+        self.task: asyncio.Task | None = None
+        self.agent: Agent | None = None
+        self.buffer: list[dict] = []  # events of the running turn (replayed on reconnect)
+
+    async def emit(self, ev: dict):
+        self.buffer.append(ev)
+        dead = []
+        for ws in list(self.sockets):
+            try:
+                await ws.send_json(ev)
+            except Exception:
+                dead.append(ws)
+        for ws in dead:
+            self.sockets.discard(ws)
+
+    @property
+    def running(self):
+        return self.task is not None and not self.task.done()
+
+    def start(self, content):
+        self.buffer = []
+        self.agent = Agent(self.sid, self.emit)
+        display = None
+        text = content if isinstance(content, str) else content[0].get("text", "")
+        if text.startswith("/"):
+            expanded = plugins.expand_slash(text)
+            if expanded:
+                display = text
+                content = expanded if isinstance(content, str) else [{"type": "text", "text": expanded}, *content[1:]]
+        self.task = asyncio.create_task(self._run(content, display))
+
+    async def _run(self, content, display=None):
+        await self.emit({"type": "turn_start"})
+        try:
+            await self.agent.run_turn(content, display=display)
+        except Exception as e:  # noqa: BLE001
+            log.exception("turn failed")
+            await self.emit({"type": "error", "text": f"{type(e).__name__}: {e}"})
+        finally:
+            await self.emit({"type": "turn_end"})
+            asyncio.create_task(self._auto_title(content))
+
+    async def _auto_title(self, content):
+        s = store.get_session(self.sid)
+        if not s or s["title"] not in ("New session", "Új beszélgetés"):
+            return
+        text = content if isinstance(content, str) else " ".join(p.get("text", "") for p in content if isinstance(p, dict))
+        title = text.strip().split("\n")[0][:60] or "Session"
+        try:
+            t = await self.agent.llm().simple("Reply with ONLY a 3-6 word title for this request, in its language, "
+                                              "no quotes or punctuation at the end.", text[:1500], max_tokens=40)
+            t = t.strip().strip('"').split("\n")[0]
+            if 2 < len(t) < 70:
+                title = t
+        except Exception:
+            pass
+        store.update_session(self.sid, title=title)
+        await self.emit({"type": "session_updated", "title": title})
+
+    def stop(self):
+        if self.agent:
+            self.agent.stop_event.set()
+
+
+RUNNERS: dict[str, Runner] = {}
+
+
+def runner(sid: str) -> Runner:
+    if sid not in RUNNERS:
+        RUNNERS[sid] = Runner(sid)
+    return RUNNERS[sid]
+
+
+@asynccontextmanager
+async def lifespan(app):
+    load_builtin()
+    config.load()
+    task = asyncio.create_task(MANAGER.sync())
+    yield
+    task.cancel()
+    await MANAGER.shutdown()
+
+
+app = FastAPI(title="Flintbox", lifespan=lifespan)
+app.mount("/static", StaticFiles(directory=STATIC), name="static")
+
+
+@app.get("/")
+async def index():
+    return FileResponse(STATIC / "index.html")
+
+
+# ---------------- config / models ----------------
+@app.get("/api/config")
+async def get_config():
+    return config.masked(config.load())
+
+
+@app.put("/api/config")
+async def put_config(cfg: dict = Body(...)):
+    old = config.load()
+    new = config.unmask(cfg, old)
+    config.save(new)
+    asyncio.create_task(MANAGER.sync())
+    return config.masked(new)
+
+
+@app.get("/api/models/{pid}")
+async def models(pid: str):
+    prov = config.get_provider(config.load(), pid)
+    try:
+        return {"models": await LLM(prov, "").list_models()}
+    except Exception as e:
+        return {"models": prov.get("models", []), "error": str(e)}
+
+
+@app.post("/api/import/{source}")
+async def import_from(source: str):
+    cfg = config.load()
+    if source == "goose_providers":
+        added = importers.import_goose_providers(cfg)
+    elif source in importers.SOURCES:
+        added = importers.import_mcp(cfg, source)
+    else:
+        raise HTTPException(404, "unknown source")
+    config.save(cfg)
+    asyncio.create_task(MANAGER.sync())
+    return {"added": added}
+
+
+# ---------------- sessions ----------------
+@app.get("/api/sessions")
+async def sessions():
+    out = store.list_sessions()
+    for s in out:
+        s["running"] = s["id"] in RUNNERS and RUNNERS[s["id"]].running
+    return out
+
+
+@app.post("/api/sessions")
+async def new_session(body: dict = Body(default={})):
+    cfg = config.load()
+    ws = body.get("workspace") or cfg.get("default_workspace")
+    meta = {k: body[k] for k in ("instructions", "persona", "knowledge", "permission_mode") if k in body}
+    return store.create_session(ws, meta=meta)
+
+
+@app.get("/api/sessions/{sid}")
+async def get_session(sid: str):
+    s = store.get_session(sid)
+    if not s:
+        raise HTTPException(404)
+    r = RUNNERS.get(sid)
+    s["running"] = bool(r and r.running)
+    s["messages"] = store.get_messages(sid)
+    s["changed_files"] = store.changed_files(sid)
+    return s
+
+
+@app.patch("/api/sessions/{sid}")
+async def patch_session(sid: str, body: dict = Body(...)):
+    if body.get("workspace"):
+        p = Path(body["workspace"]).expanduser()
+        if not p.is_dir():
+            raise HTTPException(400, f"Not a folder: {p}")
+        cfg = config.load()
+        cfg["default_workspace"] = str(p)
+        config.save(cfg)
+    return store.update_session(sid, title=body.get("title"), workspace=body.get("workspace"), meta=body.get("meta"))
+
+
+@app.delete("/api/sessions/{sid}")
+async def del_session(sid: str):
+    r = RUNNERS.pop(sid, None)
+    if r:
+        r.stop()
+    store.delete_session(sid)
+    return {"ok": True}
+
+
+@app.post("/api/sessions/{sid}/rewind")
+async def rewind(sid: str, body: dict = Body(...)):
+    turn = int(body["turn"])
+    restored = store.rewind(sid, turn)
+    if body.get("conversation"):
+        store.truncate_messages(sid, turn)
+        store.update_session(sid, meta={"turn": turn - 1, "compact_from": 0, "summary": ""})
+    return {"restored": restored}
+
+
+@app.get("/api/search")
+async def search(q: str):
+    return store.search(q, limit=30)
+
+
+# ---------------- workspace helpers ----------------
+FOLDER_PICKER = None  # set by the desktop shell to use a native webview dialog
+
+
+@app.post("/api/pick-folder")
+async def pick_folder(body: dict = Body(default={})):
+    initial = body.get("initial") or str(Path.home())
+    if FOLDER_PICKER:
+        p = await asyncio.to_thread(FOLDER_PICKER, initial)
+        return {"path": str(Path(p)) if p else ""}
+
+    def pick():
+        import tkinter as tk
+        from tkinter import filedialog
+        root = tk.Tk()
+        root.withdraw()
+        root.attributes("-topmost", True)
+        p = filedialog.askdirectory(initialdir=body.get("initial") or str(Path.home()), title="Flintbox – munkamappa")
+        root.destroy()
+        return p
+    p = await asyncio.to_thread(pick)
+    return {"path": str(Path(p)) if p else ""}
+
+
+@app.get("/api/file")
+async def read_file(path: str):
+    p = Path(path)
+    if not p.is_file() or p.stat().st_size > 2_000_000:
+        raise HTTPException(404)
+    return {"path": str(p), "content": p.read_text(encoding="utf-8", errors="replace")}
+
+
+@app.post("/api/upload/{sid}")
+async def upload(sid: str, body: dict = Body(...)):
+    """Save a dropped file into the workspace (.flintbox_uploads) and return its path."""
+    s = store.get_session(sid)
+    d = Path(s["workspace"]) / ".flintbox_uploads"
+    d.mkdir(parents=True, exist_ok=True)
+    name = Path(body["name"]).name
+    data = base64.b64decode(body["data"].split(",", 1)[-1])
+    (d / name).write_bytes(data)
+    return {"path": str(d / name)}
+
+
+# ---------------- tools / mcp / skills / memory / personas ----------------
+@app.get("/api/tools")
+async def tools():
+    return [{"name": t.name, "description": t.description[:200], "risk": t.risk, "toolset": t.toolset}
+            for t in REGISTRY.values()]
+
+
+@app.get("/api/mcp")
+async def mcp_status():
+    return MANAGER.status()
+
+
+@app.post("/api/mcp/reload")
+async def mcp_reload(body: dict = Body(default={})):
+    if body.get("name"):
+        await MANAGER.restart(body["name"])
+    else:
+        await MANAGER.sync()
+    return MANAGER.status()
+
+
+@app.get("/api/skills")
+async def skills():
+    return list(all_skills().values())
+
+
+@app.get("/api/skills/content")
+async def skill_content(path: str):
+    return {"content": Path(path).read_text(encoding="utf-8", errors="replace")}
+
+
+@app.get("/api/memory")
+async def memory():
+    return {"memory": (MEMORY_DIR / "MEMORY.md").read_text(encoding="utf-8"),
+            "user": (MEMORY_DIR / "USER.md").read_text(encoding="utf-8"),
+            "soul": (DATA_DIR / "SOUL.md").read_text(encoding="utf-8")}
+
+
+@app.put("/api/memory")
+async def put_memory(body: dict = Body(...)):
+    if "memory" in body:
+        (MEMORY_DIR / "MEMORY.md").write_text(body["memory"], encoding="utf-8")
+    if "user" in body:
+        (MEMORY_DIR / "USER.md").write_text(body["user"], encoding="utf-8")
+    if "soul" in body:
+        (DATA_DIR / "SOUL.md").write_text(body["soul"], encoding="utf-8")
+    return {"ok": True}
+
+
+@app.get("/api/personas")
+async def personas():
+    out = []
+    for f in sorted(PERSONAS_DIR.glob("*.md")):
+        meta, body = parse_frontmatter(f.read_text(encoding="utf-8"))
+        out.append({"id": f.stem, "name": meta.get("name", f.stem), "description": meta.get("description", ""),
+                    "body": body.strip()})
+    return out
+
+
+@app.put("/api/personas/{pid}")
+async def put_persona(pid: str, body: dict = Body(...)):
+    safe = "".join(c for c in pid.lower() if c.isalnum() or c in "-_") or "persona"
+    (PERSONAS_DIR / f"{safe}.md").write_text(
+        f"---\nname: {body.get('name', safe)}\ndescription: {body.get('description', '')}\n---\n{body.get('body', '')}\n",
+        encoding="utf-8")
+    return {"id": safe}
+
+
+@app.delete("/api/personas/{pid}")
+async def del_persona(pid: str):
+    (PERSONAS_DIR / f"{pid}.md").unlink(missing_ok=True)
+    return {"ok": True}
+
+
+# ---------------- websocket ----------------
+@app.websocket("/ws/{sid}")
+async def ws_endpoint(ws: WebSocket, sid: str):
+    await ws.accept()
+    if not store.get_session(sid):
+        await ws.close(code=4404)
+        return
+    r = runner(sid)
+    r.sockets.add(ws)
+    if r.running:  # replay the in-flight turn
+        await ws.send_json({"type": "replay", "events": r.buffer})
+    try:
+        while True:
+            msg = await ws.receive_json()
+            t = msg.get("type")
+            if t == "send":
+                if r.running:
+                    await ws.send_json({"type": "error", "text": "A turn is already running"})
+                    continue
+                content = msg.get("content", "")
+                if msg.get("images"):
+                    content = [{"type": "text", "text": content}] + [
+                        {"type": "image_url", "image_url": {"url": u}} for u in msg["images"]]
+                r.start(content)
+            elif t == "stop":
+                r.stop()
+            elif t in ("approval", "clarify") and r.agent:
+                r.agent.resolve(msg["id"], msg.get("decision", "allow"), msg.get("text", ""))
+    except WebSocketDisconnect:
+        pass
+    finally:
+        r.sockets.discard(ws)
+
+
+# ---------------- plugins / skills / registry (Claude-compatible) ----------------
+@app.get("/api/plugins/catalog")
+async def plugin_catalog():
+    return await asyncio.to_thread(plugins.catalog)
+
+
+@app.get("/api/plugins/skills")
+async def plugin_skill_catalog():
+    return await asyncio.to_thread(plugins.skill_catalog)
+
+
+@app.post("/api/plugins/refresh")
+async def plugin_refresh():
+    return await plugins.refresh_all()
+
+
+@app.post("/api/plugins/install")
+async def plugin_install(body: dict = Body(...)):
+    try:
+        if body.get("skill"):
+            name = await asyncio.to_thread(plugins.install_skill, body["skill"])
+            return {"name": name}
+        res = await asyncio.to_thread(plugins.install, body["id"])
+    except Exception as e:
+        raise HTTPException(400, str(e))
+    asyncio.create_task(MANAGER.sync())
+    return res
+
+
+@app.post("/api/plugins/uninstall")
+async def plugin_uninstall(body: dict = Body(...)):
+    if body.get("skill"):
+        import shutil as _sh
+        from .config import SKILLS_DIR
+        _sh.rmtree(SKILLS_DIR / Path(body["skill"]).name, ignore_errors=True)
+    else:
+        await asyncio.to_thread(plugins.uninstall, body["name"])
+        asyncio.create_task(MANAGER.sync())
+    return {"ok": True}
+
+
+@app.post("/api/plugins/enable")
+async def plugin_enable(body: dict = Body(...)):
+    plugins.set_enabled(body["name"], bool(body["enabled"]))
+    asyncio.create_task(MANAGER.sync())
+    return {"ok": True}
+
+
+@app.get("/api/plugins/readme")
+async def plugin_readme(id: str):
+    item = next((p for p in plugins.catalog() if p["id"] == id), None)
+    if not item:
+        raise HTTPException(404)
+    m = next((x for x in plugins.marketplaces() if x["name"] == item["marketplace"]), None)
+    mp = plugins.market_path(m) if m else None
+    inst = plugins.installed_plugins().get(item["name"])
+    root = Path(inst["path"]) if inst else (mp / item["source"] if mp and isinstance(item["source"], str) else None)
+    readme = ""
+    if root:
+        for n in ("README.md", "readme.md"):
+            if (root / n).exists():
+                readme = (root / n).read_text(encoding="utf-8", errors="replace")[:20000]
+                break
+    return {"readme": readme, "contents": plugins._contents(root) if root else item.get("contents")}
+
+
+@app.get("/api/registry/search")
+async def registry_search(q: str = ""):
+    try:
+        return await plugins.registry_search(q)
+    except Exception as e:
+        raise HTTPException(502, f"MCP registry unreachable: {e}")
+
+
+@app.post("/api/registry/add")
+async def registry_add(body: dict = Body(...)):
+    try:
+        name, spec, secrets = plugins.registry_to_spec(body)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    cfg = config.load()
+    spec.update(enabled=True, description=body.get("description", "")[:200])
+    cfg["mcpServers"][name] = spec
+    for s in secrets:
+        cfg["secrets"].setdefault(s, "")
+    config.save(cfg)
+    asyncio.create_task(MANAGER.sync())
+    return {"name": name, "secrets": secrets}
+
+
+@app.get("/api/commands")
+async def slash_commands():
+    return [{k: v for k, v in c.items() if k not in ("body", "path")} for c in plugins.commands().values()]
+
+
+# ---------------- LoRA training ----------------
+from . import train  # noqa: E402
+
+
+@app.get("/api/train/env")
+async def train_env(force: bool = False):
+    return await train.env_status(force)
+
+
+@app.post("/api/train/env/install")
+async def train_env_install(body: dict = Body(default={})):
+    try:
+        return train.start_install(body.get("variant", "cuda")).info()
+    except RuntimeError as e:
+        raise HTTPException(400, str(e))
+
+
+@app.get("/api/train/datasets")
+async def train_datasets():
+    return train.list_datasets()
+
+
+@app.post("/api/train/datasets/from-sessions")
+async def train_ds_sessions(body: dict = Body(...)):
+    return await asyncio.to_thread(train.dataset_from_sessions, body["name"], body["sessions"],
+                                   body.get("include_tools", True), body.get("split_turns", True), body.get("system", ""))
+
+
+@app.post("/api/train/datasets/import")
+async def train_ds_import(body: dict = Body(...)):
+    try:
+        return train.dataset_import(body["name"], body["text"])
+    except Exception as e:
+        raise HTTPException(400, f"Could not parse dataset: {e}")
+
+
+@app.get("/api/train/datasets/{name}")
+async def train_ds_preview(name: str):
+    return train.dataset_preview(name)
+
+
+@app.delete("/api/train/datasets/{name}")
+async def train_ds_delete(name: str):
+    train.dataset_delete(name)
+    return {"ok": True}
+
+
+@app.get("/api/train/jobs")
+async def train_jobs():
+    return train.list_jobs()
+
+
+@app.post("/api/train/jobs")
+async def train_start(body: dict = Body(...)):
+    try:
+        return train.start_train(body).info()
+    except RuntimeError as e:
+        raise HTTPException(400, str(e))
+
+
+@app.get("/api/train/jobs/{jid}")
+async def train_job(jid: str):
+    return train.job_info(jid)
+
+
+@app.post("/api/train/jobs/{jid}/stop")
+async def train_stop(jid: str):
+    train.stop_job(jid)
+    return {"ok": True}

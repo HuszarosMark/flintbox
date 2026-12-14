@@ -1,0 +1,171 @@
+"""Flintbox desktop shell: runs the FastAPI server in-process and shows it in a native window (Edge WebView2)."""
+from __future__ import annotations
+
+import logging
+import os
+import socket
+import subprocess
+import sys
+import threading
+import time
+import urllib.request
+from pathlib import Path
+
+
+def _hide_child_consoles():
+    """In a windowed (no-console) build every child process (PowerShell, git, uvx…) would flash a console
+    window. Add CREATE_NO_WINDOW to every Popen unless the caller chose its own flags."""
+    if os.name != "nt":
+        return
+    orig = subprocess.Popen.__init__
+
+    def init(self, *a, **kw):
+        if not kw.get("creationflags"):
+            kw["creationflags"] = subprocess.CREATE_NO_WINDOW
+        orig(self, *a, **kw)
+
+    subprocess.Popen.__init__ = init
+
+
+def _redirect_output(data_dir: Path):
+    """A --windowed exe has no stdout/stderr; send them to a rotating-ish log file."""
+    if sys.stdout is not None and sys.stderr is not None:
+        return
+    logs = data_dir / "logs"
+    logs.mkdir(parents=True, exist_ok=True)
+    f = open(logs / "flintbox.log", "a", encoding="utf-8", buffering=1)
+    sys.stdout = sys.stdout or f
+    sys.stderr = sys.stderr or f
+
+
+_JOB = None
+
+
+def _bind_children_to_lifetime():
+    """Put this process in a Windows job object with KILL_ON_JOB_CLOSE: when the app exits (even if it
+    crashes) every MCP server, background shell and training job it started is terminated too."""
+    global _JOB
+    if os.name != "nt":
+        return
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        k = ctypes.WinDLL("kernel32", use_last_error=True)
+        k.CreateJobObjectW.restype = wintypes.HANDLE
+        k.GetCurrentProcess.restype = wintypes.HANDLE
+        k.CreateJobObjectW.argtypes = [ctypes.c_void_p, wintypes.LPCWSTR]
+        k.SetInformationJobObject.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD]
+        k.AssignProcessToJobObject.argtypes = [wintypes.HANDLE, wintypes.HANDLE]
+        job = k.CreateJobObjectW(None, None)
+
+        class BASIC(ctypes.Structure):
+            _fields_ = [("PerProcessUserTimeLimit", ctypes.c_int64), ("PerJobUserTimeLimit", ctypes.c_int64),
+                        ("LimitFlags", wintypes.DWORD), ("MinimumWorkingSetSize", ctypes.c_size_t),
+                        ("MaximumWorkingSetSize", ctypes.c_size_t), ("ActiveProcessLimit", wintypes.DWORD),
+                        ("Affinity", ctypes.c_size_t), ("PriorityClass", wintypes.DWORD),
+                        ("SchedulingClass", wintypes.DWORD)]
+
+        class IO(ctypes.Structure):
+            _fields_ = [(n, ctypes.c_uint64) for n in ("r", "w", "o", "rb", "wb", "ob")]
+
+        class EXT(ctypes.Structure):
+            _fields_ = [("Basic", BASIC), ("Io", IO), ("ProcessMemoryLimit", ctypes.c_size_t),
+                        ("JobMemoryLimit", ctypes.c_size_t), ("PeakProcessMemoryUsed", ctypes.c_size_t),
+                        ("PeakJobMemoryUsed", ctypes.c_size_t)]
+
+        info = EXT()
+        info.Basic.LimitFlags = 0x2000 | 0x800  # KILL_ON_JOB_CLOSE | BREAKAWAY_OK
+        k.SetInformationJobObject(job, 9, ctypes.byref(info), ctypes.sizeof(info))
+        if k.AssignProcessToJobObject(job, k.GetCurrentProcess()):
+            _JOB = job
+    except Exception:
+        logging.getLogger("flintbox.desktop").exception("job object setup failed")
+
+
+def _icon() -> str | None:
+    base = Path(getattr(sys, "_MEIPASS", Path(__file__).parent.parent))
+    for p in (base / "flintbox.ico", base / "packaging" / "flintbox.ico"):
+        if p.exists():
+            return str(p)
+    return None
+
+
+def _free_port(preferred: int) -> int:
+    for port in [preferred, *range(preferred + 1, preferred + 20)]:
+        with socket.socket() as s:
+            try:
+                s.bind(("127.0.0.1", port))
+                return port
+            except OSError:
+                continue
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+def _wait_ready(url: str, timeout: float = 30) -> bool:
+    end = time.time() + timeout
+    while time.time() < end:
+        try:
+            with urllib.request.urlopen(url + "/api/config", timeout=2) as r:
+                if r.status == 200:
+                    return True
+        except Exception:
+            time.sleep(0.15)
+    return False
+
+
+SPLASH = """<!doctype html><html><body style="margin:0;height:100vh;display:grid;place-items:center;
+background:#1b1b1d;color:#a9a9ad;font:14px system-ui,'Segoe UI',sans-serif">
+<div style="text-align:center"><div style="font-size:28px;color:#e8e8ea;font-weight:600;margin-bottom:8px">Flintbox</div>
+Indítás…</div></body></html>"""
+
+
+def main():
+    from .config import DATA_DIR
+
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+    _redirect_output(DATA_DIR)
+    _hide_child_consoles()
+    _bind_children_to_lifetime()
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
+
+    import uvicorn
+    import webview
+
+    from . import server as srv
+
+    port = _free_port(int(os.environ.get("FLINTBOX_PORT", "7860")))
+    url = f"http://127.0.0.1:{port}"
+    config = uvicorn.Config(srv.app, host="127.0.0.1", port=port, log_level="warning", log_config=None)
+    server = uvicorn.Server(config)
+    threading.Thread(target=server.run, daemon=True, name="flintbox-server").start()
+
+    window = webview.create_window("Flintbox", html=SPLASH, width=1320, height=860, min_size=(900, 600),
+                                   background_color="#1b1b1d", text_select=True)
+
+    def pick_folder(initial: str):
+        r = window.create_file_dialog(webview.FileDialog.FOLDER, directory=initial or str(Path.home()))
+        return r[0] if r else ""
+
+    srv.FOLDER_PICKER = pick_folder
+
+    def boot():
+        if _wait_ready(url):
+            window.load_url(url)
+        else:
+            window.load_html(SPLASH.replace("Indítás…", f"A szerver nem indult el. Napló: {DATA_DIR / 'logs'}"))
+
+    webview.settings["OPEN_EXTERNAL_LINKS_IN_BROWSER"] = True
+    webview.settings["ALLOW_DOWNLOADS"] = True
+    try:
+        webview.start(boot, private_mode=False, storage_path=str(DATA_DIR / "webview"), icon=_icon())
+    finally:
+        server.should_exit = True
+        time.sleep(0.3)
+        os._exit(0)
+
+
+if __name__ == "__main__":
+    main()

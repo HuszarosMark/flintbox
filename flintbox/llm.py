@@ -1,0 +1,192 @@
+"""OpenAI-compatible streaming client tuned for local models (llama.cpp, Ollama, LM Studio, vLLM).
+
+Handles: native tool_calls, reasoning_content / <think> tags, and Hermes-style <tool_call> JSON in text
+(Qwen/Hermes fallback when the server does not parse tool calls itself).
+"""
+from __future__ import annotations
+
+import json
+import re
+import uuid
+from typing import Awaitable, Callable
+
+import httpx
+
+Delta = Callable[[str, str], Awaitable[None]]  # (kind: "text"|"thinking", chunk)
+
+_TOOL_RE = re.compile(r"<tool_call>\s*(\{.*?\})\s*</tool_call>", re.S)
+_FN_RE = re.compile(r"<function=([\w\-\.]+)>(.*?)</function>", re.S)
+_PARAM_RE = re.compile(r"<parameter=([\w\-]+)>\s*(.*?)\s*</parameter>", re.S)
+
+
+class LLMError(Exception):
+    pass
+
+
+class ThinkSplitter:
+    """Streams text while routing <think>...</think> blocks to the thinking channel."""
+
+    def __init__(self):
+        self.buf = ""
+        self.in_think = False
+
+    def feed(self, s: str) -> list[tuple[str, str]]:
+        self.buf += s
+        out = []
+        while self.buf:
+            tag = "</think>" if self.in_think else "<think>"
+            i = self.buf.find(tag)
+            if i >= 0:
+                if i:
+                    out.append(("thinking" if self.in_think else "text", self.buf[:i]))
+                self.buf = self.buf[i + len(tag):]
+                self.in_think = not self.in_think
+                continue
+            # keep a possible partial tag at the end
+            keep = 0
+            for k in range(1, len(tag)):
+                if self.buf.endswith(tag[:k]):
+                    keep = k
+            emit = self.buf[: len(self.buf) - keep]
+            if emit:
+                out.append(("thinking" if self.in_think else "text", emit))
+            self.buf = self.buf[len(self.buf) - keep:]
+            break
+        return out
+
+    def flush(self) -> list[tuple[str, str]]:
+        b, self.buf = self.buf, ""
+        return [("thinking" if self.in_think else "text", b)] if b else []
+
+
+def parse_text_tool_calls(text: str) -> tuple[str, list[dict]]:
+    """Extract Hermes/Qwen style tool calls embedded in plain text."""
+    calls = []
+    for m in _TOOL_RE.finditer(text):
+        raw = m.group(1)
+        try:
+            d = json.loads(raw)
+            calls.append(_mk_call(d.get("name"), d.get("arguments", d.get("parameters", {}))))
+        except Exception:
+            fm = _FN_RE.search(raw)
+            if fm:
+                calls.append(_mk_call(fm.group(1), {k: v for k, v in _PARAM_RE.findall(fm.group(2))}))
+    if not calls:  # Qwen3-coder XML format without JSON
+        for fm in _FN_RE.finditer(text):
+            calls.append(_mk_call(fm.group(1), {k: _maybe_json(v) for k, v in _PARAM_RE.findall(fm.group(2))}))
+        if calls:
+            text = _FN_RE.sub("", text).replace("<tool_call>", "").replace("</tool_call>", "")
+    else:
+        text = _TOOL_RE.sub("", text)
+    return text.strip(), calls
+
+
+def _maybe_json(v: str):
+    try:
+        return json.loads(v)
+    except Exception:
+        return v
+
+
+def _mk_call(name, args) -> dict:
+    if not isinstance(args, str):
+        args = json.dumps(args, ensure_ascii=False)
+    return {"id": "call_" + uuid.uuid4().hex[:12], "type": "function", "function": {"name": name or "", "arguments": args}}
+
+
+class LLM:
+    def __init__(self, provider: dict, model: str, timeout: float = 600):
+        self.provider = provider
+        self.model = model or (provider.get("models") or [""])[0]
+        self.base = provider["base_url"].rstrip("/")
+        self.headers = {"Content-Type": "application/json"}
+        if provider.get("api_key"):
+            self.headers["Authorization"] = f"Bearer {provider['api_key']}"
+        self.timeout = timeout
+        self.context_length = int(provider.get("context_length") or 32768)
+
+    async def list_models(self) -> list[str]:
+        async with httpx.AsyncClient(timeout=10) as c:
+            r = await c.get(f"{self.base}/models", headers=self.headers)
+            r.raise_for_status()
+            return [m["id"] for m in r.json().get("data", [])]
+
+    async def complete(self, messages, tools=None, temperature=0.6, max_tokens=4096,
+                       on_delta: Delta | None = None, stop_event=None) -> dict:
+        body = {"model": self.model, "messages": messages, "stream": True,
+                "temperature": temperature, "max_tokens": max_tokens,
+                "stream_options": {"include_usage": True}}
+        if tools:
+            body["tools"] = tools
+            body["tool_choice"] = "auto"
+        content, reasoning = [], []
+        calls: dict[int, dict] = {}
+        usage, finish = {}, None
+        splitter = ThinkSplitter()
+
+        async def emit(kind, s):
+            (reasoning if kind == "thinking" else content).append(s)
+            if on_delta and s:
+                await on_delta(kind, s)
+
+        try:
+            async with httpx.AsyncClient(timeout=httpx.Timeout(self.timeout, connect=15)) as c:
+                async with c.stream("POST", f"{self.base}/chat/completions", headers=self.headers, json=body) as r:
+                    if r.status_code >= 400:
+                        txt = (await r.aread()).decode("utf-8", "replace")
+                        raise LLMError(f"HTTP {r.status_code}: {txt[:800]}")
+                    async for line in r.aiter_lines():
+                        if stop_event is not None and stop_event.is_set():
+                            break
+                        if not line.startswith("data:"):
+                            continue
+                        data = line[5:].strip()
+                        if data == "[DONE]":
+                            break
+                        try:
+                            ev = json.loads(data)
+                        except json.JSONDecodeError:
+                            continue
+                        if ev.get("error"):
+                            raise LLMError(str(ev["error"]))
+                        if ev.get("usage"):
+                            usage = ev["usage"]
+                        for ch in ev.get("choices") or []:
+                            d = ch.get("delta") or {}
+                            finish = ch.get("finish_reason") or finish
+                            rc = d.get("reasoning_content") or d.get("reasoning")
+                            if rc:
+                                await emit("thinking", rc)
+                            if d.get("content"):
+                                for kind, s in splitter.feed(d["content"]):
+                                    await emit(kind, s)
+                            for tc in d.get("tool_calls") or []:
+                                i = tc.get("index", len(calls))
+                                slot = calls.setdefault(i, {"id": "", "type": "function",
+                                                            "function": {"name": "", "arguments": ""}})
+                                if tc.get("id"):
+                                    slot["id"] = tc["id"]
+                                fn = tc.get("function") or {}
+                                if fn.get("name"):
+                                    slot["function"]["name"] += fn["name"]
+                                if fn.get("arguments"):
+                                    a = fn["arguments"]
+                                    slot["function"]["arguments"] += a if isinstance(a, str) else json.dumps(a)
+        except httpx.HTTPError as e:
+            raise LLMError(f"Connection to model failed ({self.base}): {e}") from e
+        for kind, s in splitter.flush():
+            await emit(kind, s)
+
+        text = "".join(content)
+        tool_calls = [calls[i] for i in sorted(calls)]
+        for tc in tool_calls:
+            tc["id"] = tc["id"] or "call_" + uuid.uuid4().hex[:12]
+        if not tool_calls and ("<tool_call>" in text or "<function=" in text):
+            text, tool_calls = parse_text_tool_calls(text)
+        return {"content": text.strip(), "reasoning": "".join(reasoning).strip(),
+                "tool_calls": tool_calls, "usage": usage, "finish_reason": finish}
+
+    async def simple(self, system: str, user: str, max_tokens=2048) -> str:
+        r = await self.complete([{"role": "system", "content": system}, {"role": "user", "content": user}],
+                                temperature=0.3, max_tokens=max_tokens)
+        return r["content"]

@@ -1,0 +1,196 @@
+// Training view: LoRA / QLoRA fine-tuning of open-weight models.
+window.Train = (() => {
+  const T = { env: null, datasets: [], jobs: [], sel: null, timer: null };
+  const PRESETS = ["Qwen/Qwen3-0.6B", "Qwen/Qwen3-1.7B", "Qwen/Qwen3-4B-Instruct-2507", "meta-llama/Llama-3.2-3B-Instruct", "google/gemma-3-1b-it", "microsoft/Phi-4-mini-instruct"];
+  const root = () => $("#trainRoot");
+
+  async function render() {
+    const r = root();
+    if (!r.dataset.init) {
+      r.dataset.init = 1;
+      r.innerHTML = `<h1>Tanítás</h1><p class="lead">Nyílt súlyú modellek LoRA / QLoRA finomhangolása a saját gépeden – akár a saját Flintbox-beszélgetéseidből, hogy a helyi modell jobban kövesse a munkastílusodat és az eszközhasználatot.</p>
+        <div class="card" id="tEnv"><span class="muted">Környezet ellenőrzése…</span></div>
+        <h2>Adatkészletek</h2><div id="tDs"></div>
+        <h2>Új tanítás</h2><div class="card" id="tForm"><span class="muted">Betöltés…</span></div>
+        <h2>Futtatások</h2><div id="tJobs"></div><div id="tJob" style="margin-top:12px"></div>`;
+    }
+    await Promise.all([drawEnv(), drawDatasets(), drawJobs()]);
+    drawForm();
+    if (!T.timer) T.timer = setInterval(tick, 2500);
+  }
+  async function tick() {
+    if (S.view !== "training") return;
+    const running = T.jobs.some(j => j.status === "running");
+    if (!running && !(T.sel && T.selRunning)) return;
+    await drawJobs();
+    if (T.sel) await drawJob(T.sel, true);
+    if (!T.jobs.some(j => j.status === "running")) drawEnv(true);
+  }
+
+  // ---------------- environment ----------------
+  async function drawEnv(force) {
+    T.env = await api(`/api/train/env${force ? "?force=true" : ""}`);
+    const e = T.env, gpu = e.gpu || {};
+    const ready = e.installed && e.torch && e.transformers && e.peft;
+    const box = $("#tEnv");
+    box.innerHTML = `<div class="row"><b>Tanítókörnyezet</b><span class="badge ${ready ? "ok" : ""}">${ready ? "kész" : e.installed ? "hiányos" : "nincs telepítve"}</span><span class="spacer"></span><button class="ibtn" id="envRe" title="Újraellenőrzés">${icon("refresh", 15)}</button></div>
+      <div class="kv" style="margin-top:10px"><span>GPU</span><span>${gpu.name ? `${esc(gpu.name)} · ${gpu.vram_gb} GB VRAM` : "nem található NVIDIA GPU"}</span>
+      ${e.installed ? `<span>PyTorch</span><span>${esc(e.torch || "–")} ${e.cuda ? "· CUDA aktív" : "· csak CPU"}</span><span>4-bit (QLoRA)</span><span>${e.bitsandbytes ? "elérhető" : "nem elérhető"}</span>` : ""}
+      <span>Hely</span><span class="mono" style="font-size:12px">${esc(e.path)}</span></div>
+      ${e.error ? `<div class="errbox" style="margin-top:8px">${esc(e.error)}</div>` : ""}
+      <div class="btns"><button class="btn ${ready ? "" : "pri"}" id="envCuda">${e.installed ? "Újratelepítés" : "Telepítés"} – NVIDIA GPU</button><button class="btn ghost" id="envCpu">Csak CPU</button>
+      <span class="faint">Külön környezetbe kerül (~5–6 GB letöltés GPU-s változatnál), a Flintbox működését nem érinti.</span></div>`;
+    $("#envRe").onclick = () => drawEnv(true);
+    const inst = async v => { try { const j = await api("/api/train/env/install", { method: "POST", body: { variant: v } }); T.sel = j.id; await drawJobs(); drawJob(j.id); toast("Telepítés elindult – a naplót lent látod"); } catch (err) { toast(err.message, 5000); } };
+    $("#envCuda").onclick = () => inst("cuda"); $("#envCpu").onclick = () => inst("cpu");
+  }
+
+  // ---------------- datasets ----------------
+  async function drawDatasets() {
+    T.datasets = await api("/api/train/datasets");
+    const box = $("#tDs");
+    box.innerHTML = `<div class="list" id="dsList"></div><div class="btns"><button class="btn" id="dsSess" data-ic="message">Létrehozás beszélgetésekből</button><button class="btn" id="dsImp" data-ic="download">Importálás (JSONL / JSON)</button></div>`;
+    hydrateIcons(box);
+    const list = $("#dsList");
+    if (!T.datasets.length) list.append(el("div", "li", '<span class="muted">Még nincs adatkészlet. A legegyszerűbb: válassz ki néhány jól sikerült beszélgetést.</span>'));
+    for (const d of T.datasets) {
+      const li = el("div", "li", `<div class="ico">${icon("layers", 15)}</div><div class="grow"><div class="nm">${esc(d.name)}</div><div class="faint">${d.examples} példa · ${(d.size / 1024).toFixed(1)} KB</div></div>`);
+      const pv = el("button", "btn sm", "Előnézet");
+      pv.onclick = async () => { const rows = await api(`/api/train/datasets/${encodeURIComponent(d.name)}`); modal(`<h2>${esc(d.name)}</h2><p class="lead">Az első ${rows.length} példa</p>${rows.map(r => `<pre class="logbox" style="max-height:300px">${esc(JSON.stringify(r, null, 2))}</pre>`).join("")}`); };
+      const del = el("button", "ibtn", icon("trash", 15)); del.title = "Törlés";
+      del.onclick = async () => { if (!confirm(`Törlöd: ${d.name}?`)) return; await api(`/api/train/datasets/${encodeURIComponent(d.name)}`, { method: "DELETE" }); drawDatasets(); drawForm(); };
+      li.append(pv, del); list.append(li);
+    }
+    $("#dsSess").onclick = fromSessions;
+    $("#dsImp").onclick = importDs;
+  }
+  async function fromSessions() {
+    const ss = await api("/api/sessions");
+    const { body, close } = modal(`<h2>Adatkészlet beszélgetésekből</h2><p class="lead">Válaszd ki azokat a beszélgetéseket, ahol az agent jól dolgozott – a modell ezeket a válaszokat és eszközhívásokat tanulja meg.</p>
+      <div class="field"><label>Név</label><input class="inp" id="dsName" value="flintbox-${new Date().toISOString().slice(0, 10)}"></div>
+      <div class="field"><label>Beszélgetések <a href="#" id="dsAll" style="font-size:12px">mind</a></label><div class="sessionpick">${ss.map(s => `<label><input type="checkbox" value="${s.id}">${esc(s.title)} <span class="faint">· ${ago(s.updated)}</span></label>`).join("") || '<span class="muted">Nincs beszélgetés.</span>'}</div></div>
+      <div class="field"><label class="switch"><input type="checkbox" id="dsTools" checked><span class="tr"></span>Eszközhívások megtartása (az agent-viselkedést tanítja)</label></div>
+      <div class="field"><label class="switch"><input type="checkbox" id="dsSplit" checked><span class="tr"></span>Kérésenként külön példa (rövidebb, kisebb memóriaigény)</label></div>
+      <div class="field"><label>Rendszerüzenet a példák elejére (nem kötelező)</label><textarea class="inp" id="dsSys" rows="3"></textarea></div>
+      <button class="btn pri" id="dsMake">Létrehozás</button>`, null, true);
+    $("#dsAll").onclick = e => { e.preventDefault(); body.querySelectorAll(".sessionpick input").forEach(i => i.checked = true); };
+    $("#dsMake").onclick = async () => {
+      const ids = [...body.querySelectorAll(".sessionpick input:checked")].map(i => i.value);
+      if (!ids.length) return toast("Válassz legalább egy beszélgetést");
+      const r = await api("/api/train/datasets/from-sessions", { method: "POST", body: { name: $("#dsName").value, sessions: ids, include_tools: $("#dsTools").checked, split_turns: $("#dsSplit").checked, system: $("#dsSys").value } });
+      close(); toast(`${r.examples} példa: ${r.name}`); drawDatasets(); drawForm();
+    };
+  }
+  function importDs() {
+    const { close } = modal(`<h2>Adatkészlet importálása</h2><p class="lead">Támogatott: OpenAI/ChatML (<code>{"messages": [...]}</code>), ShareGPT (<code>conversations</code>), Alpaca (<code>instruction/input/output</code>), <code>prompt/completion</code>. JSONL vagy JSON tömb.</p>
+      <div class="field"><label>Név</label><input class="inp" id="impName" value="import"></div>
+      <div class="field"><label>Fájl</label><input type="file" id="impFile" accept=".jsonl,.json,.txt"></div>
+      <div class="field"><label>…vagy illeszd be</label><textarea class="inp mono" id="impText" rows="8"></textarea></div><button class="btn pri" id="impGo">Importálás</button>`, null, true);
+    $("#impFile").onchange = async e => { const f = e.target.files[0]; if (f) { $("#impText").value = await f.text(); $("#impName").value = f.name.replace(/\.\w+$/, ""); } };
+    $("#impGo").onclick = async () => {
+      try { const r = await api("/api/train/datasets/import", { method: "POST", body: { name: $("#impName").value, text: $("#impText").value } }); close(); toast(`${r.examples} példa importálva${r.skipped ? `, ${r.skipped} kihagyva` : ""}`); drawDatasets(); drawForm(); }
+      catch (e) { toast(e.message, 6000); }
+    };
+  }
+
+  // ---------------- training form ----------------
+  function vramEstimate(model, quant) {
+    const m = String(model).match(/(\d+(?:\.\d+)?)\s*[bB]\b/); if (!m) return null;
+    const b = parseFloat(m[1]); return quant ? b * 0.6 + 1.8 : b * 2.1 + 2;
+  }
+  function drawForm() {
+    const box = $("#tForm"), prev = T.form || {};
+    const v = (k, d) => esc(prev[k] ?? d);
+    box.innerHTML = `<div class="grid2"><div class="field"><label>Alapmodell (Hugging Face azonosító vagy helyi mappa)</label><input class="inp mono" id="fBase" list="fPresets" value="${v("base_model", "Qwen/Qwen3-1.7B")}"><datalist id="fPresets">${PRESETS.map(p => `<option value="${p}">`).join("")}</datalist><div class="faint" id="fVram" style="margin-top:4px"></div></div>
+      <div class="field"><label>Futtatás neve</label><input class="inp" id="fName" value="${v("name", "flintbox-lora")}"></div></div>
+      <div class="grid2"><div class="field"><label>Adatkészlet</label><select class="inp" id="fDs"><option value="">– válassz –</option>${T.datasets.map(d => `<option ${prev.dataset === d.name ? "selected" : ""}>${esc(d.name)}</option>`).join("")}</select></div>
+      <div class="field"><label>…vagy Hugging Face dataset (nem kötelező)</label><input class="inp mono" id="fHf" placeholder="pl. mlabonne/FineTome-100k" value="${v("hf_dataset", "")}"></div></div>
+      <div class="grid4"><div class="field"><label>Epoch</label><input class="inp" id="fEp" type="number" step="0.5" value="${v("epochs", 2)}"></div>
+      <div class="field"><label>Tanulási ráta</label><input class="inp" id="fLr" value="${v("learning_rate", "2e-4")}"></div>
+      <div class="field"><label>LoRA rang (r)</label><input class="inp" id="fR" type="number" value="${v("lora_r", 16)}"></div>
+      <div class="field"><label>LoRA alpha</label><input class="inp" id="fA" type="number" value="${v("lora_alpha", 32)}"></div>
+      <div class="field"><label>Max. szekvencia (token)</label><input class="inp" id="fLen" type="number" value="${v("max_seq_len", 2048)}"></div>
+      <div class="field"><label>Batch</label><input class="inp" id="fBs" type="number" value="${v("batch_size", 1)}"></div>
+      <div class="field"><label>Gradient akkumuláció</label><input class="inp" id="fGa" type="number" value="${v("grad_accum", 8)}"></div>
+      <div class="field"><label>Max. lépés (0 = epoch szerint)</label><input class="inp" id="fMs" type="number" value="${v("max_steps", 0)}"></div></div>
+      <div class="row" style="flex-wrap:wrap;gap:18px;margin:2px 0 12px">
+        <label class="switch"><input type="checkbox" id="f4" ${prev.load_in_4bit === false ? "" : "checked"}><span class="tr"></span>4-bit QLoRA (kevés VRAM)</label>
+        <label class="switch"><input type="checkbox" id="fAo" ${prev.assistant_only_loss === false ? "" : "checked"}><span class="tr"></span>Csak az asszisztens válaszain tanul</label>
+        <label class="switch"><input type="checkbox" id="fMerge" ${prev.merge ? "checked" : ""}><span class="tr"></span>Összefésült modell mentése</label>
+        <label class="switch"><input type="checkbox" id="fTrc" ${prev.trust_remote_code ? "checked" : ""}><span class="tr"></span>trust_remote_code</label></div>
+      <div class="grid2"><div class="field"><label>Próba kérdés a végén (nem kötelező)</label><input class="inp" id="fTest" value="${v("test_prompt", "")}"></div>
+      <div class="field"><label>llama.cpp mappa – GGUF adapter exporthoz (nem kötelező)</label><input class="inp mono" id="fLcpp" value="${v("llama_cpp_dir", S.cfg.train?.llama_cpp_dir || "")}"></div></div>
+      <div class="btns"><button class="btn pri" id="fGo">Tanítás indítása</button><span class="faint" id="fHint"></span></div>`;
+    const upd = () => {
+      const est = vramEstimate($("#fBase").value, $("#f4").checked), have = T.env?.gpu?.vram_gb;
+      $("#fVram").innerHTML = est ? `Becsült VRAM igény: ~${est.toFixed(1)} GB${have ? (est > have ? ` – <span style="color:var(--err)">több, mint a ${have} GB-od; válassz kisebb modellt vagy kapcsold be a 4-bitet</span>` : ` – <span style="color:var(--ok)">belefér a ${have} GB-ba</span>`) : ""}` : "";
+    };
+    ["fBase", "f4"].forEach(id => $("#" + id).addEventListener("input", upd)); $("#f4").onchange = upd; upd();
+    const ready = T.env?.installed && T.env?.torch;
+    $("#fGo").disabled = !ready; $("#fHint").textContent = ready ? "" : "Előbb telepítsd a tanítókörnyezetet.";
+    $("#fGo").onclick = async () => {
+      const cfg = { name: $("#fName").value, base_model: $("#fBase").value.trim(), dataset: $("#fDs").value, hf_dataset: $("#fHf").value.trim(),
+        epochs: +$("#fEp").value, learning_rate: +$("#fLr").value, lora_r: +$("#fR").value, lora_alpha: +$("#fA").value, max_seq_len: +$("#fLen").value,
+        batch_size: +$("#fBs").value, grad_accum: +$("#fGa").value, max_steps: +$("#fMs").value, load_in_4bit: $("#f4").checked,
+        assistant_only_loss: $("#fAo").checked, merge: $("#fMerge").checked, trust_remote_code: $("#fTrc").checked,
+        test_prompt: $("#fTest").value.trim(), llama_cpp_dir: $("#fLcpp").value.trim() };
+      T.form = cfg;
+      if (cfg.llama_cpp_dir !== (S.cfg.train?.llama_cpp_dir || "")) { S.cfg.train = { ...(S.cfg.train || {}), llama_cpp_dir: cfg.llama_cpp_dir }; saveCfg(true); }
+      try { const j = await api("/api/train/jobs", { method: "POST", body: cfg }); T.sel = j.id; await drawJobs(); drawJob(j.id); $("#tJob").scrollIntoView({ behavior: "smooth" }); }
+      catch (e) { toast(e.message, 6000); }
+    };
+  }
+
+  // ---------------- jobs ----------------
+  const ST = { running: "fut", done: "kész", failed: "hiba", stopped: "leállítva", interrupted: "megszakadt" };
+  async function drawJobs() {
+    T.jobs = await api("/api/train/jobs");
+    const box = $("#tJobs");
+    box.innerHTML = '<div class="list jobs" id="jobList"></div>';
+    const list = $("#jobList");
+    if (!T.jobs.length) list.append(el("div", "li", '<span class="muted">Még nem volt futtatás.</span>'));
+    for (const j of T.jobs) {
+      const li = el("div", "li" + (T.sel === j.id ? " on" : ""), `<span class="dot ${j.status}"></span><div class="grow"><div class="nm">${esc(j.kind === "install" ? "Környezet telepítése" : j.name || j.id)}</div><div class="faint">${j.kind === "train" ? esc(j.base_model) + " · " : ""}${ago(j.started)}${j.last_loss != null ? ` · loss ${j.last_loss}` : ""}</div></div><span class="badge">${ST[j.status] || j.status}</span>`);
+      li.onclick = () => { T.sel = j.id; list.querySelectorAll(".li").forEach(x => x.classList.remove("on")); li.classList.add("on"); drawJob(j.id); };
+      list.append(li);
+    }
+  }
+  function chart(metrics) {
+    const pts = metrics.filter(m => m.event === "step" && m.loss != null);
+    if (pts.length < 2) return `<div class="chart" style="display:grid;place-items:center"><span class="faint">${pts.length ? "Az első lépések után megjelenik a loss görbe" : "Még nincs adat"}</span></div>`;
+    const W = 800, H = 180, P = 30, xs = pts.map(p => p.step), ys = pts.map(p => p.loss);
+    const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys), yr = (y1 - y0) || 1;
+    const X = x => P + (x - x0) / ((x1 - x0) || 1) * (W - 2 * P), Y = y => H - P + 8 - (y - y0) / yr * (H - 2 * P);
+    const d = pts.map((p, i) => `${i ? "L" : "M"}${X(p.step).toFixed(1)},${Y(p.loss).toFixed(1)}`).join("");
+    return `<svg class="chart" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none"><line x1="${P}" x2="${W - P}" y1="${H - P + 8}" y2="${H - P + 8}" stroke="var(--line)"/>
+      <path d="${d}" fill="none" stroke="var(--text)" stroke-width="1.6" vector-effect="non-scaling-stroke"/>
+      <text x="${P}" y="14">${y1.toFixed(3)}</text><text x="${P}" y="${H - 4}">${y0.toFixed(3)}</text><text x="${W - P}" y="${H - 4}" text-anchor="end">lépés ${x1}</text></svg>`;
+  }
+  async function drawJob(id, quiet) {
+    const j = await api(`/api/train/jobs/${id}`).catch(() => null); if (!j) return;
+    T.selRunning = j.status === "running";
+    const box = $("#tJob"), m = j.metrics;
+    const last = [...m].reverse().find(x => x.event === "step"), data = m.find(x => x.event === "data"), model = m.find(x => x.event === "model"), env = m.find(x => x.event === "env");
+    const phase = [...m].reverse().find(x => x.event === "phase"), sample = m.find(x => x.event === "sample");
+    const out = j.outputs || {};
+    const usage = [];
+    if (out["adapter-lora.gguf"]) usage.push(`<b>llama.cpp</b><pre class="logbox">llama-server -m &lt;alapmodell.gguf&gt; --lora "${esc(out["adapter-lora.gguf"])}"</pre>`);
+    if (out.adapter) usage.push(`<b>Ollama</b> – Modelfile:<pre class="logbox">FROM ${esc(j.cfg.base_model)}\nADAPTER ${esc(out.adapter)}</pre>`);
+    if (out.merged) usage.push(`<b>Összefésült modell</b> – GGUF-be alakítás llama.cpp-vel:<pre class="logbox">python convert_hf_to_gguf.py "${esc(out.merged)}" --outtype q8_0</pre>`);
+    box.innerHTML = `<div class="card"><div class="row"><span class="dot ${j.status}"></span><b>${esc(j.kind === "install" ? "Környezet telepítése" : j.cfg.name || j.id)}</b><span class="badge">${ST[j.status] || j.status}</span>${phase && j.status === "running" ? `<span class="faint">${esc(phase.phase)}</span>` : ""}<span class="spacer"></span>${j.status === "running" ? '<button class="btn sm danger" id="jStop">Leállítás</button>' : ""}</div>
+      ${j.kind === "train" ? `<div class="kv" style="margin:12px 0">
+        <span>Alapmodell</span><span class="mono" style="font-size:12px">${esc(j.cfg.base_model)}</span>
+        ${env ? `<span>Eszköz</span><span>${env.cuda ? esc(env.gpu) : "CPU"}${env.quant_4bit ? " · 4-bit" : ""}</span>` : ""}
+        ${data ? `<span>Adat</span><span>${data.examples} példa · átlag ${data.avg_tokens} token</span>` : ""}
+        ${model ? `<span>Tanított paraméterek</span><span>${model.trainable_params.toLocaleString()} (${model.pct}%)</span>` : ""}
+        ${last ? `<span>Haladás</span><span>lépés ${last.step}/${last.max_steps} · loss ${last.loss}${last.vram_gb ? ` · ${last.vram_gb} GB VRAM` : ""}</span>` : ""}</div>${chart(m)}` : ""}
+      ${sample ? `<h2 style="margin:16px 0 6px">Próba válasz</h2><div class="faint">${esc(sample.prompt)}</div><div class="logbox" style="color:var(--text)">${esc(sample.output)}</div>` : ""}
+      ${usage.length ? `<h2 style="margin:16px 0 6px">Használat</h2>${usage.join("")}` : ""}
+      <h2 style="margin:16px 0 6px">Napló</h2><div class="logbox" id="jLog">${esc(j.log)}</div></div>`;
+    const lg = $("#jLog"); lg.scrollTop = lg.scrollHeight;
+    $("#jStop")?.addEventListener("click", async () => { await api(`/api/train/jobs/${id}/stop`, { method: "POST" }); drawJob(id); drawJobs(); });
+    if (!quiet) box.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  }
+
+  return { render };
+})();

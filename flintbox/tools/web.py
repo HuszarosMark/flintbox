@@ -1,0 +1,214 @@
+"""Internet access: web_search (DuckDuckGo / SearXNG / Brave / Tavily) and web_fetch (HTML -> readable text)."""
+from __future__ import annotations
+
+import html
+import re
+from html.parser import HTMLParser
+from urllib.parse import parse_qs, unquote, urlparse
+
+import httpx
+
+from . import ToolContext, ToolError, tool
+from .. import config
+
+UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36"
+
+
+def _clean(s: str) -> str:
+    return html.unescape(re.sub(r"<[^>]+>", "", s)).strip()
+
+
+async def _ddg(q: str, n: int):
+    async with httpx.AsyncClient(timeout=20, headers={"User-Agent": UA}, follow_redirects=True) as c:
+        r = await c.post("https://html.duckduckgo.com/html/", data={"q": q})
+    out = []
+    blocks = re.findall(r'<a[^>]+class="result__a"[^>]+href="([^"]+)"[^>]*>(.*?)</a>(.*?)(?=<a[^>]+class="result__a"|$)',
+                        r.text, re.S)
+    for href, title, rest in blocks:
+        if "uddg=" in href:
+            href = unquote(parse_qs(urlparse(href).query).get("uddg", [href])[0])
+        if "duckduckgo.com/y.js" in href:
+            continue  # ads
+        sn = re.search(r'class="result__snippet"[^>]*>(.*?)</a>', rest, re.S)
+        out.append({"title": _clean(title), "url": href, "snippet": _clean(sn.group(1)) if sn else ""})
+        if len(out) >= n:
+            break
+    return out
+
+
+async def _ddgs(q: str, n: int):
+    """Keyless metasearch via the `ddgs` library (handles tokens/backends that plain scraping can't)."""
+    import asyncio
+
+    def run():
+        from ddgs import DDGS
+        for backend in ("google", "auto"):
+            try:
+                res = DDGS().text(q, max_results=n + 4, backend=backend)
+            except Exception:
+                continue
+            res = [r for r in res if str(r.get("href", "")).startswith("http")]
+            if res:
+                return [{"title": r.get("title", ""), "url": r["href"], "snippet": r.get("body", "")} for r in res[:n]]
+        return []
+
+    return await asyncio.to_thread(run)
+
+
+def _bing_url(href: str) -> str:
+    href = html.unescape(href)
+    if "bing.com/ck/a" in href:
+        u = parse_qs(urlparse(href).query).get("u", [""])[0]
+        if u.startswith("a1"):
+            import base64
+            try:
+                return base64.urlsafe_b64decode(u[2:] + "=" * (-len(u[2:]) % 4)).decode("utf-8", "replace")
+            except Exception:
+                pass
+    return href
+
+
+async def _bing(q: str, n: int):
+    async with httpx.AsyncClient(timeout=20, headers={"User-Agent": UA, "Accept-Language": "en-US,en;q=0.9"},
+                                 follow_redirects=True) as c:
+        r = await c.get("https://www.bing.com/search", params={"q": q, "count": n})
+    out = []
+    for blk in r.text.split('class="b_algo"')[1:]:
+        h = re.search(r'<h2[^>]*>\s*<a[^>]+href="([^"]+)"[^>]*>(.*?)</a>', blk, re.S)
+        if not h:
+            continue
+        p = re.search(r'<p[^>]*>(.*?)</p>', blk, re.S)
+        out.append({"title": _clean(h.group(2)), "url": _bing_url(h.group(1)),
+                    "snippet": _clean(p.group(1)) if p else ""})
+        if len(out) >= n:
+            break
+    return out
+
+
+async def _searx(base: str, q: str, n: int):
+    async with httpx.AsyncClient(timeout=20) as c:
+        r = await c.get(base.rstrip("/") + "/search", params={"q": q, "format": "json"})
+    return [{"title": x.get("title"), "url": x.get("url"), "snippet": x.get("content", "")}
+            for x in r.json().get("results", [])[:n]]
+
+
+async def _brave(key: str, q: str, n: int):
+    async with httpx.AsyncClient(timeout=20) as c:
+        r = await c.get("https://api.search.brave.com/res/v1/web/search", params={"q": q, "count": n},
+                        headers={"X-Subscription-Token": key, "Accept": "application/json"})
+    return [{"title": x["title"], "url": x["url"], "snippet": _clean(x.get("description", ""))}
+            for x in r.json().get("web", {}).get("results", [])[:n]]
+
+
+async def _tavily(key: str, q: str, n: int):
+    async with httpx.AsyncClient(timeout=30) as c:
+        r = await c.post("https://api.tavily.com/search", json={"api_key": key, "query": q, "max_results": n})
+    return [{"title": x["title"], "url": x["url"], "snippet": x.get("content", "")[:400]}
+            for x in r.json().get("results", [])]
+
+
+@tool("web_search", "Search the internet. Returns titles, URLs and snippets. Follow up with web_fetch to read pages.",
+      {"properties": {"query": {"type": "string"}, "max_results": {"type": "integer"}}, "required": ["query"]},
+      risk="network", toolset="web")
+async def web_search(ctx: ToolContext, query: str, max_results: int = 8):
+    cfg = config.load()
+    sec, web = cfg.get("secrets", {}), cfg.get("web", {})
+    n = max(1, min(int(max_results or 8), 20))
+    engines = []
+    eng = web.get("engine", "auto")
+    if eng in ("auto", "tavily") and sec.get("TAVILY_API_KEY"):
+        engines.append(lambda: _tavily(sec["TAVILY_API_KEY"], query, n))
+    if eng in ("auto", "brave") and sec.get("BRAVE_API_KEY"):
+        engines.append(lambda: _brave(sec["BRAVE_API_KEY"], query, n))
+    if eng in ("auto", "searxng") and web.get("searxng_url"):
+        engines.append(lambda: _searx(web["searxng_url"], query, n))
+    if eng in ("auto", "duckduckgo"):
+        engines.append(lambda: _ddgs(query, n))
+        engines.append(lambda: _ddg(query, n))
+    engines.append(lambda: _bing(query, n))  # last-resort keyless fallback
+    errors = []
+    for e in engines:
+        try:
+            res = await e()
+            if res:
+                return "\n\n".join(f"{i}. {r['title']}\n   {r['url']}\n   {r['snippet']}" for i, r in enumerate(res, 1))
+        except Exception as ex:  # try next engine
+            errors.append(str(ex))
+    raise ToolError("No results" + (f" (errors: {'; '.join(errors)})" if errors else ""))
+
+
+class _Text(HTMLParser):
+    SKIP = {"script", "style", "noscript", "svg", "nav", "footer", "header", "form", "iframe"}
+    BLOCK = {"p", "div", "section", "article", "br", "li", "tr", "h1", "h2", "h3", "h4", "h5", "h6", "pre", "table",
+             "blockquote"}
+
+    def __init__(self, base):
+        super().__init__(convert_charrefs=True)
+        self.out, self.skip, self.base, self.title, self._in_title = [], 0, base, "", False
+        self.href = None
+
+    def handle_starttag(self, tag, attrs):
+        if tag in self.SKIP:
+            self.skip += 1
+        elif tag == "title":
+            self._in_title = True
+        elif tag in self.BLOCK:
+            self.out.append("\n")
+            if tag.startswith("h") and len(tag) == 2:
+                self.out.append("#" * int(tag[1]) + " ")
+            if tag == "li":
+                self.out.append("- ")
+        elif tag == "a":
+            self.href = dict(attrs).get("href")
+
+    def handle_endtag(self, tag):
+        if tag in self.SKIP and self.skip:
+            self.skip -= 1
+        elif tag == "title":
+            self._in_title = False
+        elif tag == "a" and self.href and not self.skip:
+            if self.href.startswith("http"):
+                self.out.append(f" <{self.href}>")
+            self.href = None
+
+    def handle_data(self, data):
+        if self._in_title:
+            self.title += data
+        elif not self.skip:
+            self.out.append(data)
+
+    def text(self):
+        t = "".join(self.out)
+        t = re.sub(r"[ \t\r\f\v]+", " ", t)
+        t = re.sub(r"(?m)^\s*(?:[-#]+\s*)?$", "", t)  # drop empty bullets / headings
+        t = re.sub(r"\n\s*\n+", "\n\n", t)
+        return t.strip()
+
+
+@tool("web_fetch", "Fetch a URL and return readable text (HTML converted). Use offset to page through long pages.",
+      {"properties": {"url": {"type": "string"}, "offset": {"type": "integer"},
+                      "max_chars": {"type": "integer", "description": "default 8000"}}, "required": ["url"]},
+      risk="network", toolset="web")
+async def web_fetch(ctx: ToolContext, url: str, offset: int = 0, max_chars: int = 8000):
+    if not url.startswith(("http://", "https://")):
+        url = "https://" + url
+    async with httpx.AsyncClient(timeout=30, headers={"User-Agent": UA}, follow_redirects=True) as c:
+        r = await c.get(url)
+    ct = r.headers.get("content-type", "")
+    if r.status_code >= 400:
+        raise ToolError(f"HTTP {r.status_code} for {url}")
+    if "html" in ct:
+        p = _Text(url)
+        p.feed(r.text)
+        body, title = p.text(), p.title.strip()
+    elif "json" in ct or "text" in ct or "xml" in ct:
+        body, title = r.text, ""
+    else:
+        return f"[{ct or 'binary'} content, {len(r.content)} bytes — not text]"
+    offset = max(0, int(offset or 0))
+    max_chars = max(500, min(int(max_chars or 8000), 30000))
+    chunk = body[offset: offset + max_chars]
+    head = f"URL: {r.url}\n" + (f"Title: {title}\n" if title else "")
+    tail = (f"\n… [{len(body) - offset - max_chars} more chars; call again with offset={offset + max_chars}]"
+            if offset + max_chars < len(body) else "")
+    return head + "\n" + chunk + tail

@@ -1,0 +1,405 @@
+"""Claude-compatible plugins and skills: marketplaces, the Claude plugin directory, the MCP registry,
+installation and runtime registration (skills, slash commands, agents, MCP servers)."""
+from __future__ import annotations
+
+import asyncio
+import json
+import re
+import shutil
+import subprocess
+import tempfile
+import time
+from pathlib import Path
+
+import httpx
+
+from . import config
+from .config import DATA_DIR, SKILLS_DIR
+
+PLUGINS_DIR = DATA_DIR / "plugins"
+MARKET_DIR = DATA_DIR / "marketplaces"
+CLAUDE_PLUGINS = Path.home() / ".claude" / "plugins"
+
+DEFAULT_MARKETPLACES = [
+    {"name": "claude-plugins-official", "repo": "anthropics/claude-plugins-official"},
+    {"name": "anthropic-agent-skills", "repo": "anthropics/skills"},
+]
+
+
+def _fm(text: str) -> tuple[dict, str]:
+    m = re.match(r"^---\s*\n(.*?)\n---\s*\n?(.*)$", text, re.S)
+    if not m:
+        return {}, text
+    meta = {}
+    for line in m.group(1).splitlines():
+        if ":" in line and not line.startswith(" "):
+            k, v = line.split(":", 1)
+            meta[k.strip()] = v.strip().strip('"').strip("'")
+    return meta, m.group(2)
+
+
+def _read(p: Path) -> str:
+    try:
+        return p.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return ""
+
+
+def _git(*args, cwd=None, timeout=300):
+    r = subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True, timeout=timeout,
+                       encoding="utf-8", errors="replace")
+    if r.returncode != 0:
+        raise RuntimeError(f"git {' '.join(args[:2])} failed: {r.stderr.strip()[:400]}")
+    return r.stdout
+
+
+# ------------------------------------------------------------------ marketplaces
+def marketplaces() -> list[dict]:
+    return config.load().get("marketplaces") or DEFAULT_MARKETPLACES
+
+
+def market_path(m: dict) -> Path | None:
+    own = MARKET_DIR / m["name"]
+    if (own / ".claude-plugin" / "marketplace.json").exists():
+        return own
+    claude = CLAUDE_PLUGINS / "marketplaces" / m["name"]
+    if (claude / ".claude-plugin" / "marketplace.json").exists():
+        return claude
+    return None
+
+
+def refresh_marketplace(m: dict) -> str:
+    own = MARKET_DIR / m["name"]
+    url = m.get("url") or f"https://github.com/{m['repo']}.git"
+    if (own / ".git").exists():
+        _git("pull", "--ff-only", "--depth", "1", cwd=own)
+        return "updated"
+    MARKET_DIR.mkdir(parents=True, exist_ok=True)
+    _git("clone", "--depth", "1", url, str(own))
+    return "cloned"
+
+
+def _contents(root: Path) -> dict:
+    """What a plugin folder provides."""
+    out = {"skills": [], "commands": [], "agents": [], "mcp": []}
+    if not root or not root.exists():
+        return out
+    for f in sorted(root.glob("skills/*/SKILL.md")):
+        meta, _ = _fm(_read(f))
+        out["skills"].append({"name": meta.get("name") or f.parent.name, "description": meta.get("description", "")})
+    for f in sorted(root.glob("commands/**/*.md")):
+        meta, _ = _fm(_read(f))
+        out["commands"].append({"name": f.stem, "description": meta.get("description", "")})
+    for f in sorted(root.glob("agents/*.md")):
+        meta, _ = _fm(_read(f))
+        out["agents"].append({"name": meta.get("name") or f.stem, "description": meta.get("description", "")[:300]})
+    out["mcp"] = list(plugin_mcp_specs(root).keys())
+    return out
+
+
+def catalog() -> list[dict]:
+    """All plugins from configured marketplaces + Claude's local plugin directory cache."""
+    installed = installed_plugins()
+    items, seen = [], set()
+    for m in marketplaces():
+        mp = market_path(m)
+        if not mp:
+            items.append({"id": f"{m['name']}/*", "name": m["name"], "marketplace": m["name"], "missing": True,
+                          "description": f"Marketplace not downloaded yet ({m.get('repo')}). Click refresh."})
+            continue
+        try:
+            data = json.loads(_read(mp / ".claude-plugin" / "marketplace.json"))
+        except json.JSONDecodeError:
+            continue
+        for p in data.get("plugins", []):
+            src = p.get("source")
+            local = mp / src if isinstance(src, str) else None
+            pid = f"{m['name']}/{p['name']}"
+            seen.add(p["name"])
+            entry = {"id": pid, "name": p["name"], "marketplace": m["name"],
+                     "description": p.get("description", ""), "category": p.get("category", ""),
+                     "author": (p.get("author") or {}).get("name", "") if isinstance(p.get("author"), dict) else "",
+                     "homepage": p.get("homepage", ""), "source": src, "skills_list": p.get("skills"),
+                     "installed": p["name"] in installed, "enabled": installed.get(p["name"], {}).get("enabled", False)}
+            if local is not None and local.exists():
+                c = _contents(local)
+                if p.get("skills"):
+                    c["skills"] = [{"name": Path(s).name, "description": _fm(_read(mp / s / "SKILL.md"))[0].get("description", "")}
+                                   for s in p["skills"]]
+                entry["contents"] = c
+            items.append(entry)
+    cache = CLAUDE_PLUGINS / "plugin-directory-cache-v2.json"
+    if cache.exists():
+        try:
+            listings = json.loads(_read(cache)).get("listings", [])
+        except json.JSONDecodeError:
+            listings = []
+        for l in listings:
+            repo = ((l.get("source") or {}).get("repository") or {}).get("url")
+            name = re.sub(r"[^a-z0-9\-]+", "-", (l.get("name") or "").lower()).strip("-")
+            if not repo or not name or name in seen:
+                continue
+            seen.add(name)
+            items.append({"id": f"directory/{name}", "name": name, "title": l.get("name"), "marketplace": "claude-directory",
+                          "description": l.get("summary", ""), "category": "", "author": "",
+                          "homepage": repo, "source": {"source": "git", "url": repo,
+                                                       "commit": ((l.get("source") or {}).get("repository") or {}).get("reviewed_commit")},
+                          "reviewed": ((l.get("checks") or {}).get("review") or {}).get("state") == "done",
+                          "installed": name in installed, "enabled": installed.get(name, {}).get("enabled", False)})
+    return items
+
+
+def skill_catalog() -> list[dict]:
+    """Individual skills available in downloaded marketplaces (installable one by one)."""
+    own = {p.name for p in SKILLS_DIR.glob("*") if p.is_dir()}
+    out = []
+    for m in marketplaces():
+        mp = market_path(m)
+        if not mp:
+            continue
+        for f in mp.glob("**/skills/*/SKILL.md"):
+            if ".git" in f.parts:
+                continue
+            meta, body = _fm(_read(f))
+            name = meta.get("name") or f.parent.name
+            plugin = f.parent.parent.parent.name if f.parent.parent.parent != mp else ""
+            out.append({"id": f"{m['name']}:{f.parent.relative_to(mp).as_posix()}", "name": name,
+                        "description": meta.get("description", body[:200]), "marketplace": m["name"],
+                        "plugin": plugin, "installed": f.parent.name in own})
+    order = {m["name"]: i for i, m in enumerate(reversed(marketplaces()))}
+    out.sort(key=lambda s: (order.get(s["marketplace"], 99), s["plugin"], s["name"]))
+    return out
+
+
+def install_skill(skill_id: str) -> str:
+    mname, rel = skill_id.split(":", 1)
+    m = next(x for x in marketplaces() if x["name"] == mname)
+    src = market_path(m) / rel
+    if not (src / "SKILL.md").exists():
+        raise FileNotFoundError(skill_id)
+    dst = SKILLS_DIR / src.name
+    if dst.exists():
+        shutil.rmtree(dst)
+    shutil.copytree(src, dst, ignore=shutil.ignore_patterns(".git"))
+    return src.name
+
+
+# ------------------------------------------------------------------ install / uninstall
+def installed_plugins() -> dict:
+    return config.load().get("plugins", {})
+
+
+def _fetch_source(src, mp: Path | None, dest: Path):
+    if isinstance(src, str):
+        if mp is None:
+            raise RuntimeError("marketplace not downloaded")
+        shutil.copytree((mp / src).resolve(), dest, ignore=shutil.ignore_patterns(".git"))
+        return
+    kind = src.get("source")
+    url = src.get("url") or (f"https://github.com/{src['repo']}.git" if src.get("repo") else None)
+    if not url:
+        raise RuntimeError(f"unsupported source: {src}")
+    with tempfile.TemporaryDirectory() as tmp:
+        t = Path(tmp) / "repo"
+        args = ["clone", "--depth", "1", "--filter=blob:none"]
+        if kind == "git-subdir":
+            args.append("--sparse")
+        if src.get("ref") and not re.fullmatch(r"[0-9a-f]{40}", src["ref"]):
+            args += ["--branch", src["ref"]]
+        _git(*args, url, str(t))
+        if kind == "git-subdir":
+            _git("sparse-checkout", "set", src["path"], cwd=t)
+            root = t / src["path"]
+        else:
+            root = t / src.get("path", "") if src.get("path") else t
+        shutil.copytree(root, dest, ignore=shutil.ignore_patterns(".git"))
+
+
+def install(plugin_id: str) -> dict:
+    item = next((p for p in catalog() if p["id"] == plugin_id), None)
+    if not item:
+        raise KeyError(plugin_id)
+    m = next((x for x in marketplaces() if x["name"] == item["marketplace"]), None)
+    mp = market_path(m) if m else None
+    dest = PLUGINS_DIR / item["name"]
+    if dest.exists():
+        shutil.rmtree(dest)
+    PLUGINS_DIR.mkdir(parents=True, exist_ok=True)
+    if item.get("skills_list"):  # marketplace entry that bundles skills from the repo root
+        dest.mkdir(parents=True)
+        for s in item["skills_list"]:
+            shutil.copytree(mp / s, dest / "skills" / Path(s).name, ignore=shutil.ignore_patterns(".git"))
+    else:
+        _fetch_source(item["source"], mp, dest)
+    cfg = config.load()
+    cfg.setdefault("plugins", {})[item["name"]] = {"id": plugin_id, "enabled": True, "path": str(dest),
+                                                   "installed": time.time(), "description": item["description"]}
+    config.save(cfg)
+    return {"name": item["name"], "contents": _contents(dest)}
+
+
+def uninstall(name: str):
+    cfg = config.load()
+    info = cfg.get("plugins", {}).pop(name, None)
+    config.save(cfg)
+    if info and Path(info["path"]).is_relative_to(PLUGINS_DIR):
+        shutil.rmtree(info["path"], ignore_errors=True)
+
+
+def set_enabled(name: str, enabled: bool):
+    cfg = config.load()
+    cfg["plugins"][name]["enabled"] = enabled
+    config.save(cfg)
+
+
+# ------------------------------------------------------------------ runtime registration
+def enabled_roots() -> list[tuple[str, Path]]:
+    return [(n, Path(i["path"])) for n, i in installed_plugins().items() if i.get("enabled") and Path(i["path"]).exists()]
+
+
+def plugin_skill_roots() -> list[tuple[str, Path]]:
+    return [(n, r / "skills") for n, r in enabled_roots() if (r / "skills").exists()]
+
+
+def plugin_mcp_specs(root: Path) -> dict:
+    specs = {}
+    raw = {}
+    f = root / ".mcp.json"
+    if f.exists():
+        try:
+            raw = json.loads(_read(f))
+        except json.JSONDecodeError:
+            raw = {}
+    pj = root / ".claude-plugin" / "plugin.json"
+    if pj.exists():
+        try:
+            mcp = json.loads(_read(pj)).get("mcpServers")
+            if isinstance(mcp, dict):
+                raw = {**raw, "mcpServers": {**raw.get("mcpServers", {}), **mcp}}
+        except json.JSONDecodeError:
+            pass
+    servers = raw.get("mcpServers", raw if raw and all(isinstance(v, dict) for v in raw.values()) else {})
+    for name, s in servers.items():
+        if not isinstance(s, dict):
+            continue
+        spec = json.loads(json.dumps(s).replace("${CLAUDE_PLUGIN_ROOT}", str(root).replace("\\", "/")))
+        t = spec.get("type") or ("stdio" if spec.get("command") else "http")
+        spec["type"] = "http" if t in ("streamable-http", "streamable_http") else t
+        specs[name] = spec
+    return specs
+
+
+def plugin_mcp_servers() -> dict:
+    out = {}
+    for n, r in enabled_roots():
+        for sname, spec in plugin_mcp_specs(r).items():
+            spec.update(enabled=True, description=f"From plugin {n}", plugin=n)
+            out[f"{n}:{sname}"] = spec
+    return out
+
+
+def commands() -> dict[str, dict]:
+    """Slash commands: plugin commands + all skills."""
+    from .tools.hermes import all_skills
+    out = {}
+    for n, r in enabled_roots():
+        for f in r.glob("commands/**/*.md"):
+            meta, body = _fm(_read(f))
+            out[f.stem] = {"name": f.stem, "kind": "command", "plugin": n, "description": meta.get("description", ""),
+                           "argument_hint": meta.get("argument-hint", ""), "body": body}
+    for s in all_skills().values():
+        out.setdefault(s["name"], {"name": s["name"], "kind": "skill", "description": s["description"], "path": s["path"]})
+    return out
+
+
+def agents() -> dict[str, dict]:
+    out = {}
+    for n, r in enabled_roots():
+        for f in r.glob("agents/*.md"):
+            meta, body = _fm(_read(f))
+            name = meta.get("name") or f.stem
+            out[name] = {"name": name, "plugin": n, "description": meta.get("description", "")[:300],
+                         "tools": meta.get("tools", ""), "body": body.strip()}
+    return out
+
+
+def expand_slash(text: str) -> str | None:
+    """'/name args' -> full prompt, or None if not a known command."""
+    m = re.match(r"^/([\w:\-\.]+)\s*(.*)$", text.strip(), re.S)
+    if not m:
+        return None
+    name, args = m.group(1), m.group(2).strip()
+    c = commands().get(name) or commands().get(name.split(":")[-1])
+    if not c:
+        return None
+    if c["kind"] == "command":
+        body = c["body"].replace("$ARGUMENTS", args)
+        for i, a in enumerate(args.split(), 1):
+            body = body.replace(f"${i}", a)
+        return body if "$ARGUMENTS" in c["body"] or not args else f"{body}\n\nArguments: {args}"
+    skill = _read(Path(c["path"]))
+    return (f"Use the skill '{name}'. Its full instructions:\n\n<skill>\n{skill}\n</skill>\n\n"
+            f"Task: {args or 'Apply this skill to the current context.'}")
+
+
+# ------------------------------------------------------------------ MCP registry
+async def registry_search(q: str, limit: int = 40) -> list[dict]:
+    async with httpx.AsyncClient(timeout=20) as c:
+        r = await c.get("https://registry.modelcontextprotocol.io/v0/servers",
+                        params={"search": q, "limit": limit, "version": "latest"})
+        r.raise_for_status()
+    out, seen = [], set()
+    for x in r.json().get("servers", []):
+        s = x.get("server", {})
+        if s["name"] in seen:
+            continue
+        seen.add(s["name"])
+        out.append({"name": s["name"], "description": s.get("description", ""), "version": s.get("version"),
+                    "website": s.get("websiteUrl") or (s.get("repository") or {}).get("url", ""),
+                    "remotes": s.get("remotes", []), "packages": s.get("packages", [])})
+    return out
+
+
+def registry_to_spec(entry: dict) -> tuple[str, dict, list[str]]:
+    """Convert a registry entry to a Flintbox mcpServers spec. Returns (name, spec, required secret names)."""
+    short = re.sub(r"[^a-zA-Z0-9_\-]", "-", entry["name"].split("/")[-1])[:40]
+    secrets = []
+    if entry.get("remotes"):
+        rm = entry["remotes"][0]
+        headers = {}
+        for h in rm.get("headers", []) or []:
+            var = re.sub(r"[^A-Z0-9_]", "_", f"{short}_{h['name']}".upper())
+            val = h.get("value") or ""
+            if "{" in val:  # e.g. "Bearer {api_key}" -> "Bearer ${VAR}"
+                val = re.sub(r"\{[^}]+\}", "${" + var + "}", val, count=1)
+            elif not val:
+                val = "${" + var + "}"
+            if "${" in val:
+                secrets.append(var)
+            headers[h["name"]] = val
+        return short, {"type": "sse" if rm.get("type") == "sse" else "http", "url": rm["url"], "headers": headers}, secrets
+    pkg = next((p for p in entry.get("packages", []) if p.get("registryType") in ("pypi", "npm")), None)
+    if not pkg:
+        raise ValueError("No supported package (only remote, PyPI and npm servers can be added automatically)")
+    env = {}
+    for e in pkg.get("environmentVariables", []) or []:
+        env[e["name"]] = "${" + e["name"] + "}"
+        if e.get("isRequired") or e.get("isSecret"):
+            secrets.append(e["name"])
+    args = [a.get("value") or a.get("default") or "" for a in pkg.get("packageArguments", []) or [] if a.get("value") or a.get("default")]
+    ident = pkg["identifier"] + (f"@{pkg['version']}" if pkg.get("version") and pkg["registryType"] == "npm" else "")
+    if pkg["registryType"] == "pypi":
+        spec = {"type": "stdio", "command": "uvx", "args": [pkg["identifier"], *args], "env": env}
+    else:
+        spec = {"type": "stdio", "command": "npx", "args": ["-y", ident, *args], "env": env}
+    return short, spec, secrets
+
+
+async def refresh_all():
+    res = {}
+    for m in marketplaces():
+        try:
+            res[m["name"]] = await asyncio.to_thread(refresh_marketplace, m)
+        except Exception as e:  # noqa: BLE001
+            res[m["name"]] = f"error: {e}"
+    return res

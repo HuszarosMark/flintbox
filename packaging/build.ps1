@@ -1,0 +1,12 @@
+# Builds the desktop app and the installer:  powershell -File packaging\build.ps1
+# Needs: uv, Inno Setup 6 (winget install JRSoftware.InnoSetup)
+$ErrorActionPreference = "Stop"
+Set-Location (Split-Path $PSScriptRoot)
+$version = (Select-String -Path pyproject.toml -Pattern '^version = "(.+)"').Matches[0].Groups[1].Value
+uv sync --quiet
+uv run python packaging/make_icon.py | Out-Null
+uv run pyinstaller packaging/flintbox.spec --noconfirm --distpath build/dist --workpath build/work
+$iscc = @("$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe", "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
+if (-not $iscc) { throw "Inno Setup 6 not found (winget install JRSoftware.InnoSetup)" }
+& $iscc "/DAppVersion=$version" packaging\flintbox.iss
+Write-Host "Installer: build\installer\Flintbox-Setup-$version.exe"

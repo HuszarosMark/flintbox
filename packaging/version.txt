@@ -1,0 +1,9 @@
+VSVersionInfo(
+  ffi=FixedFileInfo(filevers=(0, 2, 0, 0), prodvers=(0, 2, 0, 0)),
+  kids=[StringFileInfo([StringTable('040904B0', [
+    StringStruct('FileDescription', 'Flintbox – local agent harness'),
+    StringStruct('ProductName', 'Flintbox'),
+    StringStruct('FileVersion', '0.2.0'),
+    StringStruct('ProductVersion', '0.2.0'),
+    StringStruct('OriginalFilename', 'Flintbox.exe')])]),
+    VarFileInfo([VarStruct('Translation', [1033, 1200])])])

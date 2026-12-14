@@ -1,0 +1,73 @@
+// Small, safe markdown renderer (escapes HTML first).
+(function () {
+  const esc = s => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  function inline(s) {
+    const codes = [];
+    s = s.replace(/`([^`\n]+)`/g, (_, c) => { codes.push(c); return `\u0000${codes.length - 1}\u0000`; });
+    s = esc(s);
+    s = s.replace(/!\[([^\]]*)\]\((https?:[^)\s]+)\)/g, '<img alt="$1" src="$2" style="max-width:100%">');
+    s = s.replace(/\[([^\]]+)\]\(((?:https?:|file:|\/)[^)\s]*)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>');
+    s = s.replace(/(^|[\s(])(https?:\/\/[^\s<)]+)/g, '$1<a href="$2" target="_blank" rel="noopener">$2</a>');
+    s = s.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>").replace(/__([^_]+)__/g, "<strong>$1</strong>");
+    s = s.replace(/(^|[^*\w])\*([^*\n]+)\*(?!\*)/g, "$1<em>$2</em>");
+    s = s.replace(/~~([^~]+)~~/g, "<del>$1</del>");
+    return s.replace(/\u0000(\d+)\u0000/g, (_, i) => `<code>${esc(codes[+i])}</code>`);
+  }
+  function render(src) {
+    const lines = (src || "").replace(/\r\n/g, "\n").split("\n");
+    let out = [], i = 0;
+    while (i < lines.length) {
+      let l = lines[i];
+      const fence = l.match(/^\s*(```|~~~)\s*([\w+#.-]*)/);
+      if (fence) {
+        const buf = []; i++;
+        while (i < lines.length && !lines[i].trim().startsWith(fence[1])) buf.push(lines[i++]);
+        i++;
+        out.push(`<pre><span class="lang">${esc(fence[2] || "")}</span><button class="copy">másol</button><code>${esc(buf.join("\n"))}</code></pre>`);
+        continue;
+      }
+      if (/^\s*$/.test(l)) { i++; continue; }
+      const h = l.match(/^(#{1,6})\s+(.*)/);
+      if (h) { out.push(`<h${h[1].length}>${inline(h[2])}</h${h[1].length}>`); i++; continue; }
+      if (/^\s*([-*_])\s*\1\s*\1[\s\1]*$/.test(l)) { out.push("<hr>"); i++; continue; }
+      if (/^\s*>/.test(l)) {
+        const buf = [];
+        while (i < lines.length && /^\s*>/.test(lines[i])) buf.push(lines[i++].replace(/^\s*>\s?/, ""));
+        out.push(`<blockquote>${render(buf.join("\n"))}</blockquote>`); continue;
+      }
+      if (/^\s*\|.*\|\s*$/.test(l) && i + 1 < lines.length && /^\s*\|?\s*:?-{2,}/.test(lines[i + 1])) {
+        const row = r => r.trim().replace(/^\||\|$/g, "").split("|").map(c => c.trim());
+        const hd = row(l); i += 2; const rows = [];
+        while (i < lines.length && /^\s*\|/.test(lines[i])) rows.push(row(lines[i++]));
+        out.push(`<table><tr>${hd.map(c => `<th>${inline(c)}</th>`).join("")}</tr>${rows.map(r => `<tr>${r.map(c => `<td>${inline(c)}</td>`).join("")}</tr>`).join("")}</table>`);
+        continue;
+      }
+      const li = l.match(/^(\s*)([-*+]|\d+[.)])\s+(.*)/);
+      if (li) {
+        const ordered = /\d/.test(li[2]); const items = [];
+        while (i < lines.length) {
+          const m = lines[i].match(/^(\s*)([-*+]|\d+[.)])\s+(.*)/);
+          if (m) { items.push(m[3].replace(/^\[ \]\s/, "☐ ").replace(/^\[x\]\s/i, "☑ ")); i++; }
+          else if (/^\s{2,}\S/.test(lines[i]) && items.length) { items[items.length - 1] += "\n" + lines[i].trim(); i++; }
+          else break;
+        }
+        const tag = ordered ? "ol" : "ul";
+        out.push(`<${tag}>${items.map(t => `<li>${inline(t).replace(/\n/g, "<br>")}</li>`).join("")}</${tag}>`);
+        continue;
+      }
+      const buf = [];
+      while (i < lines.length && lines[i].trim() && !/^(#{1,6}\s|\s*```|\s*~~~|\s*>|\s*([-*+]|\d+[.)])\s)/.test(lines[i])
+             && !(/^\s*\|.*\|\s*$/.test(lines[i]) && i + 1 < lines.length && /^\s*\|?\s*:?-{2,}/.test(lines[i + 1]))) buf.push(lines[i++]);
+      if (!buf.length) { buf.push(lines[i++]); }
+      out.push(`<p>${inline(buf.join("\n")).replace(/\n/g, "<br>")}</p>`);
+    }
+    return out.join("");
+  }
+  window.MD = { render, esc };
+  document.addEventListener("click", e => {
+    if (e.target.classList.contains("copy")) {
+      navigator.clipboard.writeText(e.target.parentElement.querySelector("code").innerText);
+      e.target.textContent = "✓"; setTimeout(() => e.target.textContent = "másol", 1200);
+    }
+  });
+})();

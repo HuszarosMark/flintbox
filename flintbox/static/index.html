@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="hu" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Flintbox</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect x='3' y='3' width='26' height='26' rx='6' fill='none' stroke='%23888' stroke-width='3'/><text x='16' y='22' font-family='Segoe UI,Arial' font-size='15' font-weight='700' text-anchor='middle' fill='%23888'>K</text></svg>">
+<script>document.documentElement.dataset.theme = localStorage.getItem("flintbox.theme") || (matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark");</script>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<div class="app">
+  <aside class="sidebar">
+    <div class="brand"><span class="mark">K</span>Flintbox</div>
+    <div class="nav" id="nav">
+      <button id="newSession" data-ic="plus">Új beszélgetés<span class="kbd">Ctrl K</span></button>
+      <button data-view="extensions" data-ic="grid">Bővítmények</button>
+      <button data-view="training" data-ic="activity">Tanítás</button>
+    </div>
+    <div class="side-search"><input class="inp" id="search" placeholder="Keresés a beszélgetésekben" style="padding:5px 9px;font-size:13px"></div>
+    <div class="side-label">Legutóbbiak</div>
+    <div class="sessions" id="sessions"></div>
+    <div class="side-foot">
+      <button class="btn ghost" id="openSettings" data-ic="sliders">Beállítások</button>
+      <button class="ibtn" id="themeBtn" title="Téma váltása"></button>
+    </div>
+  </aside>
+
+  <main class="main">
+    <section class="view on" id="view-chat">
+      <div class="topbar">
+        <input class="title-input" id="title" value="Új beszélgetés" spellcheck="false">
+        <button class="ws" id="wsChip" title="Munkamappa – kattints a módosításhoz"><i data-ic="folder"></i><span id="wsPath">—</span></button>
+        <span class="spacer"></span>
+        <span class="ctx" id="ctx" title="Kontextus használat"></span>
+        <label class="switch" title="Minden módosító feladat után egy független verifier subagent teszteli a munkát"><input type="checkbox" id="verifyTgl"><span class="tr"></span>Önellenőrzés</label>
+        <button class="ibtn" id="togglePanel" title="Oldalpanel" data-ic="panel"></button>
+      </div>
+      <div class="chat" id="chat"><div class="thread" id="thread"></div></div>
+      <div class="composer-wrap">
+        <div class="composer" id="composer">
+          <div class="slashpop" id="slashpop"></div>
+          <div class="thumbs" id="thumbs"></div>
+          <textarea id="input" rows="1" placeholder="Írd le a feladatot. / parancsok és skillek"></textarea>
+          <div class="crow">
+            <button class="ibtn" id="attachBtn" title="Fájl vagy kép csatolása" data-ic="clip"></button>
+            <input type="file" id="fileInput" multiple hidden>
+            <select class="sel" id="modeSel" title="Engedély mód">
+              <option value="plan">Terv – csak olvas</option>
+              <option value="ask">Kérdez módosítás előtt</option>
+              <option value="auto_edit">Fájlokat szabadon szerkeszt</option>
+              <option value="yolo">Teljes automata</option>
+            </select>
+            <span class="spacer"></span>
+            <select class="sel" id="modelSel" title="Modell"></select>
+            <button class="sendbtn" id="sendBtn" title="Küldés (Enter)"></button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="view" id="view-extensions"><div class="page"><div class="page-inner" id="extRoot"></div></div></section>
+    <section class="view" id="view-training"><div class="page"><div class="page-inner" id="trainRoot"></div></div></section>
+  </main>
+
+  <aside class="right hidden" id="right">
+    <div class="tabs" id="rtabs">
+      <button data-t="plan" class="on">Terv</button>
+      <button data-t="context">Kontextus</button>
+      <button data-t="files">Fájlok</button>
+      <button data-t="memory">Memória</button>
+    </div>
+    <div class="pane" id="rpane"></div>
+  </aside>
+</div>
+<div id="modalRoot"></div>
+<script src="/static/md.js"></script>
+<script src="/static/icons.js"></script>
+<script src="/static/app.js"></script>
+<script src="/static/extensions.js"></script>
+<script src="/static/training.js"></script>
+</body>
+</html>
