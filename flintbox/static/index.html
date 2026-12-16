@@ -11,7 +11,7 @@
 <body>
 <div class="app">
   <aside class="sidebar">
-    <div class="brand"><span class="mark">K</span>Flintbox</div>
+    <div class="brand"><span class="mark">K</span><span id="brandName">Flintbox</span></div>
     <div class="nav" id="nav">
       <button id="newSession" data-ic="plus">Új beszélgetés<span class="kbd">Ctrl K</span></button>
       <button data-view="extensions" data-ic="grid">Bővítmények</button>
@@ -22,6 +22,7 @@
     <div class="side-search"><input class="inp" id="search" placeholder="Keresés a beszélgetésekben" style="padding:5px 9px;font-size:13px"></div>
     <div class="side-label">Legutóbbiak</div>
     <div class="sessions" id="sessions"></div>
+    <div class="side-apps" id="sideApps"></div>
     <div class="side-foot">
       <button class="btn ghost" id="openSettings" data-ic="sliders">Beállítások</button>
       <button class="ibtn" id="themeBtn" title="Téma váltása"></button>

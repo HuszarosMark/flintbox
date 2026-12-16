@@ -1,12 +1,23 @@
 # Flintbox – helyi agent harness
 
 Saját, helyi modellekre (Qwen, Llama, Mistral… bármi OpenAI-kompatibilis végponton) hangolt agent, Claude Desktop-szerű
-működéssel és Hermes-szerű képességekkel. Natív asztali alkalmazás (Windows).
+működéssel és Hermes-szerű képességekkel. Natív asztali alkalmazás (Windows), három programként:
+
+| Program | Mire való |
+|---|---|
+| **Flintbox** | Az agent: chat, eszközök, pluginok/MCP, skillek, orchestráció, Hugging Face modellböngésző, modell-kapcsolatok. |
+| **Flintbox RAG** | Tudásbázisok: dokumentumok és weboldalak indexelése, keresés, kérdés–válasz a dokumentumokból forrásmegjelöléssel. |
+| **Flintbox LoRa** | LoRA/QLoRA tanítás kis modellekre: alapmodell választás (Hugging Face), adatkészletek, tanítás, export az Ollamába. |
+
+A három program közös adatmappát (`~/.flintbox`) használ: a Flintbox RAG-ban felépített tudásbázist a Flintbox chatben a jobb panel
+Kontextus fülén lehet egy beszélgetéshez bekapcsolni, a Flintbox LoRa pedig ugyanebből tud tanító adatkészletet generálni.
+A modell-kapcsolatok és kulcsok is közösek. A bal sáv „Programok” részéből a többi program egy kattintással indul.
 
 ## Telepítés
 
 Töltsd le a `Flintbox-Setup-x.y.z.exe`-t a [Releases](../../releases) oldalról és futtasd (rendszergazdai jog nem kell,
-a felhasználói mappába települ, Start menü + asztali ikon). Kell hozzá a Microsoft Edge WebView2 Runtime – Windows 11-en
+a felhasználói mappába települ, Start menü + asztali ikon). A telepítőben kiválaszthatod, melyik programok kellenek
+(alapból mindhárom; közös futtatókörnyezetet használnak, így a három együtt sem nagyobb). Kell hozzá a Microsoft Edge WebView2 Runtime – Windows 11-en
 gyárilag megvan.
 
 Opcionális külső eszközök: [uv](https://docs.astral.sh/uv/) (a `uvx` MCP szerverekhez és a LoRA tanítási környezethez),
@@ -16,7 +27,10 @@ Node.js (`npx` MCP szerverekhez), git (plugin-katalógus frissítése, plugin te
 
 ```powershell
 .\start.ps1                       # böngészős mód: http://127.0.0.1:7860
-uv run flintbox-desktop               # asztali ablak forrásból
+uv run flintbox-desktop               # Flintbox asztali ablak forrásból
+uv run flintbox-rag                   # Flintbox RAG
+uv run flintbox-lora                  # Flintbox LoRa
+uv run flintbox --app rag --port 7870 # bármelyik böngészős módban (core | rag | lora)
 powershell -File packaging\build.ps1   # exe + telepítő → build\installer
 ```
 
@@ -30,7 +44,7 @@ Az első indításkor a Goose providereidet (pl. a helyi Qwen4 szerveredet) auto
 | **Modellek** | Bármely OpenAI-kompatibilis szerver (llama.cpp, Ollama, LM Studio, vLLM, OpenRouter). Natív tool calling + tartalék Hermes/Qwen `<tool_call>` és `<function=…>` szövegparser, `<think>`/reasoning_content külön csatornán. Külön subagent modell állítható. |
 | **Eszközök** | read/write/edit_file, list_dir, glob, grep (ripgrep ha van), run_command (PowerShell/bash, időkorlát, háttérfolyamatok: process_output/kill), web_search (DuckDuckGo kulcs nélkül, opcionálisan Tavily/Brave/SearXNG), web_fetch (HTML→szöveg, lapozás). |
 | **Modell-kapcsolatok** | Goose-szerű varázsló: a futó helyi szervereket (Ollama, LM Studio, llama.cpp, vLLM, Jan, KoboldCpp…) magától megtalálja, felhős előbeállítások (OpenRouter, OpenAI, Anthropic, Gemini, Groq, Mistral, DeepSeek, Together) vagy bármely OpenAI-kompatibilis URL. Modell-lista lekérése, kontextusméret felismerése, próbaüzenet késleltetéssel, egyéni HTTP fejlécek. |
-| **Tudásbázis (RAG)** | PDF, Word, PowerPoint, Excel, Markdown, kód, HTML és weboldalak indexelése (inkrementálisan). Kulcsszavas (BM25) keresés beállítás nélkül, beágyazó modellel (pl. `bge-m3` Ollamában) hibrid szemantikus keresés. Beszélgetéshez csatolva minden kérdéshez automatikusan keres, a modell forrásmegjelöléssel válaszol; `knowledge_search` eszköz is. |
+| **Tudásbázis (Flintbox RAG)** | PDF, Word, PowerPoint, Excel, Markdown, kód, HTML és weboldalak indexelése (inkrementálisan). Kulcsszavas (BM25) keresés beállítás nélkül, beágyazó modellel (pl. `bge-m3` Ollamában) hibrid szemantikus keresés. Beszélgetéshez csatolva minden kérdéshez automatikusan keres, a modell forrásmegjelöléssel válaszol; `knowledge_search` eszköz is. A Flintbox RAG-ban közvetlenül is kérdezhetsz a tudásbázistól (az aktív modell a találatokból válaszol). |
 | **Modellek (Hugging Face)** | Felkapott / legújabb / legnépszerűbb modellek böngészése paraméterszám-, formátum- (GGUF, MLX, AWQ, GPTQ, EXL, FP8…), kvantálás- (Q4_K_M, Q8_0…) és „befér-e a gépembe” szűrővel (GPU VRAM + RAM alapján). Egy kattintás: letöltés Ollamába vagy GGUF-ként; README, kvantálási táblázat valós fájlméretekkel. |
 | **Pluginok (MCP)** | stdio, streamable HTTP, SSE. Claude Desktop-kompatibilis `mcpServers` formátum, egykattintásos import Claude Desktopból, Claude Code-ból, Cursorból, VS Code-ból és Goose-ból. **GitHub MCP beépítve** (hivatalos remote szerver – csak `GITHUB_TOKEN` kell a Beállítások › Titkok alatt). |
 | **Lusta eszközbetöltés** | Sok MCP eszköznél (alap: 12 felett) a sémák nem kerülnek a promptba; az agent `tool_search`-csel tölti be, amire szüksége van – így a 32k-s kontextus nem telik meg (a Claude Code-ból ellesett módszer). |
@@ -43,7 +57,7 @@ Az első indításkor a Goose providereidet (pl. a helyi Qwen4 szerveredet) auto
 | **Session kontextus** | Sessionönként: persona, saját utasítások („mi alapján válaszoljon”), tudásforrás fájlok/mappák, élő session-jegyzetek (az agent is írja, tömörítést túlélik). Projektmappából automatikusan: `AGENTS.md`, `CLAUDE.md`, `.flintbox.md`, `.cursorrules`. |
 | **Bővítmények** | Claude Desktop-szerű kereső: 4800+ Claude plugin (hivatalos `claude-plugins-official` marketplace + a Claude könyvtár cache-e), Anthropic skillek (`anthropics/skills`), MCP registry (connectorok). Egy kattintásos telepítés; a plugin skilljei, `/parancsai`, agentjei (`delegate_task` szerepként) és `.mcp.json` szerverei automatikusan élnek. Saját marketplace a configban (`marketplaces`). Hookok nem támogatottak. |
 | **Slash parancsok** | `/` a beviteli mezőben: plugin parancsok és minden skill (`$ARGUMENTS`, `$1`… helyettesítés). |
-| **LoRA tanítás** | **Gyors varázsló kis modellekhez** (alapmodell a gépedhez illő méretből → adat → cél, a paramétereket a Flintbox választja), adatkészlet generálása tudásbázisból (a helyi modell kérdés–válasz párokat ír a dokumentumaidból), a kész modell betöltése az Ollamába (GGUF q8_0 konverzió). Tanítás fül: elszigetelt környezet (`~/.flintbox/train-env`, GPU/CPU torch egy kattintással), adatkészlet a saját beszélgetéseidből (tool hívásokkal együtt) vagy JSONL importból (messages / ShareGPT / Alpaca), QLoRA 4-bit, csak az asszisztens-válaszokon tanul, élő loss-grafikon, tesztprompt, merge és GGUF export (llama.cpp mappa megadásával), Ollama/llama.cpp használati útmutató. 6 GB VRAM-on reálisan ~4B modellig. |
+| **LoRA tanítás (Flintbox LoRa)** | **Gyors varázsló kis modellekhez** (alapmodell a gépedhez illő méretből → adat → cél, a paramétereket a Flintbox választja), adatkészlet generálása tudásbázisból (a helyi modell kérdés–válasz párokat ír a dokumentumaidból), a kész modell betöltése az Ollamába (GGUF q8_0 konverzió). Tanítás fül: elszigetelt környezet (`~/.flintbox/train-env`, GPU/CPU torch egy kattintással), adatkészlet a saját beszélgetéseidből (tool hívásokkal együtt) vagy JSONL importból (messages / ShareGPT / Alpaca), QLoRA 4-bit, csak az asszisztens-válaszokon tanul, élő loss-grafikon, tesztprompt, merge és GGUF export (llama.cpp mappa megadásával), Ollama/llama.cpp használati útmutató. 6 GB VRAM-on reálisan ~4B modellig. |
 | **UI** | Semleges sötét/világos téma, streamelő markdown, összecsukható gondolkodás és eszközkártyák, képbeillesztés (vision modellekhez), fájl drag&drop, munkamappa-választó natív ablakkal, keresés minden beszélgetésben, Ctrl+K új session. |
 
 ## Szerkezet
@@ -56,6 +70,7 @@ flintbox/
   store.py        SQLite: sessionök, üzenetek, FTS5 keresés, checkpointok
   server.py       FastAPI REST + WebSocket
   desktop.py      asztali shell (pywebview / WebView2), a szerver ugyanabban a folyamatban fut
+  apps.py         a három program (Flintbox / Flintbox RAG / Flintbox LoRa) leírása, egymás indítása
   plugins.py      Claude plugin/skill marketplace, MCP registry, slash parancsok
   connect.py      modell-kapcsolatok: helyi szerver-felismerés, teszt, kontextus-felismerés
   rag.py          tudásbázis: szövegkinyerés, darabolás, FTS5 + embedding hibrid keresés
@@ -65,7 +80,7 @@ flintbox/
   importers.py    Goose / Claude Desktop / Claude Code / Cursor / VS Code import
   tools/          fs, shell, web, hermes (memória, skillek, todo…), orchestration
   static/         web UI (build nélküli vanilla JS)
-packaging/        PyInstaller spec, Inno Setup script, ikon, build.ps1
+packaging/        PyInstaller spec (3 exe, közös _internal), Inno Setup script (választható komponensek), ikonok, build.ps1
 ```
 
 ## Tippek helyi modellhez

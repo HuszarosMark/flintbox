@@ -166,12 +166,12 @@ window.Conn = (() => {
       <button class="btn pri" id="cAdd" data-ic="plus">Új kapcsolat</button></div>
       <div class="list" id="cList" style="margin-top:12px"></div>
       <div class="btns"><button class="btn ghost" id="impGoose">Importálás Goose-ból</button></div>
-      <h2 style="margin-top:24px">Subagent modell</h2><p class="lead">Üresen ugyanazt használja. Gyengébb gépen lehet kisebb, gyorsabb modell.</p>
+      <div ${typeof APP !== "undefined" && APP !== "core" ? 'style="display:none"' : ""}><h2 style="margin-top:24px">Subagent modell</h2><p class="lead">Üresen ugyanazt használja. Gyengébb gépen lehet kisebb, gyorsabb modell.</p>
       <div class="grid2"><div class="field"><label>Kapcsolat</label><select class="inp" id="subProv"><option value="">Ugyanaz</option>${cfg.providers.map(p => `<option value="${esc(p.id)}" ${cfg.subagent?.provider === p.id ? "selected" : ""}>${esc(p.name)}</option>`).join("")}</select></div>
       <div class="field"><label>Modell</label><input class="inp" id="subModel" value="${esc(cfg.subagent?.model || "")}"></div></div>
       <div class="grid2"><div class="field"><label>Temperature</label><input class="inp" id="temp" type="number" step="0.05" value="${cfg.temperature}"></div>
       <div class="field"><label>Max. kimeneti token</label><input class="inp" id="maxTok" type="number" value="${cfg.max_tokens}"></div></div>
-      <button class="btn" id="saveM">Mentés</button>`;
+      <button class="btn" id="saveM">Mentés</button></div>`;
     hydrateIcons(c);
     const list = c.querySelector("#cList");
     const draw = () => {

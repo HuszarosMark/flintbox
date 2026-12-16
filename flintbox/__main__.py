@@ -9,7 +9,12 @@ def main():
     ap.add_argument("--host", default="127.0.0.1")
     ap.add_argument("--port", type=int, default=7860)
     ap.add_argument("--no-browser", action="store_true")
+    ap.add_argument("--app", choices=["core", "rag", "lora"], default="core",
+                    help="core = Flintbox, rag = Flintbox RAG, lora = Flintbox LoRa")
     a = ap.parse_args()
+    from . import apps
+
+    apps.set_app(a.app)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
     import uvicorn
 

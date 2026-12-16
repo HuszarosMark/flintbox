@@ -1,12 +1,11 @@
-"""Generate packaging/flintbox.ico (neutral rounded square with a K)."""
+"""Generate the program icons: flintbox.ico, flintbox-rag.ico, flintbox-lora.ico (neutral rounded square with a K;
+the small corner mark tells the three programs apart)."""
 from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont
 
-out = Path(__file__).with_name("flintbox.ico")
+HERE = Path(__file__).parent
+MARKS = {"flintbox.ico": (122, 162, 214), "flintbox-rag.ico": (109, 187, 138), "flintbox-lora.ico": (209, 166, 74)}
 S = 256
-img = Image.new("RGBA", (S, S), (0, 0, 0, 0))
-d = ImageDraw.Draw(img)
-d.rounded_rectangle((8, 8, S - 8, S - 8), radius=56, fill=(38, 38, 42, 255), outline=(78, 78, 84, 255), width=4)
 font = None
 for f in ("segoeuisb.ttf", "seguisb.ttf", "arialbd.ttf"):
     try:
@@ -14,8 +13,14 @@ for f in ("segoeuisb.ttf", "seguisb.ttf", "arialbd.ttf"):
     except OSError:
         pass
 font = font or ImageFont.load_default()
-bb = d.textbbox((0, 0), "K", font=font)
-d.text(((S - bb[2] - bb[0]) / 2, (S - bb[3] - bb[1]) / 2 - 4), "K", font=font, fill=(232, 232, 234, 255))
-d.rectangle((S - 74, S - 74, S - 54, S - 54), fill=(122, 162, 214, 255))
-img.save(out, sizes=[(16, 16), (24, 24), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)])
-print(out)
+for name, rgb in MARKS.items():
+    img = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
+    d.rounded_rectangle((8, 8, S - 8, S - 8), radius=56, fill=(38, 38, 42, 255), outline=(78, 78, 84, 255), width=4)
+    bb = d.textbbox((0, 0), "K", font=font)
+    d.text(((S - bb[2] - bb[0]) / 2, (S - bb[3] - bb[1]) / 2 - 4), "K", font=font, fill=(232, 232, 234, 255))
+    big = name != "flintbox.ico"
+    r = (S - 90, S - 90, S - 50, S - 50) if big else (S - 74, S - 74, S - 54, S - 54)
+    d.rectangle(r, fill=(*rgb, 255))
+    img.save(HERE / name, sizes=[(16, 16), (24, 24), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)])
+    print(HERE / name)

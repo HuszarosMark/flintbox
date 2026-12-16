@@ -113,7 +113,7 @@ window.Hub = (() => {
     const quants = m.quants || [];
     const trainable = m.format === "safetensors" && m.params_b && m.params_b <= 15 && ["text-generation", "image-text-to-text", ""].includes(m.task);
     d.innerHTML = `<h3 style="word-break:break-word">${esc(m.id.split("/")[1])}</h3><div class="faint">${esc(m.id.split("/")[0])}</div>
-      <div class="btns"><a class="btn sm" href="${esc(m.url)}" target="_blank" rel="noopener">${icon("external", 14)} Hugging Face oldal</a>${trainable ? `<button class="btn sm" id="hTrain">${icon("activity", 14)} Tanítás alapmodellként</button>` : ""}</div>
+      <div class="btns"><a class="btn sm" href="${esc(m.url)}" target="_blank" rel="noopener">${icon("external", 14)} Hugging Face oldal</a>${trainable && hasView("training") ? `<button class="btn sm" id="hTrain">${icon("activity", 14)} Tanítás alapmodellként</button>` : ""}</div>
       <div class="kv" style="margin-top:12px">${pLabel(m) ? `<span>Paraméterek</span><span>${pLabel(m)}</span>` : ""}<span>Formátum</span><span>${m.format === "safetensors" ? "eredeti súlyok (safetensors)" : m.format.toUpperCase()}</span>
         ${m.weights_gb ? `<span>Súlyok mérete</span><span>${m.weights_gb} GB ${fitBadge(m.weights_gb)}</span>` : ""}${m.context_length ? `<span>Kontextus</span><span>${m.context_length.toLocaleString()} token</span>` : ""}
         ${m.license ? `<span>Licenc</span><span>${esc(m.license)}</span>` : ""}${m.task ? `<span>Feladat</span><span>${esc(m.task)}</span>` : ""}

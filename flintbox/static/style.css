@@ -320,3 +320,15 @@ select.inp { padding: 6px 8px; }
 details > summary.h2like { font-size: 15px; font-weight: 600; margin: 26px 0 10px; cursor: pointer; }
 @media (max-width: 1000px) { .steps3, .tiles { grid-template-columns: 1fr; } }
 .pane label.switch { display: flex; margin: 6px 0 0; color: var(--text); font-size: 13px; }
+
+/* ---- v0.4: three programs (Flintbox / Flintbox RAG / Flintbox LoRa) ---- */
+html:not([data-app="core"]) #newSession, html:not([data-app="core"]) .side-search,
+html:not([data-app="core"]) .side-label, html:not([data-app="core"]) #sessions { display: none; }
+html:not([data-app="core"]) .side-apps { margin-top: auto; }
+.brand .appsub { color: var(--text3); font-weight: 500; }
+.sec h4 .faint { text-transform: none; letter-spacing: 0; }
+.side-apps { padding: 6px 8px; display: flex; flex-direction: column; gap: 2px; border-top: 1px solid var(--line); }
+.side-apps:empty { display: none; }
+.side-apps .lbl { font-size: 11px; color: var(--text3); padding: 2px 8px 4px; text-transform: uppercase; letter-spacing: .4px; }
+.side-apps button { justify-content: flex-start; font-size: 13px; }
+.answer { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; margin-top: 8px; background: var(--surface); }

@@ -1,6 +1,6 @@
 [project]
 name = "flintbox"
-version = "0.3.0"
+version = "0.4.0"
 description = "Flintbox – local-first agent harness for local LLMs (OpenAI-compatible), with MCP, memory, skills, subagents and self-verification"
 requires-python = ">=3.11"
 dependencies = [
@@ -18,6 +18,8 @@ dependencies = [
 [project.scripts]
 flintbox = "flintbox.__main__:main"
 flintbox-desktop = "flintbox.desktop:main"
+flintbox-rag = "flintbox.desktop:main_rag"
+flintbox-lora = "flintbox.desktop:main_lora"
 
 [build-system]
 requires = ["hatchling"]

@@ -29,13 +29,13 @@ window.KB = (() => {
   function drawEmbHint() {
     const b = $("#kbEmb");
     if (hasEmb()) { b.innerHTML = ""; return; }
-    b.innerHTML = `<div class="note" style="margin-bottom:14px">Tipp: egy beágyazó (embedding) modellel a keresés jelentés alapján is talál, nem csak szóegyezésre. Letöltés Ollamába: <a href="#" class="kbPull" data-m="bge-m3">bge-m3</a> (többnyelvű, magyarhoz ajánlott, ~1,2 GB) · <a href="#" class="kbPull" data-m="nomic-embed-text">nomic-embed-text</a> (angol, ~270 MB) – vagy keress másikat a <a href="#" id="kbHubEmb">Modellek</a> oldalon (Embedding szűrő).</div>`;
+    b.innerHTML = `<div class="note" style="margin-bottom:14px">Tipp: egy beágyazó (embedding) modellel a keresés jelentés alapján is talál, nem csak szóegyezésre. Letöltés Ollamába: <a href="#" class="kbPull" data-m="bge-m3">bge-m3</a> (többnyelvű, magyarhoz ajánlott, ~1,2 GB) · <a href="#" class="kbPull" data-m="nomic-embed-text">nomic-embed-text</a> (angol, ~270 MB)${hasView("hub") ? ' – vagy keress másikat a <a href="#" id="kbHubEmb">Modellek</a> oldalon (Embedding szűrő)' : ""}.</div>`;
     b.querySelectorAll(".kbPull").forEach(a => a.onclick = async e => {
       e.preventDefault();
-      try { await api("/api/hub/ollama-pull", { method: "POST", body: { name: a.dataset.m } }); toast("Letöltés indul… (a Modellek oldalon látod a haladást)", 4000); waitEmb(a.dataset.m); }
+      try { await api("/api/hub/ollama-pull", { method: "POST", body: { name: a.dataset.m } }); toast("Letöltés indul…", 4000); waitEmb(a.dataset.m); }
       catch (err) { toast(err.message, 5000); }
     });
-    $("#kbHubEmb").onclick = e => { e.preventDefault(); showView("hub"); };
+    $("#kbHubEmb")?.addEventListener("click", e => { e.preventDefault(); showView("hub"); });
   }
   async function waitEmb(name) {
     for (let i = 0; i < 300; i++) {
@@ -89,8 +89,8 @@ window.KB = (() => {
         <div class="drop" id="kDrop">Húzz ide fájlokat, vagy <a href="#" id="kFiles">válassz fájlokat</a> · <a href="#" id="kFolder">mappa</a> · <a href="#" id="kUrl">weboldal</a></div>
         <div class="btns"><button class="btn sm" id="kIdx">${icon("refresh", 14)} Frissítés</button><button class="btn sm ghost" id="kFull">Teljes újraindexelés</button>
           <span class="faint">${c.indexed ? "utoljára: " + ago(c.indexed) : "még nincs indexelve"}</span></div>${prog(c.task)}</div>
-      <div class="sec"><h4>Keresés próba</h4><div class="row" style="gap:6px"><input class="inp" id="kQ" placeholder="Kérdezz valamit a dokumentumokból…"><button class="btn sm" id="kGo">Keres</button></div><div id="kRes"></div></div>
-      <div class="sec"><button class="btn pri" id="kUse">${icon("message", 14)} Használat a jelenlegi beszélgetésben</button></div>
+      <div class="sec"><h4>Kérdezz a tudásbázistól <span class="faint" style="font-weight:400">· ${esc(S.cfg?.active?.model || S.cfg?.active?.provider || "nincs modell")}</span></h4><div class="row" style="gap:6px"><input class="inp" id="kQ" placeholder="Kérdezz valamit a dokumentumokból…"><button class="btn sm pri" id="kAsk" title="Az aktív modell a találatokból válaszol">Kérdés</button><button class="btn sm" id="kGo" title="Csak a releváns részletek, modell nélkül">Keresés</button></div><div id="kAns"></div><div id="kRes"></div></div>
+      <div class="sec">${APP === "core" ? `<button class="btn pri" id="kUse">${icon("message", 14)} Használat a jelenlegi beszélgetésben</button>` : `<div class="faint">A Flintbox chatben a jobb oldali panel <b>Kontextus</b> fülén kapcsolhatod be ezt a tudásbázist egy beszélgetéshez. <a href="#" id="kOpenFlintbox">Flintbox megnyitása</a></div>`}</div>
       <div class="sec"><h4>Dokumentumok (${c.docs.length})</h4><div class="doclist">${c.docs.slice(0, 400).map(x => `<div title="${esc(x.path)}"><span>${esc(x.title)}</span><span class="faint">${x.n_chunks} rész</span></div>`).join("") || '<span class="faint">–</span>'}</div></div>`;
     const src = d.querySelector("#kSrc");
     if (!c.sources.length) src.innerHTML = '<span class="faint">Nincs forrás.</span>';
@@ -124,21 +124,35 @@ window.KB = (() => {
       if (c.sources.length) { await api(`/api/rag/collections/${id}/index`, { method: "POST" }); toast("Keresési mód módosítva – újraindexelés"); }
       load();
     };
+    const hitsHtml = hits => hits.map((h, i) => `<div class="hit"><div class="faint">[${i + 1}] <b>${esc(h.title)}</b> · ${h.part}/${h.parts}. rész</div><div class="txt">${esc(h.text.slice(0, 420))}${h.text.length > 420 ? "…" : ""}</div></div>`).join("");
+    const ask = async () => {
+      const q = d.querySelector("#kQ").value.trim(); if (!q) return;
+      const ans = d.querySelector("#kAns"), res = d.querySelector("#kRes");
+      res.innerHTML = ""; ans.innerHTML = '<div class="faint">A modell válaszol…</div>';
+      try {
+        const r = await api("/api/rag/ask", { method: "POST", body: { query: q, collections: [id] } });
+        ans.innerHTML = `<div class="answer md">${MD.render(r.answer || "")}</div>`;
+        if (r.hits.length) res.innerHTML = `<div class="faint" style="margin-top:8px">Források</div>` + hitsHtml(r.hits);
+      } catch (e) { ans.innerHTML = `<div class="errbox">${esc(e.message)}</div>`; }
+    };
+    d.querySelector("#kAsk").onclick = ask;
+    d.querySelector("#kOpenFlintbox")?.addEventListener("click", e => { e.preventDefault(); launchApp("core"); });
     const go = async () => {
       const q = d.querySelector("#kQ").value.trim(); if (!q) return;
+      d.querySelector("#kAns").innerHTML = "";
       const res = d.querySelector("#kRes"); res.innerHTML = '<div class="faint">Keresés…</div>';
       const hits = await api("/api/rag/search", { method: "POST", body: { query: q, collections: [id], k: 5 } }).catch(e => (res.innerHTML = `<div class="errbox">${esc(e.message)}</div>`, null));
       if (!hits) return;
-      res.innerHTML = hits.length ? hits.map((h, i) => `<div class="hit"><div class="faint">[${i + 1}] <b>${esc(h.title)}</b> · ${h.part}/${h.parts}. rész</div><div class="txt">${esc(h.text.slice(0, 420))}${h.text.length > 420 ? "…" : ""}</div></div>`).join("") : '<div class="faint">Nincs találat.</div>';
+      res.innerHTML = hits.length ? hitsHtml(hits) : '<div class="faint">Nincs találat.</div>';
     };
     d.querySelector("#kGo").onclick = go;
-    d.querySelector("#kQ").onkeydown = e => { if (e.key === "Enter") go(); };
-    d.querySelector("#kUse").onclick = async () => {
+    d.querySelector("#kQ").onkeydown = e => { if (e.key === "Enter") ask(); };
+    d.querySelector("#kUse")?.addEventListener("click", async () => {
       if (!S.sid) await newSession();
       const cur = new Set(S.session.meta.collections || []); cur.add(id);
       S.session = await api(`/api/sessions/${S.sid}`, { method: "PATCH", body: { meta: { collections: [...cur] } } });
       showView("chat"); toast(`„${c.name}” csatolva ehhez a beszélgetéshez`);
-    };
+    });
     d.querySelector("#kDel").onclick = async () => { if (!confirm(`Törlöd a(z) „${c.name}” tudásbázist? Az eredeti fájljaid megmaradnak, csak az index törlődik.`)) return; await api(`/api/rag/collections/${id}`, { method: "DELETE" }); K.sel = null; d.style.display = "none"; load(); };
   }
 

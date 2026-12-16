@@ -11,6 +11,16 @@ const api = async (path, opts = {}) => {
 const toast = (t, ms = 2600) => { const d = el("div", "toast", esc(t)); document.body.append(d); setTimeout(() => d.remove(), ms); };
 const ago = ts => { const s = Date.now() / 1000 - ts; return s < 60 ? "most" : s < 3600 ? `${Math.floor(s / 60)} perce` : s < 86400 ? `${Math.floor(s / 3600)} órája` : `${Math.floor(s / 86400)} napja`; };
 
+// One UI, three programs: Flintbox (agent), Flintbox RAG (knowledge bases), Flintbox LoRa (training)
+const APP = document.documentElement.dataset.app || "core";
+const APP_VIEWS = { core: ["chat", "extensions", "hub"], rag: ["knowledge"], lora: ["training", "hub"] }[APP];
+const APP_NAMES = { core: "Flintbox", rag: "Flintbox RAG", lora: "Flintbox LoRa" };
+const hasView = v => APP_VIEWS.includes(v);
+const launchApp = async name => {
+  try { await api(`/api/app/launch/${name}`, { method: "POST" }); toast(`${APP_NAMES[name]} indul…`); }
+  catch (e) { toast(`${APP_NAMES[name]} nincs telepítve – a Flintbox telepítőjével adhatod hozzá.`, 5000); }
+};
+
 const S = { cfg: null, sessions: [], sid: null, session: null, ws: null, running: false, images: [], rtab: "plan",
   cur: null, subs: {}, cards: {}, todos: [], changed: [], view: "chat", commands: [] };
 
@@ -36,6 +46,7 @@ const argSummary = (name, a) => {
 function setTheme(t) { document.documentElement.dataset.theme = t; localStorage.setItem("flintbox.theme", t); $("#themeBtn").innerHTML = icon(t === "dark" ? "sun" : "moon"); }
 $("#themeBtn").onclick = () => setTheme(document.documentElement.dataset.theme === "dark" ? "light" : "dark");
 function showView(v) {
+  if (!hasView(v)) v = APP_VIEWS[0];
   S.view = v;
   document.querySelectorAll(".view").forEach(x => x.classList.toggle("on", x.id === "view-" + v));
   document.querySelectorAll("#nav [data-view]").forEach(b => b.classList.toggle("on", b.dataset.view === v));
@@ -408,7 +419,7 @@ $("#modelSel").onchange = async e => {
 };
 $("#togglePanel").onclick = () => $("#right").classList.toggle("hidden");
 $("#newSession").onclick = () => newSession();
-document.addEventListener("keydown", e => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") { e.preventDefault(); newSession(); } });
+document.addEventListener("keydown", e => { if (APP === "core" && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") { e.preventDefault(); newSession(); } });
 let searchT;
 $("#search").oninput = e => {
   clearTimeout(searchT); const q = e.target.value.trim();
@@ -460,9 +471,9 @@ async function renderRight() {
     const cb = p.querySelector("#cColl");
     const colls = await api("/api/rag/collections").catch(() => []), on = new Set(meta.collections || []);
     if (!cb.isConnected) return;  // a newer render replaced this one
-    if (!colls.length) cb.innerHTML = '<span class="faint">Még nincs tudásbázis. <a href="#" id="cGoKb">Létrehozás</a></span>';
+    if (!colls.length) cb.innerHTML = '<span class="faint">Még nincs tudásbázis. <a href="#" id="cGoKb">Létrehozás a Flintbox RAG-ban</a></span>';
     for (const k of colls) cb.append(el("label", "", `<input type="checkbox" value="${esc(k.id)}" ${on.has(k.id) ? "checked" : ""}><span>${esc(k.name)} <span class="faint">· ${k.n_docs} dok.</span></span>`));
-    $("#cGoKb")?.addEventListener("click", e => { e.preventDefault(); showView("knowledge"); });
+    $("#cGoKb")?.addEventListener("click", e => { e.preventDefault(); launchApp("rag"); });
     const drawKn = () => { const b = $("#cKn"); b.innerHTML = ""; kn.forEach((k, i) => { const d = el("div", "kitem", `<span title="${esc(k)}">${esc(k)}</span><button class="ibtn" style="width:22px;height:22px">${icon("x", 13)}</button>`); d.querySelector("button").onclick = () => { kn.splice(i, 1); drawKn(); }; b.append(d); }); };
     drawKn();
     $("#cKnAdd").onclick = () => { const v = $("#cKnPath").value.trim(); if (v) { kn.push(v); $("#cKnPath").value = ""; drawKn(); } };
@@ -490,7 +501,9 @@ function modal(html, nav, small) {
 }
 const SECTIONS = { models: "Modellek", soul: "Identitás és memória", personas: "Personák", secrets: "Kulcsok és web", advanced: "Haladó" };
 function openSettings(sec = "models") {
-  const nav = `<nav><h3>Beállítások</h3>${Object.entries(SECTIONS).map(([k, v]) => `<button data-s="${k}">${v}</button>`).join("")}</nav>`;
+  const allowed = { core: Object.keys(SECTIONS), rag: ["models", "secrets"], lora: ["models", "secrets"] }[APP];
+  if (!allowed.includes(sec)) sec = allowed[0];
+  const nav = `<nav><h3>Beállítások</h3>${Object.entries(SECTIONS).filter(([k]) => allowed.includes(k)).map(([k, v]) => `<button data-s="${k}">${v}</button>`).join("")}</nav>`;
   const { root } = modal("", nav);
   const go = s => { root.querySelectorAll("nav button").forEach(b => b.classList.toggle("on", b.dataset.s === s)); SET[s]($("#mcontent")); };
   root.querySelectorAll("nav button").forEach(b => b.onclick = () => go(b.dataset.s));
@@ -556,9 +569,25 @@ const SET = {
 };
 
 // ---------------- boot ----------------
+function setupApp(info) {
+  document.querySelectorAll("#nav [data-view]").forEach(b => { if (!hasView(b.dataset.view)) b.remove(); });
+  if (APP !== "core") $("#brandName").innerHTML = `Flintbox <span class="appsub">${APP === "rag" ? "RAG" : "LoRa"}</span>`;
+  const others = Object.keys(APP_NAMES).filter(k => k !== APP && (info?.siblings?.[k] ?? true));
+  const box = $("#sideApps");
+  if (others.length) {
+    box.innerHTML = `<div class="lbl">Programok</div>` + others.map(k => `<button class="btn ghost" data-app="${k}" data-ic="${{ core: "message", rag: "book", lora: "activity" }[k]}">${APP_NAMES[k]}</button>`).join("");
+    box.querySelectorAll("button").forEach(b => b.onclick = () => launchApp(b.dataset.app));
+  }
+  hydrateIcons(box);
+}
+// another Flintbox program may have changed the shared config (connections, keys) meanwhile
+window.addEventListener("focus", async () => { try { S.cfg = await api("/api/config"); renderModels(); } catch { } });
+
 (async function boot() {
+  setupApp(await api("/api/app").catch(() => null));
   hydrateIcons(); setTheme(document.documentElement.dataset.theme); setRunning(false);
   S.cfg = await api("/api/config");
+  if (APP !== "core") { showView(APP_VIEWS[0]); return; }
   renderModels(); setWs(S.cfg.default_workspace); renderMode();
   await loadSessions();
   const last = localStorage.getItem("flintbox.sid");

@@ -125,9 +125,22 @@ def _merge(base: dict, over: dict) -> dict:
     return out
 
 
+_mtime = 0.0
+
+
+def _disk_mtime() -> float:
+    try:
+        return CONFIG_PATH.stat().st_mtime
+    except OSError:
+        return 0.0
+
+
 def load() -> dict:
-    global _config
+    """Cached config; re-read when another Flintbox program (Flintbox RAG / Flintbox LoRa) changed the file."""
+    global _config, _mtime
     with _lock:
+        if _config is not None and _disk_mtime() != _mtime:
+            _config = None
         if _config is None:
             ensure_dirs()
             first_run = not CONFIG_PATH.exists()
@@ -143,17 +156,19 @@ def load() -> dict:
                 except Exception:
                     pass
                 save(_config)
+            _mtime = _disk_mtime()
         return _config
 
 
 def save(cfg: dict) -> None:
-    global _config
+    global _config, _mtime
     with _lock:
         _config = cfg
         DATA_DIR.mkdir(parents=True, exist_ok=True)
         tmp = CONFIG_PATH.with_suffix(".tmp")
         tmp.write_text(json.dumps(cfg, indent=2, ensure_ascii=False), encoding="utf-8")
         tmp.replace(CONFIG_PATH)
+        _mtime = _disk_mtime()
 
 
 _VAR = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)(?::-([^}]*))?\}")

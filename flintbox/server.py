@@ -8,10 +8,10 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import Body, FastAPI, HTTPException, WebSocket, WebSocketDisconnect
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import config, importers, plugins, store
+from . import apps, config, importers, plugins, store
 from .agent import Agent
 from .config import DATA_DIR, MEMORY_DIR, PERSONAS_DIR
 from .llm import LLM
@@ -106,7 +106,8 @@ def runner(sid: str) -> Runner:
 async def lifespan(app):
     load_builtin()
     config.load()
-    task = asyncio.create_task(MANAGER.sync())
+    # MCP servers belong to the agent (Flintbox); Flintbox RAG / Flintbox LoRa don't start them
+    task = asyncio.create_task(MANAGER.sync() if apps.APP == "core" else asyncio.sleep(0))
     yield
     task.cancel()
     await MANAGER.shutdown()
@@ -127,7 +128,25 @@ async def no_stale_ui(request, call_next):
 
 @app.get("/")
 async def index():
-    return FileResponse(STATIC / "index.html")
+    a = apps.APPS[apps.APP]
+    html = (STATIC / "index.html").read_text(encoding="utf-8")
+    html = html.replace('data-theme="dark">', f'data-theme="dark" data-app="{apps.APP}">', 1)
+    html = html.replace("<title>Flintbox</title>", f"<title>{a['name']}</title>", 1)
+    return HTMLResponse(html)
+
+
+@app.get("/api/app")
+async def app_info():
+    from . import __version__
+
+    return {**apps.info(), "version": __version__}
+
+
+@app.post("/api/app/launch/{name}")
+async def app_launch(name: str):
+    if not apps.launch(name):
+        raise HTTPException(404, f"{apps.APPS.get(name, {}).get('name', name)} nincs telepítve")
+    return {"ok": True}
 
 
 # ---------------- config / models ----------------
@@ -141,7 +160,8 @@ async def put_config(cfg: dict = Body(...)):
     old = config.load()
     new = config.unmask(cfg, old)
     config.save(new)
-    asyncio.create_task(MANAGER.sync())
+    if apps.APP == "core":
+        asyncio.create_task(MANAGER.sync())
     return config.masked(new)
 
 
@@ -657,6 +677,33 @@ async def rag_index(cid: str, body: dict = Body(default={})):
 @app.post("/api/rag/search")
 async def rag_search(body: dict = Body(...)):
     return await rag.search(body.get("query", ""), body.get("collections") or None, int(body.get("k", 6)))
+
+
+ASK_SYSTEM = ("A felhasználó kérdésére KIZÁRÓLAG a megadott tudásbázis-részletek alapján válaszolj, a kérdés nyelvén, "
+              "tömören. Hivatkozz a forrásokra [1], [2] formában. Ha a részletekben nincs benne a válasz, mondd ki, "
+              "hogy a tudásbázisban nem található.")
+
+
+@app.post("/api/rag/ask")
+async def rag_ask(body: dict = Body(...)):
+    """Flintbox RAG: search the collections and let the active model answer from the hits."""
+    q = (body.get("query") or "").strip()
+    if not q:
+        raise HTTPException(400, "Üres kérdés")
+    cfg = config.load()
+    hits = await rag.search(q, body.get("collections") or None, int(body.get("k", cfg["rag"]["k"])))
+    if not hits:
+        return {"answer": "A tudásbázisban nincs a kérdéshez illő részlet.", "hits": []}
+    prov = config.get_provider(cfg, cfg["active"]["provider"])
+    if not prov:
+        raise HTTPException(400, "Nincs aktív modell-kapcsolat (Beállítások → Modellek)")
+    llm = LLM(prov, cfg["active"]["model"], timeout=300)
+    ctx = rag.format_hits(hits, cfg["rag"]["max_chars"])
+    try:
+        answer = await llm.simple(ASK_SYSTEM, f"<knowledge>\n{ctx}\n</knowledge>\n\nKérdés: {q}", max_tokens=1500)
+    except Exception as e:
+        raise HTTPException(502, f"A modell nem válaszolt: {e}")
+    return {"answer": answer, "hits": hits}
 
 
 # ---------------- Hugging Face hub ----------------

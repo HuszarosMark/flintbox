@@ -33,7 +33,7 @@ def _redirect_output(data_dir: Path):
         return
     logs = data_dir / "logs"
     logs.mkdir(parents=True, exist_ok=True)
-    f = open(logs / "flintbox.log", "a", encoding="utf-8", buffering=1)
+    f = open(logs / ("flintbox.log" if os.environ.get("FLINTBOX_APP", "core") == "core" else f"flintbox-{os.environ['FLINTBOX_APP']}.log"), "a", encoding="utf-8", buffering=1)
     sys.stdout = sys.stdout or f
     sys.stderr = sys.stderr or f
 
@@ -83,9 +83,10 @@ def _bind_children_to_lifetime():
         logging.getLogger("flintbox.desktop").exception("job object setup failed")
 
 
-def _icon() -> str | None:
+def _icon(app: str) -> str | None:
     base = Path(getattr(sys, "_MEIPASS", Path(__file__).parent.parent))
-    for p in (base / "flintbox.ico", base / "packaging" / "flintbox.ico"):
+    name = "flintbox.ico" if app == "core" else f"flintbox-{app}.ico"
+    for p in (base / name, base / "packaging" / name, base / "flintbox.ico"):
         if p.exists():
             return str(p)
     return None
@@ -122,13 +123,62 @@ background:#1b1b1d;color:#a9a9ad;font:14px system-ui,'Segoe UI',sans-serif">
 Indítás…</div></body></html>"""
 
 
-def main():
+_MUTEX = None
+
+
+def _already_running(app: str, title: str, data_dir: Path) -> bool:
+    """One window per program (per data folder): a second start brings the running window to the front."""
+    global _MUTEX
+    if os.name != "nt":
+        return False
+    try:
+        import ctypes
+        import hashlib
+
+        k, u = ctypes.WinDLL("kernel32", use_last_error=True), ctypes.windll.user32
+        k.CreateMutexW.restype = ctypes.c_void_p
+        k.CreateMutexW.argtypes = [ctypes.c_void_p, ctypes.c_bool, ctypes.c_wchar_p]
+        tag = hashlib.sha1(str(data_dir).lower().encode()).hexdigest()[:10]
+        _MUTEX = k.CreateMutexW(None, False, f"Local\\Flintbox.{app}.{tag}")
+        if ctypes.get_last_error() != 183:  # ERROR_ALREADY_EXISTS
+            return False
+        hwnd = u.FindWindowW(None, title)
+        if hwnd:
+            u.ShowWindow(hwnd, 9)  # SW_RESTORE
+            u.SetForegroundWindow(hwnd)
+        return True
+    except Exception:
+        return False
+
+
+def _app_id(app: str):
+    """Own taskbar group per program (matches the AppUserModelID of the Start-menu shortcuts)."""
+    if os.name == "nt":
+        try:
+            import ctypes
+
+            ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(f"Flintbox.{app}")
+        except Exception:
+            pass
+
+
+def main(app: str | None = None):
+    if app is None and "--app" in sys.argv:
+        i = sys.argv.index("--app")
+        app = sys.argv[i + 1] if i + 1 < len(sys.argv) else None
+    from . import apps
+
+    apps.set_app(app or os.environ.get("FLINTBOX_APP", "core"))
+    app, spec = apps.APP, apps.APPS[apps.APP]
     from .config import DATA_DIR
 
     DATA_DIR.mkdir(parents=True, exist_ok=True)
+    if _already_running(app, spec["name"], DATA_DIR):
+        return
     _redirect_output(DATA_DIR)
     _hide_child_consoles()
     _bind_children_to_lifetime()
+    _app_id(app)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
 
     import uvicorn
@@ -136,13 +186,14 @@ def main():
 
     from . import server as srv
 
-    port = _free_port(int(os.environ.get("FLINTBOX_PORT", "7860")))
+    port = _free_port(int(os.environ.get("FLINTBOX_PORT", spec["port"])))
     url = f"http://127.0.0.1:{port}"
     config = uvicorn.Config(srv.app, host="127.0.0.1", port=port, log_level="warning", log_config=None)
     server = uvicorn.Server(config)
     threading.Thread(target=server.run, daemon=True, name="flintbox-server").start()
 
-    window = webview.create_window("Flintbox", html=SPLASH, width=1320, height=860, min_size=(900, 600),
+    splash = SPLASH.replace(">Flintbox<", f">{spec['name']}<")
+    window = webview.create_window(spec["name"], html=splash, width=1320, height=860, min_size=(900, 600),
                                    background_color="#1b1b1d", text_select=True)
 
     def pick_folder(initial: str):
@@ -160,16 +211,25 @@ def main():
         if _wait_ready(url):
             window.load_url(url)
         else:
-            window.load_html(SPLASH.replace("Indítás…", f"A szerver nem indult el. Napló: {DATA_DIR / 'logs'}"))
+            window.load_html(splash.replace("Indítás…", f"A szerver nem indult el. Napló: {DATA_DIR / 'logs'}"))
 
     webview.settings["OPEN_EXTERNAL_LINKS_IN_BROWSER"] = True
     webview.settings["ALLOW_DOWNLOADS"] = True
     try:
-        webview.start(boot, private_mode=False, storage_path=str(DATA_DIR / "webview"), icon=_icon())
+        webview.start(boot, private_mode=False, storage_path=str(DATA_DIR / ("webview" if app == "core" else f"webview-{app}")),
+                     icon=_icon(app))
     finally:
         server.should_exit = True
         time.sleep(0.3)
         os._exit(0)
+
+
+def main_rag():
+    main("rag")
+
+
+def main_lora():
+    main("lora")
 
 
 if __name__ == "__main__":
