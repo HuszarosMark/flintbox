@@ -332,3 +332,50 @@ html:not([data-app="core"]) .side-apps { margin-top: auto; }
 .side-apps .lbl { font-size: 11px; color: var(--text3); padding: 2px 8px 4px; text-transform: uppercase; letter-spacing: .4px; }
 .side-apps button { justify-content: flex-start; font-size: 13px; }
 .answer { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; margin-top: 8px; background: var(--surface); }
+
+/* ---- v0.5: Flintbox LoRa – Tesztelés & Elemzés ---- */
+.evgrid { display: grid; grid-template-columns: 280px 1fr; gap: 18px; align-items: start; }
+.evh { font-size: 12px; text-transform: uppercase; letter-spacing: .6px; color: var(--text3); margin: 16px 0 8px; font-weight: 600; }
+.evvars { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+.evitem { border-top: 1px solid var(--line); padding: 8px 0; display: flex; flex-direction: column; gap: 5px; }
+.evmini { display: flex; gap: 8px; font-size: 12px; color: var(--text2); font-variant-numeric: tabular-nums; }
+.evtab { width: 100%; border-collapse: collapse; font-size: 13px; margin-top: 10px; }
+.evtab th { text-align: left; font-weight: 500; color: var(--text3); font-size: 12px; padding: 5px 8px; border-bottom: 1px solid var(--line); }
+.evtab td { padding: 6px 8px; border-bottom: 1px solid var(--line); vertical-align: top; font-variant-numeric: tabular-nums; }
+.evtab td.best { font-weight: 600; } .evtab td .bar { height: 3px; margin-top: 4px; max-width: 90px; }
+.evtab tr.cur td { background: var(--accent-bg); }
+.evtab .ok { color: var(--ok); } .evtab .err { color: var(--err); }
+.evres { border-top: 1px solid var(--line); padding: 12px 0; }
+.evq { font-size: 13.5px; margin-bottom: 8px; white-space: pre-wrap; }
+.evcols { display: grid; gap: 8px; }
+.evans { border: 1px solid var(--line); border-radius: 9px; padding: 8px 10px; background: var(--bg); min-width: 0; }
+.evans.cmp { border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); }
+.evans .txt { white-space: pre-wrap; font-size: 13px; margin-top: 4px; max-height: 320px; overflow-y: auto; }
+.dadd { background: color-mix(in srgb, var(--ok) 22%, transparent); border-radius: 3px; }
+.ddel { color: var(--text3); text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--err) 70%, transparent); }
+.legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12px; color: var(--text2); margin-top: 8px; }
+.legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 5px; vertical-align: -1px; }
+.insfacts { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px 16px; margin-top: 12px; }
+.insfacts div { display: flex; flex-direction: column; } .insfacts span { font-size: 11.5px; color: var(--text3); } .insfacts b { font-weight: 500; font-size: 13.5px; }
+.stack { display: flex; height: 10px; border-radius: 6px; overflow: hidden; background: var(--line); }
+.stack.tall { height: 26px; overflow: visible; }
+.stack i { display: block; height: 100%; }
+.stack .vline { position: absolute; top: -5px; bottom: -5px; width: 2px; background: var(--text); }
+.vline-s { display: inline-block; width: 2px; height: 11px; background: var(--text); margin-right: 6px; vertical-align: -1px; }
+.sugg { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 6px; } .sugg > .faint { font-size: 12px; min-width: 104px; }
+.insgrid { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: 14px; align-items: start; }
+svg.layers { width: 100%; display: block; } svg.layers text { fill: var(--text3); font-family: var(--mono); }
+svg.layers text.attn, b.attn { fill: var(--accent); color: var(--accent); } svg.layers text.linear, b.linear { fill: var(--ok); color: var(--ok); }
+.lrow { cursor: pointer; } .lrow:hover > rect:first-child, .lrow.sel > rect:first-child { fill: var(--hover); }
+.glob { font-size: 13px; padding: 5px 0; border-top: 1px solid var(--line); }
+.sw { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 6px; }
+.qrow { display: grid; grid-template-columns: minmax(70px, auto) 1fr 56px auto; gap: 10px; align-items: center; font-size: 12.5px; padding: 3px 0; }
+.qrow .mono { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 260px; }
+.bar.big { height: 8px; margin: 0; }
+svg.heat { width: 100%; display: block; } svg.heat text { fill: var(--text3); font-family: var(--mono); }
+.hcell { cursor: pointer; } .hcell:hover, .hcell.sel { stroke: var(--text); stroke-width: 1.5; }
+svg.sv { width: 100%; height: 80px; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; }
+.vtip { position: absolute; display: none; max-width: 280px; background: var(--raised); border: 1px solid var(--line2); border-radius: 8px; padding: 7px 9px; font-size: 12px; pointer-events: none; box-shadow: var(--shadow); }
+.vtip div { color: var(--text2); margin-top: 3px; }
+#view-insight .note, #view-evals .note { border: 1px solid var(--line); border-radius: 9px; padding: 9px 12px; color: var(--text2); background: var(--bg); }
+@media (max-width: 1100px) { .evgrid, .insgrid, .evvars { grid-template-columns: 1fr; } }

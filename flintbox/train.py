@@ -71,10 +71,10 @@ async def env_status(force=False) -> dict:
 
 # ------------------------------------------------------------------ jobs
 class Job:
-    def __init__(self, kind: str, cfg: dict | None = None, jid: str | None = None):
+    def __init__(self, kind: str, cfg: dict | None = None, jid: str | None = None, root: Path | None = None):
         self.id = jid or time.strftime("%m%d-%H%M%S-") + uuid.uuid4().hex[:4]
         self.kind, self.cfg = kind, cfg or {}
-        self.dir = JOBS / self.id
+        self.dir = (root or JOBS) / self.id
         self.dir.mkdir(parents=True, exist_ok=True)
         self.log = self.dir / "log.txt"
         self.status, self.started, self.ended = "running", time.time(), None

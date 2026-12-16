@@ -10,6 +10,7 @@ VERSION = re.search(r'^version = "(.+)"', (ROOT / "pyproject.toml").read_text(en
 datas = [
     (str(ROOT / "flintbox" / "static"), "flintbox/static"),
     (str(ROOT / "flintbox" / "train_script.py"), "flintbox"),
+    (str(ROOT / "flintbox" / "eval_script.py"), "flintbox"),
 ] + [(str(PKG / ico), ".") for ico in ("flintbox.ico", "flintbox-rag.ico", "flintbox-lora.ico")]
 binaries, hidden = [], []
 for pkg in ("webview", "ddgs", "mcp", "uvicorn", "clr_loader", "pythonnet", "lxml", "primp", "fake_useragent"):

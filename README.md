@@ -7,7 +7,7 @@ működéssel és Hermes-szerű képességekkel. Natív asztali alkalmazás (Win
 |---|---|
 | **Flintbox** | Az agent: chat, eszközök, pluginok/MCP, skillek, orchestráció, Hugging Face modellböngésző, modell-kapcsolatok. |
 | **Flintbox RAG** | Tudásbázisok: dokumentumok és weboldalak indexelése, keresés, kérdés–válasz a dokumentumokból forrásmegjelöléssel. |
-| **Flintbox LoRa** | LoRA/QLoRA tanítás kis modellekre: alapmodell választás (Hugging Face), adatkészletek, tanítás, export az Ollamába. |
+| **Flintbox LoRa** | LoRA/QLoRA tanítás kis modellekre: alapmodell választás (Hugging Face), adatkészletek, tanítás, export az Ollamába; tesztkörnyezet (mi változott az újratanítás után) és modell-elemzés (rétegek, kvantálás, memória, LoRA-változás, vektortér). |
 
 A három program közös adatmappát (`~/.flintbox`) használ: a Flintbox RAG-ban felépített tudásbázist a Flintbox chatben a jobb panel
 Kontextus fülén lehet egy beszélgetéshez bekapcsolni, a Flintbox LoRa pedig ugyanebből tud tanító adatkészletet generálni.
@@ -58,6 +58,8 @@ Az első indításkor a Goose providereidet (pl. a helyi Qwen4 szerveredet) auto
 | **Bővítmények** | Claude Desktop-szerű kereső: 4800+ Claude plugin (hivatalos `claude-plugins-official` marketplace + a Claude könyvtár cache-e), Anthropic skillek (`anthropics/skills`), MCP registry (connectorok). Egy kattintásos telepítés; a plugin skilljei, `/parancsai`, agentjei (`delegate_task` szerepként) és `.mcp.json` szerverei automatikusan élnek. Saját marketplace a configban (`marketplaces`). Hookok nem támogatottak. |
 | **Slash parancsok** | `/` a beviteli mezőben: plugin parancsok és minden skill (`$ARGUMENTS`, `$1`… helyettesítés). |
 | **LoRA tanítás (Flintbox LoRa)** | **Gyors varázsló kis modellekhez** (alapmodell a gépedhez illő méretből → adat → cél, a paramétereket a Flintbox választja), adatkészlet generálása tudásbázisból (a helyi modell kérdés–válasz párokat ír a dokumentumaidból), a kész modell betöltése az Ollamába (GGUF q8_0 konverzió). Tanítás fül: elszigetelt környezet (`~/.flintbox/train-env`, GPU/CPU torch egy kattintással), adatkészlet a saját beszélgetéseidből (tool hívásokkal együtt) vagy JSONL importból (messages / ShareGPT / Alpaca), QLoRA 4-bit, csak az asszisztens-válaszokon tanul, élő loss-grafikon, tesztprompt, merge és GGUF export (llama.cpp mappa megadásával), Ollama/llama.cpp használati útmutató. 6 GB VRAM-on reálisan ~4B modellig. |
+| **Tesztelés (Flintbox LoRa)** | Tesztkészletek kézzel vagy adatkészletből – a kivett példák kikerülnek a tanításból, így nem bemagolt kérdéseken mér. Egy futásban az alapmodell, több tanítás adaptere (egyszeri modellbetöltéssel, adapterváltással) és bármely kapcsolt modell (pl. az Ollamába exportált változat). Pontok: egyezés a referenciával (token-F1, ROUGE-L), kulcsszavak, a referencia perplexitása, változás az alapmodellhez képest, opcionális LLM-bíró; győzelem/vereség az alap ellen, szószintű eltérés-kiemelés, futásról futásra grafikon. |
+| **Elemzés (Flintbox LoRa)** | Felismeri a modellt (Hugging Face repó, GGUF, Ollama, helyi mappa, tanítás) a fájlfejlécekből – súlyok letöltése nélkül. Rétegtérkép komponensek (figyelem, lineáris/SSM, MLP, MoE szakértők, PLE, MTP…) vagy kvantálási típus szerint, tenzorlista rétegenként; kvantálás-eloszlás és méret más kvantálásokkal, „befér-e” jelzéssel; memória-kalkulátor (kontextus, KV-cache f16/q8, MoE-offload tanács llama.cpp kapcsolókkal); LoRA után réteg × modul hőtérkép a ‖ΔW‖ vagy a relatív változás szerint, szinguláris érték-spektrum és effektív rang, két tanítás összevetése (cos hasonlóság modulonként); tudásbázis vektortere 2D-ben (PCA), egy kérdés helyével és a legközelebbi részletekkel. |
 | **UI** | Semleges sötét/világos téma, streamelő markdown, összecsukható gondolkodás és eszközkártyák, képbeillesztés (vision modellekhez), fájl drag&drop, munkamappa-választó natív ablakkal, keresés minden beszélgetésben, Ctrl+K új session. |
 
 ## Szerkezet
@@ -75,6 +77,8 @@ flintbox/
   connect.py      modell-kapcsolatok: helyi szerver-felismerés, teszt, kontextus-felismerés
   rag.py          tudásbázis: szövegkinyerés, darabolás, FTS5 + embedding hibrid keresés
   hub.py          Hugging Face böngésző, szűrők, Ollama pull, GGUF letöltés
+  insight.py      modell-elemzés: safetensors/GGUF fejléc, rétegek, kvantálás, LoRA ΔW, vektortér
+  evals.py        tesztkörnyezet: tesztkészletek, futások, pontozás (eval_script.py a tanítókörnyezetben fut)
   tasks.py        háttérfeladatok (indexelés, letöltés, adatkészlet-generálás)
   train.py        LoRA környezet, adatkészletek, tanítási jobok (train_script.py fut külön venvben)
   importers.py    Goose / Claude Desktop / Claude Code / Cursor / VS Code import

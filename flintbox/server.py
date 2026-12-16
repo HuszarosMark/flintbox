@@ -591,7 +591,7 @@ async def train_stop(jid: str):
 
 
 # ---------------- model connections ----------------
-from . import connect, hub, rag, tasks  # noqa: E402
+from . import connect, evals, hub, insight, rag, tasks  # noqa: E402
 
 
 @app.get("/api/connect/detect")
@@ -704,6 +704,138 @@ async def rag_ask(body: dict = Body(...)):
     except Exception as e:
         raise HTTPException(502, f"A modell nem válaszolt: {e}")
     return {"answer": answer, "hits": hits}
+
+
+# ---------------- Flintbox LoRa: model insight ----------------
+@app.get("/api/insight/sources")
+async def insight_sources():
+    return await insight.sources()
+
+
+@app.get("/api/insight/analyze")
+async def insight_analyze(src: str, file: str = ""):
+    try:
+        return await asyncio.to_thread(insight.analyze, src, file or None)
+    except Exception as e:
+        raise HTTPException(400, str(e))
+
+
+@app.get("/api/insight/lora/{jid}")
+async def insight_lora(jid: str):
+    try:
+        return await asyncio.to_thread(insight.lora_summary, jid)
+    except Exception as e:
+        raise HTTPException(400, str(e))
+
+
+@app.post("/api/insight/lora/{jid}/relative")
+async def insight_lora_relative(jid: str):
+    try:
+        return insight.start_relative(jid).info()
+    except Exception as e:
+        raise HTTPException(400, str(e))
+
+
+@app.get("/api/insight/compare")
+async def insight_compare(a: str, b: str):
+    try:
+        return await asyncio.to_thread(insight.lora_compare, a, b)
+    except Exception as e:
+        raise HTTPException(400, str(e))
+
+
+@app.get("/api/insight/vectors/{cid}")
+async def insight_vectors(cid: str):
+    try:
+        return insight.public(await asyncio.to_thread(insight.vector_map, cid))
+    except Exception as e:
+        raise HTTPException(400, str(e))
+
+
+@app.post("/api/insight/vectors/{cid}/query")
+async def insight_vectors_query(cid: str, body: dict = Body(...)):
+    try:
+        return await insight.vector_query(cid, body.get("query", ""), int(body.get("k", 8)))
+    except Exception as e:
+        raise HTTPException(400, str(e))
+
+
+# ---------------- Flintbox LoRa: test bench ----------------
+@app.get("/api/evals/sets")
+async def evals_sets():
+    return evals.list_sets()
+
+
+@app.get("/api/evals/sets/{name}")
+async def evals_set(name: str):
+    try:
+        return evals.get_set(name)
+    except Exception as e:
+        raise HTTPException(404, str(e))
+
+
+@app.put("/api/evals/sets/{name}")
+async def evals_set_save(name: str, body: dict = Body(...)):
+    try:
+        return evals.save_set(name, body.get("items", []), body.get("source", "kézi"))
+    except Exception as e:
+        raise HTTPException(400, str(e))
+
+
+@app.delete("/api/evals/sets/{name}")
+async def evals_set_delete(name: str):
+    evals.delete_set(name)
+    return {"ok": True}
+
+
+@app.post("/api/evals/sets/from-dataset")
+async def evals_set_from_dataset(body: dict = Body(...)):
+    try:
+        return evals.set_from_dataset(body["name"], body["dataset"], int(body.get("n", 20)), bool(body.get("holdout", True)))
+    except Exception as e:
+        raise HTTPException(400, str(e))
+
+
+@app.get("/api/evals/runs")
+async def evals_runs(set: str = ""):
+    return evals.list_runs(set or None)
+
+
+@app.post("/api/evals/runs")
+async def evals_run_start(body: dict = Body(...)):
+    try:
+        return evals.start_run(body["set"], body.get("variants", []), int(body.get("max_new_tokens", 256)),
+                               bool(body.get("judge")))
+    except Exception as e:
+        raise HTTPException(400, str(e))
+
+
+@app.get("/api/evals/runs/{rid}")
+async def evals_run(rid: str):
+    try:
+        return evals.live_partial(rid)
+    except Exception as e:
+        raise HTTPException(404, str(e))
+
+
+@app.post("/api/evals/runs/{rid}/stop")
+async def evals_run_stop(rid: str):
+    evals.stop_run(rid)
+    return {"ok": True}
+
+
+@app.post("/api/evals/runs/{rid}/judge")
+async def evals_run_judge(rid: str):
+    try:
+        return await evals.judge(rid)
+    except Exception as e:
+        raise HTTPException(400, str(e))
+
+
+@app.delete("/api/evals/runs/{rid}")
+async def evals_run_delete(rid: str):
+    evals.delete_run(rid)
+    return {"ok": True}
 
 
 # ---------------- Hugging Face hub ----------------

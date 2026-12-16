@@ -295,10 +295,13 @@ window.Train = (() => {
         ${model ? `<span>Tanított paraméterek</span><span>${model.trainable_params.toLocaleString()} (${model.pct}%)</span>` : ""}
         ${last ? `<span>Haladás</span><span>lépés ${last.step}/${last.max_steps} · loss ${last.loss}${last.vram_gb ? ` · ${last.vram_gb} GB VRAM` : ""}</span>` : ""}</div>${chart(m)}` : ""}
       ${sample ? `<h2 style="margin:16px 0 6px">Próba válasz</h2><div class="faint">${esc(sample.prompt)}</div><div class="logbox" style="color:var(--text)">${esc(sample.output)}</div>` : ""}
+      ${out.adapter ? `<div class="btns" style="margin-top:14px"><button class="btn sm pri" id="jEval">${icon("check", 14)} Tesztelés: mi változott?</button><button class="btn sm" id="jIns">${icon("layers", 14)} Elemzés: melyik réteg változott?</button></div>` : ""}
       ${usage.length ? `<h2 style="margin:16px 0 6px">Használat</h2>${usage.join("")}` : ""}
       <h2 style="margin:16px 0 6px">Napló</h2><div class="logbox" id="jLog">${esc(j.log)}</div></div>`;
     const lg = $("#jLog"); lg.scrollTop = lg.scrollHeight;
     $("#jOll")?.addEventListener("click", async () => { try { const r = await api(`/api/train/jobs/${id}/ollama`, { method: "POST", body: { name: $("#jOllName").value } }); T.sel = r.id; await drawJobs(); drawJob(r.id); } catch (e) { toast(e.message, 6000); } });
+    $("#jEval")?.addEventListener("click", () => { showView("evals"); window.Evals?.withJob(id); });
+    $("#jIns")?.addEventListener("click", () => { showView("insight"); window.Insight?.open("job:" + id); });
     $("#jStop")?.addEventListener("click", async () => { await api(`/api/train/jobs/${id}/stop`, { method: "POST" }); drawJob(id); drawJobs(); });
     if (!quiet) box.scrollIntoView({ behavior: "smooth", block: "nearest" });
   }
