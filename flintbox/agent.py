@@ -231,6 +231,16 @@ class Agent:
             kn = self._knowledge(meta.get("knowledge", []))
             if kn:
                 parts.append("# Session knowledge\n" + kn)
+            colls = meta.get("collections") or []
+            if colls:
+                from . import rag
+                names = [f"- {c['name']} (id: {c['id']}, {c['n_docs']} documents){': ' + c['description'] if c['description'] else ''}"
+                         for c in rag.list_collections() if c["id"] in colls]
+                if names:
+                    parts.append("# Knowledge bases attached to this session\n" + "\n".join(names) +
+                                 "\nRelevant excerpts may be attached to the user's message as <knowledge>. Answer from them "
+                                 "and cite sources as [n] (file name). If they are not enough, call knowledge_search with a "
+                                 "better query. Say so when the knowledge base does not contain the answer.")
             if meta.get("notes"):
                 parts.append("# Session notes (living; update with session_notes)\n" + meta["notes"])
             user_mem, mem = mem_entries("user"), mem_entries("memory")
@@ -260,6 +270,21 @@ class Agent:
         if instr and self.depth == 0:
             parts.append("# MCP server notes\n" + "\n".join(instr))
         return "\n\n".join(parts)
+
+    async def _retrieve(self, umsg: dict, query: str, collections: list[str]):
+        from . import rag
+        try:
+            await self.emit({"type": "status", "text": "Keresés a tudásbázisban…"})
+            rc = self.cfg.get("rag") or {}
+            hits = await rag.search(query, collections, k=int(rc.get("k", 5)))
+        except Exception as e:  # noqa: BLE001
+            await self.emit({"type": "rag", "hits": [], "error": str(e)})
+            return
+        if hits:
+            umsg["rag"] = rag.format_hits(hits, int(rc.get("max_chars", 9000)))
+            umsg["rag_hits"] = [{"title": h["title"], "path": h["path"], "part": h["part"],
+                                 "collection": h["collection"]} for h in hits]
+        await self.emit({"type": "rag", "hits": umsg.get("rag_hits", [])})
 
     def _knowledge(self, items: list) -> str:
         out, budget = [], 8000
@@ -307,7 +332,11 @@ class Agent:
                     c = c[:600] + f"\n… [old output trimmed, {len(c)} chars]"
                 out.append({"role": "tool", "tool_call_id": m["tool_call_id"], "content": c})
             elif m["role"] == "user":
-                out.append({"role": "user", "content": m["content"]})
+                c = m["content"]
+                if m.get("rag"):
+                    block = f"\n\n<knowledge>\n{m['rag']}\n</knowledge>"
+                    c = c + block if isinstance(c, str) else [*c, {"type": "text", "text": block}]
+                out.append({"role": "user", "content": c})
         if pending_ids:
             out += [{"role": "tool", "tool_call_id": pid, "content": "Cancelled."} for pid in pending_ids]
         return out
@@ -481,9 +510,13 @@ class Agent:
         umsg = {"role": "user", "content": user_content}
         if display:
             umsg["display"] = display
-        self._save(umsg, turn)
         request_text = user_content if isinstance(user_content, str) else " ".join(
             p.get("text", "") for p in user_content if isinstance(p, dict))
+        if self.depth == 0:
+            meta = self.meta()
+            if meta.get("collections") and meta.get("rag_auto", True):
+                await self._retrieve(umsg, display or request_text, meta["collections"])
+        self._save(umsg, turn)
         verify_left = int(self.cfg.get("verify_rounds", 2))
         ctx = ToolContext(self.session_id, self.workspace, turn, self.emit, self, self.depth,
                           extra={"stop_event": self.stop_event, "changed": set()})

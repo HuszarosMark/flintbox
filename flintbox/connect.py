@@ -1,0 +1,149 @@
+"""Model connections (Goose-style custom providers): local server discovery, URL normalisation, connection test."""
+from __future__ import annotations
+
+import asyncio
+import re
+import time
+
+import httpx
+
+LOCAL = [  # kind, label, base url
+    ("ollama", "Ollama", "http://127.0.0.1:11434/v1"),
+    ("lmstudio", "LM Studio", "http://127.0.0.1:1234/v1"),
+    ("llamacpp", "llama.cpp server", "http://127.0.0.1:8080/v1"),
+    ("vllm", "vLLM", "http://127.0.0.1:8000/v1"),
+    ("jan", "Jan", "http://127.0.0.1:1337/v1"),
+    ("koboldcpp", "KoboldCpp", "http://127.0.0.1:5001/v1"),
+    ("tgwui", "text-generation-webui", "http://127.0.0.1:5000/v1"),
+    ("localai", "LocalAI", "http://127.0.0.1:8081/v1"),
+]
+
+
+def normalize_base(url: str) -> str:
+    u = url.strip().rstrip("/")
+    if not u:
+        return u
+    if not re.match(r"^https?://", u):
+        u = ("http://" if re.match(r"^(localhost|127\.|192\.168\.|10\.|\[?::1)", u) else "https://") + u
+    u = re.sub(r"/(chat/completions|completions|models|embeddings)$", "", u)
+    return u
+
+
+def _headers(api_key: str = "", extra: dict | None = None) -> dict:
+    h = {"Content-Type": "application/json", **(extra or {})}
+    if api_key:
+        h["Authorization"] = f"Bearer {api_key}"
+    return h
+
+
+async def _models(c: httpx.AsyncClient, base: str, headers: dict) -> tuple[str, list[str]]:
+    """Try base, then base + /v1. Returns (working base, model ids)."""
+    tried = [base] + ([base + "/v1"] if not base.endswith("/v1") and "/v1" not in base else [])
+    last = None
+    for b in tried:
+        try:
+            r = await c.get(b + "/models", headers=headers)
+            if r.status_code == 200:
+                data = r.json()
+                items = data.get("data", data.get("models", [])) if isinstance(data, dict) else data
+                ids = [m.get("id") or m.get("name") for m in items if isinstance(m, dict)]
+                return b, [i for i in ids if i]
+            last = f"HTTP {r.status_code}: {r.text[:200]}"
+        except httpx.HTTPError as e:
+            last = f"{e.__class__.__name__}: {e}"
+    raise RuntimeError(last or "nem elérhető")
+
+
+async def detect() -> list[dict]:
+    async with httpx.AsyncClient(timeout=1.5) as c:
+        async def probe(kind, label, base):
+            try:
+                b, models = await _models(c, base, _headers())
+                return {"kind": kind, "name": label, "base_url": b, "models": models}
+            except Exception:  # noqa: BLE001
+                return None
+        found = await asyncio.gather(*(probe(*x) for x in LOCAL))
+    return [f for f in found if f]
+
+
+async def context_length(c: httpx.AsyncClient, base: str, model: str, headers: dict) -> int | None:
+    root = re.sub(r"/v1$", "", base)
+    # llama.cpp server
+    try:
+        r = await c.get(root + "/props", headers=headers)
+        if r.status_code == 200:
+            j = r.json()
+            n = (j.get("default_generation_settings") or {}).get("n_ctx") or j.get("n_ctx")
+            if n:
+                return int(n)
+    except Exception:  # noqa: BLE001
+        pass
+    # Ollama
+    if model:
+        try:
+            r = await c.post(root + "/api/show", json={"model": model})
+            if r.status_code == 200:
+                j = r.json()
+                m = re.search(r"num_ctx\s+(\d+)", j.get("parameters") or "")
+                if m:
+                    return int(m.group(1))
+                for k, v in (j.get("model_info") or {}).items():
+                    if k.endswith(".context_length"):
+                        return min(int(v), 32768)  # Ollama's default num_ctx is lower than the model max
+        except Exception:  # noqa: BLE001
+            pass
+    # LM Studio
+    try:
+        r = await c.get(root + "/api/v0/models", headers=headers)
+        if r.status_code == 200:
+            for m in r.json().get("data", []):
+                if m.get("id") == model:
+                    return int(m.get("loaded_context_length") or m.get("max_context_length") or 0) or None
+    except Exception:  # noqa: BLE001
+        pass
+    # OpenRouter-style metadata in /models
+    try:
+        r = await c.get(base + "/models", headers=headers)
+        for m in (r.json().get("data") or []):
+            if m.get("id") == model and m.get("context_length"):
+                return int(m["context_length"])
+    except Exception:  # noqa: BLE001
+        pass
+    return None
+
+
+async def test(base_url: str, api_key: str = "", model: str = "", headers: dict | None = None,
+               chat: bool = True) -> dict:
+    base = normalize_base(base_url)
+    h = _headers(api_key, headers)
+    out: dict = {"ok": False, "base_url": base}
+    async with httpx.AsyncClient(timeout=httpx.Timeout(10, read=90)) as c:
+        try:
+            base, models = await _models(c, base, h)
+            out.update(base_url=base, models=models)
+        except Exception as e:  # noqa: BLE001
+            out["models"], out["models_error"] = [], str(e)
+        model = model or (out.get("models") or [""])[0]
+        out["model"] = model
+        if model:
+            out["context_length"] = await context_length(c, base, model, h)
+        if chat and model:
+            t0 = time.time()
+            try:
+                r = await c.post(base + "/chat/completions", headers=h, json={
+                    "model": model, "max_tokens": 24, "temperature": 0, "stream": False,
+                    "messages": [{"role": "user", "content": "Reply with exactly: OK"}]})
+                out["latency_ms"] = int((time.time() - t0) * 1000)
+                if r.status_code >= 400:
+                    out["error"] = f"HTTP {r.status_code}: {r.text[:300]}"
+                else:
+                    msg = r.json()["choices"][0]["message"]
+                    out["reply"] = (msg.get("content") or msg.get("reasoning_content") or "").strip()[:200]
+                    out["ok"] = True
+            except Exception as e:  # noqa: BLE001
+                out["error"] = f"{e.__class__.__name__}: {e}"
+        elif out.get("models"):
+            out["ok"] = True
+        elif not out.get("error"):
+            out["error"] = out.get("models_error", "Nincs elérhető modell")
+    return out

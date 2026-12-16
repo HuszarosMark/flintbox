@@ -52,7 +52,8 @@ DEFAULT_CONFIG: dict = {
     "tool_output_limit": 12000,
     "compact_at": 0.78,  # fraction of context window
     "default_workspace": str(Path.home()),
-    "secrets": {"GITHUB_TOKEN": "", "BRAVE_API_KEY": "", "TAVILY_API_KEY": ""},
+    "secrets": {"GITHUB_TOKEN": "", "BRAVE_API_KEY": "", "TAVILY_API_KEY": "", "HF_TOKEN": ""},
+    "rag": {"k": 5, "max_chars": 9000},
     "web": {"engine": "auto", "searxng_url": ""},
     "skill_dirs": [str(Path.home() / ".claude" / "skills")],
     "marketplaces": [

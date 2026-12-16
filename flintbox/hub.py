@@ -1,0 +1,383 @@
+"""Hugging Face model browser (trending / latest, parameter & quantization filters), downloads, Ollama pulls."""
+from __future__ import annotations
+
+import asyncio
+import ctypes
+import json
+import os
+import re
+import shutil
+import time
+from pathlib import Path
+
+import httpx
+
+from . import tasks
+from .config import DATA_DIR, IS_WIN, load, save
+
+HF = "https://huggingface.co"
+MODELS_DIR = DATA_DIR / "models"
+OLLAMA = os.environ.get("OLLAMA_HOST", "http://127.0.0.1:11434").rstrip("/")
+if not OLLAMA.startswith("http"):
+    OLLAMA = "http://" + OLLAMA
+
+SORTS = {"trending": "trendingScore", "downloads": "downloads", "likes": "likes", "new": "createdAt",
+         "updated": "lastModified"}
+FORMATS = {  # label -> predicate on (id, tags)
+    "gguf": lambda i, t: "gguf" in t or i.lower().endswith("gguf"),
+    "mlx": lambda i, t: "mlx" in t or "mlx" in i.lower(),
+    "awq": lambda i, t: "awq" in t or "awq" in i.lower(),
+    "gptq": lambda i, t: "gptq" in t or "gptq" in i.lower(),
+    "exl": lambda i, t: any(x in t for x in ("exl2", "exl3")) or re.search(r"exl[23]", i.lower()) is not None,
+    "fp8": lambda i, t: "fp8" in t or "fp8" in i.lower(),
+    "bnb": lambda i, t: "bitsandbytes" in t or "bnb" in i.lower() or "4-bit" in t,
+    "onnx": lambda i, t: "onnx" in t,
+}
+QUANT_RE = re.compile(r"(?i)(?<![A-Z0-9])(UD-)?(IQ[1-4]_(?:XXS|XS|S|M|NL)|Q[2-8]_K(?:_[SMLX]{1,2})?|Q[2-8]_[01]|"
+                      r"TQ[12]_0|MXFP4(?:_MOE)?|BF16|F16|F32)(?![A-Z0-9])")
+BITS = {"IQ1": 1.8, "IQ2": 2.5, "IQ3": 3.4, "IQ4": 4.4, "Q2": 3.0, "Q3": 3.9, "Q4": 4.8, "Q5": 5.6, "Q6": 6.6,
+        "Q8": 8.5, "TQ1": 1.7, "TQ2": 2.1, "MXFP4": 4.3, "BF16": 16, "F16": 16, "F32": 32}
+
+
+def _fmt(mid: str, tags: list[str]) -> str:
+    for k, fn in FORMATS.items():
+        if fn(mid, tags):
+            return k
+    return "safetensors"
+
+
+def parse_params(mid: str, st_total: int | None = None) -> dict:
+    """Parameter count in billions (total + active for MoE) from safetensors metadata or the repo name."""
+    name = mid.split("/")[-1]
+    m = re.search(r"(?i)(?<![\w.])(\d+)x(\d+(?:\.\d+)?)B(?![a-z])", name)
+    total = active = None
+    if m:
+        total = float(m.group(1)) * float(m.group(2))
+    else:
+        m = re.search(r"(?i)(?<![\d.])(\d+(?:\.\d+)?)\s*([BM])(?![a-z])", name.replace("_", "-"))
+        if m:
+            total = float(m.group(1)) / (1000 if m.group(2).upper() == "M" else 1)
+    a = re.search(r"(?i)-A(\d+(?:\.\d+)?)B(?![a-z])", name)
+    if a:
+        active = float(a.group(1))
+    if st_total and st_total > 1e6:
+        total = round(st_total / 1e9, 2)
+    return {"params_b": total, "active_b": active}
+
+
+def quant_of(filename: str) -> str | None:
+    m = QUANT_RE.search(Path(filename).name)
+    return (m.group(1) or "").upper() + m.group(2).upper() if m else None
+
+
+def est_size_gb(params_b: float | None, fmt: str, quant: str | None = None) -> float | None:
+    if not params_b:
+        return None
+    if quant:
+        q = quant.replace("UD-", "")
+        bits = next((v for k, v in BITS.items() if q.startswith(k)), 4.8)
+    else:
+        bits = {"gguf": 4.8, "mlx": 4.5, "awq": 4.5, "gptq": 4.5, "exl": 4.5, "fp8": 8.3, "bnb": 4.5}.get(fmt, 16.2)
+    return round(params_b * bits / 8 * 1.03, 2)
+
+
+def _headers() -> dict:
+    tok = (load().get("secrets") or {}).get("HF_TOKEN") or os.environ.get("HF_TOKEN")
+    return {"Authorization": f"Bearer {tok}"} if tok else {}
+
+
+# ------------------------------------------------------------------ system
+def ram_gb() -> float | None:
+    if IS_WIN:
+        class MS(ctypes.Structure):
+            _fields_ = [("dwLength", ctypes.c_ulong), ("dwMemoryLoad", ctypes.c_ulong),
+                        ("ullTotalPhys", ctypes.c_ulonglong), ("ullAvailPhys", ctypes.c_ulonglong),
+                        ("ullTotalPageFile", ctypes.c_ulonglong), ("ullAvailPageFile", ctypes.c_ulonglong),
+                        ("ullTotalVirtual", ctypes.c_ulonglong), ("ullAvailVirtual", ctypes.c_ulonglong),
+                        ("ullAvailExtendedVirtual", ctypes.c_ulonglong)]
+        s = MS()
+        s.dwLength = ctypes.sizeof(MS)
+        ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(s))
+        return round(s.ullTotalPhys / 2 ** 30, 1)
+    try:
+        return round(os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES") / 2 ** 30, 1)
+    except (ValueError, OSError, AttributeError):
+        return None
+
+
+async def ollama_status() -> dict:
+    try:
+        async with httpx.AsyncClient(timeout=3) as c:
+            r = await c.get(OLLAMA + "/api/tags")
+            r.raise_for_status()
+            return {"running": True, "url": OLLAMA, "models": [m["name"] for m in r.json().get("models", [])],
+                    "cli": bool(shutil.which("ollama"))}
+    except Exception:  # noqa: BLE001
+        return {"running": False, "url": OLLAMA, "models": [], "cli": bool(shutil.which("ollama"))}
+
+
+_sys_cache: dict = {}
+
+
+async def system() -> dict:
+    if not _sys_cache or time.time() - _sys_cache["t"] > 300:
+        from .train import gpu_info
+        _sys_cache.update(t=time.time(), gpu=await asyncio.to_thread(gpu_info), ram_gb=ram_gb())
+    return {"gpu": _sys_cache["gpu"], "ram_gb": _sys_cache["ram_gb"], "ollama": await ollama_status(),
+            "models_dir": str(MODELS_DIR), "hf_token": bool(_headers())}
+
+
+# ------------------------------------------------------------------ search
+_tree_cache: dict[str, tuple[float, list]] = {}
+
+
+async def _tree(c: httpx.AsyncClient, repo: str) -> list[dict]:
+    hit = _tree_cache.get(repo)
+    if hit and time.time() - hit[0] < 3600:
+        return hit[1]
+    files, url = [], f"{HF}/api/models/{repo}/tree/main?recursive=true&expand=false"
+    for _ in range(8):
+        r = await c.get(url, headers=_headers())
+        if r.status_code >= 400:
+            break
+        files += [f for f in r.json() if f.get("type") == "file"]
+        nxt = re.search(r'<([^>]+)>;\s*rel="next"', r.headers.get("link", ""))
+        if not nxt:
+            break
+        url = nxt.group(1)
+    _tree_cache[repo] = (time.time(), files)
+    return files
+
+
+def gguf_quants(files: list[dict]) -> list[dict]:
+    """GGUF files grouped by quantization. Shards of one model are summed; auxiliary files (mmproj, MTP/draft
+    heads, imatrix) are skipped; when a quant has several variants the plainest one is the default."""
+    variants: dict[str, dict] = {}
+    for f in files:
+        p = f["path"]
+        if not p.lower().endswith(".gguf"):
+            continue
+        size = (f.get("lfs") or {}).get("size") or f.get("size") or 0
+        low = Path(p).name.lower()
+        if any(x in p.lower() for x in ("dflash", "eagle")) or \
+                any(part.lower() in ("mtp", "draft", "drafts") for part in Path(p).parts[:-1]):
+            continue
+        if size < 50e6 or any(x in low for x in ("mmproj", "imatrix", "draft")) or re.search(r"(^|[-_.])mtp([-_.]|$)", low):
+            continue
+        stem = re.sub(r"-\d{5}-of-\d{5}(?=\.gguf$)", "", p)
+        v = variants.setdefault(stem, {"name": Path(stem).name, "files": [], "size": 0,
+                                       "quant": quant_of(p) or quant_of(str(Path(p).parent)) or "?"})
+        v["files"].append(p)
+        v["size"] += size
+    groups: dict[str, dict] = {}
+    for v in variants.values():
+        if v["quant"] == "?":
+            continue
+        v["files"].sort()
+        groups.setdefault(v["quant"], {"quant": v["quant"], "variants": []})["variants"].append(v)
+    out = []
+    for g in groups.values():
+        g["variants"].sort(key=lambda v: (len(v["name"]), v["name"]))
+        main = g["variants"][0]
+        out.append({"quant": g["quant"], "files": main["files"], "size": main["size"],
+                    "size_gb": round(main["size"] / 1e9, 2),
+                    "variants": [{"name": v["name"], "files": v["files"], "size_gb": round(v["size"] / 1e9, 2)}
+                                 for v in g["variants"]]})
+    return sorted(out, key=lambda g: g["size"])
+
+
+def _matches_quant(q: str, want: str) -> bool:
+    q, want = q.upper().replace("UD-", ""), want.upper()
+    if want in ("Q2", "Q3", "Q4", "Q5", "Q6", "Q8"):
+        return q.startswith(want) or q.startswith("I" + want)
+    return q == want or q.startswith(want)
+
+
+async def search(q: str = "", sort: str = "trending", task: str = "text-generation", pmin: float = 0,
+                 pmax: float = 0, fmt: str = "", quant: str = "", max_gb: float = 0, author: str = "",
+                 limit: int = 30) -> list[dict]:
+    params = [("sort", SORTS.get(sort, "trendingScore")), ("direction", "-1"), ("limit", "100")]
+    for e in ("downloads", "likes", "trendingScore", "lastModified", "createdAt", "pipeline_tag", "tags",
+              "safetensors", "gated", "library_name"):
+        params.append(("expand[]", e))
+    if q:
+        params.append(("search", q))
+    if task:
+        params.append(("pipeline_tag", task))
+    if author:
+        params.append(("author", author))
+    if fmt == "gguf":
+        params.append(("filter", "gguf"))
+    elif fmt in ("mlx", "awq", "gptq", "onnx"):
+        params.append(("filter", fmt))
+    out: list[dict] = []
+    async with httpx.AsyncClient(timeout=25, follow_redirects=True) as c:
+        url, pages = f"{HF}/api/models", 0
+        while len(out) < limit and pages < 4:
+            pages += 1
+            r = await c.get(url, params=params if pages == 1 else None, headers=_headers())
+            r.raise_for_status()
+            batch = r.json()
+            for m in batch:
+                tags = m.get("tags") or []
+                mid = m["id"]
+                f = _fmt(mid, tags)
+                if fmt and fmt != f and not (fmt == "safetensors" and f == "safetensors"):
+                    continue
+                pp = parse_params(mid, (m.get("safetensors") or {}).get("total"))
+                pb = pp["params_b"]
+                if (pmin or pmax) and pb is None:
+                    continue
+                if pmin and pb < pmin or pmax and pb > pmax:
+                    continue
+                base = next((t.split(":", 2)[-1] for t in tags if t.startswith("base_model:") and t.count(":") == 2
+                             and not t.startswith("base_model:quantized") and not t.startswith("base_model:finetune")
+                             and not t.startswith("base_model:adapter") and not t.startswith("base_model:merge")), "")
+                out.append({"id": mid, "author": mid.split("/")[0], "name": mid.split("/")[-1], "format": f,
+                            **pp, "downloads": m.get("downloads", 0), "likes": m.get("likes", 0),
+                            "trending": m.get("trendingScore", 0), "updated": m.get("lastModified"),
+                            "created": m.get("createdAt"), "task": m.get("pipeline_tag", ""),
+                            "gated": bool(m.get("gated")), "base_model": base,
+                            "tags": [t for t in tags if ":" not in t][:12],
+                            "est_gb": est_size_gb(pb, f)})
+            nxt = re.search(r'<([^>]+)>;\s*rel="next"', r.headers.get("link", ""))
+            if not nxt or not batch:
+                break
+            url = nxt.group(1)
+        # quantization filter / real sizes for GGUF repos (needs the file list)
+        if quant or (max_gb and fmt == "gguf"):
+            cand = [m for m in out if m["format"] == "gguf"][: max(limit * 2, 40)]
+            sem = asyncio.Semaphore(8)
+
+            async def look(m):
+                async with sem:
+                    try:
+                        m["quants"] = gguf_quants(await _tree(c, m["id"]))
+                    except Exception:  # noqa: BLE001
+                        m["quants"] = []
+            await asyncio.gather(*(look(m) for m in cand))
+            keep = []
+            for m in cand:
+                qs = [g for g in m["quants"] if not quant or _matches_quant(g["quant"], quant)]
+                if max_gb:
+                    qs = [g for g in qs if g["size_gb"] <= max_gb]
+                if qs:
+                    m["match"] = qs[-1] if max_gb else qs[0]
+                    m["est_gb"] = m["match"]["size_gb"]
+                    keep.append(m)
+            out = keep
+        elif max_gb:
+            out = [m for m in out if m["est_gb"] is None or m["est_gb"] <= max_gb]
+        elif quant and fmt not in ("", "gguf"):
+            out = [m for m in out if quant.lower() in m["id"].lower()]
+    return out[:limit]
+
+
+async def model_info(repo: str) -> dict:
+    async with httpx.AsyncClient(timeout=25, follow_redirects=True) as c:
+        r = await c.get(f"{HF}/api/models/{repo}", headers=_headers(),
+                        params=[("expand[]", e) for e in ("downloads", "likes", "tags", "pipeline_tag", "safetensors",
+                                                         "cardData", "gated", "lastModified", "createdAt", "gguf")])
+        r.raise_for_status()
+        m = r.json()
+        files = await _tree(c, repo)
+        readme = ""
+        rr = await c.get(f"{HF}/{repo}/raw/main/README.md", headers=_headers())
+        if rr.status_code == 200:
+            readme = re.sub(r"(?s)^---\n.*?\n---\n", "", rr.text)[:60000]
+    tags = m.get("tags") or []
+    f = _fmt(repo, tags)
+    pp = parse_params(repo, (m.get("safetensors") or {}).get("total"))
+    st_size = sum((x.get("lfs") or {}).get("size") or x.get("size") or 0 for x in files
+                  if x["path"].endswith((".safetensors", ".bin")))
+    card = m.get("cardData") or {}
+    return {"id": repo, "format": f, **pp, "downloads": m.get("downloads", 0), "likes": m.get("likes", 0),
+            "task": m.get("pipeline_tag", ""), "gated": bool(m.get("gated")), "updated": m.get("lastModified"),
+            "license": card.get("license") or next((t.split(":", 1)[1] for t in tags if t.startswith("license:")), ""),
+            "context_length": (m.get("gguf") or {}).get("context_length"),
+            "tags": tags[:40], "quants": gguf_quants(files), "weights_gb": round(st_size / 1e9, 2) if st_size else None,
+            "n_files": len(files), "readme": readme, "url": f"{HF}/{repo}"}
+
+
+# ------------------------------------------------------------------ downloads
+def _add_ollama_model(name: str):
+    cfg = load()
+    p = next((p for p in cfg["providers"] if ":11434" in p.get("base_url", "")), None)
+    if not p:
+        p = {"id": "ollama", "name": "Ollama", "kind": "ollama", "base_url": OLLAMA + "/v1", "api_key": "",
+             "models": [], "context_length": 8192}
+        cfg["providers"].append(p)
+    if name not in p.setdefault("models", []):
+        p["models"].append(name)
+    save(cfg)
+
+
+def start_ollama_pull(name: str) -> tasks.Task:
+    """name: an Ollama model ('qwen3:4b') or a HF GGUF ref ('hf.co/user/repo:Q4_K_M')."""
+    async def run(t: tasks.Task):
+        t.unit = "B"
+        async with httpx.AsyncClient(timeout=None) as c:
+            async with c.stream("POST", OLLAMA + "/api/pull", json={"model": name, "stream": True}) as r:
+                if r.status_code >= 400:
+                    raise RuntimeError(f"Ollama: HTTP {r.status_code} – fut az Ollama?")
+                async for line in r.aiter_lines():
+                    t.check()
+                    if not line.strip():
+                        continue
+                    ev = json.loads(line)
+                    if ev.get("error"):
+                        raise RuntimeError(ev["error"])
+                    t.progress(ev.get("completed"), ev.get("total"), ev.get("status", ""))
+        await asyncio.to_thread(_add_ollama_model, name)
+        return {"model": name}
+
+    return tasks.start("download", f"Ollama: {name}", run, ref=name)
+
+
+def start_file_download(repo: str, files: list[str]) -> tasks.Task:
+    dest = MODELS_DIR / repo.replace("/", "__")
+
+    async def run(t: tasks.Task):
+        t.unit = "B"
+        async with httpx.AsyncClient(timeout=httpx.Timeout(60, read=300), follow_redirects=True) as c:
+            sizes = {}
+            for f in files:
+                h = await c.head(f"{HF}/{repo}/resolve/main/{f}", headers=_headers())
+                sizes[f] = int(h.headers.get("x-linked-size") or h.headers.get("content-length") or 0)
+            t.progress(0, sum(sizes.values()))
+            done = 0
+            for f in files:
+                out = dest / f
+                out.parent.mkdir(parents=True, exist_ok=True)
+                part = out.with_suffix(out.suffix + ".part")
+                if out.exists() and out.stat().st_size == sizes[f]:
+                    done += sizes[f]
+                    continue
+                have = part.stat().st_size if part.exists() else 0
+                hdr = {**_headers(), **({"Range": f"bytes={have}-"} if have else {})}
+                async with c.stream("GET", f"{HF}/{repo}/resolve/main/{f}", headers=hdr) as r:
+                    if r.status_code == 401 or r.status_code == 403:
+                        raise RuntimeError("Hozzáférés megtagadva – zárt (gated) modell: add meg a HF_TOKEN-t")
+                    r.raise_for_status()
+                    if r.status_code == 200:
+                        have = 0
+                    done += have
+                    with open(part, "ab" if have else "wb") as fh:
+                        async for b in r.aiter_bytes(1 << 20):
+                            t.check()
+                            fh.write(b)
+                            done += len(b)
+                            t.progress(done, detail=Path(f).name)
+                part.replace(out)
+        return {"path": str(dest / files[0]), "dir": str(dest)}
+
+    return tasks.start("download", f"Letöltés: {repo.split('/')[-1]} {Path(files[0]).name}", run, ref=repo)
+
+
+def local_models() -> list[dict]:
+    out = []
+    if MODELS_DIR.exists():
+        for f in MODELS_DIR.rglob("*.gguf"):
+            out.append({"path": str(f), "repo": f.relative_to(MODELS_DIR).parts[0].replace("__", "/"),
+                        "size_gb": round(f.stat().st_size / 1e9, 2)})
+    return out

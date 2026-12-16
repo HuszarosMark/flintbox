@@ -1,6 +1,6 @@
 [project]
 name = "flintbox"
-version = "0.2.0"
+version = "0.3.0"
 description = "Flintbox – local-first agent harness for local LLMs (OpenAI-compatible), with MCP, memory, skills, subagents and self-verification"
 requires-python = ">=3.11"
 dependencies = [
@@ -11,6 +11,8 @@ dependencies = [
   "pyyaml>=6",
   "ddgs>=9.16.1",
   "pywebview>=6.2.1",
+  "pypdf>=7.4.0",
+  "numpy>=2.4.6",
 ]
 
 [project.scripts]

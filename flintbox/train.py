@@ -94,8 +94,7 @@ class Job:
                 fh.flush()
                 self.proc = await asyncio.create_subprocess_exec(*c, stdout=fh, stderr=subprocess.STDOUT,
                                                                  stdin=subprocess.DEVNULL, cwd=str(self.dir),
-                                                                 env={**__import__("os").environ, "PYTHONUNBUFFERED": "1",
-                                                                      "PYTHONIOENCODING": "utf-8"})
+                                                                 env=_child_env())
                 rc = await self.proc.wait()
                 if self.status == "stopped":
                     break
@@ -135,6 +134,16 @@ class Job:
 
 
 JOBS_LIVE: dict[str, Job] = {}
+
+
+def _child_env() -> dict:
+    import os
+    from .config import load
+    env = {**os.environ, "PYTHONUNBUFFERED": "1", "PYTHONIOENCODING": "utf-8"}
+    tok = (load().get("secrets") or {}).get("HF_TOKEN")
+    if tok:
+        env["HF_TOKEN"] = tok
+    return env
 
 
 def list_jobs() -> list[dict]:
@@ -198,7 +207,19 @@ def start_train(cfg: dict) -> Job:
     full = {**cfg, "dataset_path": str(ds) if ds else "", "output_dir": str(job.dir / "out")}
     (job.dir / "config.json").write_text(json.dumps(full, indent=2), encoding="utf-8")
     JOBS_LIVE[job.id] = job
-    job.task = asyncio.create_task(job.run_cmds([[str(env_python()), str(SCRIPT), str(job.dir / "config.json")]]))
+
+    async def run():
+        await job.run_cmds([[str(env_python()), str(SCRIPT), str(job.dir / "config.json")]])
+        name = cfg.get("ollama_name")
+        if job.status == "done" and name and (job.dir / "out" / "merged").exists() and shutil.which("ollama"):
+            name = re.sub(r"[^a-z0-9._\-:]+", "-", name.lower()).strip("-")
+            if await _ollama_create(job, name, job.dir / "out" / "merged"):
+                from .hub import _add_ollama_model
+                _add_ollama_model(name)
+                job.cfg["ollama_model"] = name
+                job.save()
+
+    job.task = asyncio.create_task(run())
     return job
 
 
@@ -324,3 +345,166 @@ def dataset_preview(name: str, n: int = 3) -> list[dict]:
 
 def dataset_delete(name: str):
     (DATASETS / f"{_safe(name)}.jsonl").unlink(missing_ok=True)
+
+
+# ------------------------------------------------------------------ dataset from a knowledge base (synthetic Q&A)
+QA_SYSTEM = ("You create training data. From the given excerpt write {n} diverse question-answer pairs that a user "
+             "could realistically ask. Answers must be complete, accurate and based ONLY on the excerpt. Use the "
+             "excerpt's language. Return ONLY a JSON array: [{{\"question\": \"...\", \"answer\": \"...\"}}]")
+
+
+def _parse_pairs(txt: str) -> list[dict]:
+    txt = re.sub(r"(?s)<think>.*?</think>", "", txt)
+    a, b = txt.find("["), txt.rfind("]")
+    if a >= 0 and b > a:
+        try:
+            arr = json.loads(txt[a:b + 1])
+            return [{"q": str(x.get("question") or x.get("q") or "").strip(), "a": str(x.get("answer") or x.get("a") or "").strip()}
+                    for x in arr if isinstance(x, dict)]
+        except json.JSONDecodeError:
+            pass
+    return [{"q": q.strip(), "a": a_.strip()} for q, a_ in
+            re.findall(r'"question"\s*:\s*"((?:[^"\\]|\\.)*)"\s*,\s*"answer"\s*:\s*"((?:[^"\\]|\\.)*)"', txt)]
+
+
+def start_dataset_from_collection(name: str, collection: str, per_chunk: int = 2, max_chunks: int = 60,
+                                  system: str = "", provider: str = "", model: str = ""):
+    from . import rag, tasks
+    from .config import get_provider, load
+    from .llm import LLM
+
+    coll = rag.get_collection(collection)
+    if not coll:
+        raise RuntimeError("Ismeretlen tudásbázis")
+    cfg = load()
+    prov = get_provider(cfg, provider or cfg["active"]["provider"])
+    llm = LLM(prov, model or (cfg["active"]["model"] if not provider else ""), timeout=300)
+
+    async def run(t):
+        _dirs()
+        with rag._lock:
+            rows = [dict(r) for r in rag.db().execute(
+                "SELECT k.text, d.title FROM chunks k JOIN docs d ON d.id=k.doc WHERE k.coll=? ORDER BY k.doc, k.ord",
+                (collection,)).fetchall()]
+        if not rows:
+            raise RuntimeError("A tudásbázis üres – előbb indexeld")
+        step = max(1, len(rows) // max_chunks) if len(rows) > max_chunks else 1
+        rows = rows[::step][:max_chunks]
+        t.progress(0, len(rows))
+        f = DATASETS / f"{_safe(name)}.jsonl"
+        n = 0
+        with f.open("w", encoding="utf-8") as fh:
+            for i, r in enumerate(rows):
+                t.check()
+                t.progress(i, detail=r["title"])
+                try:
+                    out = await llm.simple(QA_SYSTEM.format(n=per_chunk), f"Source: {r['title']}\n\n{r['text']}",
+                                           max_tokens=1500)
+                except Exception as e:  # noqa: BLE001
+                    if i == 0:
+                        raise RuntimeError(f"A modell nem válaszol: {e}")
+                    continue
+                for p in _parse_pairs(out)[:per_chunk + 1]:
+                    if len(p["q"]) > 5 and len(p["a"]) > 5:
+                        msgs = ([{"role": "system", "content": system}] if system else []) + [
+                            {"role": "user", "content": p["q"]}, {"role": "assistant", "content": p["a"]}]
+                        fh.write(json.dumps({"messages": msgs}, ensure_ascii=False) + "\n")
+                        n += 1
+        t.progress(len(rows), detail=f"{n} példa")
+        if not n:
+            raise RuntimeError("A modell nem adott használható kérdés-válasz párokat")
+        return {"name": f.stem, "examples": n}
+
+    return tasks.start("dataset", f"Adatkészlet: {name}", run, ref=name)
+
+
+# ------------------------------------------------------------------ export to Ollama
+LLAMA_CPP_REPO = "https://github.com/ggml-org/llama.cpp"
+TOOLS_DIR = DATA_DIR / "tools"
+
+
+def converter_dir() -> Path:
+    from .config import load
+    user = (load().get("train") or {}).get("llama_cpp_dir") or ""
+    if user and (Path(user) / "convert_hf_to_gguf.py").exists():
+        return Path(user)
+    return TOOLS_DIR / "llama.cpp"
+
+
+def _converter_setup() -> list[list[str]]:
+    d = converter_dir()
+    if (d / "convert_hf_to_gguf.py").exists():
+        return []
+    git = shutil.which("git")
+    if not git:
+        raise RuntimeError("A GGUF konverzióhoz git kell (vagy add meg a llama.cpp mappát a haladó beállításoknál)")
+    TOOLS_DIR.mkdir(parents=True, exist_ok=True)
+    return [[git, "clone", "--depth", "1", "--filter=blob:none", "--sparse", LLAMA_CPP_REPO, str(d)],
+            [git, "-C", str(d), "sparse-checkout", "set", "gguf-py"]]
+
+
+async def _ollama_create(job: Job, name: str, merged: Path, prefer: str = "") -> bool:
+    """merged HF weights -> GGUF (llama.cpp converter, q8_0) -> `ollama create`. GGUF import works on every
+    Ollama version; direct safetensors import is only a fallback (its quantization names / supported
+    architectures vary between versions)."""
+    exe = shutil.which("ollama")
+    gguf = job.dir / f"{name.replace(':', '-')}-q8_0.gguf"
+    mf = job.dir / "Modelfile"
+    try:
+        setup = _converter_setup()
+    except RuntimeError as e:
+        with open(job.log, "ab") as fh:
+            fh.write(f"\n{e}\n".encode())
+        setup = None
+    if setup is not None:
+        py, uv = str(env_python()), shutil.which("uv")
+        cmds = setup + ([[uv, "pip", "install", "--python", py, "numpy", "pyyaml", "tqdm", "sentencepiece", "protobuf"]] if uv else [])
+        cmds.append([py, str(converter_dir() / "convert_hf_to_gguf.py"), str(merged), "--outfile", str(gguf),
+                     "--outtype", prefer if prefer in ("q8_0", "f16", "bf16") else "q8_0"])
+        job.status = "running"
+        await job.run_cmds(cmds)
+        if job.status == "done" and gguf.exists():
+            mf.write_text(f'FROM "{gguf}"\n', encoding="utf-8")
+            job.status = "running"
+            await job.run_cmds([[exe, "create", name, "-f", str(mf)]])
+            if job.status == "done":
+                job.cfg["quantize"] = "q8_0 (GGUF)"
+                job.cfg["gguf"] = str(gguf)
+                job.save()
+                return True
+        if job.status == "stopped":
+            return False
+    # fallback: let Ollama import the safetensors directly
+    mf.write_text(f'FROM "{merged}"\n', encoding="utf-8")
+    for q in ["q8_0", "int8", ""]:
+        job.status = "running"
+        await job.run_cmds([[exe, "create", name, "-f", str(mf)] + (["--quantize", q] if q else [])])
+        if job.status == "done":
+            job.cfg["quantize"] = q or "none"
+            return True
+        if job.status == "stopped":
+            return False
+        if "quantiz" not in job.log.read_bytes()[-800:].decode("utf-8", "replace").lower():
+            return False
+    return False
+
+
+def start_ollama_import(jid: str, model_name: str, quantize: str = "") -> Job:
+    """Create an Ollama model from a finished job's merged weights (ollama create, safetensors import)."""
+    ollama = shutil.which("ollama")
+    if not ollama:
+        raise RuntimeError("Az Ollama nincs telepítve (ollama.com)")
+    src = JOBS / jid / "out" / "merged"
+    if not src.exists():
+        raise RuntimeError("Ehhez a futtatáshoz nincs összefésült modell – indítsd újra 'Összefésült modell mentése' opcióval")
+    name = re.sub(r"[^a-z0-9._\-:]+", "-", model_name.lower()).strip("-") or "flintbox-lora"
+    job = Job("ollama", {"name": f"Ollama: {name}", "model": name, "source": jid})
+    JOBS_LIVE[job.id] = job
+
+    async def run():
+        if await _ollama_create(job, name, src, quantize):
+            from .hub import _add_ollama_model
+            _add_ollama_model(name)
+
+    job.task = asyncio.create_task(run())
+    return job

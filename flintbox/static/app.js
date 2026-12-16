@@ -42,6 +42,8 @@ function showView(v) {
   if (v !== "chat") $("#right").classList.add("hidden");
   if (v === "extensions") window.Ext?.render();
   if (v === "training") window.Train?.render();
+  if (v === "hub") window.Hub?.render();
+  if (v === "knowledge") window.KB?.render();
   renderSessions();
 }
 document.querySelectorAll("#nav [data-view]").forEach(b => b.onclick = () => showView(b.dataset.view));
@@ -199,6 +201,13 @@ function setRunning(r) {
   const b = $("#sendBtn"); b.innerHTML = icon(r ? "stop" : "up"); b.title = r ? "Leállítás" : "Küldés (Enter)";
   if (!r) document.querySelectorAll(".status-line").forEach(e => e.remove());
 }
+function ragNote(parent, hits, error) {
+  if (!hits?.length && !error) return;
+  const files = [...new Set((hits || []).map(h => h.title))];
+  const d = el("details", "ragnote", `<summary>${icon("book", 13)} ${error ? "Tudásbázis: hiba" : `Tudásbázis: ${hits.length} részlet · ${esc(files.slice(0, 3).join(", "))}${files.length > 3 ? "…" : ""}`}</summary>
+    <div>${error ? esc(error) : hits.map((h, i) => `<div class="faint">[${i + 1}] <span class="mono">${esc(h.path)}</span> · ${h.part}. rész · ${esc(h.collection)}</div>`).join("")}</div>`);
+  parent.append(d); scroll();
+}
 function statusLine(text) {
   let s = document.querySelector(".status-line");
   if (!s) s = el("div", "status status-line", "<span></span>");
@@ -275,6 +284,7 @@ function handle(ev) {
     case "files_changed": S.changed = [...new Set([...S.changed, ...ev.files])]; if (S.rtab === "files") renderRight(); break;
     case "compacted": thread().append(el("div", "note", "A korábbi beszélgetés tömörítve lett, hogy beférjen a kontextusba.")); break;
     case "status": statusLine(ev.text); break;
+    case "rag": if (S.cur) ragNote(S.cur.body, ev.hits, ev.error); break;
     case "error": (S.cur ? S.cur.body : thread()).append(el("div", "errbox", esc(ev.text))); scroll(); break;
     case "session_updated": $("#title").value = ev.title; loadSessions(); break;
     case "memory_updated": if (S.rtab === "memory") renderRight(); break;
@@ -382,15 +392,17 @@ function renderModels() {
   const sel = $("#modelSel"); sel.innerHTML = "";
   for (const p of S.cfg.providers) {
     const g = el("optgroup"); g.label = p.name;
-    const models = new Set(p.models || []);
+    const models = new Set((p.models || []).filter(m => !/embed|bge-|minilm|nomic|mxbai/i.test(m) || (S.cfg.active.provider === p.id && S.cfg.active.model === m)));
     if (S.cfg.active.provider === p.id && S.cfg.active.model) models.add(S.cfg.active.model);
     if (!models.size) models.add("");
     for (const m of models) { const o = el("option"); o.value = `${p.id}::${m}`; o.textContent = m || `${p.name} (alapértelmezett)`; g.append(o); }
     sel.append(g);
   }
+  const add = el("option"); add.value = "__add__"; add.textContent = "+ Új modell-kapcsolat…"; sel.append(add);
   sel.value = `${S.cfg.active.provider}::${S.cfg.active.model}`;
 }
 $("#modelSel").onchange = async e => {
+  if (e.target.value === "__add__") { renderModels(); Conn.open(null); return; }
   const [provider, model] = e.target.value.split("::");
   S.cfg.active = { provider, model }; S.cfg = await api("/api/config", { method: "PUT", body: S.cfg }); toast(`Modell: ${model || provider}`);
 };
@@ -437,17 +449,27 @@ async function renderRight() {
     const meta = S.session.meta, personas = await api("/api/personas");
     p.innerHTML = `<div><label>Persona</label><select class="inp" id="cPersona"><option value="">Nincs</option>${personas.map(x => `<option value="${esc(x.id)}" ${meta.persona === x.id ? "selected" : ""}>${esc(x.name)}</option>`).join("")}</select></div>
       <div><label>Utasítások ehhez a beszélgetéshez</label><textarea class="inp" id="cInstr" rows="6" placeholder="Pl.: Magyarul válaszolj. A projekt Python 3.12 + FastAPI. Ne használj külső csomagot.">${esc(meta.instructions)}</textarea></div>
+      <div><label>Tudásbázisok (RAG)</label><div id="cColl" class="mpick" style="max-height:160px"></div>
+        <label class="switch" style="margin-top:6px"><input type="checkbox" id="cRagAuto" ${meta.rag_auto === false ? "" : "checked"}><span class="tr"></span>Minden kérdéshez automatikusan keres</label>
+        <div class="faint" style="margin-top:4px">Kikapcsolva az agent csak akkor keres, ha szüksége van rá (knowledge_search).</div></div>
       <div><label>Tudásforrások (fájlok, mappák)</label><div id="cKn" style="display:flex;flex-direction:column;gap:5px"></div>
         <div class="btns"><input class="inp grow" id="cKnPath" placeholder="Útvonal"><button class="btn sm" id="cKnAdd">Hozzáad</button><button class="btn sm" id="cKnPick">Tallóz…</button></div></div>
       <div><label>Élő jegyzetek – a tömörítést is túlélik, az agent is írja</label><textarea class="inp" id="cNotes" rows="6">${esc(meta.notes)}</textarea></div>
       <div><button class="btn pri" id="cSave">Mentés</button></div>`;
     let kn = [...(meta.knowledge || [])];
+    const cb = p.querySelector("#cColl");
+    const colls = await api("/api/rag/collections").catch(() => []), on = new Set(meta.collections || []);
+    if (!cb.isConnected) return;  // a newer render replaced this one
+    if (!colls.length) cb.innerHTML = '<span class="faint">Még nincs tudásbázis. <a href="#" id="cGoKb">Létrehozás</a></span>';
+    for (const k of colls) cb.append(el("label", "", `<input type="checkbox" value="${esc(k.id)}" ${on.has(k.id) ? "checked" : ""}><span>${esc(k.name)} <span class="faint">· ${k.n_docs} dok.</span></span>`));
+    $("#cGoKb")?.addEventListener("click", e => { e.preventDefault(); showView("knowledge"); });
     const drawKn = () => { const b = $("#cKn"); b.innerHTML = ""; kn.forEach((k, i) => { const d = el("div", "kitem", `<span title="${esc(k)}">${esc(k)}</span><button class="ibtn" style="width:22px;height:22px">${icon("x", 13)}</button>`); d.querySelector("button").onclick = () => { kn.splice(i, 1); drawKn(); }; b.append(d); }); };
     drawKn();
     $("#cKnAdd").onclick = () => { const v = $("#cKnPath").value.trim(); if (v) { kn.push(v); $("#cKnPath").value = ""; drawKn(); } };
     $("#cKnPick").onclick = async () => { const r = await api("/api/pick-folder", { method: "POST", body: { initial: S.session.workspace } }); if (r.path) { kn.push(r.path); drawKn(); } };
     $("#cSave").onclick = async () => {
-      S.session = await api(`/api/sessions/${S.sid}`, { method: "PATCH", body: { meta: { persona: $("#cPersona").value, instructions: $("#cInstr").value, notes: $("#cNotes").value, knowledge: kn } } });
+      S.session = await api(`/api/sessions/${S.sid}`, { method: "PATCH", body: { meta: { persona: $("#cPersona").value, instructions: $("#cInstr").value, notes: $("#cNotes").value, knowledge: kn,
+        collections: [...document.querySelectorAll("#cColl input:checked")].map(i => i.value), rag_auto: $("#cRagAuto").checked } } });
       toast("Mentve");
     };
   }
@@ -478,42 +500,7 @@ $("#openSettings").onclick = () => openSettings("models");
 const saveCfg = async (quiet) => { S.cfg = await api("/api/config", { method: "PUT", body: S.cfg }); renderModels(); if (!quiet) toast("Mentve"); };
 
 const SET = {
-  models(c) {
-    const cfg = S.cfg;
-    c.innerHTML = `<h2>Modellek</h2><p class="lead">Bármely OpenAI-kompatibilis végpont: llama.cpp, Ollama, LM Studio, vLLM, OpenRouter.</p><div id="provs"></div>
-      <div class="btns"><button class="btn" id="addProv">Új szolgáltató</button><button class="btn ghost" id="impGoose">Importálás Goose-ból</button></div>
-      <h2 style="margin-top:24px">Subagent modell</h2><p class="lead">Üresen ugyanazt használja. Gyengébb gépen lehet kisebb, gyorsabb modell.</p>
-      <div class="grid2"><div class="field"><label>Szolgáltató</label><select class="inp" id="subProv"><option value="">Ugyanaz</option>${cfg.providers.map(p => `<option value="${esc(p.id)}" ${cfg.subagent?.provider === p.id ? "selected" : ""}>${esc(p.name)}</option>`).join("")}</select></div>
-      <div class="field"><label>Modell</label><input class="inp" id="subModel" value="${esc(cfg.subagent?.model || "")}"></div></div>
-      <div class="grid2"><div class="field"><label>Temperature</label><input class="inp" id="temp" type="number" step="0.05" value="${cfg.temperature}"></div>
-      <div class="field"><label>Max. kimeneti token</label><input class="inp" id="maxTok" type="number" value="${cfg.max_tokens}"></div></div>
-      <button class="btn pri" id="saveM">Mentés</button>`;
-    const draw = () => {
-      const box = $("#provs"); box.innerHTML = "";
-      cfg.providers.forEach((p, i) => {
-        const b = el("div", "box");
-        b.innerHTML = `<div class="row"><b>${esc(p.name)}</b>${cfg.active.provider === p.id ? '<span class="badge acc">aktív</span>' : ""}<span class="spacer"></span><button class="btn sm" data-a="test">Kapcsolat tesztelése</button><button class="btn sm" data-a="use">Használat</button><button class="ibtn" data-a="del" title="Törlés">${icon("trash", 15)}</button></div>
-          <div class="grid2" style="margin-top:10px"><div class="field"><label>Név</label><input class="inp" data-k="name" value="${esc(p.name)}"></div><div class="field"><label>Base URL</label><input class="inp mono" data-k="base_url" value="${esc(p.base_url)}"></div>
-          <div class="field"><label>API kulcs</label><input class="inp" data-k="api_key" type="password" value="${esc(p.api_key)}"></div><div class="field"><label>Kontextus (token)</label><input class="inp" data-k="context_length" type="number" value="${p.context_length || 32768}"></div></div>
-          <div class="field" style="margin:0"><label>Modellek, vesszővel</label><input class="inp mono" data-k="models" value="${esc((p.models || []).join(", "))}"></div><div class="faint res" style="margin-top:6px"></div>`;
-        b.querySelectorAll("input[data-k]").forEach(inp => inp.onchange = () => {
-          const k = inp.dataset.k; p[k] = k === "models" ? inp.value.split(",").map(s => s.trim()).filter(Boolean) : k === "context_length" ? +inp.value : inp.value;
-        });
-        b.querySelector('[data-a="del"]').onclick = () => { if (confirm("Törlöd ezt a szolgáltatót?")) { cfg.providers.splice(i, 1); draw(); } };
-        b.querySelector('[data-a="use"]').onclick = () => { cfg.active = { provider: p.id, model: (p.models || [])[0] || "" }; draw(); };
-        b.querySelector('[data-a="test"]').onclick = async () => {
-          await saveCfg(true); const r = await api(`/api/models/${p.id}`); const res = b.querySelector(".res");
-          if (r.error) res.innerHTML = `<span style="color:var(--err)">Nem elérhető: ${esc(r.error)}</span>`;
-          else { res.innerHTML = `<span style="color:var(--ok)">Elérhető: ${esc(r.models.join(", "))}</span>`; p.models = [...new Set([...(p.models || []), ...r.models])]; b.querySelector('[data-k="models"]').value = p.models.join(", "); }
-        };
-        box.append(b);
-      });
-    };
-    draw();
-    $("#addProv").onclick = () => { cfg.providers.push({ id: "p" + Date.now().toString(36), name: "Új szolgáltató", base_url: "http://127.0.0.1:1234/v1", api_key: "", models: [], context_length: 32768 }); draw(); };
-    $("#impGoose").onclick = async () => { const r = await api("/api/import/goose_providers", { method: "POST" }); S.cfg = await api("/api/config"); toast(`Importálva: ${r.added.join(", ") || "nincs új"}`); SET.models(c); renderModels(); };
-    $("#saveM").onclick = () => { cfg.subagent = { provider: $("#subProv").value, model: $("#subModel").value }; cfg.temperature = +$("#temp").value; cfg.max_tokens = +$("#maxTok").value; saveCfg(); };
-  },
+  models(c) { Conn.settings(c); },
   async personas(c) {
     const ps = await api("/api/personas");
     c.innerHTML = `<h2>Personák</h2><p class="lead">Beszélgetésenként választható viselkedések (jobb panel, Kontextus fül).</p><div id="pl"></div><button class="btn" id="padd">Új persona</button>`;

@@ -116,6 +116,15 @@ app = FastAPI(title="Flintbox", lifespan=lifespan)
 app.mount("/static", StaticFiles(directory=STATIC), name="static")
 
 
+@app.middleware("http")
+async def no_stale_ui(request, call_next):
+    """The UI must never come from a stale cache (desktop WebView2 keeps it across app updates)."""
+    resp = await call_next(request)
+    if request.url.path == "/" or request.url.path.startswith("/static/"):
+        resp.headers["Cache-Control"] = "no-cache"
+    return resp
+
+
 @app.get("/")
 async def index():
     return FileResponse(STATIC / "index.html")
@@ -226,6 +235,25 @@ async def search(q: str):
 
 # ---------------- workspace helpers ----------------
 FOLDER_PICKER = None  # set by the desktop shell to use a native webview dialog
+FILES_PICKER = None
+
+
+@app.post("/api/pick-files")
+async def pick_files(body: dict = Body(default={})):
+    initial = body.get("initial") or str(Path.home())
+    if FILES_PICKER:
+        return {"paths": list(await asyncio.to_thread(FILES_PICKER, initial) or [])}
+
+    def pick():
+        import tkinter as tk
+        from tkinter import filedialog
+        root = tk.Tk()
+        root.withdraw()
+        root.attributes("-topmost", True)
+        p = filedialog.askopenfilenames(initialdir=initial, title="Flintbox – fájlok")
+        root.destroy()
+        return [str(Path(x)) for x in p]
+    return {"paths": await asyncio.to_thread(pick)}
 
 
 @app.post("/api/pick-folder")
@@ -540,3 +568,151 @@ async def train_job(jid: str):
 async def train_stop(jid: str):
     train.stop_job(jid)
     return {"ok": True}
+
+
+# ---------------- model connections ----------------
+from . import connect, hub, rag, tasks  # noqa: E402
+
+
+@app.get("/api/connect/detect")
+async def connect_detect():
+    return await connect.detect()
+
+
+@app.post("/api/connect/test")
+async def connect_test(body: dict = Body(...)):
+    key = body.get("api_key", "")
+    if key == config.MASK and body.get("id"):  # editing an existing connection: use the stored key
+        key = next((p.get("api_key", "") for p in config.load()["providers"] if p["id"] == body["id"]), "")
+    return await connect.test(body.get("base_url", ""), key, body.get("model", ""), body.get("headers") or None,
+                              chat=body.get("chat", True))
+
+
+# ---------------- background tasks ----------------
+@app.get("/api/tasks")
+async def task_list(kind: str = ""):
+    return tasks.listing(kind or None)
+
+
+@app.post("/api/tasks/{tid}/stop")
+async def task_stop(tid: str):
+    tasks.stop(tid)
+    return {"ok": True}
+
+
+# ---------------- knowledge bases (RAG) ----------------
+@app.get("/api/rag/collections")
+async def rag_list():
+    return await asyncio.to_thread(rag.list_collections)
+
+
+@app.post("/api/rag/collections")
+async def rag_create(body: dict = Body(...)):
+    c = rag.create_collection(body.get("name") or "Tudásbázis", body.get("description", ""),
+                              body.get("embed_provider", ""), body.get("embed_model", ""))
+    if body.get("sources"):
+        c = rag.set_sources(c["id"], add=body["sources"])
+        rag.start_index(c["id"])
+    return c
+
+
+@app.get("/api/rag/collections/{cid}")
+async def rag_get(cid: str):
+    c = await asyncio.to_thread(rag.get_collection, cid)
+    if not c:
+        raise HTTPException(404)
+    return {**c, "docs": await asyncio.to_thread(rag.docs, cid)}
+
+
+@app.patch("/api/rag/collections/{cid}")
+async def rag_patch(cid: str, body: dict = Body(...)):
+    return rag.update_collection(cid, **body)
+
+
+@app.delete("/api/rag/collections/{cid}")
+async def rag_delete(cid: str):
+    await asyncio.to_thread(rag.delete_collection, cid)
+    return {"ok": True}
+
+
+@app.post("/api/rag/collections/{cid}/sources")
+async def rag_sources(cid: str, body: dict = Body(...)):
+    c = rag.set_sources(cid, add=body.get("add", []), remove=body.get("remove", []))
+    if body.get("add") and body.get("index", True):
+        rag.start_index(cid)
+    return c
+
+
+@app.post("/api/rag/collections/{cid}/upload")
+async def rag_upload(cid: str, body: dict = Body(...)):
+    data = base64.b64decode(body["data"].split(",", 1)[-1])
+    return {"path": await asyncio.to_thread(rag.save_upload, cid, body["name"], data)}
+
+
+@app.post("/api/rag/collections/{cid}/index")
+async def rag_index(cid: str, body: dict = Body(default={})):
+    return rag.start_index(cid, full=bool(body.get("full"))).info()
+
+
+@app.post("/api/rag/search")
+async def rag_search(body: dict = Body(...)):
+    return await rag.search(body.get("query", ""), body.get("collections") or None, int(body.get("k", 6)))
+
+
+# ---------------- Hugging Face hub ----------------
+@app.get("/api/hub/system")
+async def hub_system():
+    return await hub.system()
+
+
+@app.get("/api/hub/search")
+async def hub_search(q: str = "", sort: str = "trending", task: str = "text-generation", pmin: float = 0,
+                     pmax: float = 0, fmt: str = "", quant: str = "", max_gb: float = 0, author: str = "",
+                     limit: int = 30):
+    try:
+        return await hub.search(q, sort, task, pmin, pmax, fmt, quant, max_gb, author, min(limit, 60))
+    except Exception as e:
+        raise HTTPException(502, f"Hugging Face: {e}")
+
+
+@app.get("/api/hub/model")
+async def hub_model(id: str):
+    try:
+        return await hub.model_info(id)
+    except Exception as e:
+        raise HTTPException(502, f"Hugging Face: {e}")
+
+
+@app.post("/api/hub/ollama-pull")
+async def hub_ollama_pull(body: dict = Body(...)):
+    name = body.get("name") or f"hf.co/{body['repo']}" + (f":{body['quant']}" if body.get("quant") else "")
+    return hub.start_ollama_pull(name).info()
+
+
+@app.post("/api/hub/download")
+async def hub_download(body: dict = Body(...)):
+    return hub.start_file_download(body["repo"], body["files"]).info()
+
+
+@app.get("/api/hub/local")
+async def hub_local():
+    return await asyncio.to_thread(hub.local_models)
+
+
+# ---------------- training additions ----------------
+@app.post("/api/train/datasets/from-collection")
+async def train_ds_from_collection(body: dict = Body(...)):
+    try:
+        return train.start_dataset_from_collection(body["name"], body["collection"], int(body.get("per_chunk", 2)),
+                                                   int(body.get("max_chunks", 60)), body.get("system", "")).info()
+    except Exception as e:
+        raise HTTPException(400, str(e))
+
+
+@app.post("/api/train/jobs/{jid}/ollama")
+async def train_to_ollama(jid: str, body: dict = Body(default={})):
+    try:
+        j = train.start_ollama_import(jid, body.get("name") or "flintbox-lora", body.get("quantize", ""))
+        return {"id": j.id}
+    except Exception as e:
+        raise HTTPException(400, str(e))

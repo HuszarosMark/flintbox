@@ -149,7 +149,12 @@ def main():
         r = window.create_file_dialog(webview.FileDialog.FOLDER, directory=initial or str(Path.home()))
         return r[0] if r else ""
 
+    def pick_files(initial: str):
+        return window.create_file_dialog(webview.FileDialog.OPEN, directory=initial or str(Path.home()),
+                                         allow_multiple=True) or []
+
     srv.FOLDER_PICKER = pick_folder
+    srv.FILES_PICKER = pick_files
 
     def boot():
         if _wait_ready(url):

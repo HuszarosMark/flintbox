@@ -60,4 +60,4 @@ def tool(name: str, description: str, params: dict, risk: str = "read", toolset:
 
 
 def load_builtin():
-    from . import fs, shell, web, hermes, orchestration  # noqa: F401
+    from . import fs, shell, web, hermes, orchestration, knowledge  # noqa: F401

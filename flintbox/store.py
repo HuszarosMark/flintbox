@@ -31,6 +31,8 @@ DEFAULT_META = {
     "instructions": "",      # per-session system instructions
     "notes": "",             # living session notes (agent + user editable), injected every turn
     "knowledge": [],         # files whose content is injected as reference context
+    "collections": [],       # RAG knowledge bases attached to this session
+    "rag_auto": True,        # retrieve from attached knowledge bases automatically on every user turn
     "persona": "",           # persona file name
     "compact_from": 0,       # message index where the model context starts
     "summary": "",           # compaction summary

@@ -99,7 +99,7 @@ class LLM:
         self.provider = provider
         self.model = model or (provider.get("models") or [""])[0]
         self.base = provider["base_url"].rstrip("/")
-        self.headers = {"Content-Type": "application/json"}
+        self.headers = {"Content-Type": "application/json", **(provider.get("headers") or {})}
         if provider.get("api_key"):
             self.headers["Authorization"] = f"Bearer {provider['api_key']}"
         self.timeout = timeout

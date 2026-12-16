@@ -10,16 +10,18 @@ window.Train = (() => {
       r.dataset.init = 1;
       r.innerHTML = `<h1>Tanítás</h1><p class="lead">Nyílt súlyú modellek LoRA / QLoRA finomhangolása a saját gépeden – akár a saját Flintbox-beszélgetéseidből, hogy a helyi modell jobban kövesse a munkastílusodat és az eszközhasználatot.</p>
         <div class="card" id="tEnv"><span class="muted">Környezet ellenőrzése…</span></div>
-        <h2>Adatkészletek</h2><div id="tDs"></div>
-        <h2>Új tanítás</h2><div class="card" id="tForm"><span class="muted">Betöltés…</span></div>
+        <h2>Gyors LoRA – kis modellekhez</h2><div class="card" id="tQuick"><span class="muted">Betöltés…</span></div>
+        <h2>Adatkészletek</h2><div id="tDs"></div><div id="tDsTasks"></div>
+        <details id="tAdv"><summary class="h2like">Haladó tanítás (minden paraméter)</summary><div class="card" id="tForm"><span class="muted">Betöltés…</span></div></details>
         <h2>Futtatások</h2><div id="tJobs"></div><div id="tJob" style="margin-top:12px"></div>`;
     }
     await Promise.all([drawEnv(), drawDatasets(), drawJobs()]);
-    drawForm();
+    drawForm(); drawQuick(); drawDsTasks();
     if (!T.timer) T.timer = setInterval(tick, 2500);
   }
   async function tick() {
     if (S.view !== "training") return;
+    if (T.dsBusy) await drawDsTasks();
     const running = T.jobs.some(j => j.status === "running");
     if (!running && !(T.sel && T.selRunning)) return;
     await drawJobs();
@@ -49,7 +51,7 @@ window.Train = (() => {
   async function drawDatasets() {
     T.datasets = await api("/api/train/datasets");
     const box = $("#tDs");
-    box.innerHTML = `<div class="list" id="dsList"></div><div class="btns"><button class="btn" id="dsSess" data-ic="message">Létrehozás beszélgetésekből</button><button class="btn" id="dsImp" data-ic="download">Importálás (JSONL / JSON)</button></div>`;
+    box.innerHTML = `<div class="list" id="dsList"></div><div class="btns"><button class="btn" id="dsSess" data-ic="message">Létrehozás beszélgetésekből</button><button class="btn" id="dsKb" data-ic="book">Generálás tudásbázisból</button><button class="btn" id="dsImp" data-ic="download">Importálás (JSONL / JSON)</button></div>`;
     hydrateIcons(box);
     const list = $("#dsList");
     if (!T.datasets.length) list.append(el("div", "li", '<span class="muted">Még nincs adatkészlet. A legegyszerűbb: válassz ki néhány jól sikerült beszélgetést.</span>'));
@@ -63,6 +65,112 @@ window.Train = (() => {
     }
     $("#dsSess").onclick = fromSessions;
     $("#dsImp").onclick = importDs;
+    $("#dsKb").onclick = fromKb;
+  }
+  async function fromKb(preselect) {
+    const cs = await api("/api/rag/collections");
+    if (!cs.length) { toast("Előbb hozz létre egy tudásbázist (Tudásbázis oldal)", 4000); return; }
+    const act = S.cfg.active;
+    const { body, close } = modal(`<h2>Adatkészlet tudásbázisból</h2><p class="lead">Az aktív modell (<span class="mono">${esc(act.model || act.provider)}</span>) a dokumentumaid részleteiből kérdés–válasz párokat ír. Ebből a kis modell megtanulja a tudásanyagot és a stílust.</p>
+      <div class="field"><label>Tudásbázis</label><select class="inp" id="kbC">${cs.map(c => `<option value="${esc(c.id)}" ${preselect === c.id ? "selected" : ""}>${esc(c.name)} · ${c.n_chunks} részlet</option>`).join("")}</select></div>
+      <div class="grid2"><div class="field"><label>Feldolgozott részletek (max.)</label><input class="inp" id="kbN" type="number" value="40"></div>
+      <div class="field"><label>Kérdés–válasz pár részletenként</label><input class="inp" id="kbP" type="number" value="3"></div></div>
+      <div class="field"><label>Név</label><input class="inp" id="kbName" value="tudas-${new Date().toISOString().slice(0, 10)}"></div>
+      <div class="field"><label>Rendszerüzenet a példák elejére (nem kötelező)</label><input class="inp" id="kbSys" placeholder="pl. Te a cég belső asszisztense vagy."></div>
+      <div class="faint" style="margin-bottom:10px">Kb. ${"részletenként 10–40 mp"} a helyi modell sebességétől függően. A folyamat a háttérben fut.</div>
+      <button class="btn pri" id="kbGo">Generálás indítása</button>`, null, true);
+    body.querySelector("#kbGo").onclick = async () => {
+      try {
+        await api("/api/train/datasets/from-collection", { method: "POST", body: { collection: body.querySelector("#kbC").value, max_chunks: +body.querySelector("#kbN").value, per_chunk: +body.querySelector("#kbP").value, name: body.querySelector("#kbName").value, system: body.querySelector("#kbSys").value } });
+        close(); toast("Generálás elindult"); drawDsTasks();
+      } catch (e) { toast(e.message, 5000); }
+    };
+  }
+  async function drawDsTasks() {
+    const box = $("#tDsTasks"); if (!box) return;
+    const ts = (await api("/api/tasks?kind=dataset").catch(() => [])).filter(t => t.status === "running" || Date.now() / 1000 - (t.ended || 0) < 600);
+    const wasBusy = T.dsBusy; T.dsBusy = ts.some(t => t.status === "running");
+    box.innerHTML = ts.map(t => `<div class="card" style="margin-top:8px"><div class="row"><span class="dot ${t.status}"></span><b class="grow">${esc(t.title)}</b><span class="faint">${t.status === "running" ? `${t.done}/${t.total} részlet · ${esc(t.detail)}` : t.status === "done" ? `kész · ${t.result.examples} példa` : esc(t.error || t.status)}</span>${t.status === "running" ? `<button class="btn sm ghost" data-stop="${t.id}">Leállítás</button>` : ""}</div>${t.status === "running" ? `<div class="bar"><i style="width:${t.total ? t.done / t.total * 100 : 3}%"></i></div>` : ""}</div>`).join("");
+    box.querySelectorAll("[data-stop]").forEach(b => b.onclick = () => api(`/api/tasks/${b.dataset.stop}/stop`, { method: "POST" }).then(drawDsTasks));
+    if (wasBusy && !T.dsBusy) { await drawDatasets(); drawForm(); drawQuick(); }
+    if (T.dsBusy && !T.timer) T.timer = setInterval(tick, 2500);
+  }
+
+  // ---------------- quick wizard (small models) ----------------
+  const QUICK_GOALS = { quick: ["Gyors próba", "pár perc, ellenőrzésre"], normal: ["Normál", "2 epoch – ajánlott"], deep: ["Alapos", "3 epoch, nagyobb LoRA"] };
+  function paramsOf(id) { const m = String(id).match(/(?<![\d.])(\d+(?:\.\d+)?)\s*([bBmM])(?![a-zA-Z])/); return m ? parseFloat(m[1]) / (/m/i.test(m[2]) ? 1000 : 1) : null; }
+  async function drawQuick() {
+    const box = $("#tQuick"); if (!box) return;
+    T.q = T.q || { model: "", goal: "normal", src: "popular", ollama: true };
+    const q = T.q, cuda = T.env?.installed && T.env?.torch ? !!T.env.cuda : !!T.env?.gpu?.name, vram = T.env?.gpu?.vram_gb || 0;
+    box.innerHTML = `<div class="steps3">
+      <div><div class="stp"><span class="n">1</span>Alapmodell</div>
+        <div class="chips" id="qSrc"><button class="chip" data-v="popular">Népszerű</button><button class="chip" data-v="trending">Felkapott</button><button class="chip" data-v="own">Saját</button></div>
+        <div id="qModels" class="mpick" style="margin-top:8px;max-height:230px"><span class="faint">Betöltés…</span></div></div>
+      <div><div class="stp"><span class="n">2</span>Tanítóadat</div>
+        <select class="inp" id="qDs"><option value="">– válassz adatkészletet –</option>${T.datasets.map(d => `<option ${q.ds === d.name ? "selected" : ""} value="${esc(d.name)}">${esc(d.name)} · ${d.examples} példa</option>`).join("")}</select>
+        <div class="qlinks"><a href="#" id="qKb">${icon("book", 13)} Tudásbázisból generálás</a><a href="#" id="qSess">${icon("message", 13)} Beszélgetésekből</a><a href="#" id="qImp">${icon("download", 13)} Fájl importálása</a></div></div>
+      <div><div class="stp"><span class="n">3</span>Cél</div>
+        <div class="goals" id="qGoal">${Object.entries(QUICK_GOALS).map(([k, [a, b]]) => `<button class="tile ${q.goal === k ? "on" : ""}" data-v="${k}"><b>${a}</b><span>${b}</span></button>`).join("")}</div>
+        <div class="field" style="margin-top:8px"><label>Az új modell neve</label><input class="inp" id="qName" value="${esc(q.name || "flintbox-sajat")}"></div>
+        <label class="switch"><input type="checkbox" id="qOll" ${q.ollama ? "checked" : ""}><span class="tr"></span>Utána betöltés az Ollamába (azonnal csevegni lehet vele)</label></div></div>
+      <div class="btns" style="margin-top:14px"><button class="btn pri" id="qGo">Tanítás indítása</button><span class="faint" id="qHint"></span></div>`;
+    box.querySelectorAll("#qSrc .chip").forEach(c => { c.classList.toggle("on", c.dataset.v === q.src); c.onclick = () => { q.src = c.dataset.v; drawQuick(); }; });
+    box.querySelectorAll("#qGoal .tile").forEach(c => c.onclick = () => { q.goal = c.dataset.v; box.querySelectorAll("#qGoal .tile").forEach(x => x.classList.toggle("on", x === c)); hint(); });
+    $("#qDs").onchange = e => { q.ds = e.target.value; hint(); };
+    $("#qName").oninput = e => q.name = e.target.value;
+    $("#qOll").onchange = e => q.ollama = e.target.checked;
+    $("#qKb").onclick = e => { e.preventDefault(); fromKb(); };
+    $("#qSess").onclick = e => { e.preventDefault(); fromSessions(); };
+    $("#qImp").onclick = e => { e.preventDefault(); importDs(); };
+    const est = id => { const p = paramsOf(id); return p ? vramEstimate(p + "B", cuda && p > 1.2) : null; };
+    const fitTxt = id => { const e = est(id); if (!e) return ""; if (!cuda) return paramsOf(id) <= 1.5 ? '<span class="badge warn">CPU – lassú</span>' : '<span class="badge err">CPU-n túl lassú</span>'; return e <= vram ? `<span class="badge ok">~${e.toFixed(1)} GB</span>` : `<span class="badge err">~${e.toFixed(1)} GB – nem fér el</span>`; };
+    function hint() {
+      const h = $("#qHint"), ok = T.env?.installed && T.env?.torch;
+      $("#qGo").disabled = !ok || !q.model || !q.ds;
+      h.textContent = !ok ? "Előbb telepítsd a tanítókörnyezetet (fent)." : !q.model ? "Válassz alapmodellt." : !q.ds ? "Válassz vagy készíts adatkészletet." : `${q.model} · ${q.ds} · ${QUICK_GOALS[q.goal][0]}${cuda ? "" : " · CPU-n fut, ez lassú lehet"}`;
+    }
+    const mbox = $("#qModels");
+    if (q.src === "own") {
+      mbox.innerHTML = `<input class="inp mono" id="qOwn" placeholder="Hugging Face azonosító vagy helyi mappa" value="${esc(q.model)}"><div class="faint" style="margin-top:6px">Tipp: a <a href="#" id="qHub">Modellek</a> oldalon szűrhetsz méretre, és a „Tanítás alapmodellként” gomb ide hozza a modellt.</div>`;
+      $("#qOwn").oninput = e => { q.model = e.target.value.trim(); hint(); };
+      $("#qHub").onclick = e => { e.preventDefault(); showView("hub"); };
+    } else {
+      const key = q.src;
+      T.qlist = T.qlist || {};
+      if (!T.qlist[key]) {
+        try { T.qlist[key] = await api(`/api/hub/search?task=text-generation&fmt=safetensors&pmax=${cuda ? Math.max(1.5, Math.min(8, vram * 0.7)).toFixed(1) : 1.6}&sort=${key === "popular" ? "downloads" : "trending"}&limit=40`); }
+        catch (e) { mbox.innerHTML = `<div class="errbox">${esc(e.message)}</div>`; hint(); return; }
+      }
+      const list = T.qlist[key].filter(m => /instruct|-it\b|-it-|chat/i.test(m.id) && !/gguf|awq|gptq|bnb|4bit|8bit|fp8/i.test(m.id)).slice(0, 14);
+      mbox.innerHTML = list.length ? "" : '<span class="faint">Nincs találat – válaszd a „Saját” fület.</span>';
+      for (const m of list) {
+        const l = el("label", "", `<input type="radio" name="qm" ${q.model === m.id ? "checked" : ""}><span class="grow mono" style="font-size:12.5px">${esc(m.id)}</span><span class="faint">${m.params_b ? m.params_b + "B" : ""}</span>${fitTxt(m.id)}`);
+        l.querySelector("input").onchange = () => { q.model = m.id; hint(); };
+        mbox.append(l);
+      }
+      if (q.model && !list.some(m => m.id === q.model)) { const l = el("label", "", `<input type="radio" name="qm" checked><span class="grow mono" style="font-size:12.5px">${esc(q.model)}</span>${fitTxt(q.model)}`); mbox.prepend(l); }
+    }
+    hint();
+    $("#qGo").onclick = async () => {
+      const p = paramsOf(q.model) || 1.5, g = q.goal;
+      const prev = await api(`/api/train/datasets/${encodeURIComponent(q.ds)}`).catch(() => []);
+      const firstQ = prev[0]?.messages?.find(m => m.role === "user")?.content || "";
+      const cfg = { name: q.name || "flintbox-sajat", base_model: q.model, dataset: q.ds, hf_dataset: "",
+        epochs: g === "deep" ? 3 : 2, max_steps: g === "quick" ? 60 : 0, learning_rate: p < 1 ? 3e-4 : 2e-4,
+        lora_r: g === "deep" ? 32 : g === "quick" ? 8 : 16, lora_alpha: g === "deep" ? 64 : g === "quick" ? 16 : 32,
+        max_seq_len: vram >= 12 || p <= 1.5 ? 2048 : 1024, batch_size: 1, grad_accum: 8,
+        load_in_4bit: cuda && p > 1.2, assistant_only_loss: true, merge: true, trust_remote_code: false,
+        test_prompt: String(firstQ).slice(0, 300), llama_cpp_dir: S.cfg.train?.llama_cpp_dir || "",
+        ollama_name: q.ollama ? (q.name || "flintbox-sajat") : "" };
+      try { const j = await api("/api/train/jobs", { method: "POST", body: cfg }); T.sel = j.id; await drawJobs(); drawJob(j.id); $("#tJob").scrollIntoView({ behavior: "smooth" }); }
+      catch (e) { toast(e.message, 6000); }
+    };
+  }
+  function useBase(id) {
+    T.q = { ...(T.q || { goal: "normal", ollama: true }), model: id, src: "own" };
+    T.form = { ...(T.form || {}), base_model: id };
+    render().then(() => $("#tQuick")?.scrollIntoView({ behavior: "smooth" }));
   }
   async function fromSessions() {
     const ss = await api("/api/sessions");
@@ -176,6 +284,8 @@ window.Train = (() => {
     const usage = [];
     if (out["adapter-lora.gguf"]) usage.push(`<b>llama.cpp</b><pre class="logbox">llama-server -m &lt;alapmodell.gguf&gt; --lora "${esc(out["adapter-lora.gguf"])}"</pre>`);
     if (out.adapter) usage.push(`<b>Ollama</b> – Modelfile:<pre class="logbox">FROM ${esc(j.cfg.base_model)}\nADAPTER ${esc(out.adapter)}</pre>`);
+    if (j.cfg.ollama_model) usage.unshift(`<b>Ollama</b> – kész, a modellválasztóban: <span class="mono">${esc(j.cfg.ollama_model)}</span>`);
+    if (out.merged && !j.cfg.ollama_model) usage.unshift(`<div class="row" style="gap:6px;margin-bottom:8px"><input class="inp" id="jOllName" value="${esc(j.cfg.name || "flintbox-lora")}" style="max-width:240px"><button class="btn sm pri" id="jOll">Importálás az Ollamába</button><span class="faint">8 bites kvantálással – utána azonnal csevegni lehet vele</span></div>`);
     if (out.merged) usage.push(`<b>Összefésült modell</b> – GGUF-be alakítás llama.cpp-vel:<pre class="logbox">python convert_hf_to_gguf.py "${esc(out.merged)}" --outtype q8_0</pre>`);
     box.innerHTML = `<div class="card"><div class="row"><span class="dot ${j.status}"></span><b>${esc(j.kind === "install" ? "Környezet telepítése" : j.cfg.name || j.id)}</b><span class="badge">${ST[j.status] || j.status}</span>${phase && j.status === "running" ? `<span class="faint">${esc(phase.phase)}</span>` : ""}<span class="spacer"></span>${j.status === "running" ? '<button class="btn sm danger" id="jStop">Leállítás</button>' : ""}</div>
       ${j.kind === "train" ? `<div class="kv" style="margin:12px 0">
@@ -188,9 +298,10 @@ window.Train = (() => {
       ${usage.length ? `<h2 style="margin:16px 0 6px">Használat</h2>${usage.join("")}` : ""}
       <h2 style="margin:16px 0 6px">Napló</h2><div class="logbox" id="jLog">${esc(j.log)}</div></div>`;
     const lg = $("#jLog"); lg.scrollTop = lg.scrollHeight;
+    $("#jOll")?.addEventListener("click", async () => { try { const r = await api(`/api/train/jobs/${id}/ollama`, { method: "POST", body: { name: $("#jOllName").value } }); T.sel = r.id; await drawJobs(); drawJob(r.id); } catch (e) { toast(e.message, 6000); } });
     $("#jStop")?.addEventListener("click", async () => { await api(`/api/train/jobs/${id}/stop`, { method: "POST" }); drawJob(id); drawJobs(); });
     if (!quiet) box.scrollIntoView({ behavior: "smooth", block: "nearest" });
   }
 
-  return { render };
+  return { render, useBase };
 })();
