@@ -105,7 +105,13 @@ class LLM:
         self.timeout = timeout
         self.context_length = int(provider.get("context_length") or 32768)
 
+    async def _engine(self):
+        if self.provider.get("engine"):  # a llama.cpp model managed by Flintbox: start it on first use
+            from . import engine
+            await engine.ensure(self.provider["engine"])
+
     async def list_models(self) -> list[str]:
+        await self._engine()
         async with httpx.AsyncClient(timeout=10) as c:
             r = await c.get(f"{self.base}/models", headers=self.headers)
             r.raise_for_status()
@@ -113,6 +119,7 @@ class LLM:
 
     async def complete(self, messages, tools=None, temperature=0.6, max_tokens=4096,
                        on_delta: Delta | None = None, stop_event=None) -> dict:
+        await self._engine()
         body = {"model": self.model, "messages": messages, "stream": True,
                 "temperature": temperature, "max_tokens": max_tokens,
                 "stream_options": {"include_usage": True}}

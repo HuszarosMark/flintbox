@@ -501,9 +501,9 @@ function modal(html, nav, small) {
   root.querySelector(".modal-bg").onmousedown = e => { if (e.target.classList.contains("modal-bg")) close(); };
   return { root, close, body: root.querySelector("#mcontent") };
 }
-const SECTIONS = { models: "Modellek", soul: "Identitás és memória", personas: "Personák", secrets: "Kulcsok és web", advanced: "Haladó" };
+const SECTIONS = { models: "Modellek", soul: "Identitás és memória", personas: "Personák", secrets: "Kulcsok és web", engine: "Motor (llama.cpp)", advanced: "Haladó" };
 function openSettings(sec = "models") {
-  const allowed = { core: Object.keys(SECTIONS), rag: ["models", "secrets"], lora: ["models", "secrets"] }[APP];
+  const allowed = { core: Object.keys(SECTIONS), rag: ["models", "secrets"], lora: ["models", "engine", "secrets"] }[APP];
   if (!allowed.includes(sec)) sec = allowed[0];
   const nav = `<nav><h3>Beállítások</h3>${Object.entries(SECTIONS).filter(([k]) => allowed.includes(k)).map(([k, v]) => `<button data-s="${k}">${v}</button>`).join("")}</nav>`;
   const { root } = modal("", nav);
@@ -551,6 +551,50 @@ const SET = {
     draw();
     $("#addSec").onclick = () => { const n = $("#newSecName").value.trim().toUpperCase(); if (n) { cfg.secrets[n] = ""; draw(); } };
     $("#saveSec").onclick = () => { c.querySelectorAll("#sec input").forEach(i => cfg.secrets[i.dataset.k] = i.value); cfg.web.engine = $("#wEngine").value; cfg.web.searxng_url = $("#wSearx").value; saveCfg(); };
+  },
+  async engine(c) {
+    c.innerHTML = '<span class="faint">Keresés…</span>';
+    let d;
+    try { d = await api("/api/engine"); } catch (e) { c.innerHTML = `<div class="errbox">${esc(e.message)}</div>`; return; }
+    const f = d.found || {};
+    const KV = [["f16", "f16 (pontos)"], ["q8_0", "q8_0 (fele memória)"], ["q4_0", "q4_0 (negyed)"]];
+    c.innerHTML = `<h2>Motor (llama.cpp)</h2><p class="lead">A Flintbox saját futtatója: GGUF modellek és LoRA adapterek a llama.cpp <code>llama-server</code>-ével. Első használatkor indul, a programmal együtt áll le. A modellválasztóban „llama.cpp · …” néven jelennek meg.</p>
+      <div class="box">${f.server ? `<div class="kv"><span>Futtató</span><span class="mono" style="font-size:12px">${esc(f.server)}</span><span>Forrás</span><span>${esc(f.source)}${f.version ? ` · ${esc(f.version)}` : ""}</span>
+        <span>Eszköz</span><span>${f.devices?.length ? f.devices.map(esc).join("<br>") : '<span class="badge warn">csak CPU</span>'}</span><span>Kvantáló</span><span>${f.quantize ? '<span class="badge ok">llama-quantize</span>' : '<span class="faint">nincs – csak Q8_0 / F16 export</span>'}</span></div>`
+        : `<div class="errbox">Nem találok llama-servert. Telepítsd az Ollamát (benne van), vagy töltsd le a llama.cpp kiadását, és add meg a mappáját.</div>`}
+        <div class="row" style="gap:6px;margin-top:10px"><input class="inp mono" id="eDir" placeholder="llama.cpp mappa (nem kötelező – alapból automatikus)" value="${esc(S.cfg.engine?.llama_dir || "")}"><button class="btn sm" id="eDirS">Mentés és újrakeresés</button></div></div>
+      <h2 style="margin-top:20px">Modellek</h2><div id="eList"></div>
+      <h2 style="margin-top:20px">GGUF hozzáadása</h2><div class="row" style="gap:6px"><select class="inp" id="eG"><option value="">– letöltött GGUF –</option>${(d.local_gguf || []).filter(m => /\.gguf$/i.test(m.path || "")).map(m => `<option value="${esc(m.path)}">${esc(m.name || m.path)}</option>`).join("")}</select><input class="inp mono" id="eGp" placeholder="vagy teljes útvonal: D:\\modellek\\valami.gguf"><button class="btn sm pri" id="eAdd">Hozzáadás</button></div>`;
+    $("#eDirS").onclick = async () => { S.cfg.engine = { ...(S.cfg.engine || {}), llama_dir: $("#eDir").value.trim() }; await api("/api/engine/settings", { method: "PUT", body: { llama_dir: S.cfg.engine.llama_dir } }); S.cfg = await api("/api/config"); SET.engine(c); };
+    $("#eAdd").onclick = async () => { try { await api("/api/engine/models", { method: "POST", body: { gguf: $("#eGp").value.trim() || $("#eG").value } }); S.cfg = await api("/api/config"); renderModels(); SET.engine(c); } catch (e) { toast(e.message, 6000); } };
+    const list = $("#eList");
+    if (!d.models.length) list.innerHTML = '<p class="faint">Még nincs. Egy LoRA tanítás után („Futtatás llama.cpp-vel”) vagy egy letöltött GGUF-ből jön létre.</p>';
+    for (const m of d.models) {
+      const b = el("div", "box", `<div class="row"><span class="dot ${m.running ? "done" : ""}"></span><b>${esc(m.name || m.alias)}</b><span class="faint">${m.quant ? esc(m.quant) + " · " : ""}${m.size_gb != null ? m.size_gb + " GB" : '<span class="badge err">hiányzó fájl</span>'}${m.loras?.length ? ` · ${m.loras.length} LoRA` : ""} · port ${m.port}</span><span class="spacer"></span>
+          <button class="btn sm" data-a="run">${m.running ? "Leállítás" : "Indítás"}</button><button class="btn sm ghost" data-a="log">Napló</button><button class="btn sm ghost danger" data-a="del">Törlés</button></div>
+        <div class="faint mono" style="font-size:11.5px;margin:6px 0">${esc(m.gguf)}${(m.loras || []).map(l => `<br>+ LoRA ${esc(l.path)} × ${l.scale}`).join("")}</div>
+        <div class="grid2"><div class="field"><label>Kontextus (token)</label><input class="inp" data-k="ctx" type="number" step="1024" value="${m.ctx || 8192}"></div>
+          <div class="field"><label>KV cache</label><select class="inp" data-k="kv">${KV.map(([v, l]) => `<option value="${v}" ${m.kv === v ? "selected" : ""}>${l}</option>`).join("")}</select></div>
+          <div class="field"><label>MoE szakértők CPU-n (--n-cpu-moe)</label><input class="inp" data-k="ncmoe" type="number" min="0" value="${m.ncmoe || 0}"></div>
+          <div class="field"><label>LoRA erősség</label><input class="inp" data-k="scale" type="number" step="0.1" min="0" max="2" value="${m.loras?.[0]?.scale ?? 1}" ${m.loras?.length ? "" : "disabled"}></div>
+          <div class="field"><label>Vázlatmodell (spekulatív dekódolás, GGUF)</label><input class="inp mono" data-k="draft" value="${esc(m.draft || "")}"></div>
+          <div class="field"><label>Extra kapcsolók</label><input class="inp mono" data-k="extra" value="${esc(m.extra || "")}" placeholder="pl. --temp 0.7"></div></div>
+        <button class="btn sm pri" data-a="save">Mentés</button><div class="logbox" data-a="lg" style="display:none;margin-top:8px"></div>`);
+      const v = k => b.querySelector(`[data-k="${k}"]`).value;
+      b.querySelector('[data-a="save"]').onclick = async () => {
+        const body = { ctx: +v("ctx"), kv: v("kv"), ncmoe: +v("ncmoe"), draft: v("draft").trim(), extra: v("extra").trim() };
+        if (m.loras?.length) body.loras = m.loras.map((l, i) => i ? l : { ...l, scale: +v("scale") });
+        try { await api(`/api/engine/models/${m.id}`, { method: "PATCH", body }); S.cfg = await api("/api/config"); toast("Mentve"); } catch (e) { toast(e.message, 6000); }
+      };
+      b.querySelector('[data-a="run"]').onclick = async e => {
+        e.target.disabled = true; e.target.textContent = m.running ? "Leállítás…" : "Indul…";
+        try { await api(`/api/engine/models/${m.id}/${m.running ? "stop" : "start"}`, { method: "POST" }); } catch (er) { toast(er.message.slice(0, 400), 8000); }
+        SET.engine(c);
+      };
+      b.querySelector('[data-a="log"]').onclick = async () => { const lg = b.querySelector('[data-a="lg"]'); lg.style.display = ""; lg.textContent = (await api(`/api/engine/models/${m.id}/log`)).log || "(üres)"; lg.scrollTop = lg.scrollHeight; };
+      b.querySelector('[data-a="del"]').onclick = async () => { if (!confirm(`Törlöd: ${m.name}? (A GGUF fájl megmarad.)`)) return; await api(`/api/engine/models/${m.id}`, { method: "DELETE" }); S.cfg = await api("/api/config"); renderModels(); SET.engine(c); };
+      list.append(b);
+    }
   },
   advanced(c) {
     const cfg = S.cfg;

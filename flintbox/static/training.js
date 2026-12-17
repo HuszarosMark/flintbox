@@ -101,7 +101,7 @@ window.Train = (() => {
   function paramsOf(id) { const m = String(id).match(/(?<![\d.])(\d+(?:\.\d+)?)\s*([bBmM])(?![a-zA-Z])/); return m ? parseFloat(m[1]) / (/m/i.test(m[2]) ? 1000 : 1) : null; }
   async function drawQuick() {
     const box = $("#tQuick"); if (!box) return;
-    T.q = T.q || { model: "", goal: "normal", src: "popular", ollama: true };
+    T.q = T.q || { model: "", goal: "normal", src: "popular", target: "llama" };
     const q = T.q, cuda = T.env?.installed && T.env?.torch ? !!T.env.cuda : !!T.env?.gpu?.name, vram = T.env?.gpu?.vram_gb || 0;
     box.innerHTML = `<div class="steps3">
       <div><div class="stp"><span class="n">1</span>Alapmodell</div>
@@ -115,14 +115,18 @@ window.Train = (() => {
       <div><div class="stp"><span class="n">3</span>Cél</div>
         <div class="goals" id="qGoal">${Object.entries(QUICK_GOALS).map(([k, [a, b]]) => `<button class="tile ${q.goal === k ? "on" : ""}" data-v="${k}"><b>${a}</b><span>${b}</span></button>`).join("")}</div>
         <div class="field" style="margin-top:8px"><label>Az új modell neve</label><input class="inp" id="qName" value="${esc(q.name || "flintbox-sajat")}"></div>
-        <label class="switch"><input type="checkbox" id="qOll" ${q.ollama ? "checked" : ""}><span class="tr"></span>Utána betöltés az Ollamába (azonnal csevegni lehet vele)</label></div></div>
+        <div class="field" style="margin-top:8px"><label>Utána futtatás</label><div class="chips" id="qTgt"><button class="chip" data-v="llama">llama.cpp (ajánlott)</button><button class="chip" data-v="ollama">Ollama</button><button class="chip" data-v="none">Csak az adapter</button></div>
+          <div class="faint" style="font-size:12px;margin-top:4px" id="qTgtHint"></div></div></div></div>
       <div class="btns" style="margin-top:14px"><button class="btn pri" id="qGo">Tanítás indítása</button><span class="faint" id="qHint"></span></div>`;
     box.querySelectorAll("#qSrc .chip").forEach(c => { c.classList.toggle("on", c.dataset.v === q.src); c.onclick = () => { q.src = c.dataset.v; drawQuick(); }; });
     let findT; $("#qFind")?.addEventListener("input", e => { clearTimeout(findT); findT = setTimeout(() => { q.find = e.target.value.trim(); drawQuick().then(() => { const f = $("#qFind"); if (f) { f.focus(); f.setSelectionRange(f.value.length, f.value.length); } }); }, 450); });
     box.querySelectorAll("#qGoal .tile").forEach(c => c.onclick = () => { q.goal = c.dataset.v; box.querySelectorAll("#qGoal .tile").forEach(x => x.classList.toggle("on", x === c)); hint(); });
     $("#qDs").onchange = e => { q.ds = e.target.value; hint(); };
     $("#qName").oninput = e => q.name = e.target.value;
-    $("#qOll").onchange = e => q.ollama = e.target.checked;
+    const TGT = { llama: "Közös, kvantált alapmodell GGUF + a LoRA külön adapterként – a Flintbox saját llama.cpp motorja futtatja (GPU, gyors, az adapter cserélhető).", ollama: "Összefésült modell 8 bites GGUF-ként az Ollamába – minden tanítás egy teljes másolat.", none: "Csak a LoRA adapter készül el; később bármikor futtatható." };
+    q.target = q.target || "llama";
+    box.querySelectorAll("#qTgt .chip").forEach(c => { c.classList.toggle("on", c.dataset.v === q.target); c.onclick = () => { q.target = c.dataset.v; box.querySelectorAll("#qTgt .chip").forEach(x => x.classList.toggle("on", x === c)); $("#qTgtHint").textContent = TGT[q.target]; }; });
+    $("#qTgtHint").textContent = TGT[q.target];
     $("#qKb").onclick = e => { e.preventDefault(); fromKb(); };
     $("#qSess").onclick = e => { e.preventDefault(); fromSessions(); };
     $("#qImp").onclick = e => { e.preventDefault(); importDs(); };
@@ -170,15 +174,16 @@ window.Train = (() => {
         epochs: g === "deep" ? 3 : 2, max_steps: g === "quick" ? 60 : 0, learning_rate: p < 1 ? 3e-4 : 2e-4,
         lora_r: g === "deep" ? 32 : g === "quick" ? 8 : 16, lora_alpha: g === "deep" ? 64 : g === "quick" ? 16 : 32,
         max_seq_len: vram >= 12 || p <= 1.5 ? 2048 : 1024, batch_size: 1, grad_accum: 8,
-        load_in_4bit: cuda && p > 1.2, assistant_only_loss: true, merge: true, trust_remote_code: false,
+        load_in_4bit: cuda && p > 1.2, assistant_only_loss: true, merge: q.target === "ollama", trust_remote_code: false,
+        engine_export: q.target === "llama", engine_quant: p >= 6 ? "Q4_K_M" : p >= 2.5 ? "Q5_K_M" : "Q6_K",
         test_prompt: String(firstQ).slice(0, 300), llama_cpp_dir: S.cfg.train?.llama_cpp_dir || "",
-        ollama_name: q.ollama ? (q.name || "flintbox-sajat") : "" };
+        ollama_name: q.target === "ollama" ? (q.name || "flintbox-sajat") : "" };
       try { const j = await api("/api/train/jobs", { method: "POST", body: cfg }); T.sel = j.id; await drawJobs(); drawJob(j.id); $("#tJob").scrollIntoView({ behavior: "smooth" }); }
       catch (e) { toast(e.message, 6000); }
     };
   }
   function useBase(id) {
-    T.q = { ...(T.q || { goal: "normal", ollama: true }), model: id, src: "own" };
+    T.q = { ...(T.q || { goal: "normal", target: "llama" }), model: id, src: "own" };
     T.form = { ...(T.form || {}), base_model: id };
     render().then(() => $("#tQuick")?.scrollIntoView({ behavior: "smooth" }));
   }
@@ -292,7 +297,12 @@ window.Train = (() => {
     const phase = [...m].reverse().find(x => x.event === "phase"), sample = m.find(x => x.event === "sample");
     const out = j.outputs || {};
     const usage = [];
-    if (out["adapter-lora.gguf"]) usage.push(`<b>llama.cpp</b><pre class="logbox">llama-server -m &lt;alapmodell.gguf&gt; --lora "${esc(out["adapter-lora.gguf"])}"</pre>`);
+    if (j.kind === "train" && out.adapter) {
+      const eng = j.cfg.engine_id && (S.cfg.providers || []).find(p => p.engine === j.cfg.engine_id);
+      usage.push(eng ? `<div class="row" style="gap:6px;margin-bottom:8px"><b>llama.cpp</b> – kész, a modellválasztóban: <span class="mono">${esc(eng.name)}</span><span class="spacer"></span><button class="btn sm" id="jEngChat">${icon("message", 14)} Csevegés vele</button></div>`
+        : `<div class="row" style="gap:6px;margin-bottom:8px;flex-wrap:wrap"><button class="btn sm pri" id="jEng">${icon("cube", 14)} Futtatás llama.cpp-vel</button><select class="inp" id="jEngQ" style="max-width:140px">${["Q4_K_M", "Q5_K_M", "Q6_K", "Q8_0", "F16"].map(x => `<option ${x === (j.cfg.engine_quant || "Q6_K") ? "selected" : ""}>${x}</option>`).join("")}</select><span class="faint">alapmodell GGUF (közös) + LoRA adapter GGUF – a Flintbox motorja GPU-n futtatja</span></div>`);
+    }
+    if (out["adapter-lora.gguf"]) usage.push(`<b>llama.cpp</b> – kézi indítás:<pre class="logbox">llama-server -m ${esc((S.cfg.engines || []).find(e => e.id === j.cfg.engine_id)?.gguf || "<alapmodell.gguf>")} --lora "${esc(out["adapter-lora.gguf"])}"</pre>`);
     if (out.adapter) usage.push(`<b>Ollama</b> – Modelfile:<pre class="logbox">FROM ${esc(j.cfg.base_model)}\nADAPTER ${esc(out.adapter)}</pre>`);
     if (j.cfg.ollama_model) usage.unshift(`<b>Ollama</b> – kész, a modellválasztóban: <span class="mono">${esc(j.cfg.ollama_model)}</span>`);
     if (out.merged && !j.cfg.ollama_model) usage.unshift(`<div class="row" style="gap:6px;margin-bottom:8px"><input class="inp" id="jOllName" value="${esc(j.cfg.name || "flintbox-lora")}" style="max-width:240px"><button class="btn sm pri" id="jOll">Importálás az Ollamába</button><span class="faint">8 bites kvantálással – utána azonnal csevegni lehet vele</span></div>`);
@@ -310,6 +320,8 @@ window.Train = (() => {
       <h2 style="margin:16px 0 6px">Napló</h2><div class="logbox" id="jLog">${esc(j.log)}</div></div>`;
     const lg = $("#jLog"); lg.scrollTop = lg.scrollHeight;
     $("#jOll")?.addEventListener("click", async () => { try { const r = await api(`/api/train/jobs/${id}/ollama`, { method: "POST", body: { name: $("#jOllName").value } }); T.sel = r.id; await drawJobs(); drawJob(r.id); } catch (e) { toast(e.message, 6000); } });
+    $("#jEng")?.addEventListener("click", async () => { try { const r = await api(`/api/train/jobs/${id}/engine`, { method: "POST", body: { quant: $("#jEngQ").value, name: j.cfg.name } }); T.sel = r.id; await drawJobs(); drawJob(r.id); } catch (e) { toast(e.message, 6000); } });
+    $("#jEngChat")?.addEventListener("click", async () => { const eng = (S.cfg.providers || []).find(p => p.engine === j.cfg.engine_id); if (!eng) return; S.cfg.active = { provider: eng.id, model: eng.models[0] }; S.cfg = await api("/api/config", { method: "PUT", body: S.cfg }); if (hasView("chat")) showView("chat"); else launchApp("core"); });
     $("#jEval")?.addEventListener("click", () => { showView("evals"); window.Evals?.withJob(id); });
     $("#jIns")?.addEventListener("click", () => { showView("insight"); window.Insight?.open("job:" + id); });
     $("#jStop")?.addEventListener("click", async () => { await api(`/api/train/jobs/${id}/stop`, { method: "POST" }); drawJob(id); drawJobs(); });

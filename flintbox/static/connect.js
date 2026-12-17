@@ -188,7 +188,7 @@ window.Conn = (() => {
         const del = el("button", "ibtn", icon("trash", 15)); del.title = "Törlés";
         del.onclick = async () => { if (!confirm(`Törlöd: ${p.name}?`)) return; S.cfg.providers.splice(i, 1); if (act && S.cfg.providers[0]) S.cfg.active = { provider: S.cfg.providers[0].id, model: S.cfg.providers[0].models?.[0] || "" }; await saveCfg(true); draw(); };
         bt.append(ed, us, del); li.append(bt); list.append(li);
-        api(`/api/models/${p.id}`).then(r => { li.querySelector(".dot").className = "dot " + (r.error ? "error" : "connected"); li.querySelector(".dot").title = r.error || "elérhető"; }).catch(() => { });
+        api(`/api/models/${p.id}`).then(r => { li.querySelector(".dot").className = "dot " + (r.idle ? "" : r.error ? "error" : "connected"); li.querySelector(".dot").title = r.idle ? "Flintbox motor – első használatkor indul" : r.error || "elérhető"; }).catch(() => { });
       });
     };
     draw();

@@ -120,7 +120,7 @@ window.Hub = (() => {
         <span>Népszerűség</span><span>↓ ${fmtN(m.downloads)} · ♥ ${fmtN(m.likes)}</span><span>Frissítve</span><span>${isoAgo(m.updated)}</span></div>
       ${m.gated ? `<div class="note" style="margin-top:10px">Zárt modell: a Hugging Face oldalon el kell fogadni a feltételeket, és kell egy HF token (Beállítások › Kulcsok és web).</div>` : ""}
       ${quants.length ? `<div class="sec"><h4>Kvantálások</h4><div class="qtable" id="hQt"></div>
-        <div class="faint" style="margin-top:6px">${o.running ? "Ollama: letölti és azonnal megjelenik a modellválasztóban." : "Ollama nem fut – a GGUF letöltés llama.cpp-hez / LM Studióhoz így is működik."}</div></div>` : ""}
+        <div class="faint" style="margin-top:6px">A letöltés gombbal (↓) a Flintbox mappájába kerül, utána „Futtatás llama.cpp-vel” – a Flintbox saját motorja (GPU, MoE offload, KV-kvantálás). ${o.running ? "Ollama gomb: az Ollamába tölti le." : ""}</div></div>` : ""}
       ${!quants.length && m.format === "safetensors" ? `<div class="sec"><h4>Használat</h4><div class="faint">Eredeti súlyok: LoRA-tanításhoz (Tanítás fül) vagy vLLM-hez. Helyi futtatáshoz keress GGUF változatot: <a href="#" id="hFindGguf">GGUF keresése</a></div></div>` : ""}
       <div class="readme md" id="hReadme"></div>`;
     const qt = d.querySelector("#hQt");
@@ -160,6 +160,11 @@ window.Hub = (() => {
       const gb = x => (x / 1e9).toFixed(2);
       const r = el("div", "dlrow", `<div class="row"><span class="dot ${t.status}"></span><span class="grow">${esc(t.title)}</span><span class="faint">${t.status === "running" ? (t.total ? `${gb(t.done)} / ${gb(t.total)} GB · ${pct.toFixed(0)}%` : esc(t.detail)) : t.status === "done" ? "kész" : esc(t.error || t.status)}</span></div>
         ${t.status === "running" ? `<div class="bar"><i style="width:${pct}%"></i></div>` : ""}${t.status === "done" && t.result?.path ? `<div class="faint mono" style="font-size:12px">${esc(t.result.path)}</div>` : ""}${t.status === "done" && t.result?.model ? `<div class="faint">Elérhető a modellválasztóban: <span class="mono">${esc(t.result.model)}</span></div>` : ""}`);
+      if (t.status === "done" && /\.gguf$/i.test(t.result?.path || "")) {
+        const e = el("button", "btn sm", `${icon("cube", 14)} Futtatás llama.cpp-vel`);
+        e.onclick = async () => { try { const m = await api("/api/engine/models", { method: "POST", body: { gguf: t.result.path } }); S.cfg = await api("/api/config"); renderModels(); toast(`Kész: llama.cpp · ${m.name} – a modellválasztóban`, 5000); e.disabled = true; } catch (er) { toast(er.message, 6000); } };
+        r.querySelector(".row").append(e);
+      }
       if (t.status === "running") { const s = el("button", "btn sm ghost", "Mégse"); s.onclick = async () => { await api(`/api/tasks/${t.id}/stop`, { method: "POST" }); drawDownloads(); }; r.querySelector(".row").append(s); }
       box.querySelector("#hDlList").append(r);
     }

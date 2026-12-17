@@ -210,6 +210,13 @@ def start_train(cfg: dict) -> Job:
 
     async def run():
         await job.run_cmds([[str(env_python()), str(SCRIPT), str(job.dir / "config.json")]])
+        if job.status == "done" and cfg.get("engine_export"):  # llama.cpp: base GGUF + LoRA adapter GGUF
+            from . import engine
+            try:
+                engine.start_export(job.id, cfg.get("engine_quant") or "Q6_K", cfg.get("name", ""))
+            except Exception as e:  # noqa: BLE001
+                with open(job.log, "ab") as fh:
+                    fh.write(f"\n[llama.cpp export] {e}\n".encode())
         name = cfg.get("ollama_name")
         if job.status == "done" and name and (job.dir / "out" / "merged").exists() and shutil.which("ollama"):
             name = re.sub(r"[^a-z0-9._\-:]+", "-", name.lower()).strip("-")
@@ -421,6 +428,7 @@ def start_dataset_from_collection(name: str, collection: str, per_chunk: int = 2
 # ------------------------------------------------------------------ export to Ollama
 LLAMA_CPP_REPO = "https://github.com/ggml-org/llama.cpp"
 TOOLS_DIR = DATA_DIR / "tools"
+CONVERTER_DIRS = ["gguf-py", "conversion"]
 
 
 def converter_dir() -> Path:
@@ -433,14 +441,18 @@ def converter_dir() -> Path:
 
 def _converter_setup() -> list[list[str]]:
     d = converter_dir()
-    if (d / "convert_hf_to_gguf.py").exists():
-        return []
     git = shutil.which("git")
+    if (d / "convert_hf_to_gguf.py").exists():
+        # newer llama.cpp converters import the `conversion` package – add it to older sparse checkouts
+        if not (d / "conversion").exists() and (d / ".git").exists() and git:
+            if "from conversion" in (d / "convert_hf_to_gguf.py").read_text(encoding="utf-8", errors="replace"):
+                return [[git, "-C", str(d), "sparse-checkout", "set", *CONVERTER_DIRS]]
+        return []
     if not git:
         raise RuntimeError("A GGUF konverzióhoz git kell (vagy add meg a llama.cpp mappát a haladó beállításoknál)")
     TOOLS_DIR.mkdir(parents=True, exist_ok=True)
     return [[git, "clone", "--depth", "1", "--filter=blob:none", "--sparse", LLAMA_CPP_REPO, str(d)],
-            [git, "-C", str(d), "sparse-checkout", "set", "gguf-py"]]
+            [git, "-C", str(d), "sparse-checkout", "set", *CONVERTER_DIRS]]
 
 
 async def _ollama_create(job: Job, name: str, merged: Path, prefer: str = "") -> bool:

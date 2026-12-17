@@ -111,6 +111,8 @@ async def lifespan(app):
     yield
     task.cancel()
     await MANAGER.shutdown()
+    from . import engine
+    engine.shutdown()
 
 
 app = FastAPI(title="Flintbox", lifespan=lifespan)
@@ -168,6 +170,11 @@ async def put_config(cfg: dict = Body(...)):
 @app.get("/api/models/{pid}")
 async def models(pid: str):
     prov = config.get_provider(config.load(), pid)
+    if prov.get("engine"):  # don't start a Flintbox engine just to show a status dot
+        from . import engine
+        m = engine.get(prov["engine"])
+        if m and not await engine._healthy(m["port"]):
+            return {"models": prov.get("models", []), "idle": True}
     try:
         return {"models": await LLM(prov, "").list_models()}
     except Exception as e:
@@ -591,7 +598,7 @@ async def train_stop(jid: str):
 
 
 # ---------------- model connections ----------------
-from . import connect, evals, hub, insight, rag, tasks  # noqa: E402
+from . import connect, engine, evals, hub, insight, rag, tasks  # noqa: E402
 
 
 @app.get("/api/connect/detect")
@@ -704,6 +711,76 @@ async def rag_ask(body: dict = Body(...)):
     except Exception as e:
         raise HTTPException(502, f"A modell nem válaszolt: {e}")
     return {"answer": answer, "hits": hits}
+
+
+# ---------------- Flintbox engine (llama.cpp) ----------------
+@app.get("/api/engine")
+async def engine_info(refresh: bool = False):
+    f = await asyncio.to_thread(engine.find, refresh)
+    return {"found": {k: v for k, v in f.items() if k != "t"}, "models": await engine.status(),
+            "local_gguf": hub.local_models(), "quants": engine.QUANTS}
+
+
+@app.put("/api/engine/settings")
+async def engine_settings(body: dict = Body(...)):
+    cfg = config.load()
+    cfg.setdefault("engine", {})["llama_dir"] = (body.get("llama_dir") or "").strip()
+    config.save(cfg)
+    return await engine_info(True)
+
+
+@app.post("/api/engine/models")
+async def engine_add(body: dict = Body(...)):
+    try:
+        return engine.add_gguf(body.get("gguf", ""), body.get("name", ""), int(body.get("ctx") or 8192),
+                               body.get("draft", ""), int(body.get("ncmoe") or 0), body.get("kv", "f16"))
+    except Exception as e:
+        raise HTTPException(400, str(e))
+
+
+@app.patch("/api/engine/models/{eid}")
+async def engine_update(eid: str, body: dict = Body(...)):
+    if not engine.get(eid):
+        raise HTTPException(404, "Ismeretlen motor-modell")
+    was = eid in engine.PROCS
+    engine.stop(eid)
+    m = engine.upsert({**{k: v for k, v in body.items() if k in ("name", "ctx", "kv", "ncmoe", "ngl", "draft", "extra", "loras")}, "id": eid})
+    if was:
+        asyncio.create_task(engine.ensure(eid))
+    return m
+
+
+@app.delete("/api/engine/models/{eid}")
+async def engine_delete(eid: str):
+    engine.remove(eid)
+    return {"ok": True}
+
+
+@app.post("/api/engine/models/{eid}/start")
+async def engine_start(eid: str):
+    try:
+        return await engine.ensure(eid)
+    except Exception as e:
+        raise HTTPException(400, str(e))
+
+
+@app.post("/api/engine/models/{eid}/stop")
+async def engine_stop(eid: str):
+    engine.stop(eid)
+    return {"ok": True}
+
+
+@app.get("/api/engine/models/{eid}/log")
+async def engine_log(eid: str):
+    return {"log": engine._log_tail(eid, 8000)}
+
+
+@app.post("/api/train/jobs/{jid}/engine")
+async def train_to_engine(jid: str, body: dict = Body(...)):
+    try:
+        return engine.start_export(jid, body.get("quant", "Q6_K"), body.get("name", ""), int(body.get("ctx") or 8192)).info()
+    except Exception as e:
+        raise HTTPException(400, str(e))
 
 
 # ---------------- Flintbox LoRa: model insight ----------------
