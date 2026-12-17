@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="hu" data-theme="dark">
+<html lang="en" data-theme="dark">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -13,52 +13,52 @@
   <aside class="sidebar">
     <div class="brand"><span class="mark">K</span><span id="brandName">Flintbox</span></div>
     <div class="nav" id="nav">
-      <button id="newSession" data-ic="plus">Új beszélgetés<span class="kbd">Ctrl K</span></button>
-      <button data-view="extensions" data-ic="grid">Bővítmények</button>
-      <button data-view="hub" data-ic="cube">Modellek</button>
-      <button data-view="knowledge" data-ic="book">Tudásbázis</button>
-      <button data-view="training" data-ic="activity">Tanítás</button>
-      <button data-view="evals" data-ic="check">Tesztelés</button>
-      <button data-view="insight" data-ic="layers">Elemzés</button>
+      <button id="newSession" data-ic="plus">New conversation<span class="kbd">Ctrl K</span></button>
+      <button data-view="extensions" data-ic="grid">Extensions</button>
+      <button data-view="hub" data-ic="cube">Models</button>
+      <button data-view="knowledge" data-ic="book">Knowledge bases</button>
+      <button data-view="training" data-ic="activity">Training</button>
+      <button data-view="evals" data-ic="check">Evaluation</button>
+      <button data-view="insight" data-ic="layers">Insight</button>
     </div>
-    <div class="side-search"><input class="inp" id="search" placeholder="Keresés a beszélgetésekben" style="padding:5px 9px;font-size:13px"></div>
-    <div class="side-label">Legutóbbiak</div>
+    <div class="side-search"><input class="inp" id="search" placeholder="Search conversations" style="padding:5px 9px;font-size:13px"></div>
+    <div class="side-label">Recent</div>
     <div class="sessions" id="sessions"></div>
     <div class="side-apps" id="sideApps"></div>
     <div class="side-foot">
-      <button class="btn ghost" id="openSettings" data-ic="sliders">Beállítások</button>
-      <button class="ibtn" id="themeBtn" title="Téma váltása"></button>
+      <button class="btn ghost" id="openSettings" data-ic="sliders">Settings</button>
+      <button class="ibtn" id="themeBtn" title="Toggle theme"></button>
     </div>
   </aside>
 
   <main class="main">
     <section class="view on" id="view-chat">
       <div class="topbar">
-        <input class="title-input" id="title" value="Új beszélgetés" spellcheck="false">
-        <button class="ws" id="wsChip" title="Munkamappa – kattints a módosításhoz"><i data-ic="folder"></i><span id="wsPath">—</span></button>
+        <input class="title-input" id="title" value="New conversation" spellcheck="false">
+        <button class="ws" id="wsChip" title="Workspace folder – click to change"><i data-ic="folder"></i><span id="wsPath">—</span></button>
         <span class="spacer"></span>
-        <span class="ctx" id="ctx" title="Kontextus használat"></span>
-        <label class="switch" title="Minden módosító feladat után egy független verifier subagent teszteli a munkát"><input type="checkbox" id="verifyTgl"><span class="tr"></span>Önellenőrzés</label>
-        <button class="ibtn" id="togglePanel" title="Oldalpanel" data-ic="panel"></button>
+        <span class="ctx" id="ctx" title="Context usage"></span>
+        <label class="switch" title="After every task that changes something, an independent verifier subagent tests the work"><input type="checkbox" id="verifyTgl"><span class="tr"></span>Self-check</label>
+        <button class="ibtn" id="togglePanel" title="Side panel" data-ic="panel"></button>
       </div>
       <div class="chat" id="chat"><div class="thread" id="thread"></div></div>
       <div class="composer-wrap">
         <div class="composer" id="composer">
           <div class="slashpop" id="slashpop"></div>
           <div class="thumbs" id="thumbs"></div>
-          <textarea id="input" rows="1" placeholder="Írd le a feladatot. / parancsok és skillek"></textarea>
+          <textarea id="input" rows="1" placeholder="Describe the task. / for commands and skills"></textarea>
           <div class="crow">
-            <button class="ibtn" id="attachBtn" title="Fájl vagy kép csatolása" data-ic="clip"></button>
+            <button class="ibtn" id="attachBtn" title="Attach a file or image" data-ic="clip"></button>
             <input type="file" id="fileInput" multiple hidden>
-            <select class="sel" id="modeSel" title="Engedély mód">
-              <option value="plan">Terv – csak olvas</option>
-              <option value="ask">Kérdez módosítás előtt</option>
-              <option value="auto_edit">Fájlokat szabadon szerkeszt</option>
-              <option value="yolo">Teljes automata</option>
+            <select class="sel" id="modeSel" title="Permission mode">
+              <option value="plan">Plan – read only</option>
+              <option value="ask">Ask before changes</option>
+              <option value="auto_edit">Edit files freely</option>
+              <option value="yolo">Fully automatic</option>
             </select>
             <span class="spacer"></span>
-            <select class="sel" id="modelSel" title="Modell"></select>
-            <button class="sendbtn" id="sendBtn" title="Küldés (Enter)"></button>
+            <select class="sel" id="modelSel" title="Model"></select>
+            <button class="sendbtn" id="sendBtn" title="Send (Enter)"></button>
           </div>
         </div>
       </div>
@@ -74,10 +74,10 @@
 
   <aside class="right hidden" id="right">
     <div class="tabs" id="rtabs">
-      <button data-t="plan" class="on">Terv</button>
-      <button data-t="context">Kontextus</button>
-      <button data-t="files">Fájlok</button>
-      <button data-t="memory">Memória</button>
+      <button data-t="plan" class="on">Plan</button>
+      <button data-t="context">Context</button>
+      <button data-t="files">Files</button>
+      <button data-t="memory">Memory</button>
     </div>
     <div class="pane" id="rpane"></div>
   </aside>

@@ -319,7 +319,7 @@ def start_ollama_pull(name: str) -> tasks.Task:
         async with httpx.AsyncClient(timeout=None) as c:
             async with c.stream("POST", OLLAMA + "/api/pull", json={"model": name, "stream": True}) as r:
                 if r.status_code >= 400:
-                    raise RuntimeError(f"Ollama: HTTP {r.status_code} – fut az Ollama?")
+                    raise RuntimeError(f"Ollama: HTTP {r.status_code} – is Ollama running?")
                 async for line in r.aiter_lines():
                     t.check()
                     if not line.strip():
@@ -357,7 +357,7 @@ def start_file_download(repo: str, files: list[str]) -> tasks.Task:
                 hdr = {**_headers(), **({"Range": f"bytes={have}-"} if have else {})}
                 async with c.stream("GET", f"{HF}/{repo}/resolve/main/{f}", headers=hdr) as r:
                     if r.status_code == 401 or r.status_code == 403:
-                        raise RuntimeError("Hozzáférés megtagadva – zárt (gated) modell: add meg a HF_TOKEN-t")
+                        raise RuntimeError("Access denied – gated model: set HF_TOKEN")
                     r.raise_for_status()
                     if r.status_code == 200:
                         have = 0
@@ -371,7 +371,7 @@ def start_file_download(repo: str, files: list[str]) -> tasks.Task:
                 part.replace(out)
         return {"path": str(dest / files[0]), "dir": str(dest)}
 
-    return tasks.start("download", f"Letöltés: {repo.split('/')[-1]} {Path(files[0]).name}", run, ref=repo)
+    return tasks.start("download", f"Download: {repo.split('/')[-1]} {Path(files[0]).name}", run, ref=repo)
 
 
 def local_models() -> list[dict]:

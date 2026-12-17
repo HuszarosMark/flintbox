@@ -120,7 +120,7 @@ def _wait_ready(url: str, timeout: float = 30) -> bool:
 SPLASH = """<!doctype html><html><body style="margin:0;height:100vh;display:grid;place-items:center;
 background:#1b1b1d;color:#a9a9ad;font:14px system-ui,'Segoe UI',sans-serif">
 <div style="text-align:center"><div style="font-size:28px;color:#e8e8ea;font-weight:600;margin-bottom:8px">Flintbox</div>
-Indítás…</div></body></html>"""
+Starting…</div></body></html>"""
 
 
 _MUTEX = None
@@ -211,7 +211,7 @@ def main(app: str | None = None):
         if _wait_ready(url):
             window.load_url(url)
         else:
-            window.load_html(splash.replace("Indítás…", f"A szerver nem indult el. Napló: {DATA_DIR / 'logs'}"))
+            window.load_html(splash.replace("Starting…", f"The server did not start. Log: {DATA_DIR / 'logs'}"))
 
     webview.settings["OPEN_EXTERNAL_LINKS_IN_BROWSER"] = True
     webview.settings["ALLOW_DOWNLOADS"] = True

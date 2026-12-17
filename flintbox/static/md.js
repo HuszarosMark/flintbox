@@ -23,7 +23,7 @@
         const buf = []; i++;
         while (i < lines.length && !lines[i].trim().startsWith(fence[1])) buf.push(lines[i++]);
         i++;
-        out.push(`<pre><span class="lang">${esc(fence[2] || "")}</span><button class="copy">másol</button><code>${esc(buf.join("\n"))}</code></pre>`);
+        out.push(`<pre><span class="lang">${esc(fence[2] || "")}</span><button class="copy">copy</button><code>${esc(buf.join("\n"))}</code></pre>`);
         continue;
       }
       if (/^\s*$/.test(l)) { i++; continue; }
@@ -67,7 +67,7 @@
   document.addEventListener("click", e => {
     if (e.target.classList.contains("copy")) {
       navigator.clipboard.writeText(e.target.parentElement.querySelector("code").innerText);
-      e.target.textContent = "✓"; setTimeout(() => e.target.textContent = "másol", 1200);
+      e.target.textContent = "✓"; setTimeout(() => e.target.textContent = "copy", 1200);
     }
   });
 })();

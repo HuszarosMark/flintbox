@@ -1,8 +1,8 @@
 """The three Flintbox programs share one code base and one data folder (~/.flintbox); each shows its own part of the UI.
 
   Flintbox       – agent chat, extensions, model hub, connections
-  Flintbox RAG   – knowledge bases: sources, indexing, search, question answering
-  Flintbox LoRa  – LoRA fine-tuning: base model picker (hub), datasets, training, Ollama export
+  Flintbox RAG   – knowledge bases: sources, indexing, search, research chat (reasoning + web)
+  Flintbox LoRA  – LoRA fine-tuning: base model picker (hub), datasets, training, Ollama export
 """
 from __future__ import annotations
 
@@ -14,9 +14,9 @@ from pathlib import Path
 APPS = {
     "core": {"name": "Flintbox", "exe": "Flintbox.exe", "port": 7860, "views": ["chat", "extensions", "hub"],
              "settings": ["models", "soul", "personas", "secrets", "advanced"]},
-    "rag": {"name": "Flintbox RAG", "exe": "Flintbox RAG.exe", "port": 7870, "views": ["knowledge"],
+    "rag": {"name": "Flintbox RAG", "exe": "Flintbox RAG.exe", "port": 7870, "views": ["chat", "knowledge"],
             "settings": ["models", "secrets"]},
-    "lora": {"name": "Flintbox LoRa", "exe": "Flintbox LoRa.exe", "port": 7880, "views": ["training", "evals", "insight", "hub"],
+    "lora": {"name": "Flintbox LoRA", "exe": "Flintbox LoRA.exe", "port": 7880, "views": ["training", "evals", "insight", "hub"],
              "settings": ["models", "secrets"]},
 }
 

@@ -66,7 +66,7 @@ def _row(r) -> dict:
     return d
 
 
-def create_session(workspace: str, title: str = "Új beszélgetés", meta: dict | None = None) -> dict:
+def create_session(workspace: str, title: str = "New conversation", meta: dict | None = None) -> dict:
     sid = uuid.uuid4().hex[:12]
     now = time.time()
     m = dict(DEFAULT_META)
@@ -87,7 +87,7 @@ def list_sessions(limit=200) -> list[dict]:
     for r in rows:
         d = _row(r)
         out.append({"id": d["id"], "title": d["title"], "workspace": d["workspace"], "updated": d["updated"],
-                    "pinned": d["meta"].get("pinned", False)})
+                    "pinned": d["meta"].get("pinned", False), "app": d["meta"].get("app", "core")})
     return out
 
 

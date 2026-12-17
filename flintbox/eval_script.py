@@ -1,4 +1,4 @@
-"""Flintbox LoRa test bench: answer the same prompts with the base model and with one or more LoRA adapters.
+"""Flintbox LoRA test bench: answer the same prompts with the base model and with one or more LoRA adapters.
 Runs inside Flintbox's training environment.  Usage: python eval_script.py config.json
 
 The base model is loaded once (4-bit on CUDA like in training); adapters are switched per prompt, so a 6 GB GPU can

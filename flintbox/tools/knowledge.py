@@ -15,7 +15,7 @@ async def knowledge_search(ctx: ToolContext, query: str, collection: str = "", k
     from .. import rag
     all_c = rag.list_collections()
     if not all_c:
-        raise ToolError("No knowledge bases exist yet. The user can create one on the 'Tudásbázis' page.")
+        raise ToolError("No knowledge bases exist yet. The user can create one on the 'Knowledge bases' page.")
     if collection and collection != "*":
         ids = [c["id"] for c in all_c if collection in (c["id"], c["name"])]
         if not ids:

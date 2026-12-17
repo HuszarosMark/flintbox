@@ -10,7 +10,7 @@ def main():
     ap.add_argument("--port", type=int, default=7860)
     ap.add_argument("--no-browser", action="store_true")
     ap.add_argument("--app", choices=["core", "rag", "lora"], default="core",
-                    help="core = Flintbox, rag = Flintbox RAG, lora = Flintbox LoRa")
+                    help="core = Flintbox, rag = Flintbox RAG, lora = Flintbox LoRA")
     a = ap.parse_args()
     from . import apps
 

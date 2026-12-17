@@ -382,7 +382,7 @@ def start_dataset_from_collection(name: str, collection: str, per_chunk: int = 2
 
     coll = rag.get_collection(collection)
     if not coll:
-        raise RuntimeError("Ismeretlen tudásbázis")
+        raise RuntimeError("Unknown knowledge base")
     cfg = load()
     prov = get_provider(cfg, provider or cfg["active"]["provider"])
     llm = LLM(prov, model or (cfg["active"]["model"] if not provider else ""), timeout=300)
@@ -394,7 +394,7 @@ def start_dataset_from_collection(name: str, collection: str, per_chunk: int = 2
                 "SELECT k.text, d.title FROM chunks k JOIN docs d ON d.id=k.doc WHERE k.coll=? ORDER BY k.doc, k.ord",
                 (collection,)).fetchall()]
         if not rows:
-            raise RuntimeError("A tudásbázis üres – előbb indexeld")
+            raise RuntimeError("The knowledge base is empty – index it first")
         step = max(1, len(rows) // max_chunks) if len(rows) > max_chunks else 1
         rows = rows[::step][:max_chunks]
         t.progress(0, len(rows))
@@ -409,7 +409,7 @@ def start_dataset_from_collection(name: str, collection: str, per_chunk: int = 2
                                            max_tokens=1500)
                 except Exception as e:  # noqa: BLE001
                     if i == 0:
-                        raise RuntimeError(f"A modell nem válaszol: {e}")
+                        raise RuntimeError(f"The model does not answer: {e}")
                     continue
                 for p in _parse_pairs(out)[:per_chunk + 1]:
                     if len(p["q"]) > 5 and len(p["a"]) > 5:
@@ -417,12 +417,12 @@ def start_dataset_from_collection(name: str, collection: str, per_chunk: int = 2
                             {"role": "user", "content": p["q"]}, {"role": "assistant", "content": p["a"]}]
                         fh.write(json.dumps({"messages": msgs}, ensure_ascii=False) + "\n")
                         n += 1
-        t.progress(len(rows), detail=f"{n} példa")
+        t.progress(len(rows), detail=f"{n} examples")
         if not n:
-            raise RuntimeError("A modell nem adott használható kérdés-válasz párokat")
+            raise RuntimeError("The model gave no usable question-answer pairs")
         return {"name": f.stem, "examples": n}
 
-    return tasks.start("dataset", f"Adatkészlet: {name}", run, ref=name)
+    return tasks.start("dataset", f"Dataset: {name}", run, ref=name)
 
 
 # ------------------------------------------------------------------ export to Ollama
@@ -449,7 +449,7 @@ def _converter_setup() -> list[list[str]]:
                 return [[git, "-C", str(d), "sparse-checkout", "set", *CONVERTER_DIRS]]
         return []
     if not git:
-        raise RuntimeError("A GGUF konverzióhoz git kell (vagy add meg a llama.cpp mappát a haladó beállításoknál)")
+        raise RuntimeError("GGUF conversion needs git (or set the llama.cpp folder in the advanced settings)")
     TOOLS_DIR.mkdir(parents=True, exist_ok=True)
     return [[git, "clone", "--depth", "1", "--filter=blob:none", "--sparse", LLAMA_CPP_REPO, str(d)],
             [git, "-C", str(d), "sparse-checkout", "set", *CONVERTER_DIRS]]
@@ -505,10 +505,10 @@ def start_ollama_import(jid: str, model_name: str, quantize: str = "") -> Job:
     """Create an Ollama model from a finished job's merged weights (ollama create, safetensors import)."""
     ollama = shutil.which("ollama")
     if not ollama:
-        raise RuntimeError("Az Ollama nincs telepítve (ollama.com)")
+        raise RuntimeError("Ollama is not installed (ollama.com)")
     src = JOBS / jid / "out" / "merged"
     if not src.exists():
-        raise RuntimeError("Ehhez a futtatáshoz nincs összefésült modell – indítsd újra 'Összefésült modell mentése' opcióval")
+        raise RuntimeError("This run has no merged model – run it again with 'Save merged model'")
     name = re.sub(r"[^a-z0-9._\-:]+", "-", model_name.lower()).strip("-") or "flintbox-lora"
     job = Job("ollama", {"name": f"Ollama: {name}", "model": name, "source": jid})
     JOBS_LIVE[job.id] = job

@@ -43,6 +43,21 @@ ROLE_PROMPTS = {
                 "concrete problems with evidence (empty if PASS).",
 }
 
+RESEARCH_PROMPT = """# How you work (Flintbox RAG – research assistant)
+- You answer questions from the user's knowledge bases and, when allowed, the web. You cannot change files.
+- Think the question through before answering: what exactly is asked, which facts you need, what is missing.
+- Relevant excerpts of the knowledge bases may come with the user's message as <knowledge>. Check whether they
+  really answer the question. If not, call knowledge_search again with better, more specific queries (synonyms,
+  other wording, the key terms of the documents' language).
+- If the knowledge bases do not contain the answer (or it may be outdated) and web access is enabled, use web_search,
+  then web_fetch the most promising pages. Prefer primary sources.
+- Combine the sources into one clear answer. Cite every claim: [n] for knowledge-base excerpts (with the file / page
+  name) and the URL for web pages. Say clearly what you could not find or verify; never invent facts.
+- Answer in the user's language. Be concise but complete; use lists or tables when they help."""
+
+RESEARCH_TOOLS = {"knowledge_search", "web_search", "web_fetch"}
+WEB_TOOLS = {"web_search", "web_fetch"}
+
 READ_RISKS = {"read", "network"}
 SUBAGENT_DENY = {"delegate_task", "verify_work", "ask_user", "session_notes", "memory", "skill_manage"}
 
@@ -144,7 +159,14 @@ class Agent:
         loaded = set(self.meta().get("loaded_tools", [])) if self.depth == 0 else set()
         return {t.name for t in mcp} - loaded - self.loaded_tools
 
+    def research(self) -> bool:
+        """Sessions of the Flintbox RAG program: knowledge + web research only."""
+        return self.meta().get("app") == "rag"
+
     def active_tools(self) -> list[Tool]:
+        if self.research():
+            allowed = RESEARCH_TOOLS if self.meta().get("web", True) else RESEARCH_TOOLS - WEB_TOOLS
+            return [t for t in self.all_tools().values() if t.name in allowed]
         deferred = self.deferred_names()
         mode = self.setting("permission_mode")
         out = []
@@ -210,6 +232,21 @@ class Agent:
                 parts.append(custom["body"] + "\n\nWhen finished, reply with a concise report of what you did and found.")
             else:
                 parts.append(ROLE_PROMPTS.get(self.role or "worker", ROLE_PROMPTS["worker"]))
+        elif self.research():
+            parts.append(RESEARCH_PROMPT)
+            parts.append(f"# Environment\n- Date: {_now()}\n- Web access: "
+                         f"{'enabled' if meta.get('web', True) else 'disabled (answer from the knowledge bases only)'}")
+            colls = meta.get("collections") or []
+            from . import rag
+            names = [f"- {c['name']} (id: {c['id']}, {c['n_docs']} documents){': ' + c['description'] if c['description'] else ''}"
+                     for c in rag.list_collections() if c["id"] in colls]
+            parts.append("# Knowledge bases in use\n" + ("\n".join(names) if names else "(none selected – rely on the web)"))
+            if meta.get("instructions"):
+                parts.append("# Session instructions (from the user — follow them)\n" + meta["instructions"])
+            user_mem = mem_entries("user")
+            if user_mem:
+                parts.append("# About the user\n- " + "\n- ".join(user_mem))
+            return "\n\n".join(parts)
         else:
             parts.append(BASE_PROMPT)
         shell = "PowerShell" if IS_WIN else "bash"
@@ -274,7 +311,7 @@ class Agent:
     async def _retrieve(self, umsg: dict, query: str, collections: list[str]):
         from . import rag
         try:
-            await self.emit({"type": "status", "text": "Keresés a tudásbázisban…"})
+            await self.emit({"type": "status", "text": "Searching the knowledge base…"})
             rc = self.cfg.get("rag") or {}
             hits = await rag.search(query, collections, k=int(rc.get("k", 5)))
         except Exception as e:  # noqa: BLE001

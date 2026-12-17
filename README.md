@@ -1,97 +1,100 @@
-# Flintbox – helyi agent harness
+# Flintbox – local agent harness
 
-Saját, helyi modellekre (Qwen, Llama, Mistral… bármi OpenAI-kompatibilis végponton) hangolt agent, Claude Desktop-szerű
-működéssel és Hermes-szerű képességekkel. Natív asztali alkalmazás (Windows), három programként:
+An agent tuned for local models (Qwen, Llama, Mistral… anything behind an OpenAI-compatible endpoint), with Claude
+Desktop-style workflow and Hermes-style capabilities. A native desktop application (Windows) that ships as three programs:
 
-| Program | Mire való |
+| Program | What it is for |
 |---|---|
-| **Flintbox** | Az agent: chat, eszközök, pluginok/MCP, skillek, orchestráció, Hugging Face modellböngésző, modell-kapcsolatok. |
-| **Flintbox RAG** | Tudásbázisok: dokumentumok és weboldalak indexelése, keresés, kérdés–válasz a dokumentumokból forrásmegjelöléssel. |
-| **Flintbox LoRa** | LoRA/QLoRA tanítás kis modellekre: alapmodell választás (Hugging Face), adatkészletek, tanítás, export az Ollamába; tesztkörnyezet (mi változott az újratanítás után) és modell-elemzés (rétegek, kvantálás, memória, LoRA-változás, vektortér). |
+| **Flintbox** | The agent: chat, tools, plugins/MCP, skills, orchestration, Hugging Face model browser, model connections. |
+| **Flintbox RAG** | Knowledge bases and research chat: index documents and whole websites, then ask questions – the model reasons, searches the knowledge base first, goes to the web when the knowledge base is not enough, and answers with citations. |
+| **Flintbox LoRA** | LoRA/QLoRA training for small models: base model picker (Hugging Face), datasets, training, llama.cpp / Ollama export; a test bench (what changed after retraining) and model insight (layers, quantization, memory, LoRA change, vector space). |
 
-A három program közös adatmappát (`~/.flintbox`) használ: a Flintbox RAG-ban felépített tudásbázist a Flintbox chatben a jobb panel
-Kontextus fülén lehet egy beszélgetéshez bekapcsolni, a Flintbox LoRa pedig ugyanebből tud tanító adatkészletet generálni.
-A modell-kapcsolatok és kulcsok is közösek. A bal sáv „Programok” részéből a többi program egy kattintással indul.
+The three programs share one data folder (`~/.flintbox`): a knowledge base built in Flintbox RAG can be attached to any Flintbox chat
+on the right panel's Context tab, and Flintbox LoRA can generate a training dataset from it. Model connections and keys are
+shared too. The "Programs" section of the sidebar starts the other programs in one click.
 
-## Telepítés
+## Install
 
-Töltsd le a `Flintbox-Setup-x.y.z.exe`-t a [Releases](../../releases) oldalról és futtasd (rendszergazdai jog nem kell,
-a felhasználói mappába települ, Start menü + asztali ikon). A telepítőben kiválaszthatod, melyik programok kellenek
-(alapból mindhárom; közös futtatókörnyezetet használnak, így a három együtt sem nagyobb). Kell hozzá a Microsoft Edge WebView2 Runtime – Windows 11-en
-gyárilag megvan.
+Download `Flintbox-Setup-x.y.z.exe` from the [Releases](../../releases) page and run it (no admin rights needed: it installs
+into your user folder, with Start menu and desktop shortcuts). The installer lets you pick which programs to install
+(all three by default; they share one runtime, so all three together are not bigger). Requires the Microsoft Edge
+WebView2 Runtime, which ships with Windows 11.
 
-Opcionális külső eszközök: [uv](https://docs.astral.sh/uv/) (a `uvx` MCP szerverekhez és a LoRA tanítási környezethez),
-Node.js (`npx` MCP szerverekhez), git (plugin-katalógus frissítése, plugin telepítés).
+Optional external tools: [uv](https://docs.astral.sh/uv/) (for `uvx` MCP servers and the LoRA training environment),
+Node.js (for `npx` MCP servers), git (plugin catalog refresh, plugin install), Ollama (its bundled `llama-server` powers
+the Flintbox engine if you have no llama.cpp of your own).
 
-## Fejlesztői futtatás
+## Running from source
 
 ```powershell
-.\start.ps1                       # böngészős mód: http://127.0.0.1:7860
-uv run flintbox-desktop               # Flintbox asztali ablak forrásból
+.\start.ps1                       # browser mode: http://127.0.0.1:7860
+uv run flintbox-desktop               # Flintbox desktop window from source
 uv run flintbox-rag                   # Flintbox RAG
-uv run flintbox-lora                  # Flintbox LoRa
-uv run flintbox --app rag --port 7870 # bármelyik böngészős módban (core | rag | lora)
-powershell -File packaging\build.ps1   # exe + telepítő → build\installer
+uv run flintbox-lora                  # Flintbox LoRA
+uv run flintbox --app rag --port 7870 # any program in browser mode (core | rag | lora)
+powershell -File packaging\build.ps1   # exe + installer → build\installer
 ```
 
-Az adatok helye: `~/.flintbox` (config, sessionök, memória, skillek).
-Az első indításkor a Goose providereidet (pl. a helyi Qwen4 szerveredet) automatikusan átveszi.
+Data lives in `~/.flintbox` (config, sessions, memory, skills); set `FLINTBOX_HOME` to use another folder.
+On first start Flintbox imports your Goose providers automatically.
 
-## Mit tud
+## Features
 
-| Terület | Funkció |
+| Area | What it does |
 |---|---|
-| **Modellek** | Bármely OpenAI-kompatibilis szerver (llama.cpp, Ollama, LM Studio, vLLM, OpenRouter). Natív tool calling + tartalék Hermes/Qwen `<tool_call>` és `<function=…>` szövegparser, `<think>`/reasoning_content külön csatornán. Külön subagent modell állítható. |
-| **Eszközök** | read/write/edit_file, list_dir, glob, grep (ripgrep ha van), run_command (PowerShell/bash, időkorlát, háttérfolyamatok: process_output/kill), web_search (DuckDuckGo kulcs nélkül, opcionálisan Tavily/Brave/SearXNG), web_fetch (HTML→szöveg, lapozás). |
-| **Modell-kapcsolatok** | Goose-szerű varázsló: a futó helyi szervereket (Ollama, LM Studio, llama.cpp, vLLM, Jan, KoboldCpp…) magától megtalálja, felhős előbeállítások (OpenRouter, OpenAI, Anthropic, Gemini, Groq, Mistral, DeepSeek, Together) vagy bármely OpenAI-kompatibilis URL. Modell-lista lekérése, kontextusméret felismerése, próbaüzenet késleltetéssel, egyéni HTTP fejlécek. |
-| **Tudásbázis (Flintbox RAG)** | PDF, Word, PowerPoint, Excel, Markdown, kód, HTML és weboldalak indexelése (inkrementálisan). Egy webcím megadásakor a teljes webhelyet bejárja az adott útvonal alatt, a legmélyebb aloldalig (linkek + sitemap.xml, PDF/DOCX mellékletek, robots.txt betartása, állítható mélység és oldalkorlát); frissítéskor csak a megváltozott oldalakat dolgozza fel újra. Kulcsszavas (BM25) keresés beállítás nélkül, beágyazó modellel (pl. `bge-m3` Ollamában) hibrid szemantikus keresés. Beszélgetéshez csatolva minden kérdéshez automatikusan keres, a modell forrásmegjelöléssel válaszol; `knowledge_search` eszköz is. A Flintbox RAG-ban közvetlenül is kérdezhetsz a tudásbázistól (az aktív modell a találatokból válaszol). |
-| **Modellek (Hugging Face)** | Felkapott / legújabb / legnépszerűbb modellek böngészése paraméterszám-, formátum- (GGUF, MLX, AWQ, GPTQ, EXL, FP8…), kvantálás- (Q4_K_M, Q8_0…) és „befér-e a gépembe” szűrővel (GPU VRAM + RAM alapján). Egy kattintás: letöltés Ollamába vagy GGUF-ként; README, kvantálási táblázat valós fájlméretekkel. |
-| **Pluginok (MCP)** | stdio, streamable HTTP, SSE. Claude Desktop-kompatibilis `mcpServers` formátum, egykattintásos import Claude Desktopból, Claude Code-ból, Cursorból, VS Code-ból és Goose-ból. **GitHub MCP beépítve** (hivatalos remote szerver – csak `GITHUB_TOKEN` kell a Beállítások › Titkok alatt). |
-| **Lusta eszközbetöltés** | Sok MCP eszköznél (alap: 12 felett) a sémák nem kerülnek a promptba; az agent `tool_search`-csel tölti be, amire szüksége van – így a 32k-s kontextus nem telik meg (a Claude Code-ból ellesett módszer). |
-| **Engedélyek** | Terv (csak olvas) · Kérdez · Auto-edit (a munkamappában szabadon szerkeszt) · YOLO. Inline jóváhagyó kártyák diff-előnézettel, „mindig engedélyez” sessionönként, visszajelzés az agentnek elutasításkor. |
-| **Visszatekerés** | Minden fájlmódosítás előtt checkpoint; a kérésed melletti ↶ gombbal visszaállnak a fájlok és a beszélgetés. |
-| **Kontextuskezelés** | Valós tokenhasználat a szervertől (gyűrű a fejlécben), régi eszközkimenetek automatikus vágása, majd LLM-es összefoglaló-tömörítés. |
-| **Hermes-funkciók** | Tartós memória (USER.md a felhasználóról, MEMORY.md az agent jegyzetei, méretkorláttal) · SOUL.md identitás · önfejlesztő **skillek** (az agent maga írja/javítja őket, SKILL.md formátum, `~/.claude/skills` is betöltődik) · FTS5 keresés az összes korábbi beszélgetésben (`session_search`) · `ask_user` tisztázó kérdés. |
-| **Orchestráció** | `delegate_task`: független részfeladatok párhuzamos subagenteknek (worker / explorer / verifier szerepek, korlátozott eszközkészlettel), élő subagent-kártyák a UI-ban. `todo_write` terv a jobb panelen. |
-| **Önellenőrzés** | „Önellenőrzés” kapcsoló: minden módosító feladat után egy független, szkeptikus verifier subagent lefuttatja a teszteket/ellenőrzi a fájlokat; FAIL esetén a fő agent javít (állítható körszám). `verify_work` eszközként is hívható. |
-| **Session kontextus** | Sessionönként: persona, saját utasítások („mi alapján válaszoljon”), tudásforrás fájlok/mappák, élő session-jegyzetek (az agent is írja, tömörítést túlélik). Projektmappából automatikusan: `AGENTS.md`, `CLAUDE.md`, `.flintbox.md`, `.cursorrules`. |
-| **Bővítmények** | Claude Desktop-szerű kereső: 4800+ Claude plugin (hivatalos `claude-plugins-official` marketplace + a Claude könyvtár cache-e), Anthropic skillek (`anthropics/skills`), MCP registry (connectorok). Egy kattintásos telepítés; a plugin skilljei, `/parancsai`, agentjei (`delegate_task` szerepként) és `.mcp.json` szerverei automatikusan élnek. Saját marketplace a configban (`marketplaces`). Hookok nem támogatottak. |
-| **Slash parancsok** | `/` a beviteli mezőben: plugin parancsok és minden skill (`$ARGUMENTS`, `$1`… helyettesítés). |
-| **LoRA tanítás (Flintbox LoRa)** | **Gyors varázsló kis modellekhez** (alapmodell a gépedhez illő méretből → adat → cél, a paramétereket a Flintbox választja), adatkészlet generálása tudásbázisból (a helyi modell kérdés–válasz párokat ír a dokumentumaidból), a kész modell futtatása a Flintbox llama.cpp motorjával (alapmodell GGUF + LoRA adapter) vagy betöltése az Ollamába (GGUF q8_0 konverzió). Tanítás fül: elszigetelt környezet (`~/.flintbox/train-env`, GPU/CPU torch egy kattintással), adatkészlet a saját beszélgetéseidből (tool hívásokkal együtt) vagy JSONL importból (messages / ShareGPT / Alpaca), QLoRA 4-bit, csak az asszisztens-válaszokon tanul, élő loss-grafikon, tesztprompt, merge és GGUF export (llama.cpp mappa megadásával), Ollama/llama.cpp használati útmutató. 6 GB VRAM-on reálisan ~4B modellig. |
-| **Tesztelés (Flintbox LoRa)** | Tesztkészletek kézzel vagy adatkészletből – a kivett példák kikerülnek a tanításból, így nem bemagolt kérdéseken mér. Egy futásban az alapmodell, több tanítás adaptere (egyszeri modellbetöltéssel, adapterváltással) és bármely kapcsolt modell (pl. az Ollamába exportált változat). Pontok: egyezés a referenciával (token-F1, ROUGE-L), kulcsszavak, a referencia perplexitása, változás az alapmodellhez képest, opcionális LLM-bíró; győzelem/vereség az alap ellen, szószintű eltérés-kiemelés, futásról futásra grafikon. |
-| **Flintbox motor (llama.cpp)** | Beépített futtató: a `llama-server` (az Ollamában is benne van, vagy saját llama.cpp mappa) GPU-backend felismeréssel (CUDA > ROCm > Vulkan). LoRA tanítás után alapból ide megy: közös, kvantált alapmodell GGUF (Q4_K_M…F16, minden tanítás ugyanazt használja) + a LoRA külön adapter GGUF-ként, állítható erősséggel. Első használatkor indul, a programmal együtt áll le; `--fit` automatikus GPU-elosztás, KV-cache kvantálás, MoE szakértők CPU-ra (`--n-cpu-moe`), spekulatív dekódolás vázlatmodellel. Letöltött GGUF-ek egy kattintással futtathatók. Beállítások › Motor. |
-| **Elemzés (Flintbox LoRa)** | Felismeri a modellt (Hugging Face repó, GGUF, Ollama, helyi mappa, tanítás) a fájlfejlécekből – súlyok letöltése nélkül. Rétegtérkép komponensek (figyelem, lineáris/SSM, MLP, MoE szakértők, PLE, MTP…) vagy kvantálási típus szerint, tenzorlista rétegenként; kvantálás-eloszlás és méret más kvantálásokkal, „befér-e” jelzéssel; memória-kalkulátor (kontextus, KV-cache f16/q8, MoE-offload tanács llama.cpp kapcsolókkal); LoRA után réteg × modul hőtérkép a ‖ΔW‖ vagy a relatív változás szerint, szinguláris érték-spektrum és effektív rang, két tanítás összevetése (cos hasonlóság modulonként); tudásbázis vektortere 2D-ben (PCA), egy kérdés helyével és a legközelebbi részletekkel. |
-| **UI** | Semleges sötét/világos téma, streamelő markdown, összecsukható gondolkodás és eszközkártyák, képbeillesztés (vision modellekhez), fájl drag&drop, munkamappa-választó natív ablakkal, keresés minden beszélgetésben, Ctrl+K új session. |
+| **Models** | Any OpenAI-compatible server (llama.cpp, Ollama, LM Studio, vLLM, OpenRouter). Native tool calling plus a fallback parser for Hermes/Qwen `<tool_call>` and `<function=…>` text, `<think>` / `reasoning_content` on a separate channel. A separate subagent model can be set. |
+| **Tools** | read/write/edit_file, list_dir, glob, grep (ripgrep when available), run_command (PowerShell/bash, timeouts, background processes: process_output/kill), web_search (DuckDuckGo without a key, optionally Tavily/Brave/SearXNG), web_fetch (HTML → text, paging). |
+| **Model connections** | Goose-style wizard: finds running local servers by itself (Ollama, LM Studio, llama.cpp, vLLM, Jan, KoboldCpp…), cloud presets (OpenRouter, OpenAI, Anthropic, Gemini, Groq, Mistral, DeepSeek, Together) or any OpenAI-compatible URL. Model list, context size detection, test message with latency, custom HTTP headers. |
+| **Knowledge bases (Flintbox RAG)** | Indexes PDF, Word, PowerPoint, Excel, Markdown, code, HTML and websites (incrementally). Given a web address it crawls the whole site under that path, down to the deepest subpage (links + sitemap.xml, PDF/DOCX attachments, robots.txt respected, adjustable depth and page limit); a refresh only re-processes pages that changed. Keyword (BM25) search with no setup, hybrid semantic search with an embedding model (e.g. `bge-m3` in Ollama). |
+| **Research chat (Flintbox RAG)** | A centered chat built for questions: the model thinks first (reasoning shown as a collapsible block), searches the selected knowledge bases with `knowledge_search`, and when they don't cover the question it searches and reads the web (`web_search`, `web_fetch`). Answers cite knowledge base sources as [n] and web pages by URL, in the language of the question. Pick the knowledge bases and switch web access on or off per conversation from the bar above the input. |
+| **Models (Hugging Face)** | Browse trending / newest / most popular models with filters for parameter count, format (GGUF, MLX, AWQ, GPTQ, EXL, FP8…), quantization (Q4_K_M, Q8_0…) and "does it fit my machine" (GPU VRAM + RAM). One click: download into Ollama or as GGUF; README and quantization table with real file sizes. |
+| **Plugins (MCP)** | stdio, streamable HTTP, SSE. Claude Desktop-compatible `mcpServers` format, one-click import from Claude Desktop, Claude Code, Cursor, VS Code and Goose. **GitHub MCP built in** (official remote server – only needs `GITHUB_TOKEN` under Settings › Secrets). |
+| **Lazy tool loading** | With many MCP tools (default: above 12) the schemas stay out of the prompt; the agent loads what it needs with `tool_search`, so a 32k context does not fill up (a technique borrowed from Claude Code). |
+| **Permissions** | Plan (read only) · Ask · Auto-edit (edits freely in the working folder) · YOLO. Inline approval cards with diff preview, "always allow" per session, feedback to the agent on rejection. |
+| **Rewind** | A checkpoint before every file change; the ↶ button next to your message restores the files and the conversation. |
+| **Context management** | Real token usage from the server (ring in the header), automatic trimming of old tool outputs, then LLM summary compaction. |
+| **Hermes features** | Persistent memory (USER.md about the user, MEMORY.md for the agent's notes, size-limited) · SOUL.md identity · self-improving **skills** (the agent writes and fixes them itself, SKILL.md format, `~/.claude/skills` is loaded too) · FTS5 search across all past conversations (`session_search`) · `ask_user` clarifying questions. |
+| **Orchestration** | `delegate_task`: independent subtasks run in parallel subagents (worker / explorer / verifier roles with limited tool sets), live subagent cards in the UI. `todo_write` plan on the right panel. |
+| **Self-check** | "Verify" switch: after every task that changes something, an independent, skeptical verifier subagent runs the tests / checks the files; on FAIL the main agent fixes it (adjustable rounds). Also callable as the `verify_work` tool. |
+| **Session context** | Per session: persona, custom instructions ("what to base answers on"), knowledge source files/folders, live session notes (the agent writes them too, they survive compaction). From the project folder automatically: `AGENTS.md`, `CLAUDE.md`, `.flintbox.md`, `.cursorrules`. |
+| **Extensions** | Claude Desktop-style browser: 4800+ Claude plugins (the official `claude-plugins-official` marketplace + the Claude directory cache), Anthropic skills (`anthropics/skills`), MCP registry (connectors). One-click install; a plugin's skills, `/commands`, agents (as `delegate_task` roles) and `.mcp.json` servers go live automatically. Custom marketplaces in the config (`marketplaces`). Hooks are not supported. |
+| **Slash commands** | `/` in the input: plugin commands and every skill (`$ARGUMENTS`, `$1`… substitution). |
+| **LoRA training (Flintbox LoRA)** | **Quick wizard for small models** (base model sized for your machine → data → target, Flintbox picks the parameters), dataset generation from a knowledge base (the local model writes question–answer pairs from your documents), run the result with the Flintbox llama.cpp engine (base model GGUF + LoRA adapter) or load it into Ollama (GGUF q8_0 conversion). Training tab: isolated environment (`~/.flintbox/train-env`, GPU/CPU torch in one click), datasets from your own conversations (including tool calls) or JSONL import (messages / ShareGPT / Alpaca), QLoRA 4-bit, trains on assistant replies only, live loss chart, test prompt, merge and GGUF export, Ollama / llama.cpp usage guide. On 6 GB VRAM, realistically up to ~4B models. |
+| **Test bench (Flintbox LoRA)** | Test sets by hand or from a dataset – held-out examples are removed from training, so it measures on questions the model did not memorize. One run covers the base model, adapters of several training runs (one model load, adapter switching) and any connected model (e.g. the version exported to Ollama). Scores: match with the reference (token F1, ROUGE-L), keywords, reference perplexity, change versus the base model, optional LLM judge; wins/losses against the base, word-level diff highlighting, run-over-run chart. |
+| **Flintbox engine (llama.cpp)** | Built-in runner: `llama-server` (bundled with Ollama, or your own llama.cpp folder) with GPU backend detection (CUDA > ROCm > Vulkan). After LoRA training models go here by default: a shared, quantized base model GGUF (Q4_K_M…F16, reused by every training run) + the LoRA as a separate adapter GGUF with adjustable strength. Starts on first use and stops with the program; `--fit` automatic GPU split, KV-cache quantization, MoE experts on CPU (`--n-cpu-moe`), speculative decoding with a draft model. Downloaded GGUFs run in one click. Settings › Engine. |
+| **Insight (Flintbox LoRA)** | Recognizes a model (Hugging Face repo, GGUF, Ollama, local folder, training run) from file headers – without downloading weights. Layer map by component (attention, linear/SSM, MLP, MoE experts, PLE, MTP…) or by quantization type, tensor list per layer; quantization breakdown and size versus other quantizations with a "fits" badge; memory calculator (context, KV-cache f16/q8, MoE offload advice with llama.cpp flags); after LoRA a layer × module heatmap of ‖ΔW‖ or relative change, singular value spectrum and effective rank, comparison of two training runs (cosine similarity per module); a knowledge base's vector space in 2D (PCA) with a question's position and nearest excerpts. |
+| **UI** | Neutral dark/light theme, streaming markdown, collapsible reasoning and tool cards, image paste (for vision models), file drag & drop, working folder picker with a native dialog, search across all conversations, Ctrl+K new session. |
 
-## Szerkezet
+## Layout
 
 ```
 flintbox/
-  agent.py        agent loop, prompt-összerakás, engedélyek, tömörítés, subagentek, verifikáció
-  llm.py          OpenAI-kompatibilis streaming kliens + Hermes/Qwen tool-call parser
-  mcp_manager.py  MCP kliens (stdio / http / sse)
-  store.py        SQLite: sessionök, üzenetek, FTS5 keresés, checkpointok
+  agent.py        agent loop, prompt assembly, permissions, compaction, subagents, verification, research mode
+  llm.py          OpenAI-compatible streaming client + Hermes/Qwen tool-call parser
+  mcp_manager.py  MCP client (stdio / http / sse)
+  store.py        SQLite: sessions, messages, FTS5 search, checkpoints
   server.py       FastAPI REST + WebSocket
-  desktop.py      asztali shell (pywebview / WebView2), a szerver ugyanabban a folyamatban fut
-  apps.py         a három program (Flintbox / Flintbox RAG / Flintbox LoRa) leírása, egymás indítása
-  plugins.py      Claude plugin/skill marketplace, MCP registry, slash parancsok
-  connect.py      modell-kapcsolatok: helyi szerver-felismerés, teszt, kontextus-felismerés
-  rag.py          tudásbázis: szövegkinyerés, darabolás, FTS5 + embedding hibrid keresés
-  hub.py          Hugging Face böngésző, szűrők, Ollama pull, GGUF letöltés
-  insight.py      modell-elemzés: safetensors/GGUF fejléc, rétegek, kvantálás, LoRA ΔW, vektortér
-  engine.py       Flintbox motor: llama-server keresése/indítása, GGUF + LoRA export
-  evals.py        tesztkörnyezet: tesztkészletek, futások, pontozás (eval_script.py a tanítókörnyezetben fut)
-  tasks.py        háttérfeladatok (indexelés, letöltés, adatkészlet-generálás)
-  train.py        LoRA környezet, adatkészletek, tanítási jobok (train_script.py fut külön venvben)
+  desktop.py      desktop shell (pywebview / WebView2), the server runs in the same process
+  apps.py         the three programs (Flintbox / Flintbox RAG / Flintbox LoRA), launching each other
+  plugins.py      Claude plugin/skill marketplace, MCP registry, slash commands
+  connect.py      model connections: local server detection, test, context detection
+  rag.py          knowledge bases: text extraction, chunking, site crawler, FTS5 + embedding hybrid search
+  hub.py          Hugging Face browser, filters, Ollama pull, GGUF download
+  insight.py      model insight: safetensors/GGUF headers, layers, quantization, LoRA ΔW, vector space
+  engine.py       Flintbox engine: find/start llama-server, GGUF + LoRA export
+  evals.py        test bench: test sets, runs, scoring (eval_script.py runs in the training environment)
+  tasks.py        background tasks (indexing, downloads, dataset generation)
+  train.py        LoRA environment, datasets, training jobs (train_script.py runs in a separate venv)
   importers.py    Goose / Claude Desktop / Claude Code / Cursor / VS Code import
-  tools/          fs, shell, web, hermes (memória, skillek, todo…), orchestration
-  static/         web UI (build nélküli vanilla JS)
-packaging/        PyInstaller spec (3 exe, közös _internal), Inno Setup script (választható komponensek), ikonok, build.ps1
+  tools/          fs, shell, web, knowledge, hermes (memory, skills, todo…), orchestration
+  static/         web UI (vanilla JS, no build step)
+packaging/        PyInstaller spec (3 exes, shared _internal), Inno Setup script (selectable components), icons, build.ps1
 ```
 
-## Tippek helyi modellhez
+## Tips for local models
 
-- 32k kontextusnál hagyd a lusta eszközbetöltést bekapcsolva; GitHub MCP-nél az `X-MCP-Toolsets` header szűkíti az eszközöket.
-- Lassú gépen a subagenteknek adj kisebb modellt (Beállítások › Modellek), és állítsd a párhuzamos subagenteket 1-re, ha a szerver egyszálú.
-- stdio MCP szerverekhez `npx`-hez Node.js kell (jelenleg nincs telepítve), `uvx`-hez uv (már megvan).
-- A 35B MoE modell ezen a 6 GB-os GPU-n nem tanítható; tanítsd egy kisebb (1–4B) testvérmodellen, vagy bérelt GPU-n ugyanezzel a scripttel.
+- With a 32k context keep lazy tool loading on; for GitHub MCP the `X-MCP-Toolsets` header narrows the tool set.
+- On a slow machine give subagents a smaller model (Settings › Models) and set parallel subagents to 1 if the server is single-slot.
+- stdio MCP servers need Node.js for `npx` and uv for `uvx`.
+- Large MoE models cannot be trained on a small GPU; train a smaller (1–4B) sibling, or the same script on a rented GPU.
+- Research chat works best with a model that reasons (Qwen3 / QwQ-style `<think>` output); smaller models benefit from a knowledge base with an embedding model.

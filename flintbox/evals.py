@@ -1,4 +1,4 @@
-"""Flintbox LoRa test bench: test sets, runs (base model vs. trained adapters vs. any connected model) and scoring.
+"""Flintbox LoRA test bench: test sets, runs (base model vs. trained adapters vs. any connected model) and scoring.
 
 A *test set* is a list of items: the conversation up to the answer (messages), an optional reference answer and
 optional keywords that must appear. A *run* answers every item with every chosen variant:
@@ -50,7 +50,7 @@ def list_sets() -> list[dict]:
 def get_set(name: str) -> dict:
     f = SETS / f"{_safe(name)}.json"
     if not f.exists():
-        raise RuntimeError("Nincs ilyen tesztkészlet")
+        raise RuntimeError("No such test set")
     return json.loads(f.read_text(encoding="utf-8"))
 
 
@@ -72,7 +72,7 @@ def save_set(name: str, items: list[dict], source: str = "") -> dict:
     name = _safe(name)
     clean = [c for c in (_clean_item(i) for i in items) if c]
     if not clean:
-        raise RuntimeError("A tesztkészlet üres")
+        raise RuntimeError("The test set is empty")
     d = {"name": name, "items": clean, "source": source, "updated": time.time()}
     (SETS / f"{name}.json").write_text(json.dumps(d, ensure_ascii=False, indent=1), encoding="utf-8")
     return d
@@ -87,12 +87,12 @@ def set_from_dataset(name: str, dataset: str, n: int = 20, holdout: bool = True,
     holdout=True removes them from the dataset, so the trained model is tested on examples it has never seen."""
     f = DATASETS / f"{_safe(dataset)}.jsonl"
     if not f.exists():
-        raise RuntimeError("Nincs ilyen adatkészlet")
+        raise RuntimeError("No such dataset")
     recs = [json.loads(l) for l in f.read_text(encoding="utf-8").splitlines() if l.strip()]
     usable = [i for i, r in enumerate(recs)
               if any(m.get("role") == "assistant" and m.get("content") for m in r.get("messages", []))]
     if not usable:
-        raise RuntimeError("Az adatkészletben nincs asszisztens-válasz")
+        raise RuntimeError("The dataset has no assistant answers")
     if holdout and len(usable) - n < 4:
         n = max(1, len(usable) // 5)
     pick = sorted(random.Random(seed).sample(usable, min(n, len(usable))))
@@ -101,7 +101,7 @@ def set_from_dataset(name: str, dataset: str, n: int = 20, holdout: bool = True,
         msgs = recs[i]["messages"]
         last = max(k for k, m in enumerate(msgs) if m.get("role") == "assistant" and m.get("content"))
         items.append({"messages": msgs[:last], "reference": msgs[last]["content"]})
-    d = save_set(name, items, source=f"adatkészlet: {dataset}" + (" (kivéve a tanításból)" if holdout else ""))
+    d = save_set(name, items, source=f"dataset: {dataset}" + (" (held out from training)" if holdout else ""))
     if holdout:
         keep = [r for i, r in enumerate(recs) if i not in set(pick)]
         f.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in keep), encoding="utf-8")
@@ -209,9 +209,9 @@ def score_run(run: dict, items: list[dict]):
     run["summary"] = agg
 
 
-JUDGE_SYSTEM = ("Te egy szigorú, pártatlan értékelő vagy. Ugyanarra a kérdésre több válasz érkezett (A, B, C…). "
-                "Pontozd mindegyiket 1–10-ig: helyesség, a kérdés teljesítése, tömörség. Ha van referenciaválasz, "
-                "ahhoz mérd a helyességet. Csak JSON-t adj vissza, pl. {\"A\": 7, \"B\": 4}.")
+JUDGE_SYSTEM = ("You are a strict, impartial evaluator. Several answers (A, B, C…) were given to the same question. "
+                "Score each from 1–10 on correctness, fulfilling the request and concision. If there is a reference answer, "
+                "judge correctness against it. Return only JSON, e.g. {\"A\": 7, \"B\": 4}.")
 
 
 async def judge(run_id: str):
@@ -229,9 +229,9 @@ async def judge(run_id: str):
         letters = {vid: chr(65 + i) for i, vid in enumerate(vids)}
         q = "\n".join(f"{m['role']}: {m.get('content') or ''}" for m in it["messages"])[-4000:]
         ans = "\n\n".join(f"### {letters[v]}\n{res['outputs'][v]['text'][:2500]}" for v in vids)
-        ref = f"\n\nReferenciaválasz:\n{it['reference'][:2500]}" if it.get("reference") else ""
+        ref = f"\n\nReference answer:\n{it['reference'][:2500]}" if it.get("reference") else ""
         try:
-            txt = await llm.simple(JUDGE_SYSTEM, f"Kérdés / beszélgetés:\n{q}{ref}\n\nVálaszok:\n{ans}", max_tokens=300)
+            txt = await llm.simple(JUDGE_SYSTEM, f"Question / conversation:\n{q}{ref}\n\nAnswers:\n{ans}", max_tokens=300)
             m = re.search(r"\{[^{}]*\}", txt)
             got = json.loads(m.group(0)) if m else {}
         except Exception:  # noqa: BLE001
@@ -272,7 +272,7 @@ def list_runs(set_name: str | None = None) -> list[dict]:
 def get_run(rid: str) -> dict:
     p = RUNS / rid / "run.json"
     if not p.exists():
-        raise RuntimeError("Nincs ilyen tesztfutás")
+        raise RuntimeError("No such test run")
     run = json.loads(p.read_text(encoding="utf-8"))
     if rid in JOBS_LIVE:
         j = JOBS_LIVE[rid]
@@ -305,9 +305,9 @@ def start_run(set_name: str, variants: list[dict], max_new_tokens: int = 256, us
             cfg = _job_cfg(v["job"])
             path = JOBS / v["job"] / "out" / "adapter"
             if not path.exists():
-                raise RuntimeError(f"{cfg.get('name', v['job'])}: nincs mentett adapter")
+                raise RuntimeError(f"{cfg.get('name', v['job'])}: no saved adapter")
             if local_base and cfg["base_model"] != local_base:
-                raise RuntimeError("Az adapterek más-más alapmodellre készültek – egy futásban csak azonos alap mehet.")
+                raise RuntimeError("The adapters were trained on different base models – one run needs a shared base.")
             local_base = cfg["base_model"]
             vs.append({"id": v["job"], "kind": "adapter", "label": cfg.get("name") or v["job"], "path": str(path),
                        "base_model": cfg["base_model"], "load_in_4bit": cfg.get("load_in_4bit"),
@@ -322,15 +322,15 @@ def start_run(set_name: str, variants: list[dict], max_new_tokens: int = 256, us
     if base_v:
         base_v["base_model"] = base_v.get("base_model") or local_base
         if not base_v["base_model"]:
-            raise RuntimeError("Az alapmodellhez add meg a modellt, vagy válassz mellé egy tanítást.")
+            raise RuntimeError("For the base model, give the model or pick a training run with it.")
         if local_base and base_v["base_model"] != local_base:
-            raise RuntimeError("Az alapmodell nem egyezik a kiválasztott tanítások alapmodelljével.")
+            raise RuntimeError("The base model does not match the base of the selected training runs.")
         local_base = base_v["base_model"]
     if not vs:
-        raise RuntimeError("Válassz legalább egy modellt")
+        raise RuntimeError("Pick at least one model")
     local = [v for v in vs if v["kind"] in ("base", "adapter")]
     if local and not env_python().exists():
-        raise RuntimeError("A helyi teszthez telepítsd a tanítókörnyezetet (Tanítás fül).")
+        raise RuntimeError("Install the training environment (Training tab) for local tests.")
 
     job = Job("eval", {"name": f"Teszt: {ts['name']}", "set": ts["name"]}, root=RUNS)
     run = {"id": job.id, "set": ts["name"], "variants": vs, "max_new_tokens": max_new_tokens, "status": "running",
@@ -375,7 +375,7 @@ def start_run(set_name: str, variants: list[dict], max_new_tokens: int = 256, us
                             r = await llm.complete(it["messages"], temperature=0, max_tokens=max_new_tokens)
                             txt = r["content"]
                         except Exception as e:  # noqa: BLE001
-                            txt = f"[hiba: {e}]"
+                            txt = f"[error: {e}]"
                         line = {"event": "result", "item": i, "variant": v["id"], "text": txt,
                                 "secs": round(time.time() - t0, 2), "tokens": None, "ref_nll": None}
                         with open(job.dir / "results.jsonl", "a", encoding="utf-8") as fh:
@@ -391,7 +391,7 @@ def start_run(set_name: str, variants: list[dict], max_new_tokens: int = 256, us
         except Exception as e:  # noqa: BLE001
             job.status = "failed"
             with open(job.log, "a", encoding="utf-8") as fh:
-                fh.write(f"\n[hiba] {e}\n")
+                fh.write(f"\n[error] {e}\n")
             run["status"] = "failed"
             collect()
             _save_run(run)

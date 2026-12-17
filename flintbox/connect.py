@@ -51,7 +51,7 @@ async def _models(c: httpx.AsyncClient, base: str, headers: dict) -> tuple[str, 
             last = f"HTTP {r.status_code}: {r.text[:200]}"
         except httpx.HTTPError as e:
             last = f"{e.__class__.__name__}: {e}"
-    raise RuntimeError(last or "nem elérhető")
+    raise RuntimeError(last or "not reachable")
 
 
 async def detect() -> list[dict]:
@@ -145,5 +145,5 @@ async def test(base_url: str, api_key: str = "", model: str = "", headers: dict 
         elif out.get("models"):
             out["ok"] = True
         elif not out.get("error"):
-            out["error"] = out.get("models_error", "Nincs elérhető modell")
+            out["error"] = out.get("models_error", "No model available")
     return out

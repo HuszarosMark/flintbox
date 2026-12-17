@@ -303,7 +303,7 @@ async def embed(provider_id: str, model: str, texts: list[str], kind: str = "doc
         r = await c.post(p["base_url"].rstrip("/") + "/embeddings", headers=headers,
                          json={"model": model, "input": texts})
         if r.status_code >= 400:
-            raise RuntimeError(f"Embedding hiba ({r.status_code}): {r.text[:300]}")
+            raise RuntimeError(f"Embedding error ({r.status_code}): {r.text[:300]}")
         data = sorted(r.json()["data"], key=lambda d: d.get("index", 0))
         return [d["embedding"] for d in data]
 
@@ -542,7 +542,7 @@ async def _fetch_url(url: str) -> tuple[str, str]:
     """One page (kept for callers that need a single URL)."""
     async for _u, title, text in crawl(url, depth=0, max_pages=1):
         return text, title
-    raise RuntimeError("Az oldal nem olvasható")
+    raise RuntimeError("The page is not readable")
 
 
 def _store_doc(cid: str, path: str, title: str, mtime: float, size: int, chunks: list[str],
@@ -573,7 +573,7 @@ def start_index(cid: str, full: bool = False) -> tasks.Task:
 
     async def run(task: tasks.Task):
         import hashlib
-        task.progress(detail="Fájlok összegyűjtése…")
+        task.progress(detail="Collecting files…")
         files: list[Path] = []
         webs: list[str] = []
         for s in coll["sources"]:
@@ -650,18 +650,18 @@ def start_index(cid: str, full: bool = False) -> tasks.Task:
                 pre = _scope(w)[2]
                 seen.update(p for p in known if p == w or p.startswith(pre))
                 if not errors or not errors[-1].startswith(w):
-                    errors.append(f"{w}: nem sikerült egyetlen oldalt sem beolvasni")
+                    errors.append(f"{w}: could not read a single page")
         with _lock:
             for gone in set(known) - seen:
                 db().execute("DELETE FROM chunks WHERE doc=?", (known[gone]["id"],))
                 db().execute("DELETE FROM docs WHERE id=?", (known[gone]["id"],))
             db().execute("UPDATE collections SET indexed=? WHERE id=?", (time.time(), cid))
             db().commit()
-        task.progress(base + stats["pages"], base + stats["pages"], detail="Kész")
+        task.progress(base + stats["pages"], base + stats["pages"], detail="Done")
         return {"files": len(files), "pages": stats["pages"], "unchanged_pages": stats["unchanged"],
                 "chunks": stats["chunks"], "errors": errors[:20]}
 
-    return tasks.start("index", f"Indexelés: {coll['name']}", run, ref=cid)
+    return tasks.start("index", f"Indexing: {coll['name']}", run, ref=cid)
 
 
 # ------------------------------------------------------------------ search
@@ -760,7 +760,7 @@ async def search(query: str, collections: list[str] | None = None, k: int = 5) -
 def format_hits(hits: list[dict], limit_chars: int = 9000) -> str:
     out, used = [], 0
     for n, h in enumerate(hits, 1):
-        block = f"[{n}] {h['title']} ({h['path']}, rész {h['part']}/{h['parts']})\n{h['text']}"
+        block = f"[{n}] {h['title']} ({h['path']}, part {h['part']}/{h['parts']})\n{h['text']}"
         if used + len(block) > limit_chars:
             break
         out.append(block)

@@ -1,4 +1,4 @@
-"""Model insight for Flintbox LoRa: recognise a model and describe its layers, quantization and memory needs, show what
+"""Model insight for Flintbox LoRA: recognise a model and describe its layers, quantization and memory needs, show what
 a LoRA adapter changed, and map a knowledge base's vector space.
 
 Everything here works without torch: safetensors and GGUF files are understood from their headers (for Hugging Face
@@ -40,10 +40,10 @@ ALT_QUANTS = [("F16", 16), ("Q8_0", 8.5), ("Q6_K", 6.56), ("Q5_K_M", 5.69), ("Q4
 COMP_ORDER = ["embed", "ple", "attn", "linear_attn", "mlp", "router", "experts", "shared", "conn", "norm", "mtp",
               "head", "vision", "other"]
 LOOKUP = ("embed", "ple")  # tables that are looked up, not multiplied: not part of the per-token compute
-COMP_LABEL = {"embed": "Beágyazás", "ple": "Rétegenkénti beágyazás (PLE)", "conn": "Hiper-kapcsolatok",
-              "mtp": "MTP (több-token előrejelzés)", "attn": "Figyelem", "linear_attn": "Lineáris figyelem / SSM", "mlp": "MLP",
-              "router": "Router", "experts": "Szakértők (MoE)", "shared": "Megosztott szakértő", "norm": "Normalizálás",
-              "head": "Kimeneti fej", "vision": "Látás", "other": "Egyéb"}
+COMP_LABEL = {"embed": "Embedding", "ple": "Per-layer embedding (PLE)", "conn": "Hyper-connections",
+              "mtp": "MTP (multi-token prediction)", "attn": "Attention", "linear_attn": "Linear attention / SSM", "mlp": "MLP",
+              "router": "Router", "experts": "Experts (MoE)", "shared": "Shared expert", "norm": "Normalization",
+              "head": "Output head", "vision": "Vision", "other": "Other"}
 LAYER_RE = re.compile(r"(?:^|\.)(?:layers|blk|h|block|blocks|layer)\.(\d+)\.")
 
 
@@ -351,9 +351,9 @@ def _analyze_hf(repo: str, file: str | None) -> dict:
     with httpx.Client(timeout=30, follow_redirects=True, headers=hub._headers()) as c:
         r = c.get(f"{hub.HF}/api/models/{repo}/tree/main", params={"recursive": "true"})
         if r.status_code == 401 or r.status_code == 403:
-            raise RuntimeError("A modell zárolt (gated) – add meg a HF_TOKEN-t a Beállítások › Kulcsok alatt.")
+            raise RuntimeError("The model is gated – set HF_TOKEN under Settings › Keys.")
         if r.status_code == 404:
-            raise RuntimeError(f"Nincs ilyen Hugging Face modell: {repo}")
+            raise RuntimeError(f"No such Hugging Face model: {repo}")
         r.raise_for_status()
         files = [f["path"] for f in r.json() if f.get("type") == "file"]
         cfg = {}
@@ -382,7 +382,7 @@ def _analyze_hf(repo: str, file: str | None) -> dict:
         return build_report(_arch_from_gguf(meta, tensors), tensors, "gguf",
                             {"kind": "hf", "ref": repo, "file": file, "variants": ggufs[:60]})
     if not st:
-        raise RuntimeError("Ebben a repóban nincs safetensors vagy GGUF fájl.")
+        raise RuntimeError("This repo has no safetensors or GGUF file.")
     tensors = []
     for f in st:
         src = Source(url=_hf_url(repo, f), headers=hub._headers())
@@ -406,19 +406,19 @@ def _analyze_local(path: Path) -> dict:
             g = sorted(path.glob("*.gguf"))
             if g:
                 return _analyze_local(g[0])
-            raise RuntimeError("A mappában nincs safetensors vagy GGUF fájl.")
+            raise RuntimeError("The folder has no safetensors or GGUF file.")
         tensors = []
         for f in st:
             tensors += _st_tensors(safetensors_header(Source(path=str(f))), cfg.get("quantization_config") or {})
         return build_report(_arch_from_config(cfg), tensors, "safetensors", {"kind": "folder", "ref": str(path)})
-    raise RuntimeError(f"Nem található: {path}")
+    raise RuntimeError(f"Not found: {path}")
 
 
 def _analyze_ollama(name: str) -> dict:
     with httpx.Client(timeout=60) as c:
         r = c.post(hub.OLLAMA + "/api/show", json={"model": name, "verbose": True})
         if r.status_code == 404:
-            raise RuntimeError(f"Nincs ilyen Ollama modell: {name}")
+            raise RuntimeError(f"No such Ollama model: {name}")
         r.raise_for_status()
         d = r.json()
     meta = {k: ({"_array_len": len(v)} if isinstance(v, list) and len(v) > 64 else v)
@@ -426,7 +426,7 @@ def _analyze_ollama(name: str) -> dict:
     tensors = [{"name": t["name"], "shape": t.get("shape") or [], "type": t.get("type", "F16")}
                for t in d.get("tensors") or []]
     if not tensors:
-        raise RuntimeError("Ez az Ollama-verzió nem adja vissza a tenzorlistát (/api/show verbose).")
+        raise RuntimeError("This Ollama version does not return the tensor list (/api/show verbose).")
     arch = _arch_from_gguf(meta, tensors)
     arch["name"] = arch.get("name") or name
     det = d.get("details") or {}
@@ -437,7 +437,7 @@ def _analyze_ollama(name: str) -> dict:
 def _job_meta(jid: str) -> dict:
     p = JOBS / jid / "job.json"
     if not p.exists():
-        raise RuntimeError(f"Nincs ilyen tanítás: {jid}")
+        raise RuntimeError(f"No such training run: {jid}")
     return json.loads(p.read_text(encoding="utf-8"))
 
 
@@ -534,7 +534,7 @@ def _mod_key(module: str) -> str:
 def _adapter_dir(jid: str) -> Path:
     d = JOBS / jid / "out" / "adapter"
     if not (d / "adapter_model.safetensors").exists():
-        raise RuntimeError("Ennek a tanításnak nincs mentett LoRA adaptere.")
+        raise RuntimeError("This training run has no saved LoRA adapter.")
     return d
 
 
@@ -615,7 +615,7 @@ def lora_compare(a: str, b: str) -> dict:
                     "cos": dot / (n1 * n2) if n1 and n2 else 0.0, "ratio": n2 / n1 if n1 else None,
                     "norm_a": n1, "norm_b": n2})
     if not out:
-        raise RuntimeError("A két adapter nem összevethető (más alapmodell vagy más célmodulok).")
+        raise RuntimeError("The two adapters are not comparable (different base model or target modules).")
     cos = [o["cos"] for o in out]
     return {"a": a, "b": b, "modules": out, "mean_cos": sum(cos) / len(cos),
             "only_a": sorted(fa.keys() - fb.keys())[:20], "only_b": sorted(fb.keys() - fa.keys())[:20]}
@@ -645,13 +645,13 @@ def start_relative(jid: str):
     base = meta["cfg"].get("base_model", "")
     folder = Path(base) if Path(base).is_dir() else _hf_cache_dir(base)
     if not folder:
-        raise RuntimeError("Az alapmodell súlyai nincsenek a gépen (Hugging Face cache) – a relatív változáshoz kellenek.")
+        raise RuntimeError("The base model weights are not on this machine (Hugging Face cache) – they are needed for the relative change.")
 
     async def run(t):
         _, facs = await asyncio.to_thread(_lora_factors, jid)
         want = {m: m + ".weight" for m in facs}
         files = sorted(folder.glob("*.safetensors"))
-        t.progress(0, len(files), "alapmodell súlyainak olvasása")
+        t.progress(0, len(files), "reading base model weights")
         norms: dict[str, float] = {}
         for i, f in enumerate(files):
             t.check()
@@ -668,13 +668,13 @@ def start_relative(jid: str):
             norms.update(await asyncio.to_thread(one))
             t.progress(i + 1, len(files))
         if not norms:
-            raise RuntimeError("Nem találtam az adapter moduljainak megfelelő súlyokat az alapmodellben.")
+            raise RuntimeError("No base model weights match the adapter modules.")
         (JOBS / jid / "lora_base_norms.json").write_text(json.dumps(norms), encoding="utf-8")
         for k in [k for k in _cache if k.startswith(f"job:{jid}|")]:
             _cache.pop(k, None)
         return {"modules": len(norms)}
 
-    return tasks.start("lora-relative", f"Relatív változás – {meta['cfg'].get('name', jid)}", run, ref=jid)
+    return tasks.start("lora-relative", f"Relative change – {meta['cfg'].get('name', jid)}", run, ref=jid)
 
 
 # ------------------------------------------------------------------ vector space of a knowledge base
@@ -682,7 +682,7 @@ def vector_map(cid: str, limit: int = 3000) -> dict:
     from . import rag
     coll = rag.get_collection(cid)
     if not coll:
-        raise RuntimeError("Ismeretlen tudásbázis")
+        raise RuntimeError("Unknown knowledge base")
     with rag._lock:
         rows = rag.db().execute(
             "SELECT c.id, c.vec, c.text, c.ord, d.title, d.id AS doc FROM chunks c JOIN docs d ON d.id=c.doc "
@@ -719,7 +719,7 @@ async def vector_query(cid: str, query: str, k: int = 8) -> dict:
     from . import rag
     coll = rag.get_collection(cid)
     if not coll or not coll.get("embed_model"):
-        raise RuntimeError("Ehhez a tudásbázishoz nincs beágyazó modell (csak kulcsszavas keresés).")
+        raise RuntimeError("This knowledge base has no embedding model (keyword search only).")
     vm = await asyncio.to_thread(vector_map, cid)
     qv = np.asarray((await rag.embed(coll["embed_provider"], coll["embed_model"], [query], kind="query"))[0],
                     dtype=np.float64)

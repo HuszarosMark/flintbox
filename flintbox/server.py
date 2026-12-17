@@ -73,7 +73,7 @@ class Runner:
 
     async def _auto_title(self, content):
         s = store.get_session(self.sid)
-        if not s or s["title"] not in ("New session", "Új beszélgetés"):
+        if not s or s["title"] not in ("New session", "New conversation", "Új beszélgetés"):
             return
         text = content if isinstance(content, str) else " ".join(p.get("text", "") for p in content if isinstance(p, dict))
         title = text.strip().split("\n")[0][:60] or "Session"
@@ -106,7 +106,7 @@ def runner(sid: str) -> Runner:
 async def lifespan(app):
     load_builtin()
     config.load()
-    # MCP servers belong to the agent (Flintbox); Flintbox RAG / Flintbox LoRa don't start them
+    # MCP servers belong to the agent (Flintbox); Flintbox RAG / Flintbox LoRA don't start them
     task = asyncio.create_task(MANAGER.sync() if apps.APP == "core" else asyncio.sleep(0))
     yield
     task.cancel()
@@ -147,7 +147,7 @@ async def app_info():
 @app.post("/api/app/launch/{name}")
 async def app_launch(name: str):
     if not apps.launch(name):
-        raise HTTPException(404, f"{apps.APPS.get(name, {}).get('name', name)} nincs telepítve")
+        raise HTTPException(404, f"{apps.APPS.get(name, {}).get('name', name)} is not installed")
     return {"ok": True}
 
 
@@ -196,9 +196,14 @@ async def import_from(source: str):
 
 
 # ---------------- sessions ----------------
+def _mine(app: str) -> bool:
+    """Flintbox RAG has its own conversations; the other programs share the agent's."""
+    return (app == "rag") == (apps.APP == "rag")
+
+
 @app.get("/api/sessions")
 async def sessions():
-    out = store.list_sessions()
+    out = [s for s in store.list_sessions() if _mine(s.get("app", "core"))]
     for s in out:
         s["running"] = s["id"] in RUNNERS and RUNNERS[s["id"]].running
     return out
@@ -209,6 +214,11 @@ async def new_session(body: dict = Body(default={})):
     cfg = config.load()
     ws = body.get("workspace") or cfg.get("default_workspace")
     meta = {k: body[k] for k in ("instructions", "persona", "knowledge", "permission_mode") if k in body}
+    if apps.APP == "rag":
+        from . import rag
+        all_ids = [c["id"] for c in rag.list_collections()]
+        meta.update({"app": "rag", "web": bool(body.get("web", True)), "rag_auto": True,
+                     "collections": [c for c in body.get("collections", all_ids) if c in all_ids]})
     return store.create_session(ws, meta=meta)
 
 
@@ -257,7 +267,12 @@ async def rewind(sid: str, body: dict = Body(...)):
 
 @app.get("/api/search")
 async def search(q: str):
-    return store.search(q, limit=30)
+    out = []
+    for r in store.search(q, limit=60):
+        s = store.get_session(r["session_id"])
+        if s and _mine(s["meta"].get("app", "core")):
+            out.append(r)
+    return out[:30]
 
 
 # ---------------- workspace helpers ----------------
@@ -277,7 +292,7 @@ async def pick_files(body: dict = Body(default={})):
         root = tk.Tk()
         root.withdraw()
         root.attributes("-topmost", True)
-        p = filedialog.askopenfilenames(initialdir=initial, title="Flintbox – fájlok")
+        p = filedialog.askopenfilenames(initialdir=initial, title="Flintbox – files")
         root.destroy()
         return [str(Path(x)) for x in p]
     return {"paths": await asyncio.to_thread(pick)}
@@ -635,7 +650,7 @@ async def rag_list():
 
 @app.post("/api/rag/collections")
 async def rag_create(body: dict = Body(...)):
-    c = rag.create_collection(body.get("name") or "Tudásbázis", body.get("description", ""),
+    c = rag.create_collection(body.get("name") or "Knowledge base", body.get("description", ""),
                               body.get("embed_provider", ""), body.get("embed_model", ""))
     if body.get("sources"):
         c = rag.set_sources(c["id"], add=body["sources"], web=body.get("web"))
@@ -686,9 +701,9 @@ async def rag_search(body: dict = Body(...)):
     return await rag.search(body.get("query", ""), body.get("collections") or None, int(body.get("k", 6)))
 
 
-ASK_SYSTEM = ("A felhasználó kérdésére KIZÁRÓLAG a megadott tudásbázis-részletek alapján válaszolj, a kérdés nyelvén, "
-              "tömören. Hivatkozz a forrásokra [1], [2] formában. Ha a részletekben nincs benne a válasz, mondd ki, "
-              "hogy a tudásbázisban nem található.")
+ASK_SYSTEM = ("Answer the user's question ONLY from the given knowledge base excerpts, in the language of the question, "
+              "concisely. Cite sources as [1], [2]. If the answer is not in the excerpts, say "
+              "that it is not in the knowledge base.")
 
 
 @app.post("/api/rag/ask")
@@ -696,20 +711,20 @@ async def rag_ask(body: dict = Body(...)):
     """Flintbox RAG: search the collections and let the active model answer from the hits."""
     q = (body.get("query") or "").strip()
     if not q:
-        raise HTTPException(400, "Üres kérdés")
+        raise HTTPException(400, "Empty question")
     cfg = config.load()
     hits = await rag.search(q, body.get("collections") or None, int(body.get("k", cfg["rag"]["k"])))
     if not hits:
-        return {"answer": "A tudásbázisban nincs a kérdéshez illő részlet.", "hits": []}
+        return {"answer": "The knowledge base has no excerpt matching the question.", "hits": []}
     prov = config.get_provider(cfg, cfg["active"]["provider"])
     if not prov:
-        raise HTTPException(400, "Nincs aktív modell-kapcsolat (Beállítások → Modellek)")
+        raise HTTPException(400, "No active model connection (Settings → Models)")
     llm = LLM(prov, cfg["active"]["model"], timeout=300)
     ctx = rag.format_hits(hits, cfg["rag"]["max_chars"])
     try:
-        answer = await llm.simple(ASK_SYSTEM, f"<knowledge>\n{ctx}\n</knowledge>\n\nKérdés: {q}", max_tokens=1500)
+        answer = await llm.simple(ASK_SYSTEM, f"<knowledge>\n{ctx}\n</knowledge>\n\nQuestion: {q}", max_tokens=1500)
     except Exception as e:
-        raise HTTPException(502, f"A modell nem válaszolt: {e}")
+        raise HTTPException(502, f"The model did not answer: {e}")
     return {"answer": answer, "hits": hits}
 
 
@@ -741,7 +756,7 @@ async def engine_add(body: dict = Body(...)):
 @app.patch("/api/engine/models/{eid}")
 async def engine_update(eid: str, body: dict = Body(...)):
     if not engine.get(eid):
-        raise HTTPException(404, "Ismeretlen motor-modell")
+        raise HTTPException(404, "Unknown engine model")
     was = eid in engine.PROCS
     engine.stop(eid)
     m = engine.upsert({**{k: v for k, v in body.items() if k in ("name", "ctx", "kv", "ncmoe", "ngl", "draft", "extra", "loras")}, "id": eid})
@@ -783,7 +798,7 @@ async def train_to_engine(jid: str, body: dict = Body(...)):
         raise HTTPException(400, str(e))
 
 
-# ---------------- Flintbox LoRa: model insight ----------------
+# ---------------- Flintbox LoRA: model insight ----------------
 @app.get("/api/insight/sources")
 async def insight_sources():
     return await insight.sources()
@@ -837,7 +852,7 @@ async def insight_vectors_query(cid: str, body: dict = Body(...)):
         raise HTTPException(400, str(e))
 
 
-# ---------------- Flintbox LoRa: test bench ----------------
+# ---------------- Flintbox LoRA: test bench ----------------
 @app.get("/api/evals/sets")
 async def evals_sets():
     return evals.list_sets()
@@ -854,7 +869,7 @@ async def evals_set(name: str):
 @app.put("/api/evals/sets/{name}")
 async def evals_set_save(name: str, body: dict = Body(...)):
     try:
-        return evals.save_set(name, body.get("items", []), body.get("source", "kézi"))
+        return evals.save_set(name, body.get("items", []), body.get("source", "manual"))
     except Exception as e:
         raise HTTPException(400, str(e))
 

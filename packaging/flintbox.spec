@@ -1,5 +1,5 @@
 # PyInstaller spec – build with:  uv run pyinstaller packaging/flintbox.spec --noconfirm
-# One shared runtime folder, three programs: Flintbox.exe, Flintbox RAG.exe, Flintbox LoRa.exe
+# One shared runtime folder, three programs: Flintbox.exe, Flintbox RAG.exe, Flintbox LoRA.exe
 import re
 from pathlib import Path
 from PyInstaller.utils.hooks import collect_all, collect_submodules
@@ -44,7 +44,7 @@ def version_file(name: str, desc: str) -> str:
 
 PROGRAMS = [("Flintbox", "flintbox_desktop.py", "flintbox.ico", "Flintbox – local agent harness"),
             ("Flintbox RAG", "flintbox_rag.py", "flintbox-rag.ico", "Flintbox RAG – knowledge bases for local models"),
-            ("Flintbox LoRa", "flintbox_lora.py", "flintbox-lora.ico", "Flintbox LoRa – LoRA fine-tuning for local models")]
+            ("Flintbox LoRA", "flintbox_lora.py", "flintbox-lora.ico", "Flintbox LoRA – LoRA fine-tuning for local models")]
 exes = []
 for name, script, ico, desc in PROGRAMS:
     # same runtime + modules, only the entry script differs

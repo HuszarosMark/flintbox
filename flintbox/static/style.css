@@ -322,10 +322,10 @@ details > summary.h2like { font-size: 15px; font-weight: 600; margin: 26px 0 10p
 @media (max-width: 1000px) { .steps3, .tiles { grid-template-columns: 1fr; } }
 .pane label.switch { display: flex; margin: 6px 0 0; color: var(--text); font-size: 13px; }
 
-/* ---- v0.4: three programs (Flintbox / Flintbox RAG / Flintbox LoRa) ---- */
-html:not([data-app="core"]) #newSession, html:not([data-app="core"]) .side-search,
-html:not([data-app="core"]) .side-label, html:not([data-app="core"]) #sessions { display: none; }
-html:not([data-app="core"]) .side-apps { margin-top: auto; }
+/* ---- v0.4: three programs (Flintbox / Flintbox RAG / Flintbox LoRA) ---- */
+html[data-app="lora"] #newSession, html[data-app="lora"] .side-search,
+html[data-app="lora"] .side-label, html[data-app="lora"] #sessions { display: none; }
+html[data-app="lora"] .side-apps { margin-top: auto; }
 .brand .appsub { color: var(--text3); font-weight: 500; }
 .sec h4 .faint { text-transform: none; letter-spacing: 0; }
 .side-apps { padding: 6px 8px; display: flex; flex-direction: column; gap: 2px; border-top: 1px solid var(--line); }
@@ -334,7 +334,7 @@ html:not([data-app="core"]) .side-apps { margin-top: auto; }
 .side-apps button { justify-content: flex-start; font-size: 13px; }
 .answer { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; margin-top: 8px; background: var(--surface); }
 
-/* ---- v0.5: Flintbox LoRa – Tesztelés & Elemzés ---- */
+/* ---- v0.5: Flintbox LoRA – Evaluation & Insight ---- */
 .evgrid { display: grid; grid-template-columns: 280px 1fr; gap: 18px; align-items: start; }
 .evh { font-size: 12px; text-transform: uppercase; letter-spacing: .6px; color: var(--text3); margin: 16px 0 8px; font-weight: 600; }
 .evvars { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
@@ -380,3 +380,9 @@ svg.sv { width: 100%; height: 80px; background: var(--bg); border: 1px solid var
 .vtip div { color: var(--text2); margin-top: 3px; }
 #view-insight .note, #view-evals .note { border: 1px solid var(--line); border-radius: 9px; padding: 9px 12px; color: var(--text2); background: var(--bg); }
 @media (max-width: 1100px) { .evgrid, .insgrid, .evvars { grid-template-columns: 1fr; } }
+
+/* ---- v0.7: Flintbox RAG research chat ---- */
+.ragbar { max-width: 780px; margin: 0 auto 8px; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 12.5px; }
+.ragbar .chip { display: inline-flex; align-items: center; gap: 4px; }
+.ragbar .chip .i { width: 12px; height: 12px; }
+.ragbar a.manage { font-size: 12.5px; margin-left: 4px; }

@@ -7,7 +7,7 @@ quantized KV cache and fits itself to the GPU (--fit). Ollama remains available 
 The llama-server binary is looked up in: the folder set in Settings, PATH, ~/.flintbox/tools/llama.cpp-bin, and the
 llama-server that ships inside Ollama (lib/ollama, with its CUDA backend in cuda_v12 / cuda_v13).
 
-Each engine model has a fixed port; any Flintbox program that needs it (chat in Flintbox, tests in Flintbox LoRa) starts it on
+Each engine model has a fixed port; any Flintbox program that needs it (chat in Flintbox, tests in Flintbox LoRA) starts it on
 demand (ensure) and it stops with that program.
 """
 from __future__ import annotations
@@ -47,7 +47,7 @@ def _candidate_dirs() -> list[tuple[Path, str]]:
     out = []
     user = (config.load().get("engine") or {}).get("llama_dir") or ""
     if user:
-        out.append((Path(user), "beállítás"))
+        out.append((Path(user), "setting"))
     w = shutil.which("llama-server")
     if w:
         out.append((Path(w).parent, "PATH"))
@@ -154,11 +154,11 @@ def _free_port() -> int:
                 return p
             except OSError:
                 continue
-    raise RuntimeError("Nincs szabad port")
+    raise RuntimeError("No free port")
 
 
 def _slug(name: str) -> str:
-    return re.sub(r"[^a-z0-9._\-]+", "-", name.lower()).strip("-") or "modell"
+    return re.sub(r"[^a-z0-9._\-]+", "-", name.lower()).strip("-") or "model"
 
 
 def upsert(spec: dict) -> dict:
@@ -206,8 +206,8 @@ def remove(eid: str, delete_files: bool = False):
 def _args(m: dict) -> list[str]:
     f = find()
     if not f.get("server"):
-        raise RuntimeError("Nem találok llama.cpp-t (llama-server). Telepítsd az Ollamát, vagy add meg a llama.cpp "
-                           "mappáját a Beállítások › Motor alatt.")
+        raise RuntimeError("llama.cpp (llama-server) not found. Install Ollama, or set the llama.cpp "
+                           "folder under Settings › Engine.")
     a = [f["server"], "-m", m["gguf"], "--host", "127.0.0.1", "--port", str(m["port"]), "-c", str(int(m.get("ctx") or 8192)),
          "-np", "1", "--jinja", "-fa", "auto", "-a", m["alias"], "--no-webui"]
     if m.get("ngl") not in (None, "", "auto"):
@@ -248,7 +248,7 @@ async def ensure(eid: str, timeout: float = 240) -> dict:
     """Make sure the engine model answers on its port (start it if needed)."""
     m = get(eid)
     if not m:
-        raise RuntimeError("Ismeretlen motor-modell")
+        raise RuntimeError("Unknown engine model")
     lock = _locks.setdefault(eid, asyncio.Lock())
     async with lock:
         if await _healthy(m["port"]):
@@ -256,7 +256,7 @@ async def ensure(eid: str, timeout: float = 240) -> dict:
         p = PROCS.get(eid)
         if not p or p.poll() is not None:
             if not Path(m["gguf"]).exists():
-                raise RuntimeError(f"A modellfájl nem létezik: {m['gguf']}")
+                raise RuntimeError(f"The model file does not exist: {m['gguf']}")
             LOGS.mkdir(parents=True, exist_ok=True)
             fh = open(LOGS / f"engine-{eid}.log", "wb")
             fh.write(("$ " + " ".join(_args(m)) + "\n").encode())
@@ -267,11 +267,11 @@ async def ensure(eid: str, timeout: float = 240) -> dict:
         end = time.time() + timeout
         while time.time() < end:
             if p.poll() is not None:
-                raise RuntimeError("A llama-server leállt:\n" + _log_tail(eid, 1500))
+                raise RuntimeError("llama-server exited:\n" + _log_tail(eid, 1500))
             if await _healthy(m["port"]):
                 return {"running": True, "port": m["port"], "started": True}
             await asyncio.sleep(0.5)
-        raise RuntimeError("A llama-server nem indult el időben:\n" + _log_tail(eid, 1500))
+        raise RuntimeError("llama-server did not start in time:\n" + _log_tail(eid, 1500))
 
 
 def stop(eid: str):
@@ -315,9 +315,9 @@ def start_export(jid: str, quant: str = "Q6_K", name: str = "", ctx: int = 8192)
     cfg = meta["cfg"]
     adapter = JOBS / jid / "out" / "adapter"
     if not adapter.exists():
-        raise RuntimeError("Ennek a tanításnak nincs LoRA adaptere")
+        raise RuntimeError("This training run has no LoRA adapter")
     if not env_python().exists():
-        raise RuntimeError("A konverzióhoz a tanítókörnyezet kell")
+        raise RuntimeError("Conversion needs the training environment")
     f = find()
     quant = quant.upper()
     if quant not in QUANTS:
@@ -387,6 +387,6 @@ def add_gguf(path: str, name: str = "", ctx: int = 8192, draft: str = "", ncmoe:
     """Any GGUF file (downloaded from the hub, …) as an engine model."""
     p = Path(path)
     if not p.exists() or p.suffix.lower() != ".gguf":
-        raise RuntimeError("Adj meg egy létező .gguf fájlt")
+        raise RuntimeError("Give an existing .gguf file")
     p = Path(re.sub(r"-\d{5}-of-(\d{5})\.gguf$", r"-00001-of-\1.gguf", str(p))) if re.search(r"-\d{5}-of-\d{5}\.gguf$", p.name) else p
     return upsert({"name": name or p.stem, "gguf": str(p), "ctx": ctx, "draft": draft, "ncmoe": ncmoe, "kv": kv})
