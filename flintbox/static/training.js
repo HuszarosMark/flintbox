@@ -105,8 +105,10 @@ window.Train = (() => {
     const q = T.q, cuda = T.env?.installed && T.env?.torch ? !!T.env.cuda : !!T.env?.gpu?.name, vram = T.env?.gpu?.vram_gb || 0;
     box.innerHTML = `<div class="steps3">
       <div><div class="stp"><span class="n">1</span>Alapmodell</div>
-        <div class="chips" id="qSrc"><button class="chip" data-v="popular">Népszerű</button><button class="chip" data-v="trending">Felkapott</button><button class="chip" data-v="own">Saját</button></div>
-        <div id="qModels" class="mpick" style="margin-top:8px;max-height:230px"><span class="faint">Betöltés…</span></div></div>
+        <div class="chips" id="qSrc"><button class="chip" data-v="popular">Népszerű</button><button class="chip" data-v="trending">Felkapott</button><button class="chip" data-v="new">Új</button><button class="chip" data-v="own">Saját</button></div>
+        ${q.src !== "own" ? `<input class="inp" id="qFind" placeholder="Keresés a Hugging Face-en (pl. gemma, phi, llama, qwen3)" value="${esc(q.find || "")}" style="margin-top:8px;font-size:12.5px">` : ""}
+        <div id="qModels" class="mpick" style="margin-top:8px;max-height:260px"><span class="faint">Betöltés…</span></div>
+        <div class="faint" id="qCount" style="margin-top:4px;font-size:12px"></div></div>
       <div><div class="stp"><span class="n">2</span>Tanítóadat</div>
         <select class="inp" id="qDs"><option value="">– válassz adatkészletet –</option>${T.datasets.map(d => `<option ${q.ds === d.name ? "selected" : ""} value="${esc(d.name)}">${esc(d.name)} · ${d.examples} példa</option>`).join("")}</select>
         <div class="qlinks"><a href="#" id="qKb">${icon("book", 13)} Tudásbázisból generálás</a><a href="#" id="qSess">${icon("message", 13)} Beszélgetésekből</a><a href="#" id="qImp">${icon("download", 13)} Fájl importálása</a></div></div>
@@ -116,6 +118,7 @@ window.Train = (() => {
         <label class="switch"><input type="checkbox" id="qOll" ${q.ollama ? "checked" : ""}><span class="tr"></span>Utána betöltés az Ollamába (azonnal csevegni lehet vele)</label></div></div>
       <div class="btns" style="margin-top:14px"><button class="btn pri" id="qGo">Tanítás indítása</button><span class="faint" id="qHint"></span></div>`;
     box.querySelectorAll("#qSrc .chip").forEach(c => { c.classList.toggle("on", c.dataset.v === q.src); c.onclick = () => { q.src = c.dataset.v; drawQuick(); }; });
+    let findT; $("#qFind")?.addEventListener("input", e => { clearTimeout(findT); findT = setTimeout(() => { q.find = e.target.value.trim(); drawQuick().then(() => { const f = $("#qFind"); if (f) { f.focus(); f.setSelectionRange(f.value.length, f.value.length); } }); }, 450); });
     box.querySelectorAll("#qGoal .tile").forEach(c => c.onclick = () => { q.goal = c.dataset.v; box.querySelectorAll("#qGoal .tile").forEach(x => x.classList.toggle("on", x === c)); hint(); });
     $("#qDs").onchange = e => { q.ds = e.target.value; hint(); };
     $("#qName").oninput = e => q.name = e.target.value;
@@ -136,14 +139,21 @@ window.Train = (() => {
       $("#qOwn").oninput = e => { q.model = e.target.value.trim(); hint(); };
       $("#qHub").onclick = e => { e.preventDefault(); showView("hub"); };
     } else {
-      const key = q.src;
+      const pmax = cuda ? Math.max(1.5, Math.min(9, vram * 0.8)) : 1.6;
+      const key = `${q.src}|${q.find || ""}`;
       T.qlist = T.qlist || {};
       if (!T.qlist[key]) {
-        try { T.qlist[key] = await api(`/api/hub/search?task=text-generation&fmt=safetensors&pmax=${cuda ? Math.max(1.5, Math.min(8, vram * 0.7)).toFixed(1) : 1.6}&sort=${key === "popular" ? "downloads" : "trending"}&limit=40`); }
+        const sort = { popular: "downloads", trending: "trending", new: "new" }[q.src];
+        try { T.qlist[key] = await api(`/api/hub/search?task=text-generation&fmt=safetensors&pmax=${pmax.toFixed(1)}&sort=${sort}&limit=200&q=${encodeURIComponent(q.find || "")}`); }
         catch (e) { mbox.innerHTML = `<div class="errbox">${esc(e.message)}</div>`; hint(); return; }
       }
-      const list = T.qlist[key].filter(m => /instruct|-it\b|-it-|chat/i.test(m.id) && !/gguf|awq|gptq|bnb|4bit|8bit|fp8/i.test(m.id)).slice(0, 14);
-      mbox.innerHTML = list.length ? "" : '<span class="faint">Nincs találat – válaszd a „Saját” fület.</span>';
+      // chat-capable (instruct / conversational) full-precision repos – quantized and merged derivatives can't be LoRA-trained well
+      const chat = m => /instruct|-it\b|-it-|chat|thinking/i.test(m.id) || (m.tags || []).includes("conversational");
+      const all = T.qlist[key].filter(m => chat(m) && !/gguf|awq|gptq|bnb|4bit|8bit|fp8|int4|int8|mlx|exl2|onnx|internal-testing|tiny-random|\/tiny-/i.test(m.id));
+      const fits = m => { const e = est(m.id); return !cuda || e == null || e <= vram; };
+      const list = [...all.filter(fits), ...all.filter(m => !fits(m))].slice(0, 60);
+      $("#qCount").textContent = all.length ? `${all.length} tanítható modell ${pmax.toFixed(1)}B-ig${cuda ? ` (a ${vram} GB VRAM-hoz méretezve, 4-bit QLoRA)` : " (CPU)"} · más modell: Saját fül` : "";
+      mbox.innerHTML = list.length ? "" : '<span class="faint">Nincs találat – próbálj más keresőszót, vagy válaszd a „Saját” fület.</span>';
       for (const m of list) {
         const l = el("label", "", `<input type="radio" name="qm" ${q.model === m.id ? "checked" : ""}><span class="grow mono" style="font-size:12.5px">${esc(m.id)}</span><span class="faint">${m.params_b ? m.params_b + "B" : ""}</span>${fitTxt(m.id)}`);
         l.querySelector("input").onchange = () => { q.model = m.id; hint(); };
