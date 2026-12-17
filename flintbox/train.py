@@ -23,6 +23,8 @@ SCRIPT = Path(__file__).parent / "train_script.py"
 TORCH_INDEX = {"cuda": "https://download.pytorch.org/whl/cu128", "cpu": "https://download.pytorch.org/whl/cpu"}
 PKGS = ["transformers>=4.51", "peft>=0.15", "accelerate>=1.6", "datasets>=3.5", "safetensors", "sentencepiece",
         "huggingface_hub", "protobuf"]
+# fast kernels for the Gated DeltaNet layers of Qwen 3.5 / 3.6 (LLM Builder); torch ships Triton itself on Linux
+FLA_PKGS = ["flash-linear-attention"] + (["triton-windows<3.8"] if sys.platform == "win32" else [])
 
 
 def env_python() -> Path:
@@ -602,7 +604,8 @@ def start_ollama_import(jid: str, model_name: str = "") -> Job:
     job = Job("ollama", {"name": f"Ollama: {name}", "model": name, "source": jid})
     JOBS_LIVE[job.id] = job
     mf = job.dir / "Modelfile"
-    mf.write_text(f'FROM "{gguf}"\n', encoding="utf-8")
+    from .builder import modelfile_extra
+    mf.write_text(f'FROM "{gguf}"\n' + modelfile_extra(cfg), encoding="utf-8")
 
     async def run():
         await job.run_cmds([[exe, "create", name, "-f", str(mf)]])
@@ -662,11 +665,14 @@ def my_models() -> list[dict]:
                  "status": JOBS_LIVE[d.name].status, "started": JOBS_LIVE[d.name].started, "ended": JOBS_LIVE[d.name].ended}
         except Exception:  # noqa: BLE001
             continue
-        if meta["kind"] != "train" or meta["status"] not in ("done", "running"):
+        kind = meta["kind"]
+        if kind not in ("train", "build") or meta["status"] not in ("done", "running", "stopped", "failed"):
             continue
         cfg, jid = meta["cfg"], meta["id"]
         od = job_out(jid, cfg)
-        if not (od / "adapter").exists():
+        if kind == "train" and (meta["status"] not in ("done", "running") or not (od / "adapter").exists()):
+            continue
+        if kind == "build" and not ((od / "model" / "config.json").exists() or meta["status"] == "running"):
             continue
         files = []
         for p in [Path(cfg["gguf"])] if cfg.get("gguf") else []:
@@ -674,8 +680,9 @@ def my_models() -> list[dict]:
                 files.append({"kind": "gguf", "path": str(p), "size": p.stat().st_size})
         if (od / "adapter-lora.gguf").exists():
             files.append({"kind": "adapter-gguf", "path": str(od / "adapter-lora.gguf"), "size": (od / "adapter-lora.gguf").stat().st_size})
-        files.append({"kind": "adapter", "path": str(od / "adapter"),
-                      "size": sum(f.stat().st_size for f in (od / "adapter").glob("*") if f.is_file())})
+        for sub, k in (("adapter", "adapter"), ("model", "model")):
+            if (od / sub).is_dir():
+                files.append({"kind": k, "path": str(od / sub), "size": sum(f.stat().st_size for f in (od / sub).glob("*") if f.is_file())})
         deps = []
         for m in engines:
             if m.get("job") == jid:
@@ -684,7 +691,11 @@ def my_models() -> list[dict]:
         if cfg.get("ollama_model"):
             deps.append({"engine": "ollama", "id": cfg["ollama_model"], "name": cfg["ollama_model"],
                          "listed": ollama_in_flintbox(cfg["ollama_model"])})
-        out.append({"id": jid, "name": cfg.get("name") or jid, "base_model": cfg.get("base_model", ""),
+        design = cfg.get("design") or {}
+        if kind == "build" and not cfg.get("gguf") and meta["status"] in ("stopped", "failed") and not cfg.get("export_error"):
+            cfg = {**cfg, "export_error": f"The build was {meta['status']} – the last saved model can still be exported"}
+        out.append({"id": jid, "kind": kind, "name": cfg.get("name") or jid, "base_model": cfg.get("base_model", ""),
+                    "design": {k: design.get(k) for k in ("arch", "start", "teacher")} if design else None,
                     "started": meta["started"], "ended": meta["ended"], "status": meta["status"], "folder": str(od),
                     "quant": cfg.get("gguf_quant"), "export_error": cfg.get("export_error"), "files": files,
                     "deployments": deps, "busy": busy.get(jid, []) + (["train"] if meta["status"] == "running" else [])})

@@ -1,15 +1,16 @@
 # Flintbox – local agent harness
 
 An agent tuned for local models (Qwen, Llama, Mistral… anything behind an OpenAI-compatible endpoint), with Claude
-Desktop-style workflow and Hermes-style capabilities. A native desktop application (Windows) that ships as three programs:
+Desktop-style workflow and Hermes-style capabilities. A native desktop application (Windows) that ships as four programs:
 
 | Program | What it is for |
 |---|---|
 | **Flintbox** | The agent: chat, tools, plugins/MCP, skills, orchestration, Hugging Face model browser, model connections. |
 | **Flintbox RAG** | Knowledge bases and research chat: index documents and whole websites, then ask questions – the model reasons, searches the knowledge base first, goes to the web when the knowledge base is not enough, and answers with citations. |
 | **Flintbox LoRA** | LoRA/QLoRA training for small models: base model picker (Hugging Face), datasets, training into a folder of your choice, every result as a standalone GGUF + LoRA adapter, "My models" to pick the engine (llama.cpp / Ollama) and add a model to Flintbox by hand; a test bench (what changed after retraining) and model insight (layers, quantization, memory, LoRA change, vector space). |
+| **Flintbox LLM Builder** | Build your own small language model: inherit the most important layers of a small model, distill a teacher into a new shape, or train a mini model fully from scratch with its own tokenizer. A size advisor shows what fits and how long it takes on your GPU (or any other), a design assistant (your Flintbox model) helps choose, and the result is one GGUF for Ollama and llama.cpp. See [docs/llm-builder.md](docs/llm-builder.md). |
 
-The three programs share one data folder (`~/.flintbox`): a knowledge base built in Flintbox RAG can be attached to any Flintbox chat
+The four programs share one data folder (`~/.flintbox`): a knowledge base built in Flintbox RAG can be attached to any Flintbox chat
 on the right panel's Context tab, and Flintbox LoRA can generate a training dataset from it. Model connections and keys are
 shared too. The "Programs" section of the sidebar starts the other programs in one click.
 
@@ -17,7 +18,7 @@ shared too. The "Programs" section of the sidebar starts the other programs in o
 
 Download `Flintbox-Setup-x.y.z.exe` from the [Releases](../../releases) page and run it (no admin rights needed: it installs
 into your user folder, with Start menu and desktop shortcuts). The installer lets you pick which programs to install
-(all three by default; they share one runtime, so all three together are not bigger). Requires the Microsoft Edge
+(all four by default; they share one runtime, so all of them together are not bigger). Requires the Microsoft Edge
 WebView2 Runtime, which ships with Windows 11.
 
 Optional external tools: [uv](https://docs.astral.sh/uv/) (for `uvx` MCP servers and the LoRA training environment),
@@ -31,7 +32,8 @@ the Flintbox engine if you have no llama.cpp of your own).
 uv run flintbox-desktop               # Flintbox desktop window from source
 uv run flintbox-rag                   # Flintbox RAG
 uv run flintbox-lora                  # Flintbox LoRA
-uv run flintbox --app rag --port 7870 # any program in browser mode (core | rag | lora)
+uv run flintbox-builder               # Flintbox LLM Builder
+uv run flintbox --app rag --port 7870 # any program in browser mode (core | rag | lora | builder)
 powershell -File packaging\build.ps1   # exe + installer → build\installer
 ```
 
@@ -64,6 +66,7 @@ On first start Flintbox imports your Goose providers automatically.
 | **Test bench (Flintbox LoRA)** | Test sets by hand or from a dataset – held-out examples are removed from training, so it measures on questions the model did not memorize. One run covers the base model, adapters of several training runs (one model load, adapter switching) and any connected model (e.g. the version exported to Ollama). Scores: match with the reference (token F1, ROUGE-L), keywords, reference perplexity, change versus the base model, optional LLM judge; wins/losses against the base, word-level diff highlighting, run-over-run chart. |
 | **Flintbox engine (llama.cpp)** | Built-in runner: `llama-server` (bundled with Ollama, or your own llama.cpp folder) with GPU backend detection (CUDA > ROCm > Vulkan). Trained models can run here as a standalone GGUF or as a shared, quantized base-model GGUF (Q4_K_M…F16, reused by every training run) + the LoRA as a separate adapter GGUF with adjustable strength. Starts on first use and stops with the program; `--fit` automatic GPU split, KV-cache quantization, MoE experts on CPU (`--n-cpu-moe`), speculative decoding with a draft model. Downloaded GGUFs run in one click. Settings › Engine. |
 | **Insight (Flintbox LoRA)** | Recognizes a model (Hugging Face repo, GGUF, Ollama, local folder, training run) from file headers – without downloading weights. Layer map by component (attention, linear/SSM, MLP, MoE experts, PLE, MTP…) or by quantization type, tensor list per layer; quantization breakdown and size versus other quantizations with a "fits" badge; memory calculator (context, KV-cache f16/q8, MoE offload advice with llama.cpp flags); after LoRA a layer × module heatmap of ‖ΔW‖ or relative change, singular value spectrum and effective rank, comparison of two training runs (cosine similarity per module); a knowledge base's vector space in 2D (PCA) with a question's position and nearest excerpts. |
+| **LLM Builder** | Three start modes – *inherit* (keep the most influential layers of a Qwen teacher, chosen by block influence, then heal with distillation), *distill* (new random model with the teacher's tokenizer, trained on its soft targets) and *scratch* (own SentencePiece tokenizer, Llama layout). Architectures: Qwen 3.5 / 3.6 hybrid (Gated DeltaNet + gated attention), Qwen 3 dense, Llama mini. Data: your files and folders, Flintbox RAG knowledge bases, streamed Hugging Face datasets, teacher-written texts and answers, then optional chat fine-tuning on the Flintbox LoRA datasets. Layer-wise (LISA-style) training for bigger models in the same VRAM, 8-bit optimizer, size advisor for any GPU, GPU check (Flintbox's own engines and Ollama models are unloaded; other GPU users are listed), live loss/KL chart, GGUF export (Q8_0 default), My models for Ollama / llama.cpp. |
 | **UI** | Neutral dark/light theme, streaming markdown, collapsible reasoning and tool cards, image paste (for vision models), file drag & drop, working folder picker with a native dialog, search across all conversations, Ctrl+K new session. |
 
 ## Layout
@@ -76,7 +79,7 @@ flintbox/
   store.py        SQLite: sessions, messages, FTS5 search, checkpoints
   server.py       FastAPI REST + WebSocket
   desktop.py      desktop shell (pywebview / WebView2), the server runs in the same process
-  apps.py         the three programs (Flintbox / Flintbox RAG / Flintbox LoRA), launching each other
+  apps.py         the four programs (Flintbox / Flintbox RAG / Flintbox LoRA / Flintbox LLM Builder), launching each other
   plugins.py      Claude plugin/skill marketplace, MCP registry, slash commands
   connect.py      model connections: local server detection, test, context detection
   rag.py          knowledge bases: text extraction, chunking, site crawler, FTS5 + embedding hybrid search
@@ -86,10 +89,13 @@ flintbox/
   evals.py        test bench: test sets, runs, scoring (eval_script.py runs in the training environment)
   tasks.py        background tasks (indexing, downloads, dataset generation)
   train.py        LoRA environment, datasets, training jobs (train_script.py runs in a separate venv)
+  builder.py      LLM Builder: hardware, size advisor, GPU check, data, build jobs, GGUF export, design assistant
+  build_script.py LLM Builder training (teacher, tokenizer, layer selection, distillation, layer-wise) – in the venv
   importers.py    Goose / Claude Desktop / Claude Code / Cursor / VS Code import
   tools/          fs, shell, web, knowledge, hermes (memory, skills, todo…), orchestration
   static/         web UI (vanilla JS, no build step)
-packaging/        PyInstaller spec (3 exes, shared _internal), Inno Setup script (selectable components), icons, build.ps1
+docs/             llm-builder.md
+packaging/        PyInstaller spec (4 exes, shared _internal), Inno Setup script (selectable components), icons, build.ps1
 ```
 
 ## Tips for local models

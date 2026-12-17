@@ -1,5 +1,5 @@
 # PyInstaller spec – build with:  uv run pyinstaller packaging/flintbox.spec --noconfirm
-# One shared runtime folder, three programs: Flintbox.exe, Flintbox RAG.exe, Flintbox LoRA.exe
+# One shared runtime folder, four programs: Flintbox.exe, Flintbox RAG.exe, Flintbox LoRA.exe, Flintbox LLM Builder.exe
 import re
 from pathlib import Path
 from PyInstaller.utils.hooks import collect_all, collect_submodules
@@ -11,7 +11,8 @@ datas = [
     (str(ROOT / "flintbox" / "static"), "flintbox/static"),
     (str(ROOT / "flintbox" / "train_script.py"), "flintbox"),
     (str(ROOT / "flintbox" / "eval_script.py"), "flintbox"),
-] + [(str(PKG / ico), ".") for ico in ("flintbox.ico", "flintbox-rag.ico", "flintbox-lora.ico")]
+    (str(ROOT / "flintbox" / "build_script.py"), "flintbox"),
+] + [(str(PKG / ico), ".") for ico in ("flintbox.ico", "flintbox-rag.ico", "flintbox-lora.ico", "flintbox-builder.ico")]
 binaries, hidden = [], []
 for pkg in ("webview", "ddgs", "mcp", "uvicorn", "clr_loader", "pythonnet", "lxml", "primp", "fake_useragent"):
     try:
@@ -44,7 +45,8 @@ def version_file(name: str, desc: str) -> str:
 
 PROGRAMS = [("Flintbox", "flintbox_desktop.py", "flintbox.ico", "Flintbox – local agent harness"),
             ("Flintbox RAG", "flintbox_rag.py", "flintbox-rag.ico", "Flintbox RAG – knowledge bases for local models"),
-            ("Flintbox LoRA", "flintbox_lora.py", "flintbox-lora.ico", "Flintbox LoRA – LoRA fine-tuning for local models")]
+            ("Flintbox LoRA", "flintbox_lora.py", "flintbox-lora.ico", "Flintbox LoRA – LoRA fine-tuning for local models"),
+            ("Flintbox LLM Builder", "flintbox_builder.py", "flintbox-builder.ico", "Flintbox LLM Builder – build small language models")]
 exes = []
 for name, script, ico, desc in PROGRAMS:
     # same runtime + modules, only the entry script differs

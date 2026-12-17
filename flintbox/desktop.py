@@ -232,5 +232,9 @@ def main_lora():
     main("lora")
 
 
+def main_builder():
+    main("builder")
+
+
 if __name__ == "__main__":
     main()

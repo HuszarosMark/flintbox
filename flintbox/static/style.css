@@ -386,3 +386,28 @@ svg.sv { width: 100%; height: 80px; background: var(--bg); border: 1px solid var
 .ragbar .chip { display: inline-flex; align-items: center; gap: 4px; }
 .ragbar .chip .i { width: 12px; height: 12px; }
 .ragbar a.manage { font-size: 12.5px; margin-left: 4px; }
+
+/* ---------------- Flintbox LLM Builder ---------------- */
+html[data-app="builder"] #newSession, html[data-app="builder"] .side-search,
+html[data-app="builder"] .side-label, html[data-app="builder"] #sessions { display: none; }
+html[data-app="builder"] .side-apps { margin-top: auto; }
+.bld-grid { display: grid; grid-template-columns: minmax(0, 1fr) 330px; gap: 20px; align-items: start; }
+.bld-side { position: sticky; top: 14px; }
+@media (max-width: 1150px) { .bld-grid { grid-template-columns: 1fr; } .bld-side { position: static; } }
+.bld-modes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+.bld-mode { text-align: left; cursor: pointer; display: flex; flex-direction: column; gap: 6px; font: inherit; color: inherit; }
+.bld-mode:hover { background: var(--hover); }
+.bld-mode.on { border-color: var(--text); box-shadow: inset 0 0 0 1px var(--text); }
+.bld-table { border: 1px solid var(--line); border-radius: 9px; overflow: hidden; font-size: 13px; }
+.bld-row { display: grid; grid-template-columns: 1.4fr 1.4fr 1.2fr 1.1fr .8fr auto; gap: 8px; padding: 8px 12px; border-top: 1px solid var(--line); align-items: center; }
+.bld-row:first-child { border-top: 0; }
+.bld-row.head { color: var(--text3); font-size: 12px; background: var(--side); }
+.bld-row.rec { background: color-mix(in srgb, var(--accent) 6%, transparent); }
+.bld-cur { margin-top: 10px; font-size: 13px; }
+.bld-lw { border: 1px dashed var(--line2); border-radius: 9px; padding: 10px 12px; display: flex; flex-direction: column; gap: 4px; }
+.bld-go { margin-top: 18px; }
+.bld-msgs { display: flex; flex-direction: column; gap: 8px; max-height: 58vh; overflow-y: auto; }
+.bld-msg { font-size: 13px; padding: 8px 10px; border-radius: 10px; }
+.bld-msg.user { background: var(--user); align-self: flex-end; max-width: 90%; white-space: pre-wrap; }
+.bld-msg.assistant { border: 1px solid var(--line); }
+.bld-msg.assistant p { margin: 4px 0; }

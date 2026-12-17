@@ -1009,6 +1009,8 @@ async def mymodels():
 @app.post("/api/mymodels/{jid}/export")
 async def mymodel_export(jid: str):
     try:
+        if train.job_cfg(jid).get("design"):
+            return {"id": builder.start_export(jid).id}
         return {"id": train.start_export_gguf(jid).id}
     except Exception as e:
         raise HTTPException(400, str(e))
@@ -1073,3 +1075,75 @@ async def open_folder(body: dict = Body(...)):
     else:
         subprocess.Popen(["xdg-open" if sys.platform != "darwin" else "open", str(p)])
     return {"ok": True}
+
+
+# ---------------- Flintbox LLM Builder: design, size advisor, GPU check, build jobs, design assistant ----------------
+from . import builder  # noqa: E402
+
+
+@app.get("/api/builder/meta")
+async def builder_meta():
+    hw = await asyncio.to_thread(builder.hardware)
+    return {"archs": builder.ARCHS, "teachers": builder.TEACHERS, "hf_presets": builder.HF_PRESETS, "hardware": hw,
+            "default": builder.default_design(), "datasets": await asyncio.to_thread(train.list_datasets),
+            "collections": [{"id": c["id"], "name": c["name"]} for c in await asyncio.to_thread(rag.list_collections)],
+            "env": await train.env_status(), "output_root": train.output_root()}
+
+
+@app.post("/api/builder/presets")
+async def builder_presets(body: dict = Body(...)):
+    return {"presets": builder.presets(body.get("arch", "qwen35"), body.get("start", "inherit"), body.get("teacher", ""))}
+
+
+@app.post("/api/builder/advise")
+async def builder_advise(body: dict = Body(...)):
+    try:
+        return builder.advise(body["design"], body.get("hw") or {})
+    except Exception as e:  # noqa: BLE001
+        raise HTTPException(400, f"Cannot estimate this design: {e}")
+
+
+@app.get("/api/builder/gpu")
+async def builder_gpu():
+    return {"users": await asyncio.to_thread(builder.gpu_users)}
+
+
+@app.post("/api/builder/gpu/free")
+async def builder_gpu_free():
+    done = await builder.free_gpu()
+    return {"done": done, "users": await asyncio.to_thread(builder.gpu_users)}
+
+
+@app.post("/api/builder/gpu/stop")
+async def builder_gpu_stop(body: dict = Body(...)):
+    try:
+        await asyncio.to_thread(builder.stop_gpu_user, int(body.get("pid") or 0))
+    except Exception as e:  # noqa: BLE001
+        raise HTTPException(400, str(e))
+    await asyncio.sleep(1.5)
+    return {"users": await asyncio.to_thread(builder.gpu_users)}
+
+
+@app.post("/api/builder/build")
+async def builder_build(body: dict = Body(...)):
+    try:
+        j = await builder.start_build(body.get("design") or {}, force=bool(body.get("force")))
+        return {"id": j.id}
+    except builder.GpuBusy as e:
+        raise HTTPException(409, {"message": str(e), "users": e.users})
+    except Exception as e:  # noqa: BLE001
+        raise HTTPException(400, str(e))
+
+
+@app.get("/api/builder/jobs")
+async def builder_jobs():
+    return [j for j in await asyncio.to_thread(train.list_jobs) if j["kind"] == "build"]
+
+
+@app.post("/api/builder/assist")
+async def builder_assist(body: dict = Body(...)):
+    try:
+        return {"reply": await builder.assist(body.get("messages") or [], body.get("design") or {},
+                                             body.get("provider") or "", body.get("model") or "")}
+    except Exception as e:  # noqa: BLE001
+        raise HTTPException(400, str(e))

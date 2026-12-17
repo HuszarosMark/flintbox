@@ -5,17 +5,18 @@ window.MyModels = (() => {
   const root = () => $("#mmRoot");
   const gb = n => n >= 1e9 ? (n / 1e9).toFixed(2) + " GB" : (n / 1e6).toFixed(1) + " MB";
   const ENGINES = {
-    gguf: ["llama.cpp · standalone GGUF", "The merged GGUF on Flintbox's llama.cpp engine – one file, nothing else needed."],
+    gguf: ["llama.cpp · standalone GGUF", "The model's GGUF on Flintbox's llama.cpp engine – one file, nothing else needed."],
     adapter: ["llama.cpp · base model + LoRA", "A shared, quantized base-model GGUF with the LoRA adapter on top – the adapter strength can be tuned."],
-    ollama: ["Ollama", "The merged GGUF imported into Ollama (ollama create)."],
+    ollama: ["Ollama", "The GGUF imported into Ollama (ollama create)."],
   };
-  const FILES = { gguf: "Standalone GGUF", "adapter-gguf": "LoRA adapter (GGUF)", adapter: "LoRA adapter (safetensors)" };
+  const FILES = { gguf: "Standalone GGUF", "adapter-gguf": "LoRA adapter (GGUF)", adapter: "LoRA adapter (safetensors)", model: "Model (safetensors)" };
+  const START = { inherit: "inherited layers", distill: "distilled", scratch: "from scratch" };
 
   async function render() {
     const r = root();
     if (!r.dataset.init) {
       r.dataset.init = 1;
-      r.innerHTML = `<h1>My models</h1><p class="lead">Every finished training is a model of its own. Its files – a standalone GGUF and the LoRA adapter – are in its folder. Choose the engine that runs it, and add it to Flintbox's model picker only when you want to.</p>
+      r.innerHTML = `<h1>My models</h1><p class="lead">${APP === "builder" ? "Every finished build is a model of its own. Its files – the GGUF and the Hugging Face folder – are in its folder. Choose the engine that runs it, and add it to Flintbox's model picker only when you want to." : "Every finished training is a model of its own. Its files – a standalone GGUF and the LoRA adapter – are in its folder. Choose the engine that runs it, and add it to Flintbox's model picker only when you want to."}</p>
         <div class="card" id="mmRoot0"><span class="muted">Loading…</span></div><div id="mmList" style="margin-top:14px"></div>`;
     }
     await draw();
@@ -39,22 +40,24 @@ window.MyModels = (() => {
   function card(m, d) {
     const c = el("div", "card mmcard");
     const training = m.busy.includes("train");
+    const isBuild = m.kind === "build";
     const files = m.files.map(f => `<span>${FILES[f.kind] || f.kind}</span><span><span class="mono" style="font-size:12px">${esc(f.path.split(/[\\/]/).pop())}</span> <span class="faint">· ${gb(f.size)}</span></span>`).join("");
     c.innerHTML = `<div class="row" style="gap:8px"><span class="dot ${training ? "running" : "done"}"></span><b style="font-size:15px">${esc(m.name)}</b>${m.quant ? `<span class="badge">${esc(m.quant)}</span>` : ""}<span class="spacer"></span><span class="faint">${ago(m.ended || m.started)}</span></div>
-      <div class="kv" style="margin:10px 0"><span>Base model</span><span class="mono" style="font-size:12px">${esc(m.base_model)}</span>
+      <div class="kv" style="margin:10px 0">${isBuild ? `<span>Built</span><span>${esc(START[m.design?.start] || "")}${m.design?.teacher ? ` · teacher <span class="mono" style="font-size:12px">${esc(m.design.teacher)}</span>` : ""}</span>` : `<span>Base model</span><span class="mono" style="font-size:12px">${esc(m.base_model)}</span>`}
         <span>Folder</span><span class="row" style="gap:6px"><span class="mono grow" style="font-size:12px;word-break:break-all">${esc(m.folder)}</span><button class="btn sm" data-open>${icon("folder", 13)} Open</button></span>${files}</div>
-      ${training ? '<div class="note">Still working – training or GGUF export in progress (see the Training page).</div>' : ""}
-      ${m.export_error && !training ? `<div class="errbox" style="margin-bottom:8px">${esc(m.export_error)}</div><button class="btn sm pri" data-export>${icon("refresh", 13)} Retry GGUF export</button>` : ""}
+      ${training ? `<div class="note">Still working – ${isBuild ? "building or exporting (see the LLM Builder page)" : "training or GGUF export in progress (see the Training page)"}.</div>` : ""}
+      ${m.export_error && !training ? `<div class="errbox" style="margin-bottom:8px">${esc(m.export_error)}</div><button class="btn sm pri" data-export>${icon("refresh", 13)} ${isBuild && !m.files.some(f => f.kind === "gguf") ? "Export GGUF" : "Retry GGUF export"}</button>` : ""}
       <h4 style="margin:14px 0 6px">Engines</h4><div class="list mmeng"></div>
-      <div class="btns" style="margin-top:10px"><button class="btn sm" data-eval>${icon("check", 13)} Evaluate</button><button class="btn sm" data-ins>${icon("layers", 13)} Insight</button></div>`;
+      ${isBuild || !hasView("evals") ? "" : `<div class="btns" style="margin-top:10px"><button class="btn sm" data-eval>${icon("check", 13)} Evaluate</button><button class="btn sm" data-ins>${icon("layers", 13)} Insight</button></div>`}`;
     c.querySelector("[data-open]").onclick = () => api("/api/open-folder", { method: "POST", body: { path: m.folder } }).catch(e => toast(e.message, 5000));
     c.querySelector("[data-export]")?.addEventListener("click", async () => { try { await api(`/api/mymodels/${m.id}/export`, { method: "POST" }); toast("GGUF export started"); draw(); } catch (e) { toast(e.message, 6000); } });
-    c.querySelector("[data-eval]").onclick = () => { showView("evals"); window.Evals?.withJob(m.id); };
-    c.querySelector("[data-ins]").onclick = () => { showView("insight"); window.Insight?.open("job:" + m.id); };
+    c.querySelector("[data-eval]")?.addEventListener("click", () => { showView("evals"); window.Evals?.withJob(m.id); });
+    c.querySelector("[data-ins]")?.addEventListener("click", () => { showView("insight"); window.Insight?.open("job:" + m.id); });
     const box = c.querySelector(".mmeng");
     const hasGguf = m.files.some(f => f.kind === "gguf");
     for (const kind of ["gguf", "adapter", "ollama"]) {
       if (kind === "ollama" && !d.ollama) continue;
+      if (kind === "adapter" && isBuild) continue;
       const dep = m.deployments.find(x => x.engine === kind);
       const busy = (kind === "adapter" && m.busy.includes("engine")) || (kind === "ollama" && m.busy.includes("ollama"));
       const li = el("div", "li", `<div class="grow"><div class="nm">${ENGINES[kind][0]}</div><div class="faint">${ENGINES[kind][1]}</div></div>`);

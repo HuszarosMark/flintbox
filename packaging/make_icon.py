@@ -1,10 +1,10 @@
-"""Generate the program icons: flintbox.ico, flintbox-rag.ico, flintbox-lora.ico (neutral rounded square with a K;
-the small corner mark tells the three programs apart)."""
+"""Generate the program icons: flintbox.ico, flintbox-rag.ico, flintbox-lora.ico, flintbox-builder.ico (neutral rounded square with a K;
+the small corner mark tells the four programs apart)."""
 from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont
 
 HERE = Path(__file__).parent
-MARKS = {"flintbox.ico": (122, 162, 214), "flintbox-rag.ico": (109, 187, 138), "flintbox-lora.ico": (209, 166, 74)}
+MARKS = {"flintbox.ico": (122, 162, 214), "flintbox-rag.ico": (109, 187, 138), "flintbox-lora.ico": (209, 166, 74), "flintbox-builder.ico": (178, 128, 214)}
 S = 256
 font = None
 for f in ("segoeuisb.ttf", "seguisb.ttf", "arialbd.ttf"):
