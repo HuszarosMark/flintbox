@@ -1,6 +1,6 @@
 [project]
 name = "flintbox"
-version = "0.9.1"
+version = "0.9.2"
 description = "Flintbox – local-first agent harness for local LLMs (OpenAI-compatible), with MCP, memory, skills, subagents and self-verification"
 requires-python = ">=3.11"
 dependencies = [

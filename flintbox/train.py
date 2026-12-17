@@ -346,7 +346,8 @@ async def export_gguf(job: Job):
                 steps.append([f["quantize"], str(tmp16), str(final), quant])
             job.status = "running"
             await job.run_cmds(steps)
-    tmp16.unlink(missing_ok=True)  # as big as the original model
+    if tmp16 != final:  # as big as the original model; with F16 output it is the result itself
+        tmp16.unlink(missing_ok=True)
     if job.status == "stopped":
         return
     if job.status == "done" and final.exists():

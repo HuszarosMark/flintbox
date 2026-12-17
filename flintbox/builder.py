@@ -524,7 +524,8 @@ async def export(job: train.Job):
     job.status = "running"
     job.phase("exporting GGUF")
     await job.run_cmds(cmds)
-    tmp16.unlink(missing_ok=True)
+    if tmp16 != final:  # with F16 output the 'temporary' F16 file is the result itself
+        tmp16.unlink(missing_ok=True)
     if job.status == "stopped":
         return
     if job.status == "done" and final.exists():
