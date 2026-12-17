@@ -87,6 +87,11 @@ window.KB = (() => {
       <div class="field"><label>Keresés módja</label><select class="inp" id="kEmb">${embOptions(emb)}</select></div>
       <div class="sec"><h4>Források</h4><div id="kSrc" class="srclist"></div>
         <div class="drop" id="kDrop">Húzz ide fájlokat, vagy <a href="#" id="kFiles">válassz fájlokat</a> · <a href="#" id="kFolder">mappa</a> · <a href="#" id="kUrl">weboldal</a></div>
+        <div id="kWeb" class="box" style="display:none;margin-top:8px"><div class="field"><label>Weboldal címe</label><input class="inp mono" id="kWu" placeholder="https://pelda.hu/dokumentacio/"></div>
+          <div class="grid2"><div class="field"><label>Mélység</label><select class="inp" id="kWd"><option value="-1" selected>Teljes webhely – minden aloldal, a legmélyebb szintig</option><option value="0">Csak ez az egy oldal</option><option value="1">1 szint (az innen linkelt oldalak)</option><option value="2">2 szint</option><option value="3">3 szint</option><option value="5">5 szint</option></select></div>
+          <div class="field"><label>Legfeljebb ennyi oldal</label><input class="inp" id="kWm" type="number" min="1" step="100" value="3000"></div></div>
+          <div class="faint" style="font-size:12px;margin-bottom:8px">A megadott cím alatti összes oldalt bejárja (ugyanazon a webhelyen, az adott útvonal alatt – pl. /dokumentacio/…), a linkek és a webhely sitemap.xml-je alapján; a PDF/DOCX mellékleteket is. A robots.txt tiltásait betartja. Frissítéskor csak a megváltozott oldalakat dolgozza fel újra.</div>
+          <div class="btns"><button class="btn sm pri" id="kWgo">Bejárás és indexelés</button><button class="btn sm ghost" id="kWx">Mégse</button></div></div>
         <div class="btns"><button class="btn sm" id="kIdx">${icon("refresh", 14)} Frissítés</button><button class="btn sm ghost" id="kFull">Teljes újraindexelés</button>
           <span class="faint">${c.indexed ? "utoljára: " + ago(c.indexed) : "még nincs indexelve"}</span></div>${prog(c.task)}</div>
       <div class="sec"><h4>Kérdezz a tudásbázistól <span class="faint" style="font-weight:400">· ${esc(S.cfg?.active?.model || S.cfg?.active?.provider || "nincs modell")}</span></h4><div class="row" style="gap:6px"><input class="inp" id="kQ" placeholder="Kérdezz valamit a dokumentumokból…"><button class="btn sm pri" id="kAsk" title="Az aktív modell a találatokból válaszol">Kérdés</button><button class="btn sm" id="kGo" title="Csak a releváns részletek, modell nélkül">Keresés</button></div><div id="kAns"></div><div id="kRes"></div></div>
@@ -94,15 +99,30 @@ window.KB = (() => {
       <div class="sec"><h4>Dokumentumok (${c.docs.length})</h4><div class="doclist">${c.docs.slice(0, 400).map(x => `<div title="${esc(x.path)}"><span>${esc(x.title)}</span><span class="faint">${x.n_chunks} rész</span></div>`).join("") || '<span class="faint">–</span>'}</div></div>`;
     const src = d.querySelector("#kSrc");
     if (!c.sources.length) src.innerHTML = '<span class="faint">Nincs forrás.</span>';
+    const webInfo = s => {
+      if (!/^https?:\/\//.test(s)) return "";
+      const o = (c.web || {})[s] || { depth: -1, max: 3000 };
+      const u = new URL(s), pre = u.origin + (/\.[^/]*$/.test(u.pathname) ? u.pathname.replace(/[^/]*$/, "") : u.pathname.replace(/\/?$/, "/"));
+      const n = c.docs.filter(x => x.path === s || x.path.replace("://www.", "://").startsWith(pre.replace("://www.", "://"))).length;
+      return ` <span class="badge">${o.depth < 0 ? "teljes webhely" : o.depth === 0 ? "1 oldal" : o.depth + " szint"} · ${n} oldal${o.depth !== 0 ? ` (max ${o.max})` : ""}</span>`;
+    };
     for (const s of c.sources) {
-      const row = el("div", "kitem", `<span title="${esc(s)}">${esc(s)}</span><button class="ibtn" style="width:22px;height:22px">${icon("x", 13)}</button>`);
+      const row = el("div", "kitem", `<span title="${esc(s)}">${esc(s)}${webInfo(s)}</span><button class="ibtn" style="width:22px;height:22px">${icon("x", 13)}</button>`);
       row.querySelector("button").onclick = async () => { await api(`/api/rag/collections/${id}/sources`, { method: "POST", body: { remove: [s] } }); load(); };
       src.append(row);
     }
     const addSrc = async paths => { if (!paths.length) return; await api(`/api/rag/collections/${id}/sources`, { method: "POST", body: { add: paths } }); toast("Hozzáadva – indexelés indul"); load(); };
     d.querySelector("#kFiles").onclick = async e => { e.preventDefault(); const r = await api("/api/pick-files", { method: "POST", body: {} }); addSrc(r.paths || []); };
     d.querySelector("#kFolder").onclick = async e => { e.preventDefault(); const r = await api("/api/pick-folder", { method: "POST", body: {} }); if (r.path) addSrc([r.path]); };
-    d.querySelector("#kUrl").onclick = e => { e.preventDefault(); const u = prompt("Weboldal vagy PDF URL-je:"); if (u && /^https?:\/\//.test(u.trim())) addSrc([u.trim()]); };
+    d.querySelector("#kUrl").onclick = e => { e.preventDefault(); d.querySelector("#kWeb").style.display = ""; d.querySelector("#kWu").focus(); };
+    d.querySelector("#kWx").onclick = () => d.querySelector("#kWeb").style.display = "none";
+    d.querySelector("#kWgo").onclick = async () => {
+      let u = d.querySelector("#kWu").value.trim(); if (!u) return;
+      if (!/^https?:\/\//i.test(u)) u = "https://" + u;
+      try { new URL(u); } catch { return toast("Érvénytelen cím"); }
+      await api(`/api/rag/collections/${id}/sources`, { method: "POST", body: { add: [u], web: { depth: +d.querySelector("#kWd").value, max: Math.max(1, +d.querySelector("#kWm").value || 3000) } } });
+      toast("Webhely bejárása indul"); load();
+    };
     const drop = d.querySelector("#kDrop");
     drop.ondragover = e => { e.preventDefault(); drop.classList.add("on"); };
     drop.ondragleave = () => drop.classList.remove("on");
@@ -162,12 +182,13 @@ window.KB = (() => {
       <div class="field"><label>Leírás (nem kötelező)</label><input class="inp" id="nDesc"></div>
       <div class="field"><label>Keresés módja</label><select class="inp" id="nEmb">${embOptions((() => { for (const p of S.cfg.providers) for (const m of p.models || []) if (EMB_RE.test(m)) return `${p.id}::${m}`; return ""; })())}</select></div>
       <div class="field"><label>Források</label><div id="nSrc" class="srclist"><span class="faint">Később is hozzáadhatod.</span></div>
-        <div class="btns"><button class="btn sm" id="nFolder">${icon("folder", 14)} Mappa…</button><button class="btn sm" id="nFiles">${icon("file", 14)} Fájlok…</button></div></div>
+        <div class="btns"><button class="btn sm" id="nFolder">${icon("folder", 14)} Mappa…</button><button class="btn sm" id="nFiles">${icon("file", 14)} Fájlok…</button><input class="inp mono" id="nUrl" placeholder="vagy weboldal: https://… (minden aloldallal)" style="flex:1;min-width:200px"><button class="btn sm" id="nUrlAdd">${icon("globe", 14)} Hozzáadás</button></div></div>
       <button class="btn pri" id="nGo">Létrehozás és indexelés</button>`, null, true);
     const srcs = [];
     const draw = () => { const b = body.querySelector("#nSrc"); b.innerHTML = srcs.length ? "" : '<span class="faint">Később is hozzáadhatod.</span>'; srcs.forEach(s => b.append(el("div", "kitem", `<span title="${esc(s)}">${esc(s)}</span>`))); };
     body.querySelector("#nFolder").onclick = async () => { const r = await api("/api/pick-folder", { method: "POST", body: {} }); if (r.path) { srcs.push(r.path); draw(); } };
     body.querySelector("#nFiles").onclick = async () => { const r = await api("/api/pick-files", { method: "POST", body: {} }); srcs.push(...(r.paths || [])); draw(); };
+    body.querySelector("#nUrlAdd").onclick = () => { let u = body.querySelector("#nUrl").value.trim(); if (!u) return; if (!/^https?:\/\//i.test(u)) u = "https://" + u; srcs.push(u); body.querySelector("#nUrl").value = ""; draw(); };
     body.querySelector("#nGo").onclick = async () => {
       const name = body.querySelector("#nName").value.trim(); if (!name) return toast("Adj nevet");
       const [p, m] = body.querySelector("#nEmb").value ? body.querySelector("#nEmb").value.split("::") : ["", ""];

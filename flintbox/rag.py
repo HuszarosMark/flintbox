@@ -62,6 +62,13 @@ def db() -> sqlite3.Connection:
             CREATE TRIGGER IF NOT EXISTS chunks_ad AFTER DELETE ON chunks BEGIN
               INSERT INTO chunks_fts(chunks_fts, rowid, text) VALUES('delete', old.id, old.text); END;
             """)
+            for ddl in ("ALTER TABLE collections ADD COLUMN web TEXT DEFAULT '{}'",
+                        "ALTER TABLE docs ADD COLUMN hash TEXT DEFAULT ''"):
+                try:
+                    c.execute(ddl)
+                except sqlite3.OperationalError:
+                    pass  # already there
+            c.commit()
             _conn = c
         return _conn
 
@@ -83,6 +90,7 @@ def list_collections() -> list[dict]:
     for r in rows:
         d = dict(r)
         d["sources"] = json.loads(d["sources"] or "[]")
+        d["web"] = json.loads(d.get("web") or "{}")
         t = tasks.running("index", d["id"])
         d["task"] = t.info() if t else None
         out.append(d)
@@ -134,22 +142,31 @@ def delete_collection(cid: str):
         shutil.rmtree(up, ignore_errors=True)
 
 
-def set_sources(cid: str, add: list[str] = (), remove: list[str] = ()) -> dict:
+def set_sources(cid: str, add: list[str] = (), remove: list[str] = (), web: dict | None = None) -> dict:
+    """web: crawl options for URL sources added now, {"depth": -1 (unlimited) | 0 (only that page) | n, "max": pages}."""
     c = get_collection(cid)
     if not c:
         raise KeyError(cid)
     src = [s for s in c["sources"] if s not in set(remove)]
+    wopts = {k: v for k, v in (c.get("web") or {}).items() if k not in set(remove)}
     for s in add:
         s = s.strip()
         if s and s not in src:
             src.append(s)
+        if s.startswith(("http://", "https://")):
+            wopts[s] = {"depth": int((web or {}).get("depth", -1)), "max": int((web or {}).get("max", WEB_MAX))}
     with _lock:
-        db().execute("UPDATE collections SET sources=? WHERE id=?", (json.dumps(src, ensure_ascii=False), cid))
+        db().execute("UPDATE collections SET sources=?, web=? WHERE id=?",
+                     (json.dumps(src, ensure_ascii=False), json.dumps(wopts, ensure_ascii=False), cid))
         if remove:  # drop docs that came from removed sources
             for r in remove:
-                db().execute("DELETE FROM chunks WHERE doc IN (SELECT id FROM docs WHERE coll=? AND (path=? OR path LIKE ?))",
-                             (cid, r, r.rstrip("\\/") + "%"))
-                db().execute("DELETE FROM docs WHERE coll=? AND (path=? OR path LIKE ?)", (cid, r, r.rstrip("\\/") + "%"))
+                pats = [r.rstrip("\\/") + "%"]
+                if r.startswith(("http://", "https://")):
+                    pats.append(_scope(r)[2] + "%")
+                for pat in pats:
+                    db().execute("DELETE FROM chunks WHERE doc IN (SELECT id FROM docs WHERE coll=? AND (path=? OR path LIKE ?))",
+                                 (cid, r, pat))
+                    db().execute("DELETE FROM docs WHERE coll=? AND (path=? OR path LIKE ?)", (cid, r, pat))
         db().commit()
     return get_collection(cid)
 
@@ -166,7 +183,7 @@ def save_upload(cid: str, name: str, data: bytes) -> str:
 def docs(cid: str) -> list[dict]:
     with _lock:
         return [dict(r) for r in db().execute(
-            "SELECT id,path,title,size,n_chunks,mtime FROM docs WHERE coll=? ORDER BY path", (cid,)).fetchall()]
+            "SELECT id,path,title,size,n_chunks,mtime,hash FROM docs WHERE coll=? ORDER BY path", (cid,)).fetchall()]
 
 
 # ------------------------------------------------------------------ text extraction
@@ -304,36 +321,243 @@ def _iter_files(src: str):
                 yield f
 
 
-async def _fetch_url(url: str) -> tuple[str, str]:
-    from .tools.web import UA, _Text
-    async with httpx.AsyncClient(timeout=40, headers={"User-Agent": UA}, follow_redirects=True) as c:
-        r = await c.get(url)
-    r.raise_for_status()
-    ct = r.headers.get("content-type", "")
+# ------------------------------------------------------------------ web: whole-site crawl
+WEB_MAX = 3000          # default page cap per URL source
+WEB_CONC = 6            # parallel requests per site
+SKIP_EXT = re.compile(r"\.(png|jpe?g|gif|webp|avif|svg|ico|bmp|tiff?|mp[34]|m4a|wav|ogg|flac|webm|avi|mov|mkv|wmv|zip|rar|7z|"
+                      r"tar|gz|tgz|bz2|xz|exe|msi|dmg|iso|apk|bin|css|js|mjs|map|woff2?|ttf|eot|otf|rss|atom|ics|vcf)$", re.I)
+DOC_EXT = {".pdf", ".docx", ".pptx", ".xlsx", ".odt", ".txt", ".md", ".csv"}
+_TRACK = re.compile(r"^(utm_\w+|fbclid|gclid|mc_cid|mc_eid|ref|sessionid|phpsessid|sid)$", re.I)
+
+
+def _norm_url(u: str) -> str:
+    from urllib.parse import parse_qsl, urldefrag, urlencode, urlsplit, urlunsplit
+    u = urldefrag(u.strip())[0]
+    p = urlsplit(u)
+    host = (p.hostname or "").lower()
+    port = f":{p.port}" if p.port and not ((p.scheme == "http" and p.port == 80) or (p.scheme == "https" and p.port == 443)) else ""
+    q = urlencode([(k, v) for k, v in parse_qsl(p.query, keep_blank_values=True) if not _TRACK.match(k)])
+    return urlunsplit((p.scheme.lower(), host + port, p.path or "/", q, ""))
+
+
+def _scope(url: str) -> tuple[str, str, str]:
+    """(host without www, path prefix, url prefix) – everything below the given address belongs to the crawl."""
+    from urllib.parse import urlsplit
+    p = urlsplit(_norm_url(url))
+    path = p.path or "/"
+    if not path.endswith("/"):
+        last = path.rsplit("/", 1)[-1]
+        path = path.rsplit("/", 1)[0] + "/" if "." in last else path + "/"
+    host = (p.hostname or "").removeprefix("www.")
+    return host, path, f"{p.scheme}://{p.netloc}{path}"
+
+
+def _in_scope(u: str, scope: tuple[str, str, str]) -> bool:
+    from urllib.parse import urlsplit
+    p = urlsplit(u)
+    if p.scheme not in ("http", "https") or (p.hostname or "").removeprefix("www.") != scope[0]:
+        return False
+    path = p.path or "/"
+    return (path.startswith(scope[1]) or path + "/" == scope[1]) and not SKIP_EXT.search(path)
+
+
+class _Links:
+    """Links, <base>, canonical and robots meta of an HTML page."""
+
+    def __init__(self, html: str, url: str):
+        from html.parser import HTMLParser
+        from urllib.parse import urljoin
+        out, meta = [], {"base": url, "noindex": False, "nofollow": False, "canonical": ""}
+
+        class P(HTMLParser):
+            def handle_starttag(self, tag, attrs):
+                a = dict(attrs)
+                if tag == "base" and a.get("href"):
+                    meta["base"] = urljoin(url, a["href"])
+                elif tag in ("a", "area") and a.get("href") and "nofollow" not in (a.get("rel") or ""):
+                    out.append(a["href"])
+                elif tag in ("frame", "iframe") and a.get("src"):
+                    out.append(a["src"])
+                elif tag == "link" and a.get("href") and (a.get("rel") or "").lower() in ("next", "prev", "alternate"):
+                    if not (a.get("type") or "").startswith("application/"):
+                        out.append(a["href"])
+                elif tag == "link" and (a.get("rel") or "").lower() == "canonical" and a.get("href"):
+                    meta["canonical"] = a["href"]
+                elif tag == "meta" and (a.get("name") or "").lower() == "robots":
+                    c = (a.get("content") or "").lower()
+                    meta["noindex"] = "noindex" in c or "none" in c
+                    meta["nofollow"] = "nofollow" in c or "none" in c
+
+        try:
+            P(convert_charrefs=True).feed(html)
+        except Exception:  # noqa: BLE001 – broken HTML: keep what we got
+            pass
+        self.meta = meta
+        self.links = [] if meta["nofollow"] else [
+            urljoin(meta["base"], h.strip()) for h in out
+            if not h.strip().lower().startswith(("javascript:", "mailto:", "tel:", "data:", "#"))]
+
+
+def _html_text(html: str, url: str) -> tuple[str, str]:
+    from .tools.web import _Text
+    t = _Text(url)
+    try:
+        t.feed(html)
+    except Exception:  # noqa: BLE001
+        pass
+    text = re.sub(r" <https?://[^>\s]+>", "", t.text())  # link targets are noise for retrieval
+    return text, (re.sub(r"\s+", " ", t.title).strip() or url)
+
+
+def _doc_text(data: bytes, url: str, ct: str) -> str:
+    import tempfile
+    from urllib.parse import urlsplit
+    ext = Path(urlsplit(url).path).suffix.lower()
     if "pdf" in ct:
-        tmp = RAG_DIR / "tmp.pdf"
-        tmp.write_bytes(r.content)
-        return extract_text(tmp), url
-    if "html" in ct:
-        t = _Text(url)
-        t.feed(r.text)
-        return t.text(), (t.title.strip() or url)
-    return r.text, url
+        ext = ".pdf"
+    with tempfile.TemporaryDirectory() as d:
+        f = Path(d) / f"doc{ext or '.txt'}"
+        f.write_bytes(data)
+        return extract_text(f)
+
+
+async def _sitemap_urls(c: httpx.AsyncClient, root: str, robots_txt: str, limit: int) -> list[str]:
+    import gzip
+    todo = [l.split(":", 1)[1].strip() for l in robots_txt.splitlines() if l.lower().startswith("sitemap:")]
+    todo += [root + "sitemap.xml", root + "sitemap_index.xml"]
+    seen, urls = set(), []
+    while todo and len(seen) < 60 and len(urls) < limit * 3:
+        sm = todo.pop(0)
+        if sm in seen:
+            continue
+        seen.add(sm)
+        try:
+            r = await c.get(sm)
+            if r.status_code != 200:
+                continue
+            body = r.content
+            if sm.endswith(".gz") or body[:2] == b"\x1f\x8b":
+                body = gzip.decompress(body)
+            xml = body.decode("utf-8", "replace")
+        except Exception:  # noqa: BLE001
+            continue
+        locs = [re.sub(r"\s+", "", x) for x in re.findall(r"<loc>\s*(?:<!\[CDATA\[)?(.*?)(?:\]\]>)?\s*</loc>", xml, re.S | re.I)]
+        if "<sitemapindex" in xml.lower():
+            todo += locs
+        else:
+            urls += locs
+    return urls
+
+
+async def crawl(start: str, depth: int = -1, max_pages: int = WEB_MAX, should_stop=None, on_progress=None):
+    """Breadth-first crawl of every page below `start` (same host, same path prefix), seeded by the site's sitemaps.
+    Yields (url, title, text). depth: -1 = unlimited, 0 = only the start page."""
+    from urllib.parse import urlsplit
+    from urllib.robotparser import RobotFileParser
+    from .tools.web import UA
+    start = _norm_url(start)
+    scope = _scope(start)
+    p = urlsplit(start)
+    site = f"{p.scheme}://{p.netloc}/"
+    limits = httpx.Limits(max_connections=WEB_CONC)
+    async with httpx.AsyncClient(timeout=40, headers={"User-Agent": UA, "Accept-Language": "hu,en;q=0.8"},
+                                 follow_redirects=True, limits=limits) as c:
+        robots_txt = ""
+        try:
+            r = await c.get(site + "robots.txt")
+            robots_txt = r.text if r.status_code == 200 else ""
+        except Exception:  # noqa: BLE001
+            pass
+        rp = RobotFileParser()
+        rp.parse(robots_txt.splitlines())
+        allowed = lambda u: rp.can_fetch("*", u)  # noqa: E731
+        queue: list[tuple[str, int]] = [(start, 0)]
+        seen = {start}
+        if depth != 0:
+            for u in await _sitemap_urls(c, site, robots_txt, max_pages):
+                u = _norm_url(u)
+                if u not in seen and _in_scope(u, scope):
+                    seen.add(u)
+                    queue.append((u, 1))
+        sem = asyncio.Semaphore(WEB_CONC)
+        done, hashes = 0, set()
+
+        async def fetch(u: str):
+            async with sem:
+                try:
+                    r = await c.get(u)
+                except Exception as e:  # noqa: BLE001
+                    return u, None, str(e)[:160]
+                return u, r, None
+
+        while queue and done < max_pages:
+            if should_stop and should_stop():
+                return
+            batch, queue = queue[:WEB_CONC * 2], queue[WEB_CONC * 2:]
+            batch = [(u, d) for u, d in batch if allowed(u)]
+            results = await asyncio.gather(*(fetch(u) for u, _ in batch))
+            for (u, d), (_, r, err) in zip(batch, results):
+                if done >= max_pages:
+                    break
+                if err or r is None or r.status_code >= 400:
+                    continue
+                final = _norm_url(str(r.url))
+                if final != u and (final in seen or not _in_scope(final, scope)):
+                    continue  # redirected to a page we already have, or off-site
+                seen.add(final)
+                ct = r.headers.get("content-type", "").lower()
+                ext = Path(urlsplit(final).path).suffix.lower()
+                if "html" in ct or "xhtml" in ct:
+                    html = r.text
+                    lk = _Links(html, final)
+                    if depth < 0 or d < depth:
+                        for nu in lk.links:
+                            nu = _norm_url(nu)
+                            if nu not in seen and _in_scope(nu, scope):
+                                seen.add(nu)
+                                queue.append((nu, d + 1))
+                    if lk.meta["noindex"]:
+                        continue
+                    text, title = _html_text(html, final)
+                elif "pdf" in ct or ext in DOC_EXT or ct.startswith("text/"):
+                    if len(r.content) > MAX_FILE:
+                        continue
+                    text = await asyncio.to_thread(_doc_text, r.content, final, ct)
+                    title = Path(urlsplit(final).path).name or final
+                else:
+                    continue
+                if len(text.strip()) < 40:
+                    continue
+                hk = hash(text)
+                if hk in hashes:  # same page under another address (/ vs /index.html, ?print=1, …)
+                    continue
+                hashes.add(hk)
+                done += 1
+                if on_progress:
+                    on_progress(done, done + len(queue), final)
+                yield final, title, text
+
+
+async def _fetch_url(url: str) -> tuple[str, str]:
+    """One page (kept for callers that need a single URL)."""
+    async for _u, title, text in crawl(url, depth=0, max_pages=1):
+        return text, title
+    raise RuntimeError("Az oldal nem olvasható")
 
 
 def _store_doc(cid: str, path: str, title: str, mtime: float, size: int, chunks: list[str],
-               vecs: list[list[float]] | None):
+               vecs: list[list[float]] | None, h: str = ""):
     with _lock:
         c = db()
         old = c.execute("SELECT id FROM docs WHERE coll=? AND path=?", (cid, path)).fetchone()
         if old:
             c.execute("DELETE FROM chunks WHERE doc=?", (old["id"],))
-            c.execute("UPDATE docs SET title=?, mtime=?, size=?, n_chunks=? WHERE id=?",
-                      (title, mtime, size, len(chunks), old["id"]))
+            c.execute("UPDATE docs SET title=?, mtime=?, size=?, n_chunks=?, hash=? WHERE id=?",
+                      (title, mtime, size, len(chunks), h, old["id"]))
             did = old["id"]
         else:
-            did = c.execute("INSERT INTO docs(coll,path,title,mtime,size,n_chunks) VALUES(?,?,?,?,?,?)",
-                            (cid, path, title, mtime, size, len(chunks))).lastrowid
+            did = c.execute("INSERT INTO docs(coll,path,title,mtime,size,n_chunks,hash) VALUES(?,?,?,?,?,?,?)",
+                            (cid, path, title, mtime, size, len(chunks), h)).lastrowid
         c.executemany("INSERT INTO chunks(coll,doc,ord,text,vec) VALUES(?,?,?,?,?)",
                       [(cid, did, i, t, _pack(vecs[i]) if vecs else None) for i, t in enumerate(chunks)])
         c.commit()
@@ -348,55 +572,94 @@ def start_index(cid: str, full: bool = False) -> tasks.Task:
         raise KeyError(cid)
 
     async def run(task: tasks.Task):
+        import hashlib
         task.progress(detail="Fájlok összegyűjtése…")
-        files: list[tuple[str, Path | None]] = []
+        files: list[Path] = []
+        webs: list[str] = []
         for s in coll["sources"]:
             if s.startswith(("http://", "https://")):
-                files.append((s, None))
+                webs.append(s)
             else:
-                files += [(str(f), f) for f in await asyncio.to_thread(lambda s=s: list(_iter_files(s)))]
-        task.progress(0, len(files))
+                files += await asyncio.to_thread(lambda s=s: list(_iter_files(s)))
         known = {d["path"]: d for d in docs(cid)}
-        seen, errors, new_chunks = set(), [], 0
+        seen, errors = set(), []
+        stats = {"chunks": 0, "pages": 0, "unchanged": 0}
         emb = (coll["embed_provider"], coll["embed_model"]) if coll["embed_model"] else None
         size = int(coll.get("chunk_chars") or 1600)
-        for i, (path, f) in enumerate(files):
+
+        async def store(path: str, title: str, text: str, mtime: float, fsize: int, h: str = ""):
+            chunks = chunk_text(text, size, size // 8)
+            vecs = None
+            if emb and chunks:
+                vecs = []
+                for b in range(0, len(chunks), 32):
+                    task.check()
+                    vecs += await embed(emb[0], emb[1], [f"{title}\n{c}" for c in chunks[b:b + 32]])
+            await asyncio.to_thread(_store_doc, cid, path, title, mtime, fsize, chunks, vecs, h)
+            stats["chunks"] += len(chunks)
+
+        def failed(name: str, e: Exception):
+            errors.append(f"{name}: {str(e)[:200]}")
+            if emb and "Embedding" in str(e) and len(errors) > 2:
+                raise RuntimeError(errors[-1])
+
+        task.progress(0, len(files))
+        for i, f in enumerate(files):
             task.check()
+            path = str(f)
             seen.add(path)
-            task.progress(i, detail=Path(path).name if f else path)
+            task.progress(i, detail=f.name)
             try:
-                if f is not None:
-                    st = f.stat()
-                    if not full and path in known and abs(known[path]["mtime"] - st.st_mtime) < 1:
-                        continue
-                    text = await asyncio.to_thread(extract_text, f)
-                    title, mtime, fsize = f.name, st.st_mtime, st.st_size
-                else:
-                    text, title = await _fetch_url(path)
-                    mtime, fsize = time.time(), len(text)
-                chunks = chunk_text(text, size, size // 8)
-                vecs = None
-                if emb and chunks:
-                    vecs = []
-                    for b in range(0, len(chunks), 32):
-                        task.check()
-                        vecs += await embed(emb[0], emb[1], [f"{title}\n{c}" for c in chunks[b:b + 32]])
-                await asyncio.to_thread(_store_doc, cid, path, title, mtime, fsize, chunks, vecs)
-                new_chunks += len(chunks)
+                st = f.stat()
+                if not full and path in known and abs(known[path]["mtime"] - st.st_mtime) < 1:
+                    continue
+                text = await asyncio.to_thread(extract_text, f)
+                await store(path, f.name, text, st.st_mtime, st.st_size)
             except asyncio.CancelledError:
                 raise
             except Exception as e:  # noqa: BLE001
-                errors.append(f"{Path(path).name}: {str(e)[:200]}")
-                if emb and "Embedding" in str(e) and len(errors) > 2:
-                    raise RuntimeError(errors[-1])
+                failed(f.name, e)
+
+        base = len(files)
+        for w in webs:
+            opts = (coll.get("web") or {}).get(w) or {}
+            crawled_any = False
+            try:
+                async for url, title, text in crawl(w, int(opts.get("depth", -1)), int(opts.get("max", WEB_MAX)),
+                                                    should_stop=lambda: task.cancelled,
+                                                    on_progress=lambda n, tot, u: task.progress(base + n, base + tot, detail=u)):
+                    task.check()
+                    crawled_any = True
+                    seen.add(url)
+                    stats["pages"] += 1
+                    h = hashlib.sha1(text.encode("utf-8", "replace")).hexdigest()
+                    if not full and url in known and known[url].get("hash") == h:
+                        stats["unchanged"] += 1
+                        continue
+                    try:
+                        await store(url, title, text, time.time(), len(text), h)
+                    except asyncio.CancelledError:
+                        raise
+                    except Exception as e:  # noqa: BLE001
+                        failed(url, e)
+            except asyncio.CancelledError:
+                raise
+            except Exception as e:  # noqa: BLE001
+                failed(w, e)
+            if not crawled_any:  # site unreachable this time: keep what we had from it instead of deleting it
+                pre = _scope(w)[2]
+                seen.update(p for p in known if p == w or p.startswith(pre))
+                if not errors or not errors[-1].startswith(w):
+                    errors.append(f"{w}: nem sikerült egyetlen oldalt sem beolvasni")
         with _lock:
             for gone in set(known) - seen:
                 db().execute("DELETE FROM chunks WHERE doc=?", (known[gone]["id"],))
                 db().execute("DELETE FROM docs WHERE id=?", (known[gone]["id"],))
             db().execute("UPDATE collections SET indexed=? WHERE id=?", (time.time(), cid))
             db().commit()
-        task.progress(len(files), detail="Kész")
-        return {"files": len(files), "chunks": new_chunks, "errors": errors[:20]}
+        task.progress(base + stats["pages"], base + stats["pages"], detail="Kész")
+        return {"files": len(files), "pages": stats["pages"], "unchanged_pages": stats["unchanged"],
+                "chunks": stats["chunks"], "errors": errors[:20]}
 
     return tasks.start("index", f"Indexelés: {coll['name']}", run, ref=cid)
 

@@ -638,7 +638,7 @@ async def rag_create(body: dict = Body(...)):
     c = rag.create_collection(body.get("name") or "Tudásbázis", body.get("description", ""),
                               body.get("embed_provider", ""), body.get("embed_model", ""))
     if body.get("sources"):
-        c = rag.set_sources(c["id"], add=body["sources"])
+        c = rag.set_sources(c["id"], add=body["sources"], web=body.get("web"))
         rag.start_index(c["id"])
     return c
 
@@ -664,7 +664,7 @@ async def rag_delete(cid: str):
 
 @app.post("/api/rag/collections/{cid}/sources")
 async def rag_sources(cid: str, body: dict = Body(...)):
-    c = rag.set_sources(cid, add=body.get("add", []), remove=body.get("remove", []))
+    c = rag.set_sources(cid, add=body.get("add", []), remove=body.get("remove", []), web=body.get("web"))
     if body.get("add") and body.get("index", True):
         rag.start_index(cid)
     return c
