@@ -146,6 +146,51 @@ a small local model stays accurate.
 
 When it suggests changes, an **Apply these changes** button merges them into the design.
 
+## 8 · Model inspector
+
+The **Inspector** (in the LLM Builder and in Flintbox LoRA; **Look inside** on a built model in *My models*) shows what
+happens inside a language model. It is meant to make the workings of a model visible to anyone, not only to
+specialists.
+
+**Which models.**
+
+| Source | Live view and attention | Weights |
+|---|---|---|
+| Built models (*My models*), downloaded Hugging Face models, any folder with `config.json` + safetensors | yes | yes |
+| GGUF files: Flintbox engine models, Ollama models, any `.gguf` (split files and MoE models too, any quantization) | no | yes |
+
+A GGUF file holds quantized weights for llama.cpp, so it cannot be run in PyTorch; its weights are dequantized for the
+map. That is how even a 35B model fits: only the matrix you look at is read (big matrices are sampled row by row).
+The live view loads the whole model into RAM, up to about 9B parameters.
+
+**The layer strip.** Every layer from input (left) to output (right). The marker below a layer shows its kind
+(attention, linear attention, other). After a run, the colour shows how strongly the layer's neurons reacted.
+
+**Live view.** Type a sentence and press *Run*.
+- The text is cut into tokens. Hover a token to see the three tokens the model expected next, and what actually came.
+- For the chosen layer, a heat map of the FFN neurons: rows are your tokens, columns are neurons (the 128 most active,
+  or all). Dark = quiet, green → yellow → orange = more and more active.
+- The strip above it uses two channels per neuron: **colour** = how often it fired on this text (green: rarely, a
+  specialist; orange: almost always), **brightness** = how strongly.
+- Click a column to see that neuron's reaction to every token. If a neuron fires on the same kind of token across many
+  sentences (a word ending, numbers, names…), you have found what it detects. In small models many neurons respond to
+  several unrelated things (polysemantic neurons), so treat such labels as hints.
+
+**Attention.** For a full-attention layer, one small token × token map per head: rows are the tokens that read, columns
+the earlier tokens they read from (the future is masked, so the upper right is always empty). Each head gets a guess of
+its role: *previous token*, *itself*, *first token (resting)*, *broad context* or *mixed*. Click a head to enlarge it
+with token labels. Linear-attention layers (Gated DeltaNet in Qwen 3.5 / 3.6) keep a running memory instead of looking
+back, so they have no attention map.
+
+**Weights.** Every weight matrix of a layer (layer 0 also shows the embedding and the output head), as a block map of
+the mean absolute weight, coloured from the weakest to the strongest blocks of that matrix, with a plain-language
+description, statistics and a histogram of the values. Mixture-of-experts matrices let you pick the expert.
+
+**How it runs.** A worker process in the training environment, **on the CPU only**, with half of the CPU threads, so it
+never disturbs a training run on the GPU. It keeps the opened model in RAM and quits after 15 minutes of inactivity.
+GGUF files are read with `gguf-py` from Flintbox's llama.cpp converter checkout (`~/.flintbox/tools/llama.cpp`), which the first
+GGUF export downloads. Log: `~/.flintbox/logs/inspector.log`.
+
 ## Requirements
 
 - Flintbox's training environment, the same one Flintbox LoRA uses (`~/.flintbox/train-env`; install it from the Builder or from

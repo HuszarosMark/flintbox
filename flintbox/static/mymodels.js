@@ -48,10 +48,12 @@ window.MyModels = (() => {
       ${training ? `<div class="note">Still working – ${isBuild ? "building or exporting (see the LLM Builder page)" : "training or GGUF export in progress (see the Training page)"}.</div>` : ""}
       ${m.export_error && !training ? `<div class="errbox" style="margin-bottom:8px">${esc(m.export_error)}</div><button class="btn sm pri" data-export>${icon("refresh", 13)} ${isBuild && !m.files.some(f => f.kind === "gguf") ? "Export GGUF" : "Retry GGUF export"}</button>` : ""}
       <h4 style="margin:14px 0 6px">Engines</h4><div class="list mmeng"></div>
-      ${isBuild || !hasView("evals") ? "" : `<div class="btns" style="margin-top:10px"><button class="btn sm" data-eval>${icon("check", 13)} Evaluate</button><button class="btn sm" data-ins>${icon("layers", 13)} Insight</button></div>`}`;
+      ${isBuild || !hasView("evals") ? "" : `<div class="btns" style="margin-top:10px"><button class="btn sm" data-eval>${icon("check", 13)} Evaluate</button><button class="btn sm" data-ins>${icon("layers", 13)} Insight</button></div>`}
+      ${isBuild && hasView("inspect") && m.files.some(f => f.kind === "model") ? `<div class="btns" style="margin-top:10px"><button class="btn sm" data-insp>${icon("eye", 13)} Look inside</button><span class="faint">neurons, attention and weights in the Inspector</span></div>` : ""}`;
     c.querySelector("[data-open]").onclick = () => api("/api/open-folder", { method: "POST", body: { path: m.folder } }).catch(e => toast(e.message, 5000));
     c.querySelector("[data-export]")?.addEventListener("click", async () => { try { await api(`/api/mymodels/${m.id}/export`, { method: "POST" }); toast("GGUF export started"); draw(); } catch (e) { toast(e.message, 6000); } });
     c.querySelector("[data-eval]")?.addEventListener("click", () => { showView("evals"); window.Evals?.withJob(m.id); });
+    c.querySelector("[data-insp]")?.addEventListener("click", () => window.Inspect?.openPath(m.files.find(f => f.kind === "model").path, m.name));
     c.querySelector("[data-ins]")?.addEventListener("click", () => { showView("insight"); window.Insight?.open("job:" + m.id); });
     const box = c.querySelector(".mmeng");
     const hasGguf = m.files.some(f => f.kind === "gguf");

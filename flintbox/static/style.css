@@ -411,3 +411,40 @@ html[data-app="builder"] .side-apps { margin-top: auto; }
 .bld-msg.user { background: var(--user); align-self: flex-end; max-width: 90%; white-space: pre-wrap; }
 .bld-msg.assistant { border: 1px solid var(--line); }
 .bld-msg.assistant p { margin: 4px 0; }
+
+/* ---------- model inspector ---------- */
+.spin { display: inline-block; width: 11px; height: 11px; border: 1.5px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: spin .8s linear infinite; vertical-align: -1px; }
+.seg { display: inline-flex; border: 1px solid var(--line2); border-radius: 8px; overflow: hidden; }
+.seg button { border: 0; background: none; color: var(--text2); padding: 3px 10px; font: inherit; font-size: 12.5px; cursor: pointer; }
+.seg button.on { background: var(--raised); color: var(--text); }
+.insp-tabs { margin: 18px 0 12px; }
+.insp-tabs button[disabled] { opacity: .4; cursor: not-allowed; }
+.insp-layers { display: flex; gap: 4px; flex-wrap: wrap; }
+.insp-layer { min-width: 30px; height: 30px; border-radius: 6px; border: 1px solid var(--line2); background: var(--raised); color: var(--text); font: 12px var(--mono); cursor: pointer; padding: 0 4px; position: relative; }
+.insp-layer::after { content: ""; position: absolute; left: 3px; right: 3px; bottom: 2px; height: 3px; border-radius: 2px; }
+.insp-layer.lt-a::after, .insp-legend .lt-a { background: #6f9bd8; }
+.insp-layer.lt-l::after, .insp-legend .lt-l { background: #a57fd6; }
+.insp-layer.lt-o::after, .insp-legend .lt-o { background: var(--text3); }
+.insp-layer.on { outline: 2px solid var(--text); outline-offset: 1px; }
+.insp-legend { display: flex; gap: 16px; margin-top: 8px; font-size: 12px; color: var(--text2); flex-wrap: wrap; }
+.insp-legend i { display: inline-block; width: 14px; height: 4px; border-radius: 2px; margin-right: 6px; vertical-align: middle; }
+.insp-toks { display: flex; flex-wrap: wrap; gap: 3px; }
+.insp-tok { font: 12.5px var(--mono); padding: 1px 5px; border-radius: 5px; background: var(--raised); border: 1px solid var(--line); cursor: default; white-space: pre; }
+.insp-tok:hover { border-color: var(--accent); }
+.insp-scroll { overflow: auto; max-height: 620px; margin-top: 10px; border: 1px solid var(--line); border-radius: 8px; padding: 6px; background: var(--surface); }
+.insp-scroll canvas { display: block; cursor: crosshair; }
+.insp-key { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--text2); margin-top: 8px; flex-wrap: wrap; }
+.insp-key i { display: inline-block; width: 140px; height: 10px; border-radius: 3px; }
+.insp-tip { position: fixed; z-index: 90; pointer-events: none; background: var(--raised); border: 1px solid var(--line2); border-radius: 8px; padding: 6px 9px; font-size: 12.5px; box-shadow: 0 6px 24px rgba(0,0,0,.35); max-width: 340px; display: none; }
+.insp-neuron { margin-top: 12px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; display: flex; flex-direction: column; gap: 4px; }
+.insp-bar { flex: 1; height: 9px; background: var(--raised); border-radius: 4px; overflow: hidden; max-width: 360px; }
+.insp-bar i { display: block; height: 100%; }
+.insp-heads { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 10px; }
+.insp-head { cursor: pointer; padding: 6px; border-radius: 8px; border: 1px solid var(--line); text-align: center; font-size: 12px; }
+.insp-head canvas { display: block; margin-bottom: 4px; }
+.insp-head.on, .insp-head:hover { border-color: var(--accent); }
+.insp-mats { display: flex; flex-wrap: wrap; gap: 6px; }
+.insp-hist { display: flex; align-items: flex-end; gap: 1px; height: 62px; }
+.insp-hist i { width: 6px; background: #34b264; border-radius: 1px 1px 0 0; }
+.insp-help { margin-top: 12px; font-size: 13px; color: var(--text2); }
+.insp-help summary { cursor: pointer; color: var(--text); }

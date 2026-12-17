@@ -13,7 +13,7 @@ const ago = ts => { const s = Date.now() / 1000 - ts; return s < 60 ? "just now"
 
 // One UI, four programs: Flintbox (agent), Flintbox RAG (knowledge bases), Flintbox LoRA (training), Flintbox LLM Builder (new small models)
 const APP = document.documentElement.dataset.app || "core";
-const APP_VIEWS = { core: ["chat", "extensions", "hub"], rag: ["chat", "knowledge"], lora: ["training", "mymodels", "evals", "insight", "hub"], builder: ["builder", "mymodels"] }[APP];
+const APP_VIEWS = { core: ["chat", "extensions", "hub"], rag: ["chat", "knowledge"], lora: ["training", "mymodels", "evals", "insight", "inspect", "hub"], builder: ["builder", "mymodels", "inspect"] }[APP];
 const APP_NAMES = { core: "Flintbox", rag: "Flintbox RAG", lora: "Flintbox LoRA", builder: "Flintbox LLM Builder" };
 const hasView = v => APP_VIEWS.includes(v);
 const launchApp = async name => {
@@ -60,6 +60,7 @@ function showView(v) {
   if (v === "knowledge") window.KB?.render();
   if (v === "evals") window.Evals?.render();
   if (v === "insight") window.Insight?.render();
+  if (v === "inspect") window.Inspect?.render();
   renderSessions();
 }
 document.querySelectorAll("#nav [data-view]").forEach(b => b.onclick = () => showView(b.dataset.view));

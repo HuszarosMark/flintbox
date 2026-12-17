@@ -617,7 +617,7 @@ async def train_stop(jid: str):
 
 
 # ---------------- model connections ----------------
-from . import connect, engine, evals, hub, insight, rag, tasks  # noqa: E402
+from . import connect, engine, evals, hub, insight, probe, rag, tasks  # noqa: E402
 
 
 @app.get("/api/connect/detect")
@@ -800,6 +800,54 @@ async def train_to_engine(jid: str, body: dict = Body(...)):
         return engine.start_export(jid, body.get("quant", "Q6_K"), body.get("name", ""), int(body.get("ctx") or 8192)).info()
     except Exception as e:
         raise HTTPException(400, str(e))
+
+
+# ---------------- model inspector (LLM Builder, Flintbox LoRA) ----------------
+@app.get("/api/probe/sources")
+async def probe_sources():
+    return await probe.sources()
+
+
+def _probe_err(e: Exception):
+    raise HTTPException(400, str(e)) from e
+
+
+@app.post("/api/probe/open")
+async def probe_open(body: dict = Body(...)):
+    try:
+        return await probe.open_model(body.get("path") or "", body.get("label") or "")
+    except Exception as e:  # noqa: BLE001
+        _probe_err(e)
+
+
+@app.post("/api/probe/weights")
+async def probe_weights(body: dict = Body(...)):
+    try:
+        return await probe.weights(body["name"], int(body.get("expert") or 0))
+    except Exception as e:  # noqa: BLE001
+        _probe_err(e)
+
+
+@app.post("/api/probe/run")
+async def probe_run(body: dict = Body(...)):
+    try:
+        return await probe.run(body.get("text") or "")
+    except Exception as e:  # noqa: BLE001
+        _probe_err(e)
+
+
+@app.get("/api/probe/layer/{i}")
+async def probe_layer(i: int):
+    try:
+        return await probe.layer(i)
+    except Exception as e:  # noqa: BLE001
+        _probe_err(e)
+
+
+@app.post("/api/probe/close")
+async def probe_close():
+    probe.W.stop()
+    return {"ok": True}
 
 
 # ---------------- Flintbox LoRA: model insight ----------------

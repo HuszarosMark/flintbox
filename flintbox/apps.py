@@ -17,9 +17,9 @@ APPS = {
              "settings": ["models", "soul", "personas", "secrets", "advanced"]},
     "rag": {"name": "Flintbox RAG", "exe": "Flintbox RAG.exe", "port": 7870, "views": ["chat", "knowledge"],
             "settings": ["models", "secrets"]},
-    "lora": {"name": "Flintbox LoRA", "exe": "Flintbox LoRA.exe", "port": 7880, "views": ["training", "mymodels", "evals", "insight", "hub"],
+    "lora": {"name": "Flintbox LoRA", "exe": "Flintbox LoRA.exe", "port": 7880, "views": ["training", "mymodels", "evals", "insight", "inspect", "hub"],
              "settings": ["models", "secrets"]},
-    "builder": {"name": "Flintbox LLM Builder", "exe": "Flintbox LLM Builder.exe", "port": 7890, "views": ["builder", "mymodels"],
+    "builder": {"name": "Flintbox LLM Builder", "exe": "Flintbox LLM Builder.exe", "port": 7890, "views": ["builder", "mymodels", "inspect"],
                 "settings": ["models", "secrets"]},
 }
 
