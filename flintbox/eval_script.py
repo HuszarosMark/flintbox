@@ -9,8 +9,11 @@ ref_nll is the mean negative log-likelihood of the reference answer (lower = the
 import contextlib
 import json
 import math
+import os
 import sys
 import time
+
+os.environ.setdefault("USE_HUB_KERNELS", "NO")  # no Triton on Windows – see train._child_env
 from pathlib import Path
 
 CFG = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))

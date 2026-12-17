@@ -4,6 +4,10 @@ from __future__ import annotations
 import asyncio
 import base64
 import logging
+import os
+import shutil
+import subprocess
+import sys
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -311,7 +315,7 @@ async def pick_folder(body: dict = Body(default={})):
         root = tk.Tk()
         root.withdraw()
         root.attributes("-topmost", True)
-        p = filedialog.askdirectory(initialdir=body.get("initial") or str(Path.home()), title="Flintbox – munkamappa")
+        p = filedialog.askdirectory(initialdir=body.get("initial") or str(Path.home()), title="Flintbox – folder")
         root.destroy()
         return p
     p = await asyncio.to_thread(pick)
@@ -983,7 +987,89 @@ async def train_ds_from_collection(body: dict = Body(...)):
 @app.post("/api/train/jobs/{jid}/ollama")
 async def train_to_ollama(jid: str, body: dict = Body(default={})):
     try:
-        j = train.start_ollama_import(jid, body.get("name") or "flintbox-lora", body.get("quantize", ""))
+        j = train.start_ollama_import(jid, body.get("name") or "")
         return {"id": j.id}
     except Exception as e:
         raise HTTPException(400, str(e))
+
+
+# ---------------- Flintbox LoRA: my models (finished training runs, how they run, whether Flintbox lists them) ----------------
+@app.get("/api/mymodels")
+async def mymodels():
+    models = await asyncio.to_thread(train.my_models)
+    st = await engine.running_map([d["id"] for m in models for d in m["deployments"] if d["engine"] != "ollama"])
+    for m in models:
+        for d in m["deployments"]:
+            if d["engine"] != "ollama":
+                d["running"] = st.get(d["id"], False)
+    return {"models": models, "output_root": train.output_root(), "ollama": bool(shutil.which("ollama")),
+            "quantize": bool(engine.find().get("quantize"))}
+
+
+@app.post("/api/mymodels/{jid}/export")
+async def mymodel_export(jid: str):
+    try:
+        return {"id": train.start_export_gguf(jid).id}
+    except Exception as e:
+        raise HTTPException(400, str(e))
+
+
+@app.post("/api/mymodels/{jid}/deploy")
+async def mymodel_deploy(jid: str, body: dict = Body(...)):
+    """Set up a way to run the model: gguf (standalone GGUF on llama.cpp), adapter (base GGUF + LoRA on llama.cpp)
+    or ollama. Nothing is added to Flintbox's model picker here."""
+    try:
+        kind = body.get("engine")
+        if kind == "gguf":
+            return {"engine": await asyncio.to_thread(engine.deploy_gguf, jid)}
+        if kind == "adapter":
+            return {"job": engine.start_export(jid, body.get("quant") or "Q4_K_M", train.job_cfg(jid).get("name", "")).id}
+        if kind == "ollama":
+            return {"job": train.start_ollama_import(jid).id}
+        raise RuntimeError("Unknown engine")
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(400, str(e))
+
+
+@app.delete("/api/mymodels/{jid}/deploy/{kind}")
+async def mymodel_undeploy(jid: str, kind: str):
+    if kind == "ollama":
+        await asyncio.to_thread(train.remove_ollama, jid)
+    else:
+        for m in engine.models():
+            if m.get("job") == jid and bool(m.get("loras")) == (kind == "adapter"):
+                await asyncio.to_thread(engine.remove, m["id"])
+    return {"ok": True}
+
+
+@app.post("/api/mymodels/{jid}/flintbox")
+async def mymodel_in_flintbox(jid: str, body: dict = Body(...)):
+    """Manually add a model (with one engine) to Flintbox's model picker, or take it out."""
+    kind, on = body.get("engine"), bool(body.get("on"))
+    if kind == "ollama":
+        name = train.job_cfg(jid).get("ollama_model")
+        if not name:
+            raise HTTPException(400, "Set it up in Ollama first")
+        await asyncio.to_thread(train.set_in_flintbox_ollama, name, on)
+    else:
+        m = next((m for m in engine.models() if m.get("job") == jid and bool(m.get("loras")) == (kind == "adapter")), None)
+        if not m:
+            raise HTTPException(400, "Set up this engine first")
+        await asyncio.to_thread(engine.upsert, {"id": m["id"], "listed": on})
+    return {"ok": True}
+
+
+@app.post("/api/open-folder")
+async def open_folder(body: dict = Body(...)):
+    """Open a trained model's folder in the file manager (only folders of training runs)."""
+    p = Path(body.get("path") or "")
+    allowed = {str(Path(m["folder"]).resolve()) for m in await asyncio.to_thread(train.my_models)}
+    if not p.is_dir() or str(p.resolve()) not in allowed:
+        raise HTTPException(400, "Not a model folder")
+    if os.name == "nt":
+        os.startfile(str(p))  # noqa: S606
+    else:
+        subprocess.Popen(["xdg-open" if sys.platform != "darwin" else "open", str(p)])
+    return {"ok": True}

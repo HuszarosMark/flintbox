@@ -3,6 +3,18 @@ window.Train = (() => {
   const T = { env: null, datasets: [], jobs: [], sel: null, timer: null };
   const PRESETS = ["Qwen/Qwen3-0.6B", "Qwen/Qwen3-1.7B", "Qwen/Qwen3-4B-Instruct-2507", "meta-llama/Llama-3.2-3B-Instruct", "google/gemma-3-1b-it", "microsoft/Phi-4-mini-instruct"];
   const root = () => $("#trainRoot");
+  const GGUF_Q = ["Q4_K_M", "Q5_K_M", "Q6_K", "Q8_0", "F16"];
+  // "Save to": empty = the default folder (My models › Folder for new models)
+  const folderRow = (p, v) => `<div class="row" style="gap:6px"><span class="mono grow" id="${p}Root" style="font-size:12px;word-break:break-all">${esc(v || S.cfg.train?.output_dir || "default (~/.flintbox/train/jobs)")}</span><button class="btn sm" id="${p}RootPick">${icon("folder", 13)} Choose</button></div>`;
+  function bindFolder(p, set) {
+    $(`#${p}RootPick`).onclick = async () => {
+      const cur = $(`#${p}Root`).textContent;
+      const path = await window.MyModels.pickFolder(cur.startsWith("default") ? "" : cur);
+      if (!path) return;
+      set(path); $(`#${p}Root`).textContent = path;
+      if (!S.cfg.train?.output_dir && confirm(`Use ${path} as the default folder for new models too?`)) await window.MyModels.setRoot(path);
+    };
+  }
 
   async function render() {
     const r = root();
@@ -38,7 +50,7 @@ window.Train = (() => {
     box.innerHTML = `<div class="row"><b>Training environment</b><span class="badge ${ready ? "ok" : ""}">${ready ? "ready" : e.installed ? "incomplete" : "not installed"}</span><span class="spacer"></span><button class="ibtn" id="envRe" title="Check again">${icon("refresh", 15)}</button></div>
       <div class="kv" style="margin-top:10px"><span>GPU</span><span>${gpu.name ? `${esc(gpu.name)} · ${gpu.vram_gb} GB VRAM` : "no NVIDIA GPU found"}</span>
       ${e.installed ? `<span>PyTorch</span><span>${esc(e.torch || "–")} ${e.cuda ? "· CUDA active" : "· CPU only"}</span><span>4-bit (QLoRA)</span><span>${e.bitsandbytes ? "available" : "not available"}</span>` : ""}
-      <span>Hely</span><span class="mono" style="font-size:12px">${esc(e.path)}</span></div>
+      <span>Location</span><span class="mono" style="font-size:12px">${esc(e.path)}</span></div>
       ${e.error ? `<div class="errbox" style="margin-top:8px">${esc(e.error)}</div>` : ""}
       <div class="btns"><button class="btn ${ready ? "" : "pri"}" id="envCuda">${e.installed ? "Reinstall" : "Install"} – NVIDIA GPU</button><button class="btn ghost" id="envCpu">CPU only</button>
       <span class="faint">Goes into a separate environment (~5–6 GB download for the GPU variant); it does not affect Flintbox itself.</span></div>`;
@@ -101,7 +113,7 @@ window.Train = (() => {
   function paramsOf(id) { const m = String(id).match(/(?<![\d.])(\d+(?:\.\d+)?)\s*([bBmM])(?![a-zA-Z])/); return m ? parseFloat(m[1]) / (/m/i.test(m[2]) ? 1000 : 1) : null; }
   async function drawQuick() {
     const box = $("#tQuick"); if (!box) return;
-    T.q = T.q || { model: "", goal: "normal", src: "popular", target: "llama" };
+    T.q = T.q || { model: "", goal: "normal", src: "popular" };
     const q = T.q, cuda = T.env?.installed && T.env?.torch ? !!T.env.cuda : !!T.env?.gpu?.name, vram = T.env?.gpu?.vram_gb || 0;
     box.innerHTML = `<div class="steps3">
       <div><div class="stp"><span class="n">1</span>Base model</div>
@@ -115,18 +127,17 @@ window.Train = (() => {
       <div><div class="stp"><span class="n">3</span>Goal</div>
         <div class="goals" id="qGoal">${Object.entries(QUICK_GOALS).map(([k, [a, b]]) => `<button class="tile ${q.goal === k ? "on" : ""}" data-v="${k}"><b>${a}</b><span>${b}</span></button>`).join("")}</div>
         <div class="field" style="margin-top:8px"><label>Name of the new model</label><input class="inp" id="qName" value="${esc(q.name || "flintbox-custom")}"></div>
-        <div class="field" style="margin-top:8px"><label>Then run it with</label><div class="chips" id="qTgt"><button class="chip" data-v="llama">llama.cpp (recommended)</button><button class="chip" data-v="ollama">Ollama</button><button class="chip" data-v="none">Adapter only</button></div>
-          <div class="faint" style="font-size:12px;margin-top:4px" id="qTgtHint"></div></div></div></div>
+        <div class="field" style="margin-top:8px"><label>GGUF quantization</label><select class="inp" id="qQuant">${GGUF_Q.map(x => `<option ${x === (q.quant || "Q4_K_M") ? "selected" : ""}>${x}</option>`).join("")}</select>
+          <div class="faint" style="font-size:12px;margin-top:4px">You get the LoRA adapter and a standalone GGUF. Which engine runs it, and whether Flintbox lists it, you choose later under My models.</div></div>
+        <div class="field" style="margin-top:8px"><label>Save to</label>${folderRow("q", q.root)}</div></div></div>
       <div class="btns" style="margin-top:14px"><button class="btn pri" id="qGo">Start training</button><span class="faint" id="qHint"></span></div>`;
     box.querySelectorAll("#qSrc .chip").forEach(c => { c.classList.toggle("on", c.dataset.v === q.src); c.onclick = () => { q.src = c.dataset.v; drawQuick(); }; });
     let findT; $("#qFind")?.addEventListener("input", e => { clearTimeout(findT); findT = setTimeout(() => { q.find = e.target.value.trim(); drawQuick().then(() => { const f = $("#qFind"); if (f) { f.focus(); f.setSelectionRange(f.value.length, f.value.length); } }); }, 450); });
     box.querySelectorAll("#qGoal .tile").forEach(c => c.onclick = () => { q.goal = c.dataset.v; box.querySelectorAll("#qGoal .tile").forEach(x => x.classList.toggle("on", x === c)); hint(); });
     $("#qDs").onchange = e => { q.ds = e.target.value; hint(); };
     $("#qName").oninput = e => q.name = e.target.value;
-    const TGT = { llama: "A shared, quantized base-model GGUF + the LoRA as a separate adapter – run by Flintbox's own llama.cpp engine (GPU, fast, swappable adapter).", ollama: "The merged model as an 8-bit GGUF in Ollama – every training is a full copy.", none: "Only the LoRA adapter is made; you can run it any time later." };
-    q.target = q.target || "llama";
-    box.querySelectorAll("#qTgt .chip").forEach(c => { c.classList.toggle("on", c.dataset.v === q.target); c.onclick = () => { q.target = c.dataset.v; box.querySelectorAll("#qTgt .chip").forEach(x => x.classList.toggle("on", x === c)); $("#qTgtHint").textContent = TGT[q.target]; }; });
-    $("#qTgtHint").textContent = TGT[q.target];
+    $("#qQuant").onchange = e => q.quant = e.target.value;
+    bindFolder("q", v => q.root = v);
     $("#qKb").onclick = e => { e.preventDefault(); fromKb(); };
     $("#qSess").onclick = e => { e.preventDefault(); fromSessions(); };
     $("#qImp").onclick = e => { e.preventDefault(); importDs(); };
@@ -174,16 +185,15 @@ window.Train = (() => {
         epochs: g === "deep" ? 3 : 2, max_steps: g === "quick" ? 60 : 0, learning_rate: p < 1 ? 3e-4 : 2e-4,
         lora_r: g === "deep" ? 32 : g === "quick" ? 8 : 16, lora_alpha: g === "deep" ? 64 : g === "quick" ? 16 : 32,
         max_seq_len: vram >= 12 || p <= 1.5 ? 2048 : 1024, batch_size: 1, grad_accum: 8,
-        load_in_4bit: cuda && p > 1.2, assistant_only_loss: true, merge: q.target === "ollama", trust_remote_code: false,
-        engine_export: q.target === "llama", engine_quant: p >= 6 ? "Q4_K_M" : p >= 2.5 ? "Q5_K_M" : "Q6_K",
-        test_prompt: String(firstQ).slice(0, 300), llama_cpp_dir: S.cfg.train?.llama_cpp_dir || "",
-        ollama_name: q.target === "ollama" ? (q.name || "flintbox-custom") : "" };
+        load_in_4bit: cuda && p > 1.2, assistant_only_loss: true, trust_remote_code: false,
+        gguf_quant: q.quant || "Q4_K_M", output_root: q.root || "",
+        test_prompt: String(firstQ).slice(0, 300), llama_cpp_dir: S.cfg.train?.llama_cpp_dir || "" };
       try { const j = await api("/api/train/jobs", { method: "POST", body: cfg }); T.sel = j.id; await drawJobs(); drawJob(j.id); $("#tJob").scrollIntoView({ behavior: "smooth" }); }
       catch (e) { toast(e.message, 6000); }
     };
   }
   function useBase(id) {
-    T.q = { ...(T.q || { goal: "normal", target: "llama" }), model: id, src: "own" };
+    T.q = { ...(T.q || { goal: "normal" }), model: id, src: "own" };
     T.form = { ...(T.form || {}), base_model: id };
     render().then(() => $("#tQuick")?.scrollIntoView({ behavior: "smooth" }));
   }
@@ -239,24 +249,27 @@ window.Train = (() => {
       <div class="row" style="flex-wrap:wrap;gap:18px;margin:2px 0 12px">
         <label class="switch"><input type="checkbox" id="f4" ${prev.load_in_4bit === false ? "" : "checked"}><span class="tr"></span>4-bit QLoRA (low VRAM)</label>
         <label class="switch"><input type="checkbox" id="fAo" ${prev.assistant_only_loss === false ? "" : "checked"}><span class="tr"></span>Train on assistant replies only</label>
-        <label class="switch"><input type="checkbox" id="fMerge" ${prev.merge ? "checked" : ""}><span class="tr"></span>Save merged model</label>
+        <label class="switch"><input type="checkbox" id="fMerge" ${prev.keep_merged ? "checked" : ""}><span class="tr"></span>Also keep the merged weights (safetensors)</label>
         <label class="switch"><input type="checkbox" id="fTrc" ${prev.trust_remote_code ? "checked" : ""}><span class="tr"></span>trust_remote_code</label></div>
       <div class="grid2"><div class="field"><label>Test prompt at the end (optional)</label><input class="inp" id="fTest" value="${v("test_prompt", "")}"></div>
-      <div class="field"><label>llama.cpp folder – for GGUF adapter export (optional)</label><input class="inp mono" id="fLcpp" value="${v("llama_cpp_dir", S.cfg.train?.llama_cpp_dir || "")}"></div></div>
+      <div class="field"><label>llama.cpp folder – GGUF converters (optional)</label><input class="inp mono" id="fLcpp" value="${v("llama_cpp_dir", S.cfg.train?.llama_cpp_dir || "")}"></div></div>
+      <div class="grid2"><div class="field"><label>GGUF quantization</label><select class="inp" id="fQuant">${GGUF_Q.map(x => `<option ${x === (prev.gguf_quant || "Q4_K_M") ? "selected" : ""}>${x}</option>`).join("")}</select></div>
+      <div class="field"><label>Save to</label>${folderRow("f", prev.output_root)}</div></div>
       <div class="btns"><button class="btn pri" id="fGo">Start training</button><span class="faint" id="fHint"></span></div>`;
     const upd = () => {
       const est = vramEstimate($("#fBase").value, $("#f4").checked), have = T.env?.gpu?.vram_gb;
       $("#fVram").innerHTML = est ? `Estimated VRAM: ~${est.toFixed(1)} GB${have ? (est > have ? ` – <span style="color:var(--err)">more than your ${have} GB; pick a smaller model or turn on 4-bit</span>` : ` – <span style="color:var(--ok)">fits in ${have} GB</span>`) : ""}` : "";
     };
     ["fBase", "f4"].forEach(id => $("#" + id).addEventListener("input", upd)); $("#f4").onchange = upd; upd();
+    T.fRoot = prev.output_root || ""; bindFolder("f", v => T.fRoot = v);
     const ready = T.env?.installed && T.env?.torch;
     $("#fGo").disabled = !ready; $("#fHint").textContent = ready ? "" : "Install the training environment first.";
     $("#fGo").onclick = async () => {
       const cfg = { name: $("#fName").value, base_model: $("#fBase").value.trim(), dataset: $("#fDs").value, hf_dataset: $("#fHf").value.trim(),
         epochs: +$("#fEp").value, learning_rate: +$("#fLr").value, lora_r: +$("#fR").value, lora_alpha: +$("#fA").value, max_seq_len: +$("#fLen").value,
         batch_size: +$("#fBs").value, grad_accum: +$("#fGa").value, max_steps: +$("#fMs").value, load_in_4bit: $("#f4").checked,
-        assistant_only_loss: $("#fAo").checked, merge: $("#fMerge").checked, trust_remote_code: $("#fTrc").checked,
-        test_prompt: $("#fTest").value.trim(), llama_cpp_dir: $("#fLcpp").value.trim() };
+        assistant_only_loss: $("#fAo").checked, keep_merged: $("#fMerge").checked, trust_remote_code: $("#fTrc").checked,
+        test_prompt: $("#fTest").value.trim(), llama_cpp_dir: $("#fLcpp").value.trim(), gguf_quant: $("#fQuant").value, output_root: T.fRoot || "" };
       T.form = cfg;
       if (cfg.llama_cpp_dir !== (S.cfg.train?.llama_cpp_dir || "")) { S.cfg.train = { ...(S.cfg.train || {}), llama_cpp_dir: cfg.llama_cpp_dir }; saveCfg(true); }
       try { const j = await api("/api/train/jobs", { method: "POST", body: cfg }); T.sel = j.id; await drawJobs(); drawJob(j.id); $("#tJob").scrollIntoView({ behavior: "smooth" }); }
@@ -297,16 +310,13 @@ window.Train = (() => {
     const phase = [...m].reverse().find(x => x.event === "phase"), sample = m.find(x => x.event === "sample");
     const out = j.outputs || {};
     const usage = [];
-    if (j.kind === "train" && out.adapter) {
-      const eng = j.cfg.engine_id && (S.cfg.providers || []).find(p => p.engine === j.cfg.engine_id);
-      usage.push(eng ? `<div class="row" style="gap:6px;margin-bottom:8px"><b>llama.cpp</b> – ready, in the model picker: <span class="mono">${esc(eng.name)}</span><span class="spacer"></span><button class="btn sm" id="jEngChat">${icon("message", 14)} Chat with it</button></div>`
-        : `<div class="row" style="gap:6px;margin-bottom:8px;flex-wrap:wrap"><button class="btn sm pri" id="jEng">${icon("cube", 14)} Run with llama.cpp</button><select class="inp" id="jEngQ" style="max-width:140px">${["Q4_K_M", "Q5_K_M", "Q6_K", "Q8_0", "F16"].map(x => `<option ${x === (j.cfg.engine_quant || "Q6_K") ? "selected" : ""}>${x}</option>`).join("")}</select><span class="faint">base-model GGUF (shared) + LoRA adapter GGUF – Flintbox's engine runs it on the GPU</span></div>`);
+    if (j.kind === "train" && out.folder) {
+      usage.push(`<div class="kv"><span>Folder</span><span class="mono" style="font-size:12px;word-break:break-all">${esc(out.folder)}</span>
+        ${out.gguf ? `<span>Standalone GGUF</span><span class="mono" style="font-size:12px">${esc(out.gguf.split(/[\\/]/).pop())}</span>` : ""}
+        ${out["adapter-lora.gguf"] ? '<span>LoRA adapter</span><span class="mono" style="font-size:12px">adapter-lora.gguf · adapter/</span>' : ""}</div>`);
+      if (j.cfg.export_error && j.status !== "running") usage.push(`<div class="errbox" style="margin-top:8px">${esc(j.cfg.export_error)}</div>`);
+      if (out.adapter && j.status === "done" && hasView("mymodels")) usage.push(`<div class="btns" style="margin-top:8px"><button class="btn sm pri" id="jMy">${icon("cube", 14)} Open in My models</button><span class="faint">choose the engine and add it to Flintbox there</span></div>`);
     }
-    if (out["adapter-lora.gguf"]) usage.push(`<b>llama.cpp</b> – manual start:<pre class="logbox">llama-server -m ${esc((S.cfg.engines || []).find(e => e.id === j.cfg.engine_id)?.gguf || "<base-model.gguf>")} --lora "${esc(out["adapter-lora.gguf"])}"</pre>`);
-    if (out.adapter) usage.push(`<b>Ollama</b> – Modelfile:<pre class="logbox">FROM ${esc(j.cfg.base_model)}\nADAPTER ${esc(out.adapter)}</pre>`);
-    if (j.cfg.ollama_model) usage.unshift(`<b>Ollama</b> – ready, in the model picker: <span class="mono">${esc(j.cfg.ollama_model)}</span>`);
-    if (out.merged && !j.cfg.ollama_model) usage.unshift(`<div class="row" style="gap:6px;margin-bottom:8px"><input class="inp" id="jOllName" value="${esc(j.cfg.name || "flintbox-lora")}" style="max-width:240px"><button class="btn sm pri" id="jOll">Import into Ollama</button><span class="faint">8-bit quantized – you can chat with it right after</span></div>`);
-    if (out.merged) usage.push(`<b>Merged model</b> – convert to GGUF with llama.cpp:<pre class="logbox">python convert_hf_to_gguf.py "${esc(out.merged)}" --outtype q8_0</pre>`);
     box.innerHTML = `<div class="card"><div class="row"><span class="dot ${j.status}"></span><b>${esc(j.kind === "install" ? "Environment install" : j.cfg.name || j.id)}</b><span class="badge">${ST[j.status] || j.status}</span>${phase && j.status === "running" ? `<span class="faint">${esc(phase.phase)}</span>` : ""}<span class="spacer"></span>${j.status === "running" ? '<button class="btn sm danger" id="jStop">Stop</button>' : ""}</div>
       ${j.kind === "train" ? `<div class="kv" style="margin:12px 0">
         <span>Base model</span><span class="mono" style="font-size:12px">${esc(j.cfg.base_model)}</span>
@@ -319,9 +329,7 @@ window.Train = (() => {
       ${usage.length ? `<h2 style="margin:16px 0 6px">Usage</h2>${usage.join("")}` : ""}
       <h2 style="margin:16px 0 6px">Log</h2><div class="logbox" id="jLog">${esc(j.log)}</div></div>`;
     const lg = $("#jLog"); lg.scrollTop = lg.scrollHeight;
-    $("#jOll")?.addEventListener("click", async () => { try { const r = await api(`/api/train/jobs/${id}/ollama`, { method: "POST", body: { name: $("#jOllName").value } }); T.sel = r.id; await drawJobs(); drawJob(r.id); } catch (e) { toast(e.message, 6000); } });
-    $("#jEng")?.addEventListener("click", async () => { try { const r = await api(`/api/train/jobs/${id}/engine`, { method: "POST", body: { quant: $("#jEngQ").value, name: j.cfg.name } }); T.sel = r.id; await drawJobs(); drawJob(r.id); } catch (e) { toast(e.message, 6000); } });
-    $("#jEngChat")?.addEventListener("click", async () => { const eng = (S.cfg.providers || []).find(p => p.engine === j.cfg.engine_id); if (!eng) return; S.cfg.active = { provider: eng.id, model: eng.models[0] }; S.cfg = await api("/api/config", { method: "PUT", body: S.cfg }); if (hasView("chat")) showView("chat"); else launchApp("core"); });
+    $("#jMy")?.addEventListener("click", () => showView("mymodels"));
     $("#jEval")?.addEventListener("click", () => { showView("evals"); window.Evals?.withJob(id); });
     $("#jIns")?.addEventListener("click", () => { showView("insight"); window.Insight?.open("job:" + id); });
     $("#jStop")?.addEventListener("click", async () => { await api(`/api/train/jobs/${id}/stop`, { method: "POST" }); drawJob(id); drawJobs(); });

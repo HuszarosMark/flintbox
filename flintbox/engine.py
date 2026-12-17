@@ -169,23 +169,34 @@ def upsert(spec: dict) -> dict:
     if not cur:
         cur = {"id": spec.get("id") or uuid.uuid4().hex[:8], "port": _free_port(), "created": time.time()}
         engines.append(cur)
-    for k in ("name", "gguf", "loras", "draft", "ctx", "kv", "ncmoe", "ngl", "extra", "job", "base", "quant"):
+    for k in ("name", "gguf", "loras", "draft", "ctx", "kv", "ncmoe", "ngl", "extra", "job", "base", "quant", "listed"):
         if k in spec:
             cur[k] = spec[k]
     cur.setdefault("loras", [])
     cur.setdefault("ctx", 8192)
     cur.setdefault("kv", "f16")
+    cur.setdefault("listed", True)
     cur["alias"] = _slug(cur.get("name") or cur["id"])
     pid = f"flintbox-engine-{cur['id']}"
-    prov = next((p for p in cfg["providers"] if p["id"] == pid), None)
-    if not prov:
-        prov = {"id": pid}
-        cfg["providers"].append(prov)
-    prov.update({"name": f"llama.cpp · {cur.get('name') or cur['alias']}", "type": "openai",
-                 "base_url": f"http://127.0.0.1:{cur['port']}/v1", "api_key": "", "models": [cur["alias"]],
-                 "context_length": int(cur["ctx"]), "engine": cur["id"]})
+    # "listed": shown in Flintbox's model picker. Models from training runs start unlisted – the user adds them by hand.
+    if cur["listed"]:
+        prov = next((p for p in cfg["providers"] if p["id"] == pid), None)
+        if not prov:
+            prov = {"id": pid}
+            cfg["providers"].append(prov)
+        prov.update({"name": f"llama.cpp · {cur.get('name') or cur['alias']}", "type": "openai",
+                     "base_url": f"http://127.0.0.1:{cur['port']}/v1", "api_key": "", "models": [cur["alias"]],
+                     "context_length": int(cur["ctx"]), "engine": cur["id"]})
+    else:
+        _drop_provider(cfg, pid)
     config.save(cfg)
     return cur
+
+
+def _drop_provider(cfg: dict, pid: str):
+    cfg["providers"] = [p for p in cfg["providers"] if p["id"] != pid]
+    if cfg["active"].get("provider") == pid and cfg["providers"]:
+        cfg["active"] = {"provider": cfg["providers"][0]["id"], "model": (cfg["providers"][0].get("models") or [""])[0]}
 
 
 def remove(eid: str, delete_files: bool = False):
@@ -193,9 +204,7 @@ def remove(eid: str, delete_files: bool = False):
     cfg = config.load()
     m = next((x for x in cfg.get("engines", []) if x["id"] == eid), None)
     cfg["engines"] = [x for x in cfg.get("engines", []) if x["id"] != eid]
-    cfg["providers"] = [p for p in cfg["providers"] if p.get("engine") != eid]
-    if cfg["active"].get("provider") == f"flintbox-engine-{eid}" and cfg["providers"]:
-        cfg["active"] = {"provider": cfg["providers"][0]["id"], "model": (cfg["providers"][0].get("models") or [""])[0]}
+    _drop_provider(cfg, f"flintbox-engine-{eid}")
     config.save(cfg)
     if delete_files and m:
         for lp in m.get("loras") or []:
@@ -230,9 +239,17 @@ def _args(m: dict) -> list[str]:
     return a
 
 
-async def _healthy(port: int) -> bool:
+async def running_map(eids: list[str]) -> dict[str, bool]:
+    """Which engine models answer right now – probed in parallel with a short timeout (a closed port on Windows
+    otherwise takes ~2 s to refuse)."""
+    ms = [m for m in models() if m["id"] in eids]
+    res = await asyncio.gather(*(_healthy(m["port"], 0.6) for m in ms))
+    return {m["id"]: r for m, r in zip(ms, res)}
+
+
+async def _healthy(port: int, timeout: float = 2) -> bool:
     try:
-        async with httpx.AsyncClient(timeout=2) as c:
+        async with httpx.AsyncClient(timeout=timeout) as c:
             r = await c.get(f"http://127.0.0.1:{port}/health")
             return r.status_code == 200
     except Exception:  # noqa: BLE001
@@ -302,18 +319,39 @@ def shutdown():
 QUANTS = ["Q4_K_M", "Q5_K_M", "Q6_K", "Q8_0", "F16"]
 
 
+def base_gguf_dir() -> Path:
+    """Shared base-model GGUFs: next to the trained models when a training folder is set (they are big), else ~/.flintbox."""
+    from .train import output_root
+    root = output_root()
+    return Path(root).expanduser() / "base-models" if root else GGUF_DIR
+
+
 def base_gguf_path(base: str, quant: str) -> Path:
-    return GGUF_DIR / f"{_slug(base.replace('/', '__').replace(':', ''))[-80:]}-{quant}.gguf"
+    name = f"{_slug(base.replace('/', '__').replace(':', ''))[-80:]}-{quant}.gguf"
+    old = GGUF_DIR / name
+    return old if old.exists() else base_gguf_dir() / name
+
+
+def deploy_gguf(jid: str, ctx: int = 8192) -> dict:
+    """A training run's standalone GGUF (base + LoRA merged) as an engine model – not listed in Flintbox's picker."""
+    from .train import job_cfg
+    cfg = job_cfg(jid)
+    if not cfg.get("gguf") or not Path(cfg["gguf"]).exists():
+        raise RuntimeError("This run has no GGUF yet – export it first")
+    cur = next((m for m in models() if m.get("job") == jid and not m.get("loras")), None)
+    return upsert({"id": cur["id"] if cur else None, "name": cfg.get("name") or jid, "gguf": cfg["gguf"], "job": jid,
+                   "base": cfg.get("base_model"), "quant": cfg.get("gguf_quant"), "ctx": cur["ctx"] if cur else ctx,
+                   "listed": cur.get("listed", False) if cur else False})
 
 
 def start_export(jid: str, quant: str = "Q6_K", name: str = "", ctx: int = 8192):
     """Training -> llama.cpp: base model GGUF (shared by every training on that base, quantized) + the LoRA adapter as
-    GGUF, then an engine model + connection. Runs as a job (log, stop) next to the trainings."""
+    GGUF, then an engine model (not listed in Flintbox's picker). Runs as a job (log, stop) next to the trainings."""
     from . import train
     from .train import JOBS, JOBS_LIVE, Job, _converter_setup, converter_dir, env_python
     meta = train.job_info(jid)
     cfg = meta["cfg"]
-    adapter = JOBS / jid / "out" / "adapter"
+    adapter = train.job_out(jid, cfg) / "adapter"
     if not adapter.exists():
         raise RuntimeError("This training run has no LoRA adapter")
     if not env_python().exists():
@@ -330,7 +368,7 @@ def start_export(jid: str, quant: str = "Q6_K", name: str = "", ctx: int = 8192)
     job = Job("engine", {"name": f"llama.cpp: {name}", "source": jid, "quant": quant, "base_model": base})
     JOBS_LIVE[job.id] = job
     out_base = base_gguf_path(base, quant)
-    out_lora = JOBS / jid / "out" / "adapter-lora.gguf"
+    out_lora = train.job_out(jid, cfg) / "adapter-lora.gguf"
 
     async def run():
         py = str(env_python())
@@ -349,7 +387,7 @@ def start_export(jid: str, quant: str = "Q6_K", name: str = "", ctx: int = 8192)
         base_local = base_dir.read_text(encoding="utf-8").strip()
         conv = converter_dir()
         steps = []
-        GGUF_DIR.mkdir(parents=True, exist_ok=True)
+        out_base.parent.mkdir(parents=True, exist_ok=True)
         if not out_base.exists():
             if quant in ("F16", "Q8_0"):
                 steps.append([py, str(conv / "convert_hf_to_gguf.py"), base_local, "--outfile", str(out_base),
@@ -359,8 +397,9 @@ def start_export(jid: str, quant: str = "Q6_K", name: str = "", ctx: int = 8192)
                 if not f16.exists():
                     steps.append([py, str(conv / "convert_hf_to_gguf.py"), base_local, "--outfile", str(f16), "--outtype", "f16"])
                 steps.append([f["quantize"], str(f16), str(out_base), quant])
-        steps.append([py, str(conv / "convert_lora_to_gguf.py"), str(adapter), "--base", base_local,
-                      "--outfile", str(out_lora), "--outtype", "f16"])
+        if not out_lora.exists():
+            steps.append([py, str(conv / "convert_lora_to_gguf.py"), str(adapter), "--base", base_local,
+                          "--outfile", str(out_lora), "--outtype", "f16"])
         job.status = "running"
         await job.run_cmds(steps)
         tmp16 = out_base.with_name(out_base.stem.rsplit("-", 1)[0] + "-F16.gguf")
@@ -368,14 +407,11 @@ def start_export(jid: str, quant: str = "Q6_K", name: str = "", ctx: int = 8192)
             tmp16.unlink(missing_ok=True)  # the f16 intermediate is as big as the original model
         if job.status != "done":
             return
-        m = upsert({"id": cfg.get("engine_id") or None, "name": name, "gguf": str(out_base),
+        cur = next((x for x in models() if x.get("job") == jid and x.get("loras")), None)
+        m = upsert({"id": cur["id"] if cur else None, "name": f"{name} (base + LoRA)", "gguf": str(out_base),
                     "loras": [{"path": str(out_lora), "scale": 1, "job": jid}], "ctx": ctx, "job": jid,
-                    "base": base, "quant": quant})
-        cfg["engine_id"] = m["id"]
-        jf = JOBS / jid / "job.json"
-        jf.write_text(json.dumps({**json.loads(jf.read_text(encoding="utf-8")), "cfg": cfg}, indent=2), encoding="utf-8")
-        if jid in JOBS_LIVE:
-            JOBS_LIVE[jid].cfg["engine_id"] = m["id"]
+                    "base": base, "quant": quant, "listed": cur.get("listed", False) if cur else False})
+        train.save_job_cfg(jid, engine_id=m["id"])
         job.cfg["engine_id"] = m["id"]
         job.save()
 

@@ -19,7 +19,7 @@ from pathlib import Path
 import httpx
 import numpy as np
 
-from . import hub
+from . import hub, train
 from .train import JOBS
 
 # ------------------------------------------------------------------ number formats
@@ -484,7 +484,7 @@ async def sources() -> dict:
             b = m["cfg"].get("base_model", "")
             if b and b not in bases:
                 bases.append(b)
-            if (d / "out" / "adapter").exists():
+            if (train.job_out(m["id"], m["cfg"]) / "adapter").exists():
                 jobs.append({"id": m["id"], "name": m["cfg"].get("name", ""), "base": b, "status": m["status"],
                              "started": m["started"]})
     ol = await hub.ollama_status()
@@ -532,7 +532,7 @@ def _mod_key(module: str) -> str:
 
 
 def _adapter_dir(jid: str) -> Path:
-    d = JOBS / jid / "out" / "adapter"
+    d = train.job_out(jid) / "adapter"
     if not (d / "adapter_model.safetensors").exists():
         raise RuntimeError("This training run has no saved LoRA adapter.")
     return d

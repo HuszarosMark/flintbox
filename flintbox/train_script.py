@@ -5,7 +5,7 @@ Prints JSON lines (also appended to <output_dir>/metrics.jsonl) so the UI can ch
 """
 import json
 import os
-import subprocess
+os.environ.setdefault("USE_HUB_KERNELS", "NO")  # no Triton on Windows – see train._child_env
 import sys
 import time
 from pathlib import Path
@@ -13,7 +13,7 @@ from pathlib import Path
 CFG = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
 OUT = Path(CFG["output_dir"])
 OUT.mkdir(parents=True, exist_ok=True)
-METRICS = OUT.parent / "metrics.jsonl"
+METRICS = Path(CFG.get("metrics_path") or OUT.parent / "metrics.jsonl")  # job folder; OUT may be a user-chosen folder
 
 
 def log(**kw):
@@ -245,11 +245,10 @@ if CFG.get("test_prompt"):
 
 # ---------------------------------------------------------------- merge / GGUF
 base_local = BASE if os.path.isdir(BASE) else None
-if CFG.get("merge") or CFG.get("llama_cpp_dir"):
+if CFG.get("merge"):  # Flintbox turns the merged weights into a standalone GGUF afterwards (train.export_gguf)
     if base_local is None:
         from huggingface_hub import snapshot_download
         base_local = snapshot_download(BASE)
-if CFG.get("merge"):
     log(event="phase", phase="merging")
     del model
     if CUDA:
@@ -260,16 +259,4 @@ if CFG.get("merge"):
     merged.save_pretrained(OUT / "merged", safe_serialization=True)
     tok.save_pretrained(OUT / "merged")
     log(event="saved", path=str(OUT / "merged"))
-if CFG.get("llama_cpp_dir"):
-    conv = Path(CFG["llama_cpp_dir"]) / "convert_lora_to_gguf.py"
-    if conv.exists():
-        log(event="phase", phase="gguf export")
-        r = subprocess.run([sys.executable, str(conv), str(adapter), "--base", base_local,
-                            "--outfile", str(OUT / "adapter-lora.gguf")], capture_output=True, text=True)
-        print(r.stdout[-2000:], r.stderr[-2000:], flush=True)
-        log(event="saved" if r.returncode == 0 else "warn",
-            path=str(OUT / "adapter-lora.gguf") if r.returncode == 0 else None,
-            message=None if r.returncode == 0 else "GGUF conversion failed (needs llama.cpp's gguf package: pip install gguf)")
-    else:
-        log(event="warn", message=f"{conv} not found")
 log(event="done")

@@ -127,10 +127,43 @@ class Job:
                 except json.JSONDecodeError:
                     pass
         tail = self.log.read_bytes()[-6000:].decode("utf-8", "replace") if self.log.exists() else ""
-        outs = {k: str(self.dir / "out" / k) for k in ("adapter", "merged", "adapter-lora.gguf")
-                if (self.dir / "out" / k).exists()}
+        outs = {}
+        if self.kind == "train":
+            od = job_out(self.id, self.cfg)
+            outs = {k: str(od / k) for k in ("adapter", "merged", "adapter-lora.gguf") if (od / k).exists()}
+            if self.cfg.get("gguf") and Path(self.cfg["gguf"]).exists():
+                outs["gguf"] = self.cfg["gguf"]
+            outs["folder"] = str(od)
         return {"id": self.id, "kind": self.kind, "cfg": self.cfg, "status": self.status, "started": self.started,
                 "ended": self.ended, "metrics": metrics, "log": tail, "outputs": outs}
+
+    def phase(self, text: str):
+        """A progress line for the UI (same format as train_script's metrics)."""
+        with open(self.dir / "metrics.jsonl", "a", encoding="utf-8") as f:
+            f.write(json.dumps({"event": "phase", "phase": text, "t": round(time.time(), 1)}) + "\n")
+
+
+def job_cfg(jid: str) -> dict:
+    if jid in JOBS_LIVE:
+        return JOBS_LIVE[jid].cfg
+    return json.loads((JOBS / jid / "job.json").read_text(encoding="utf-8"))["cfg"]
+
+
+def job_out(jid: str, cfg: dict | None = None) -> Path:
+    """Where a training run's results live: the folder chosen for it, or (older runs / no folder set) its job folder."""
+    cfg = job_cfg(jid) if cfg is None else cfg
+    return Path(cfg["out_dir"]) if cfg.get("out_dir") else JOBS / jid / "out"
+
+
+def save_job_cfg(jid: str, **kw):
+    if jid in JOBS_LIVE:
+        JOBS_LIVE[jid].cfg.update(kw)
+        JOBS_LIVE[jid].save()
+        return
+    jf = JOBS / jid / "job.json"
+    meta = json.loads(jf.read_text(encoding="utf-8"))
+    meta["cfg"].update(kw)
+    jf.write_text(json.dumps(meta, indent=2), encoding="utf-8")
 
 
 JOBS_LIVE: dict[str, Job] = {}
@@ -139,7 +172,10 @@ JOBS_LIVE: dict[str, Job] = {}
 def _child_env() -> dict:
     import os
     from .config import load
-    env = {**os.environ, "PYTHONUNBUFFERED": "1", "PYTHONIOENCODING": "utf-8"}
+    # USE_HUB_KERNELS=NO: transformers 5 otherwise downloads "hub kernels" (liger, Triton-based) while loading a model;
+    # Triton does not exist on Windows, so 4-bit GPU loading crashed with "No module named 'triton'".
+    env = {**os.environ, "PYTHONUNBUFFERED": "1", "PYTHONIOENCODING": "utf-8", "USE_HUB_KERNELS": "NO",
+           "HF_HUB_DISABLE_SYMLINKS_WARNING": "1"}
     tok = (load().get("secrets") or {}).get("HF_TOKEN")
     if tok:
         env["HF_TOKEN"] = tok
@@ -197,37 +233,130 @@ def start_install(variant: str = "cuda") -> Job:
     return job
 
 
+def output_root(cfg: dict | None = None) -> str:
+    from .config import load
+    return ((cfg or {}).get("output_root") or (load().get("train") or {}).get("output_dir") or "").strip()
+
+
 def start_train(cfg: dict) -> Job:
     if not env_python().exists():
         raise RuntimeError("Training environment not installed")
     ds = DATASETS / f"{cfg['dataset']}.jsonl" if cfg.get("dataset") else None
     if not cfg.get("hf_dataset") and not (ds and ds.exists()):
         raise RuntimeError("Choose a dataset")
+    root = output_root(cfg)
+    if root:
+        try:
+            Path(root).expanduser().mkdir(parents=True, exist_ok=True)
+        except OSError as e:
+            raise RuntimeError(f"Cannot use the folder {root}: {e}") from e
+    cfg = {**cfg, "gguf_quant": (cfg.get("gguf_quant") or "Q4_K_M").upper()}
+    for k in ("engine_export", "engine_quant", "ollama_name"):  # pre-0.8 clients: running it is chosen later now
+        cfg.pop(k, None)
     job = Job("train", cfg)
-    full = {**cfg, "dataset_path": str(ds) if ds else "", "output_dir": str(job.dir / "out")}
+    if root:
+        slug = _safe(cfg.get("name") or "flintbox-model")
+        od = Path(root).expanduser() / slug
+        if od.exists() and any(od.iterdir()):
+            od = od.with_name(f"{slug}-{job.id}")
+        od.mkdir(parents=True, exist_ok=True)
+        job.cfg["out_dir"] = str(od)
+    if ds:  # the run keeps its own copy: a dataset regenerated later doesn't change what this run trained on
+        shutil.copyfile(ds, job.dir / "dataset.jsonl")
+    job.save()
+    full = {**job.cfg, "dataset_path": str(job.dir / "dataset.jsonl") if ds else "", "output_dir": str(job_out(job.id, job.cfg)),
+            "metrics_path": str(job.dir / "metrics.jsonl"), "job_dir": str(job.dir), "merge": True}
     (job.dir / "config.json").write_text(json.dumps(full, indent=2), encoding="utf-8")
     JOBS_LIVE[job.id] = job
 
     async def run():
         await job.run_cmds([[str(env_python()), str(SCRIPT), str(job.dir / "config.json")]])
-        if job.status == "done" and cfg.get("engine_export"):  # llama.cpp: base GGUF + LoRA adapter GGUF
-            from . import engine
-            try:
-                engine.start_export(job.id, cfg.get("engine_quant") or "Q6_K", cfg.get("name", ""))
-            except Exception as e:  # noqa: BLE001
-                with open(job.log, "ab") as fh:
-                    fh.write(f"\n[llama.cpp export] {e}\n".encode())
-        name = cfg.get("ollama_name")
-        if job.status == "done" and name and (job.dir / "out" / "merged").exists() and shutil.which("ollama"):
-            name = re.sub(r"[^a-z0-9._\-:]+", "-", name.lower()).strip("-")
-            if await _ollama_create(job, name, job.dir / "out" / "merged"):
-                from .hub import _add_ollama_model
-                _add_ollama_model(name)
-                job.cfg["ollama_model"] = name
-                job.save()
+        if job.status == "done":
+            await export_gguf(job)
 
     job.task = asyncio.create_task(run())
     return job
+
+
+def start_export_gguf(jid: str) -> Job:
+    """Retry the GGUF export of a finished run (e.g. after the first attempt failed)."""
+    job = JOBS_LIVE.get(jid)
+    if job and job.status == "running":
+        raise RuntimeError("This run is still working")
+    if not job:
+        meta = json.loads((JOBS / jid / "job.json").read_text(encoding="utf-8"))
+        job = Job.__new__(Job)
+        job.id, job.kind, job.cfg, job.dir = jid, meta["kind"], meta["cfg"], JOBS / jid
+        job.log, job.started, job.ended, job.proc = job.dir / "log.txt", meta["started"], meta["ended"], None
+        job.status = "done"
+        JOBS_LIVE[jid] = job
+    if not (job_out(jid, job.cfg) / "adapter").exists():
+        raise RuntimeError("This run has no LoRA adapter")
+    job.status = "running"
+    job.save()
+    job.task = asyncio.create_task(export_gguf(job))
+    return job
+
+
+async def export_gguf(job: Job):
+    """After training: the LoRA adapter as GGUF + one standalone GGUF (base model and LoRA merged, quantized).
+    A failed export leaves the run 'done' (the adapter is fine) with export_error set, so it can be retried."""
+    from . import engine
+    out = job_out(job.id, job.cfg)
+    name = _safe(job.cfg.get("name") or "flintbox-model")
+    quant = (job.cfg.get("gguf_quant") or "Q4_K_M").upper()
+    f = engine.find()
+    if quant not in ("F16", "Q8_0") and not f.get("quantize"):
+        quant = "Q8_0"  # without llama-quantize the converter can still write q8_0 directly
+    job.cfg.pop("export_error", None)
+    try:
+        setup = _converter_setup()
+    except RuntimeError as e:
+        job.cfg["export_error"] = str(e)
+        job.status, job.ended = "done", time.time()
+        job.save()
+        return
+    py, uv, conv = str(env_python()), shutil.which("uv"), converter_dir()
+    base_txt = job.dir / "base_path.txt"
+    base = job.cfg.get("base_model", "")
+    merged = out / "merged"
+    final = out / f"{name}-{quant}.gguf"
+    tmp16 = out / f"{name}-F16.gguf"
+    cmds = list(setup)
+    if uv:
+        cmds.append([uv, "pip", "install", "--quiet", "--python", py, "numpy", "pyyaml", "tqdm", "sentencepiece", "protobuf"])
+    cmds.append([py, "-c", "import sys,os;from huggingface_hub import snapshot_download as s;b=sys.argv[1];"
+                 "p=b if os.path.isdir(b) else s(b, allow_patterns=['*.json','*.safetensors','*.model','*.txt','*.tiktoken','*.py']);"
+                 "open(sys.argv[2],'w',encoding='utf-8').write(p)", base, str(base_txt)])
+    job.status = "running"
+    job.phase("exporting GGUF")
+    await job.run_cmds(cmds)
+    if job.status == "done":
+        steps = [[py, str(conv / "convert_lora_to_gguf.py"), str(out / "adapter"), "--base", base_txt.read_text(encoding="utf-8").strip(),
+                  "--outfile", str(out / "adapter-lora.gguf"), "--outtype", "f16"]]
+        if not merged.exists():
+            job.cfg["export_error"] = "The merged model is missing – the training did not finish its merge step"
+        else:
+            if quant in ("F16", "Q8_0"):
+                steps.append([py, str(conv / "convert_hf_to_gguf.py"), str(merged), "--outfile", str(final), "--outtype", quant.lower()])
+            else:
+                steps.append([py, str(conv / "convert_hf_to_gguf.py"), str(merged), "--outfile", str(tmp16), "--outtype", "f16"])
+                steps.append([f["quantize"], str(tmp16), str(final), quant])
+            job.status = "running"
+            await job.run_cmds(steps)
+    tmp16.unlink(missing_ok=True)  # as big as the original model
+    if job.status == "stopped":
+        return
+    if job.status == "done" and final.exists():
+        job.cfg.update(gguf=str(final), gguf_quant=quant)
+        if not job.cfg.get("keep_merged"):
+            shutil.rmtree(merged, ignore_errors=True)
+        shutil.rmtree(out / "checkpoints", ignore_errors=True)
+        job.phase("done")
+    else:
+        job.cfg.setdefault("export_error", "GGUF export failed – see the log")
+    job.status, job.ended = "done", time.time()
+    job.save()
 
 
 def stop_job(jid: str):
@@ -455,68 +584,108 @@ def _converter_setup() -> list[list[str]]:
             [git, "-C", str(d), "sparse-checkout", "set", *CONVERTER_DIRS]]
 
 
-async def _ollama_create(job: Job, name: str, merged: Path, prefer: str = "") -> bool:
-    """merged HF weights -> GGUF (llama.cpp converter, q8_0) -> `ollama create`. GGUF import works on every
-    Ollama version; direct safetensors import is only a fallback (its quantization names / supported
-    architectures vary between versions)."""
+def _ollama_slug(name: str) -> str:
+    return re.sub(r"[^a-z0-9._\-:]+", "-", name.lower()).strip("-") or "flintbox-model"
+
+
+def start_ollama_import(jid: str, model_name: str = "") -> Job:
+    """A finished run's standalone GGUF -> an Ollama model (`ollama create`). It is NOT added to Flintbox's model picker:
+    that is a separate, manual step (set_in_flintbox)."""
     exe = shutil.which("ollama")
-    gguf = job.dir / f"{name.replace(':', '-')}-q8_0.gguf"
-    mf = job.dir / "Modelfile"
-    try:
-        setup = _converter_setup()
-    except RuntimeError as e:
-        with open(job.log, "ab") as fh:
-            fh.write(f"\n{e}\n".encode())
-        setup = None
-    if setup is not None:
-        py, uv = str(env_python()), shutil.which("uv")
-        cmds = setup + ([[uv, "pip", "install", "--python", py, "numpy", "pyyaml", "tqdm", "sentencepiece", "protobuf"]] if uv else [])
-        cmds.append([py, str(converter_dir() / "convert_hf_to_gguf.py"), str(merged), "--outfile", str(gguf),
-                     "--outtype", prefer if prefer in ("q8_0", "f16", "bf16") else "q8_0"])
-        job.status = "running"
-        await job.run_cmds(cmds)
-        if job.status == "done" and gguf.exists():
-            mf.write_text(f'FROM "{gguf}"\n', encoding="utf-8")
-            job.status = "running"
-            await job.run_cmds([[exe, "create", name, "-f", str(mf)]])
-            if job.status == "done":
-                job.cfg["quantize"] = "q8_0 (GGUF)"
-                job.cfg["gguf"] = str(gguf)
-                job.save()
-                return True
-        if job.status == "stopped":
-            return False
-    # fallback: let Ollama import the safetensors directly
-    mf.write_text(f'FROM "{merged}"\n', encoding="utf-8")
-    for q in ["q8_0", "int8", ""]:
-        job.status = "running"
-        await job.run_cmds([[exe, "create", name, "-f", str(mf)] + (["--quantize", q] if q else [])])
-        if job.status == "done":
-            job.cfg["quantize"] = q or "none"
-            return True
-        if job.status == "stopped":
-            return False
-        if "quantiz" not in job.log.read_bytes()[-800:].decode("utf-8", "replace").lower():
-            return False
-    return False
-
-
-def start_ollama_import(jid: str, model_name: str, quantize: str = "") -> Job:
-    """Create an Ollama model from a finished job's merged weights (ollama create, safetensors import)."""
-    ollama = shutil.which("ollama")
-    if not ollama:
+    if not exe:
         raise RuntimeError("Ollama is not installed (ollama.com)")
-    src = JOBS / jid / "out" / "merged"
-    if not src.exists():
-        raise RuntimeError("This run has no merged model – run it again with 'Save merged model'")
-    name = re.sub(r"[^a-z0-9._\-:]+", "-", model_name.lower()).strip("-") or "flintbox-lora"
+    cfg = job_cfg(jid)
+    gguf = cfg.get("gguf")
+    if not gguf or not Path(gguf).exists():
+        raise RuntimeError("This run has no GGUF yet – export it first")
+    name = _ollama_slug(model_name or cfg.get("name") or "flintbox-model")
     job = Job("ollama", {"name": f"Ollama: {name}", "model": name, "source": jid})
     JOBS_LIVE[job.id] = job
+    mf = job.dir / "Modelfile"
+    mf.write_text(f'FROM "{gguf}"\n', encoding="utf-8")
 
     async def run():
-        if await _ollama_create(job, name, src, quantize):
-            from .hub import _add_ollama_model
-            _add_ollama_model(name)
+        await job.run_cmds([[exe, "create", name, "-f", str(mf)]])
+        if job.status == "done":
+            save_job_cfg(jid, ollama_model=name)
 
     job.task = asyncio.create_task(run())
     return job
+
+
+def remove_ollama(jid: str):
+    cfg = job_cfg(jid)
+    name = cfg.get("ollama_model")
+    if not name:
+        return
+    set_in_flintbox_ollama(name, False)
+    exe = shutil.which("ollama")
+    if exe:
+        subprocess.run([exe, "rm", name], capture_output=True, timeout=60)
+    save_job_cfg(jid, ollama_model="")
+
+
+def set_in_flintbox_ollama(name: str, on: bool):
+    from .config import load, save
+    cfg = load()
+    p = next((p for p in cfg["providers"] if ":11434" in p.get("base_url", "")), None)
+    if on:
+        from .hub import _add_ollama_model
+        _add_ollama_model(name)
+        return
+    if p and name in (p.get("models") or []):
+        p["models"] = [m for m in p["models"] if m != name]
+        if cfg["active"].get("provider") == p["id"] and cfg["active"].get("model") == name:
+            cfg["active"]["model"] = (p["models"] or [""])[0]
+        save(cfg)
+
+
+def ollama_in_flintbox(name: str) -> bool:
+    from .config import load
+    return any(name in (p.get("models") or []) for p in load()["providers"] if ":11434" in p.get("base_url", ""))
+
+
+# ------------------------------------------------------------------ my models: every finished training run
+def my_models() -> list[dict]:
+    from . import engine
+    _dirs()
+    engines = engine.models()
+    busy = {}
+    for j in JOBS_LIVE.values():
+        if j.status == "running" and j.cfg.get("source"):
+            busy.setdefault(j.cfg["source"], []).append(j.kind)
+    out = []
+    for d in sorted(JOBS.iterdir(), reverse=True):
+        try:
+            meta = json.loads((d / "job.json").read_text(encoding="utf-8")) if d.name not in JOBS_LIVE else \
+                {"id": d.name, "kind": JOBS_LIVE[d.name].kind, "cfg": JOBS_LIVE[d.name].cfg,
+                 "status": JOBS_LIVE[d.name].status, "started": JOBS_LIVE[d.name].started, "ended": JOBS_LIVE[d.name].ended}
+        except Exception:  # noqa: BLE001
+            continue
+        if meta["kind"] != "train" or meta["status"] not in ("done", "running"):
+            continue
+        cfg, jid = meta["cfg"], meta["id"]
+        od = job_out(jid, cfg)
+        if not (od / "adapter").exists():
+            continue
+        files = []
+        for p in [Path(cfg["gguf"])] if cfg.get("gguf") else []:
+            if p.exists():
+                files.append({"kind": "gguf", "path": str(p), "size": p.stat().st_size})
+        if (od / "adapter-lora.gguf").exists():
+            files.append({"kind": "adapter-gguf", "path": str(od / "adapter-lora.gguf"), "size": (od / "adapter-lora.gguf").stat().st_size})
+        files.append({"kind": "adapter", "path": str(od / "adapter"),
+                      "size": sum(f.stat().st_size for f in (od / "adapter").glob("*") if f.is_file())})
+        deps = []
+        for m in engines:
+            if m.get("job") == jid:
+                deps.append({"engine": "adapter" if m.get("loras") else "gguf", "id": m["id"], "name": m.get("name"),
+                             "listed": m.get("listed", True), "port": m.get("port"), "quant": m.get("quant")})
+        if cfg.get("ollama_model"):
+            deps.append({"engine": "ollama", "id": cfg["ollama_model"], "name": cfg["ollama_model"],
+                         "listed": ollama_in_flintbox(cfg["ollama_model"])})
+        out.append({"id": jid, "name": cfg.get("name") or jid, "base_model": cfg.get("base_model", ""),
+                    "started": meta["started"], "ended": meta["ended"], "status": meta["status"], "folder": str(od),
+                    "quant": cfg.get("gguf_quant"), "export_error": cfg.get("export_error"), "files": files,
+                    "deployments": deps, "busy": busy.get(jid, []) + (["train"] if meta["status"] == "running" else [])})
+    return out

@@ -19,7 +19,7 @@ import time
 from pathlib import Path
 
 from . import config
-from .train import DATASETS, JOBS, JOBS_LIVE, Job, _safe, env_python
+from .train import DATASETS, JOBS, JOBS_LIVE, Job, _safe, env_python, job_out
 
 EVALS = JOBS.parent / "evals"
 SETS = EVALS / "sets"
@@ -303,7 +303,7 @@ def start_run(set_name: str, variants: list[dict], max_new_tokens: int = 256, us
     for v in variants:
         if v["kind"] == "adapter":
             cfg = _job_cfg(v["job"])
-            path = JOBS / v["job"] / "out" / "adapter"
+            path = job_out(v["job"]) / "adapter"
             if not path.exists():
                 raise RuntimeError(f"{cfg.get('name', v['job'])}: no saved adapter")
             if local_base and cfg["base_model"] != local_base:

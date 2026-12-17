@@ -16,7 +16,7 @@ APPS = {
              "settings": ["models", "soul", "personas", "secrets", "advanced"]},
     "rag": {"name": "Flintbox RAG", "exe": "Flintbox RAG.exe", "port": 7870, "views": ["chat", "knowledge"],
             "settings": ["models", "secrets"]},
-    "lora": {"name": "Flintbox LoRA", "exe": "Flintbox LoRA.exe", "port": 7880, "views": ["training", "evals", "insight", "hub"],
+    "lora": {"name": "Flintbox LoRA", "exe": "Flintbox LoRA.exe", "port": 7880, "views": ["training", "mymodels", "evals", "insight", "hub"],
              "settings": ["models", "secrets"]},
 }
 

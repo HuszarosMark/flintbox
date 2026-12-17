@@ -13,7 +13,7 @@ const ago = ts => { const s = Date.now() / 1000 - ts; return s < 60 ? "just now"
 
 // One UI, three programs: Flintbox (agent), Flintbox RAG (knowledge bases), Flintbox LoRA (training)
 const APP = document.documentElement.dataset.app || "core";
-const APP_VIEWS = { core: ["chat", "extensions", "hub"], rag: ["chat", "knowledge"], lora: ["training", "evals", "insight", "hub"] }[APP];
+const APP_VIEWS = { core: ["chat", "extensions", "hub"], rag: ["chat", "knowledge"], lora: ["training", "mymodels", "evals", "insight", "hub"] }[APP];
 const APP_NAMES = { core: "Flintbox", rag: "Flintbox RAG", lora: "Flintbox LoRA" };
 const hasView = v => APP_VIEWS.includes(v);
 const launchApp = async name => {
@@ -54,6 +54,7 @@ function showView(v) {
   if (v !== "chat") $("#right").classList.add("hidden");
   if (v === "extensions") window.Ext?.render();
   if (v === "training") window.Train?.render();
+  if (v === "mymodels") window.MyModels?.render();
   if (v === "hub") window.Hub?.render();
   if (v === "knowledge") window.KB?.render();
   if (v === "evals") window.Evals?.render();
