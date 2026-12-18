@@ -30,6 +30,9 @@ Flintbox LLM Builder.exe
 - On Windows the process puts its children in a **job object**. Closing the window ends every child process:
   training, llama-server, MCP servers and background shell commands. A sibling program started from the sidebar
   is launched detached, so it outlives the program that started it.
+- **Headless mode.** `<any exe> --headless [--port N] [--parent-pid P]` runs the Flintbox (core) server without a window
+  and without the single-instance lock. Its port is the first free one from 7895 upwards unless `--port` is given.
+  It exits when process `P` ends. The VS Code extension starts one per VS Code window. See [VS Code](vscode.md).
 - The UI is static HTML/CSS and vanilla JavaScript served by the same server. There is no build step and no external
   web assets.
 
@@ -97,6 +100,9 @@ is running. The model inspector runs on the CPU and never competes for the GPU.
 ## Network and security model
 
 - The servers bind to `127.0.0.1` only. Nothing listens on other network interfaces.
+- Browser access is limited to the programs' own pages and VS Code. Cross-origin requests (CORS) are allowed only
+  from `vscode-webview://` origins, and a WebSocket opened from any origin other than those and `127.0.0.1` /
+  `localhost` is refused. The API takes JSON, which browsers preflight, so other web pages cannot call it.
 - Outbound traffic happens only when you cause it:
   - requests to the model providers you configure;
   - web search and web fetch (agent tools, the research chat);
@@ -108,6 +114,8 @@ is running. The model inspector runs on the CPU and never competes for the GPU.
   configurations. The settings API returns them masked (`••••••••`). Saving a masked value keeps the stored one.
 - The agent's power is limited by the permission mode. *Plan* is read-only. *Ask* requires approval for every
   write, command and MCP call. *Auto-edit* allows file edits inside the working folder only. *YOLO* allows everything.
+  A chat can also be limited to its working folder (`file_scope`, used by the VS Code extension): writes outside it
+  are refused, and commands ask even in YOLO.
   Every file change is checkpointed and can be rewound.
 - Hugging Face models are loaded with `trust_remote_code` **off**. It runs a repository's own Python code, so it is
   a per-training switch in Flintbox LoRA's advanced settings, and you turn it on yourself.

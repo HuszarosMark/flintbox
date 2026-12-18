@@ -8,6 +8,7 @@
 | [Flintbox LoRA](lora.md) | Training environment, datasets, quick training, parameters, outputs, My models, test bench, insight |
 | [Flintbox engine](engine.md) | llama-server discovery, deployment modes, launch flags, GGUF export, Ollama |
 | [Flintbox LLM Builder](llm-builder.md) | Start modes, architectures, size advisor, training data and quality, speed optimizer, output, model inspector |
+| [VS Code](vscode.md) | The VS Code extension: headless server, session settings, security model, building and developing |
 | [Configuration](configuration.md) | `config.json` reference and files on disk |
 | [Troubleshooting](troubleshooting.md) | Symptoms, causes and fixes |
 

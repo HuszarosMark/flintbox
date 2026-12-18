@@ -1,0 +1,255 @@
+// Flintbox for VS Code: a chat panel for Flintbox's agent.
+// The extension starts a headless Flintbox server from the installed Flintbox (one per VS Code window) and hosts the chat
+// webview. The webview talks to the server directly (REST + WebSocket on 127.0.0.1); the extension supplies what only
+// VS Code knows: the open folder, the active editor and selection, problems, native diffs for proposed edits.
+const vscode = require("vscode");
+const cp = require("child_process");
+const fs = require("fs");
+const net = require("net");
+const os = require("os");
+const path = require("path");
+const http = require("http");
+
+let server = null;          // { url, proc }
+let starting = null;        // Promise<string> while the server starts
+let log;                    // OutputChannel
+let view = null;            // the chat WebviewView
+const proposals = new Map(); // flintbox-proposed: URIs -> proposed file content
+
+function cfg() { return vscode.workspace.getConfiguration("flintbox"); }
+function workspaceDir() {
+  const f = vscode.workspace.workspaceFolders;
+  return f && f.length ? f[0].uri.fsPath : os.homedir();
+}
+
+// ---------------------------------------------------------------- server
+function freePort() {
+  return new Promise((res, rej) => {
+    const s = net.createServer();
+    s.unref();
+    s.on("error", rej);
+    s.listen(0, "127.0.0.1", () => { const p = s.address().port; s.close(() => res(p)); });
+  });
+}
+
+function get(url) {
+  return new Promise((res, rej) => {
+    const r = http.get(url, { timeout: 2000 }, resp => { resp.resume(); res(resp.statusCode); });
+    r.on("error", rej);
+    r.on("timeout", () => { r.destroy(); rej(new Error("timeout")); });
+  });
+}
+
+async function waitReady(url, ms) {
+  const end = Date.now() + ms;
+  while (Date.now() < end) {
+    try { if ((await get(url + "/api/config")) === 200) return true; } catch (_) { /* not yet */ }
+    await new Promise(r => setTimeout(r, 400));
+  }
+  return false;
+}
+
+function findExe() {
+  const base = cfg().get("installPath") || path.join(process.env.LOCALAPPDATA || "", "Programs", "Flintbox");
+  for (const n of ["Flintbox.exe", "Flintbox LoRA.exe", "Flintbox LLM Builder.exe", "Flintbox RAG.exe"]) {
+    const p = path.join(base, n);
+    if (fs.existsSync(p)) return p;
+  }
+  return null;
+}
+
+async function ensureServer() {
+  if (server) return server.url;
+  if (starting) return starting;
+  starting = (async () => {
+    const fixed = (cfg().get("serverUrl") || "").replace(/\/+$/, "");
+    if (fixed) {
+      if (!(await waitReady(fixed, 5000))) throw new Error(`No Flintbox server answers at ${fixed}`);
+      server = { url: fixed, proc: null };
+      return fixed;
+    }
+    const port = await freePort();
+    const url = `http://127.0.0.1:${port}`;
+    let proc;
+    const custom = cfg().get("serverCommand");
+    if (custom) {
+      const cmd = custom.replace(/\{port\}/g, String(port)).replace(/\{pid\}/g, String(process.pid));
+      log.appendLine(`$ ${cmd}`);
+      proc = cp.spawn(cmd, { shell: true, windowsHide: true });
+    } else {
+      const exe = findExe();
+      if (!exe) throw new Error("Flintbox is not installed. Install it from the Flintbox releases page, or set flintbox.installPath.");
+      const args = ["--headless", "--port", String(port), "--parent-pid", String(process.pid)];
+      log.appendLine(`$ "${exe}" ${args.join(" ")}`);
+      proc = cp.spawn(exe, args, { windowsHide: true, cwd: path.dirname(exe) });
+    }
+    proc.stdout && proc.stdout.on("data", d => log.append(d.toString()));
+    proc.stderr && proc.stderr.on("data", d => log.append(d.toString()));
+    proc.on("exit", code => {
+      log.appendLine(`Flintbox server exited (${code})`);
+      if (server && server.proc === proc) server = null;
+    });
+    if (!(await waitReady(url, 60000))) {
+      try { proc.kill(); } catch (_) { /* gone */ }
+      throw new Error("The Flintbox server did not start. See: Flintbox: Show the server log");
+    }
+    server = { url, proc };
+    log.appendLine(`Flintbox server ready: ${url}`);
+    return url;
+  })();
+  try { return await starting; } finally { starting = null; }
+}
+
+function stopServer() {
+  if (server && server.proc) { try { server.proc.kill(); } catch (_) { /* gone */ } }
+  server = null;
+}
+
+// ---------------------------------------------------------------- editor context
+function editorContext() {
+  const ed = vscode.window.activeTextEditor;
+  if (!ed || ed.document.uri.scheme !== "file") return null;
+  const d = ed.document, sel = ed.selection;
+  const text = sel.isEmpty ? "" : d.getText(sel);
+  return {
+    file: d.uri.fsPath,
+    rel: vscode.workspace.asRelativePath(d.uri, false),
+    language: d.languageId,
+    line: sel.active.line + 1,
+    selection: text.length > 20000 ? text.slice(0, 20000) + "\n… (selection cut at 20000 characters)" : text,
+    selStart: sel.start.line + 1,
+    selEnd: sel.end.line + 1,
+    dirty: d.isDirty,
+  };
+}
+
+function problems(all) {
+  const sev = ["error", "warning", "info", "hint"];
+  const list = all ? vscode.languages.getDiagnostics()
+    : (vscode.window.activeTextEditor ? [[vscode.window.activeTextEditor.document.uri,
+      vscode.languages.getDiagnostics(vscode.window.activeTextEditor.document.uri)]] : []);
+  const out = [];
+  for (const [uri, diags] of list) {
+    for (const g of diags) {
+      if (g.severity > 1) continue; // errors and warnings
+      out.push(`${vscode.workspace.asRelativePath(uri, false)}:${g.range.start.line + 1}:${g.range.start.character + 1}: ` +
+        `${sev[g.severity]}: ${g.message}${g.source ? ` [${g.source}${g.code ? " " + (g.code.value || g.code) : ""}]` : ""}`);
+      if (out.length >= 200) return out;
+    }
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------- proposed edits as native diffs
+function resolvePath(p) { return path.isAbsolute(p) ? p : path.join(workspaceDir(), p); }
+
+async function showDiff(tool, args) {
+  const file = resolvePath(String(args.path || ""));
+  let current = "";
+  const exists = fs.existsSync(file);
+  if (exists) current = fs.readFileSync(file, "utf8");
+  let proposed;
+  if (tool === "write_file") proposed = String(args.content ?? "");
+  else if (tool === "edit_file") {
+    const o = String(args.old_text ?? ""), n = String(args.new_text ?? "");
+    if (!o || !current.includes(o)) { vscode.window.showWarningMessage("Flintbox: the text to replace was not found in the file – the edit will fail."); return; }
+    proposed = args.replace_all ? current.split(o).join(n) : current.replace(o, () => n);
+  } else return;
+  const right = vscode.Uri.from({ scheme: "flintbox-proposed", path: "/" + path.basename(file), query: String(Date.now()) });
+  proposals.set(right.toString(), proposed);
+  let left;
+  if (exists) left = vscode.Uri.file(file);
+  else {
+    left = vscode.Uri.from({ scheme: "flintbox-proposed", path: "/(new file)", query: "empty" + Date.now() });
+    proposals.set(left.toString(), "");
+  }
+  await vscode.commands.executeCommand("vscode.diff", left, right,
+    `Flintbox proposes: ${path.basename(file)}${exists ? "" : " (new file)"}`, { preview: true, preserveFocus: true });
+}
+
+// ---------------------------------------------------------------- the chat view
+class ChatView {
+  constructor(ctx) { this.ctx = ctx; }
+
+  resolveWebviewView(wv) {
+    view = wv;
+    const media = vscode.Uri.joinPath(this.ctx.extensionUri, "media");
+    wv.webview.options = { enableScripts: true, localResourceRoots: [media] };
+    const u = f => wv.webview.asWebviewUri(vscode.Uri.joinPath(media, f));
+    const nonce = [...Array(24)].map(() => Math.random().toString(36)[2]).join("");
+    const csp = [`default-src 'none'`, `img-src ${wv.webview.cspSource} data: blob:`,
+      `style-src ${wv.webview.cspSource} 'unsafe-inline'`, `font-src ${wv.webview.cspSource}`,
+      `script-src 'nonce-${nonce}'`, `connect-src http://127.0.0.1:* ws://127.0.0.1:* http://localhost:* ws://localhost:*`].join("; ");
+    wv.webview.html = `<!DOCTYPE html><html><head><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="${csp}">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="${u("chat.css")}"></head>
+<body><div id="app"></div>
+<script nonce="${nonce}" src="${u("md.js")}"></script>
+<script nonce="${nonce}" src="${u("chat.js")}"></script></body></html>`;
+    wv.webview.onDidReceiveMessage(m => this.onMessage(m));
+  }
+
+  post(m) { if (view) view.webview.postMessage(m); }
+
+  async onMessage(m) {
+    const reply = data => this.post({ type: "reply", id: m.id, ...data });
+    try {
+      switch (m.type) {
+        case "ready": {
+          const c = cfg();
+          this.post({ type: "status", text: "Starting Flintbox…" });
+          const url = await ensureServer();
+          this.post({ type: "init", url, workspace: workspaceDir(), hasFolder: !!(vscode.workspace.workspaceFolders || []).length,
+            settings: { fileAccess: c.get("fileAccess"), permissionMode: c.get("permissionMode"), webAccess: c.get("webAccess"),
+              includeEditorContext: c.get("includeEditorContext") } });
+          break;
+        }
+        case "context": reply({ context: editorContext() }); break;
+        case "problems": reply({ problems: problems(!!m.all) }); break;
+        case "diff": await showDiff(m.tool, m.args || {}); break;
+        case "open": {
+          const doc = await vscode.workspace.openTextDocument(resolvePath(m.path));
+          const ed = await vscode.window.showTextDocument(doc, { preview: true });
+          if (m.line) { const p = new vscode.Position(Math.max(0, m.line - 1), 0); ed.selection = new vscode.Selection(p, p); ed.revealRange(new vscode.Range(p, p)); }
+          break;
+        }
+        case "setting": await cfg().update(m.key, m.value, vscode.ConfigurationTarget.Global); break;
+        case "toast": (m.error ? vscode.window.showErrorMessage : vscode.window.showInformationMessage)("Flintbox: " + m.text); break;
+        case "restart": stopServer(); this.post({ type: "reload" }); break;
+      }
+    } catch (e) {
+      if (m.type === "ready") this.post({ type: "fatal", text: e.message });
+      else if (m.id) reply({ error: e.message });
+      else vscode.window.showErrorMessage("Flintbox: " + e.message);
+    }
+  }
+}
+
+function activate(ctx) {
+  log = vscode.window.createOutputChannel("Flintbox");
+  const chat = new ChatView(ctx);
+  ctx.subscriptions.push(
+    log,
+    vscode.window.registerWebviewViewProvider("flintbox.chat", chat, { webviewOptions: { retainContextWhenHidden: true } }),
+    vscode.workspace.registerTextDocumentContentProvider("flintbox-proposed",
+      { provideTextDocumentContent: uri => proposals.get(uri.toString()) ?? "" }),
+    vscode.commands.registerCommand("flintbox.newChat", () => chat.post({ type: "newChat" })),
+    vscode.commands.registerCommand("flintbox.history", () => chat.post({ type: "history" })),
+    vscode.commands.registerCommand("flintbox.askAboutSelection", async () => {
+      await vscode.commands.executeCommand("flintbox.chat.focus");
+      chat.post({ type: "focusInput" });
+    }),
+    vscode.commands.registerCommand("flintbox.addProblems", async () => {
+      await vscode.commands.executeCommand("flintbox.chat.focus");
+      chat.post({ type: "insertProblems" });
+    }),
+    vscode.commands.registerCommand("flintbox.restartServer", () => { stopServer(); chat.post({ type: "reload" }); }),
+    vscode.commands.registerCommand("flintbox.showLog", () => log.show()),
+    { dispose: stopServer },
+  );
+}
+
+function deactivate() { stopServer(); }
+
+module.exports = { activate, deactivate };

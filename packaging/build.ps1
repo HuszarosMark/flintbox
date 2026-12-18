@@ -10,4 +10,6 @@ uv run pyinstaller packaging/flintbox.spec --noconfirm --distpath build/dist --w
 $iscc = @("$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe", "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
 if (-not $iscc) { throw "Inno Setup 6 not found (winget install JRSoftware.InnoSetup)" }
 & $iscc "/DAppVersion=$version" packaging\flintbox.iss
+uv run python packaging/vsix.py | Out-Null   # VS Code extension -> build\installer\flintbox-<version>.vsix
 Write-Host "Installer: build\installer\Flintbox-Setup-$version.exe"
+Write-Host "VS Code extension: build\installer\flintbox-$version.vsix"

@@ -3,6 +3,36 @@
 Versions follow `MAJOR.MINOR.PATCH`. Patch builds are not published as separate releases. Their changes are listed
 under the minor version they belong to, and they are included in the next published release.
 
+## 0.13.0 — 2026-12-18
+
+### Flintbox for VS Code
+- A new VS Code extension, `flintbox-0.13.0.vsix`, released alongside the installer. It adds a Flintbox chat panel to the
+  activity bar, where the agent works in the open folder with the models, tools, MCP servers and skills set up in
+  Flintbox. See [docs/vscode.md](docs/vscode.md) and [vscode/README.md](vscode/README.md).
+  - The open file, the cursor line and the selection are sent with each message (*Editor context*), and
+    `Ctrl+Alt+K` asks about the selection. The *Problems* button adds the file's errors and warnings.
+  - A file change opens as a VS Code diff before you approve it. Changed files are listed after each turn, with
+    *Undo these changes*.
+  - Paste, drop or attach images (vision models).
+  - The model, permission mode, file access and web access can be switched in the panel. Each folder has its own
+    chat history.
+- **File access setting.** A chat can be limited to its working folder. The server refuses writes outside the
+  folder, and commands always ask, even in YOLO, because a command can write anywhere. *Whole computer* keeps the
+  previous behaviour.
+- **Web access setting.** With web access off, the web tools are not offered to the model at all.
+
+### Server
+- **Headless mode:** `Flintbox.exe --headless [--port N] [--parent-pid P]` runs the agent server without a window, next
+  to an open Flintbox app. It exits when process `P` ends, and logs to `~/.flintbox/logs/flintbox-headless.log`.
+- New session settings: `file_scope` (`workspace` / `machine`), `web`, `client`, plus `model` when a session is
+  created. A message can carry a separate `display` text, which is what the chat history shows.
+- **Browser access hardening.** CORS is allowed only for VS Code webviews. A WebSocket opened by a page from any
+  other origin (other than `127.0.0.1` / `localhost`) is refused, so a web page in your browser cannot drive a
+  local Flintbox.
+
+### Build
+- `packaging/vsix.py` packs the extension without Node.js. `build.ps1` runs it after the installer.
+
 ## 0.12.0 — 2026-12-18
 
 ### Self-contained installer

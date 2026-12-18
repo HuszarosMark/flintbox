@@ -169,9 +169,10 @@ class Agent:
             return [t for t in self.all_tools().values() if t.name in allowed]
         deferred = self.deferred_names()
         mode = self.setting("permission_mode")
+        web = self.meta().get("web", True)
         out = []
         for t in self.all_tools().values():
-            if t.name in deferred:
+            if t.name in deferred or (not web and t.name in WEB_TOOLS):
                 continue
             if self.depth > 0:
                 if t.name in SUBAGENT_DENY:
@@ -449,14 +450,18 @@ class Agent:
             return True, ""
         if mode == "plan":
             return False, "Plan mode is active: modifications are disabled. Present your plan instead."
-        if t.name in root.meta().get("always_allow", []):
-            return True, ""
+        workspace_only = root.setting("file_scope") == "workspace"
         outside = False
         if t.risk == "write":
             p = ctx.resolve(str(args.get("path", ".")))
             outside = not ctx.inside(p)
-        if mode == "yolo":
+            if outside and workspace_only:
+                return False, (f"File access is limited to the working folder ({ctx.workspace}); {p} is outside it. "
+                               "Work inside the folder, or ask the user to allow the whole machine.")
+        if t.name in root.meta().get("always_allow", []):
             return True, ""
+        if mode == "yolo" and not (workspace_only and t.risk in ("exec", "mcp")):
+            return True, ""  # workspace-only: commands can write anywhere, so they still ask
         if mode == "auto_edit" and t.risk == "write" and not outside:
             return True, ""
         decision, feedback = await root.request_approval(t, args, self.label, outside)

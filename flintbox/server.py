@@ -52,10 +52,9 @@ class Runner:
     def running(self):
         return self.task is not None and not self.task.done()
 
-    def start(self, content):
+    def start(self, content, display: str | None = None):
         self.buffer = []
         self.agent = Agent(self.sid, self.emit)
-        display = None
         text = content if isinstance(content, str) else content[0].get("text", "")
         if text.startswith("/"):
             expanded = plugins.expand_slash(text)
@@ -120,6 +119,21 @@ async def lifespan(app):
 
 
 app = FastAPI(title="Flintbox", lifespan=lifespan)
+
+# The VS Code chat panel runs in a webview whose origin is vscode-webview://…; let it (and only it) call the API.
+# Other web pages stay locked out: the API takes JSON, so browsers preflight their requests and refuse them.
+from fastapi.middleware.cors import CORSMiddleware  # noqa: E402
+
+app.add_middleware(CORSMiddleware, allow_origin_regex=r"^vscode-webview://[\w.-]+$",
+                   allow_methods=["*"], allow_headers=["*"])
+
+
+def _origin_ok(origin: str | None) -> bool:
+    """WebSockets are not covered by CORS: refuse ones opened by an ordinary web page."""
+    if not origin or origin == "null" or origin.startswith("vscode-webview://"):
+        return True
+    from urllib.parse import urlparse
+    return (urlparse(origin).hostname or "") in ("127.0.0.1", "localhost", "::1")
 app.mount("/static", StaticFiles(directory=STATIC), name="static")
 
 
@@ -217,7 +231,8 @@ async def sessions():
 async def new_session(body: dict = Body(default={})):
     cfg = config.load()
     ws = body.get("workspace") or cfg.get("default_workspace")
-    meta = {k: body[k] for k in ("instructions", "persona", "knowledge", "permission_mode") if k in body}
+    meta = {k: body[k] for k in ("instructions", "persona", "knowledge", "permission_mode", "file_scope", "web", "model",
+                                 "client") if k in body}
     if apps.APP == "rag":
         from . import rag
         all_ids = [c["id"] for c in rag.list_collections()]
@@ -419,6 +434,9 @@ async def del_persona(pid: str):
 # ---------------- websocket ----------------
 @app.websocket("/ws/{sid}")
 async def ws_endpoint(ws: WebSocket, sid: str):
+    if not _origin_ok(ws.headers.get("origin")):
+        await ws.close(code=4403)
+        return
     await ws.accept()
     if not store.get_session(sid):
         await ws.close(code=4404)
@@ -439,7 +457,7 @@ async def ws_endpoint(ws: WebSocket, sid: str):
                 if msg.get("images"):
                     content = [{"type": "text", "text": content}] + [
                         {"type": "image_url", "image_url": {"url": u}} for u in msg["images"]]
-                r.start(content)
+                r.start(content, msg.get("display") or None)
             elif t == "stop":
                 r.stop()
             elif t in ("approval", "clarify") and r.agent:

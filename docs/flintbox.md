@@ -116,6 +116,13 @@ Read tools, the web tools (`web_search`, `web_fetch`) and meta tools (memory, pl
 approval card offers *Allow*, *Always allow* (that tool, for the rest of the session) and *Reject*. You can write a
 note on a rejection, and the agent gets it as feedback. Subagents ask through the same cards.
 
+Two per-chat settings narrow these modes. The VS Code extension sets them, and the API accepts them as session meta:
+
+- **File access** (`file_scope`). With `workspace`, a file write or edit outside the working folder is refused
+  before any approval card, in every mode. Commands and MCP tools ask even in YOLO, because they can write
+  anywhere. `machine` (the default) applies the table as it stands.
+- **Web access** (`web`). With `false`, the web tools are removed from the model's tool list.
+
 ## Checkpoints and rewind
 
 Before every file change, Flintbox stores the file's previous content in `flintbox.db`. The ↶ button next to any of your

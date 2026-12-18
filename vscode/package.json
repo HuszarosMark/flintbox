@@ -1,0 +1,76 @@
+{
+  "name": "flintbox",
+  "displayName": "Flintbox",
+  "description": "Flintbox's agent in VS Code: chat with your local or open-weight models, edit code, run PowerShell, search the web, read images – with your permission settings.",
+  "version": "0.13.0",
+  "publisher": "flintbox",
+  "private": true,
+  "license": "SEE LICENSE IN LICENSE.txt",
+  "repository": { "type": "git", "url": "https://github.com/HuszarosMark/flintbox" },
+  "icon": "media/flintbox.png",
+  "engines": { "vscode": "^1.90.0" },
+  "categories": ["AI", "Chat", "Programming Languages"],
+  "keywords": ["agent", "local llm", "llama.cpp", "ollama", "qwen", "mcp"],
+  "main": "./extension.js",
+  "activationEvents": ["onStartupFinished"],
+  "contributes": {
+    "viewsContainers": {
+      "activitybar": [{ "id": "flintbox", "title": "Flintbox", "icon": "media/flintbox.svg" }]
+    },
+    "views": {
+      "flintbox": [{ "type": "webview", "id": "flintbox.chat", "name": "Chat" }]
+    },
+    "commands": [
+      { "command": "flintbox.newChat", "title": "Flintbox: New chat", "icon": "$(add)" },
+      { "command": "flintbox.history", "title": "Flintbox: Open an earlier chat", "icon": "$(history)" },
+      { "command": "flintbox.askAboutSelection", "title": "Flintbox: Ask about the selection" },
+      { "command": "flintbox.addProblems", "title": "Flintbox: Add problems of the open file to the chat" },
+      { "command": "flintbox.restartServer", "title": "Flintbox: Restart the Flintbox server" },
+      { "command": "flintbox.showLog", "title": "Flintbox: Show the server log" }
+    ],
+    "menus": {
+      "view/title": [
+        { "command": "flintbox.newChat", "when": "view == flintbox.chat", "group": "navigation@1" },
+        { "command": "flintbox.history", "when": "view == flintbox.chat", "group": "navigation@2" }
+      ],
+      "editor/context": [
+        { "command": "flintbox.askAboutSelection", "when": "editorHasSelection", "group": "flintbox@1" }
+      ]
+    },
+    "keybindings": [
+      { "command": "flintbox.askAboutSelection", "key": "ctrl+alt+k", "when": "editorTextFocus" }
+    ],
+    "configuration": {
+      "title": "Flintbox",
+      "properties": {
+        "flintbox.fileAccess": {
+          "type": "string",
+          "enum": ["workspace", "machine"],
+          "enumDescriptions": [
+            "Files can be created and changed only inside the open folder. Commands always ask, because a command can write anywhere.",
+            "Files anywhere on this computer (changes outside the folder still ask unless the permission mode is YOLO)."
+          ],
+          "default": "workspace",
+          "description": "Where Flintbox may create and change files."
+        },
+        "flintbox.permissionMode": {
+          "type": "string",
+          "enum": ["plan", "ask", "auto_edit", "yolo"],
+          "enumDescriptions": [
+            "Read only: Flintbox makes a plan for you to approve.",
+            "Every file change and command waits for your approval (shown as a diff).",
+            "File changes inside the folder are applied; commands ask.",
+            "Everything runs without asking (still limited by File access)."
+          ],
+          "default": "ask",
+          "description": "How much Flintbox may do without asking."
+        },
+        "flintbox.webAccess": { "type": "boolean", "default": true, "description": "Allow web search and reading web pages." },
+        "flintbox.includeEditorContext": { "type": "boolean", "default": true, "description": "Send the open file's name and the selected text with each message." },
+        "flintbox.installPath": { "type": "string", "default": "", "description": "Flintbox's install folder. Empty: %LOCALAPPDATA%\\Programs\\Flintbox." },
+        "flintbox.serverUrl": { "type": "string", "default": "", "description": "Use an already running Flintbox server (e.g. http://127.0.0.1:7860) instead of starting one." },
+        "flintbox.serverCommand": { "type": "string", "default": "", "description": "Advanced: command that starts a headless Flintbox server (for running Flintbox from source). {port} and {pid} are replaced." }
+      }
+    }
+  }
+}

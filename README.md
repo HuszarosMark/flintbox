@@ -13,6 +13,9 @@ training environment, so a model or knowledge base produced in one program can b
 | **Flintbox LoRA** | *Adapt.* LoRA / QLoRA fine-tuning, dataset generation, a test bench, model insight, GGUF export. | [docs/lora.md](docs/lora.md) |
 | **Flintbox LLM Builder** | *Build.* New small models: inherit layers of a teacher, distill into a new shape, or train from scratch. | [docs/llm-builder.md](docs/llm-builder.md) |
 
+Flintbox's agent is also available **in VS Code**, as a chat panel that works in the open folder
+([docs/vscode.md](docs/vscode.md)).
+
 Shared by all four: the **Flintbox engine** (llama.cpp runtime, [docs/engine.md](docs/engine.md)), **My models**, the
 **Model inspector** and the **Hugging Face browser**.
 
@@ -105,6 +108,13 @@ Upgrades install over the previous version. Settings, conversations, knowledge b
 environment are kept. Uninstalling removes the programs and their tools; your data in `%USERPROFILE%\.flintbox`
 (including the training environment) stays until you delete it.
 
+### VS Code extension
+
+Each release also has `flintbox-<version>.vsix`, the Flintbox chat panel for VS Code. Install Flintbox first, then in VS Code:
+*Extensions* › **…** › *Install from VSIX…*. The extension starts Flintbox's server itself and uses your models and
+settings. You choose whether it may change files only in the open folder or anywhere. Details:
+[vscode/README.md](vscode/README.md).
+
 ## Quick start
 
 1. **Connect a model.** Flintbox › Settings › Models › *Add connection*. Running local servers are found automatically.
@@ -124,6 +134,7 @@ environment are kept. Uninstalling removes the programs and their tools; your da
 | [Flintbox LoRA](docs/lora.md) | Training environment, datasets, parameters, outputs, My models, test bench, insight |
 | [Flintbox engine](docs/engine.md) | llama.cpp discovery, deployment modes, launch flags, GGUF export |
 | [Flintbox LLM Builder](docs/llm-builder.md) | Start modes, architectures, size advisor, data and quality, speed optimizer, output, model inspector |
+| [VS Code](docs/vscode.md) | The VS Code extension: install, settings, file access, how it works |
 | [Configuration](docs/configuration.md) | `config.json` reference, environment variables, files on disk |
 | [Troubleshooting](docs/troubleshooting.md) | Known failure modes and their fixes |
 | [Changelog](CHANGELOG.md) | Release history |
@@ -141,6 +152,7 @@ uv run flintbox-lora                          # Flintbox LoRA
 uv run flintbox-builder                       # Flintbox LLM Builder
 uv run flintbox --app rag --port 7870         # any program in browser mode: core | rag | lora | builder
 powershell -File packaging\build.ps1      # PyInstaller (4 exes, one shared runtime) + bundled tools + Inno Setup → build\installer
+uv run python packaging/vsix.py           # VS Code extension only → build\installer\flintbox-<version>.vsix
 ```
 
 ## Repository layout
@@ -150,7 +162,7 @@ flintbox/
   agent.py          agent loop: prompt assembly, tool dispatch, permissions, compaction, subagents, verification
   llm.py            OpenAI-compatible streaming client, Hermes/Qwen tool-call parser, reasoning channel
   server.py         FastAPI REST + WebSocket API (one server per program)
-  desktop.py        desktop shell (pywebview / WebView2); the server runs in the same process
+  desktop.py        desktop shell (pywebview / WebView2); the server runs in the same process; --headless mode
   apps.py           the four programs and how they launch each other
   bundled.py        tools shipped with the installer (uv, git, node, rg, llama.cpp, converters)
   config.py         configuration, data paths, secret expansion
@@ -173,6 +185,7 @@ flintbox/
   probe.py          model inspector host     (probe_script.py runs in the training env, on the CPU)
   tools/            agent tools: fs, shell, web, knowledge, hermes (memory, skills, todo…), orchestration
   static/           web UI: vanilla JavaScript, no build step
+vscode/             VS Code extension: extension.js (server, editor, diffs), media/ (chat panel)
 docs/               documentation
 packaging/          PyInstaller spec, Inno Setup script, vendor.ps1 (bundled tools), setup-train-env.ps1, icons, build.ps1
 ```

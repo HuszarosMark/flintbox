@@ -27,13 +27,15 @@ def _hide_child_consoles():
     subprocess.Popen.__init__ = init
 
 
-def _redirect_output(data_dir: Path):
+def _redirect_output(data_dir: Path, name: str | None = None):
     """A --windowed exe has no stdout/stderr; send them to a rotating-ish log file."""
     if sys.stdout is not None and sys.stderr is not None:
         return
     logs = data_dir / "logs"
     logs.mkdir(parents=True, exist_ok=True)
-    f = open(logs / ("flintbox.log" if os.environ.get("FLINTBOX_APP", "core") == "core" else f"flintbox-{os.environ['FLINTBOX_APP']}.log"), "a", encoding="utf-8", buffering=1)
+    app = os.environ.get("FLINTBOX_APP", "core")
+    name = name or ("flintbox.log" if app == "core" else f"flintbox-{app}.log")
+    f = open(logs / name, "a", encoding="utf-8", buffering=1)
     sys.stdout = sys.stdout or f
     sys.stderr = sys.stderr or f
 
@@ -162,7 +164,66 @@ def _app_id(app: str):
             pass
 
 
+def _arg(name: str, default: str = "") -> str:
+    return sys.argv[sys.argv.index(name) + 1] if name in sys.argv and sys.argv.index(name) + 1 < len(sys.argv) else default
+
+
+def headless():
+    """`<any Flintbox exe> --headless --port N [--parent-pid P]`: the agent server without a window, for the VS Code
+    extension. No single-instance lock (one server per VS Code window); exits when the parent process is gone."""
+    from . import apps, bundled
+    from .config import DATA_DIR
+
+    apps.set_app("core")
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+    _redirect_output(DATA_DIR, "flintbox-headless.log")
+    _hide_child_consoles()
+    bundled.setup_path()
+    _bind_children_to_lifetime()
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
+    import uvicorn
+
+    from . import server as srv
+
+    port = int(_arg("--port", "0")) or _free_port(7895)
+    parent = int(_arg("--parent-pid", "0"))
+    server = uvicorn.Server(uvicorn.Config(srv.app, host="127.0.0.1", port=port, log_level="warning", log_config=None))
+    if parent:
+        def watch():
+            while not server.should_exit:
+                if not _pid_alive(parent):
+                    server.should_exit = True
+                    break
+                time.sleep(2)
+        threading.Thread(target=watch, daemon=True, name="flintbox-parent-watch").start()
+    print(f"FLINTBOX_SERVER_READY http://127.0.0.1:{port}", flush=True)
+    try:
+        server.run()
+    finally:
+        os._exit(0)
+
+
+def _pid_alive(pid: int) -> bool:
+    if os.name == "nt":
+        import ctypes
+        k = ctypes.windll.kernel32
+        h = k.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+        if not h:
+            return False
+        code = ctypes.c_ulong()
+        k.GetExitCodeProcess(h, ctypes.byref(code))
+        k.CloseHandle(h)
+        return code.value == 259  # STILL_ACTIVE
+    try:
+        os.kill(pid, 0)
+        return True
+    except OSError:
+        return False
+
+
 def main(app: str | None = None):
+    if "--headless" in sys.argv:
+        return headless()
     if app is None and "--app" in sys.argv:
         i = sys.argv.index("--app")
         app = sys.argv[i + 1] if i + 1 < len(sys.argv) else None
