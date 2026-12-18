@@ -33,27 +33,35 @@
         <option value="auto_edit">Auto-edit in folder</option><option value="yolo">YOLO</option></select>
       <select id="scope" title="Where Flintbox may create and change files">
         <option value="workspace">Files: this folder only</option><option value="machine">Files: whole computer</option></select>
-      <label class="chk" title="Web search and reading web pages"><input type="checkbox" id="web"> Web</label>
+      <label class="toggle" title="Web search and reading web pages"><input type="checkbox" id="web"> Web</label>
     </div>
     <div id="log" class="log"><div class="hint" id="hint">Starting Flintbox…</div></div>
-    <div class="composer">
+    <div class="composer"><div class="box">
       <div id="chips" class="chips"></div>
-      <textarea id="in" rows="3" placeholder="Ask Flintbox… (Enter to send, Shift+Enter for a new line, paste an image)"></textarea>
+      <textarea id="in" rows="1" placeholder="Ask Flintbox…  (Shift+Enter: new line, Ctrl+V: paste an image)"></textarea>
       <div class="row">
-        <button class="ghost" id="attach" title="Attach an image">Image</button>
-        <button class="ghost" id="probs" title="Add the errors and warnings of the open file">Problems</button>
-        <label class="chk" title="Send the open file's name and the selected text"><input type="checkbox" id="ctx"> Editor context</label>
+        <div class="tools">
+          <button class="quiet" id="attach" title="Attach an image">＋ Image</button>
+          <button class="quiet" id="probs" title="Add the errors and warnings of the open file">⚠ Problems</button>
+          <label class="toggle small" title="Send the open file's name and the selected text"><input type="checkbox" id="ctx"> Editor</label>
+        </div>
         <span class="grow"></span>
-        <span id="usage" class="faint"></span>
-        <button id="stop" class="ghost" hidden>Stop</button>
-        <button id="send">Send</button>
+        <span id="usage" class="usage"></span>
+        <button id="stop" class="round" title="Stop" hidden><svg viewBox="0 0 16 16"><rect x="4" y="4" width="8" height="8" rx="1.5"/></svg></button>
+        <button id="send" class="round" title="Send (Enter)" disabled><svg viewBox="0 0 16 16"><path d="M8 2.5a.9.9 0 0 1 .64.26l4.2 4.2a.9.9 0 1 1-1.28 1.28L8.9 5.58V13a.9.9 0 1 1-1.8 0V5.58L4.44 8.24a.9.9 0 1 1-1.28-1.28l4.2-4.2A.9.9 0 0 1 8 2.5z"/></svg></button>
       </div>
       <input type="file" id="file" accept="image/*" multiple hidden>
-    </div>
+    </div></div>
     <div id="hist" class="overlay" hidden></div>`;
 
   const log = $("#log"), input = $("#in");
   const scroll = () => { log.scrollTop = log.scrollHeight; };
+  // The input grows with its text (up to a limit) and Send is enabled only when there is something to send.
+  function fit() {
+    input.style.height = "auto"; input.style.height = Math.min(input.scrollHeight, 220) + "px";
+    $("#send").disabled = !input.value.trim() && !S.images.length;
+  }
+  input.addEventListener("input", fit);
 
   // ------------------------------------------------ settings bar
   function fillModels() {
@@ -76,21 +84,30 @@
     S.saving = S.saving.then(() => api(`/api/sessions/${sid}`, { method: "PATCH", body: { meta } })).catch(e => toast(e.message));
   }
   $("#model").onchange = e => { S.modelSel = e.target.value; const [provider, model] = e.target.value.split("::"); patchMeta({ model: { provider, model } }); };
-  $("#mode").onchange = e => { tell("setting", { key: "permissionMode", value: e.target.value }); patchMeta({ permission_mode: e.target.value }); };
-  $("#scope").onchange = e => { tell("setting", { key: "fileAccess", value: e.target.value }); patchMeta({ file_scope: e.target.value }); };
-  $("#web").onchange = e => { tell("setting", { key: "webAccess", value: e.target.checked }); patchMeta({ web: e.target.checked }); };
+  $("#mode").onchange = e => { tell("setting", { key: "permissionMode", value: e.target.value }); patchMeta({ permission_mode: e.target.value }); if ($(".welcome")) welcome(); };
+  $("#scope").onchange = e => { tell("setting", { key: "fileAccess", value: e.target.value }); patchMeta({ file_scope: e.target.value }); if ($(".welcome")) welcome(); };
+  $("#web").onchange = e => { tell("setting", { key: "webAccess", value: e.target.checked }); patchMeta({ web: e.target.checked }); if ($(".welcome")) welcome(); };
   $("#ctx").onchange = e => tell("setting", { key: "includeEditorContext", value: e.target.checked });
 
   // ------------------------------------------------ sessions
+  function welcome() {
+    const inFolder = $("#scope").value === "workspace";
+    log.innerHTML = `<div class="welcome"><div class="logo">K</div><h2>What are we working on?</h2>
+      <div class="where">${esc(S.workspace)}</div>
+      <div class="can">Flintbox can read this folder, ${inFolder ? "create and change files only inside it" : "create and change files anywhere on this computer"},
+        run PowerShell${$("#web").checked ? " and search the web" : ""} – as far as the permission mode allows.</div>
+      <div class="tags"><span class="tag" style="--c:var(--k-blue)">${esc($("#mode").selectedOptions[0]?.text || "")}</span>
+        <span class="tag" style="--c:var(--k-green)">${inFolder ? "This folder only" : "Whole computer"}</span>
+        <span class="tag" style="--c:var(--k-purple)">${$("#web").checked ? "Web on" : "Web off"}</span></div></div>`;
+  }
+
   async function newSession() {
     const [provider, model] = ($("#model").value || "").split("::");
     const s = await api("/api/sessions", { method: "POST", body: {
       workspace: S.workspace, permission_mode: $("#mode").value, file_scope: $("#scope").value, web: $("#web").checked,
       client: "vscode", ...(model ? { model: { provider, model } } : {}) } });
     S.sid = s.id; save();
-    log.innerHTML = `<div class="hint">New chat in <b>${esc(S.workspace)}</b>. Flintbox can read the folder, ${
-      $("#scope").value === "workspace" ? "create and change files only inside it" : "create and change files anywhere on this computer"
-    }, run PowerShell${$("#web").checked ? ", search the web" : ""} – as the permission mode allows.</div>`;
+    welcome();
     connect();
   }
 
@@ -105,13 +122,14 @@
     $("#web").checked = m.web !== false;
     if (m.model && m.model.provider) { S.modelSel = `${m.model.provider}::${m.model.model}`; fillModels(); }
     for (const msg of s.messages || []) {
-      if (msg.role === "user") addUser(msg.display || textOf(msg.content), imagesOf(msg.content));
+      if (msg.role === "user") { addUser(msg.display || textOf(msg.content), imagesOf(msg.content)); S.newTurn = true; }
       else if (msg.role === "assistant") {
         const b = assistantBlock();
         if (msg.content) b.text.innerHTML = md(msg.content);
         for (const c of msg.tool_calls || []) toolCard(b, { id: c.id, name: c.function.name, args: c.function.arguments });
       } else if (msg.role === "tool") toolResult({ id: msg.tool_call_id, output: textOf(msg.content) });
     }
+    if (!(s.messages || []).length) welcome();
     scroll();
     connect();
   }
@@ -123,7 +141,7 @@
     const all = await api("/api/sessions");
     const norm = p => (p || "").replace(/[\\/]+$/, "").toLowerCase();
     const mine = all.filter(s => norm(s.workspace) === norm(S.workspace));
-    box.innerHTML = `<div class="ohead"><b>Chats in this folder</b><button class="ghost" id="hx">Close</button></div>` +
+    box.innerHTML = `<div class="ohead"><b>Chats in this folder</b><button class="quiet" id="hx">✕ Close</button></div>` +
       (mine.length ? mine.map(s => `<div class="hitem" data-id="${esc(s.id)}"><span>${esc(s.title)}</span><span class="faint">${new Date((s.updated || s.created) * 1000).toLocaleString()}</span></div>`).join("")
         : '<div class="faint">No earlier chats in this folder.</div>');
     box.hidden = false;
@@ -136,7 +154,16 @@
     if (S.ws) { S.ws.onclose = null; S.ws.close(); }
     const ws = new WebSocket(S.url.replace(/^http/, "ws") + `/ws/${S.sid}`);
     S.ws = ws;
-    ws.onmessage = e => { const ev = JSON.parse(e.data); if (ev.type === "replay") ev.events.forEach(handle); else handle(ev); };
+    ws.onmessage = e => {
+      const ev = JSON.parse(e.data);
+      if (ev.type !== "replay") { handle(ev); return; }
+      // The replay is the whole running turn. The history (or an earlier connection) may already show part of it:
+      // drop everything after the last question and redraw the turn from the replay.
+      const users = log.querySelectorAll(".msg.user");
+      const last = users[users.length - 1];
+      if (last) while (last.nextSibling) last.nextSibling.remove();
+      ev.events.forEach(handle);
+    };
     ws.onclose = ev => {
       if (ev.code === 4404) { newSession(); return; }
       setRunning(false);
@@ -156,6 +183,7 @@
   }
   function assistantBlock() {
     const d = el("div", "msg asst");
+    if (S.newTurn) { d.append(el("div", "who", '<span class="av">K</span>Flintbox')); S.newTurn = false; }
     const think = el("details", "think"); think.hidden = true; think.innerHTML = "<summary>Reasoning</summary><div class='tbody'></div>";
     const text = el("div", "atext");
     d.append(think, text);
@@ -171,9 +199,11 @@
     return "";
   }
   function parseArgs(a) { if (typeof a !== "string") return a || {}; try { return JSON.parse(a); } catch (_) { return {}; } }
+  const KIND = { read_file: "read", list_dir: "read", glob: "read", grep: "read", knowledge_search: "read",
+    write_file: "write", edit_file: "write", run_command: "exec", web_search: "web", web_fetch: "web" };
   function toolCard(b, ev) {
     const a = parseArgs(ev.args);
-    const c = el("details", "tool");
+    const c = el("details", `tool k-${KIND[ev.name] || "other"} running`);
     c.innerHTML = `<summary><span class="tname">${esc(ev.name)}</span> <span class="targ">${esc(summary(ev.name, a))}</span><span class="tstat"></span></summary><div class="tout"></div>`;
     if (a.path && /file$/.test(ev.name)) {
       const s = c.querySelector(".targ"); s.classList.add("link"); s.onclick = e => { e.preventDefault(); tell("open", { path: a.path }); };
@@ -185,36 +215,40 @@
   function toolResult(ev) {
     const c = S.tools.get(ev.id); if (!c) return;
     c.querySelector(".tout").textContent = String(ev.output || "").slice(0, 20000);
-    c.querySelector(".tstat").textContent = ev.is_error ? " · error" : ev.ms != null ? ` · ${ev.ms} ms` : "";
+    c.classList.remove("running");
+    c.querySelector(".tstat").textContent = ev.is_error ? "error" : ev.ms != null ? (ev.ms >= 1000 ? `${(ev.ms / 1000).toFixed(1)} s` : `${ev.ms} ms`) : "";
     if (ev.is_error) c.classList.add("err");
   }
 
   function approvalCard(ev) {
     const a = ev.args || {};
-    const c = el("div", "card approval");
+    const c = el("div", "bubble approval");
     const edit = ev.tool === "write_file" || ev.tool === "edit_file";
     let body = "";
-    if (edit) body = `<div><b>${ev.tool === "write_file" ? "Write" : "Edit"}</b> <span class="mono">${esc(a.path)}</span>${ev.outside_workspace ? ' <span class="warn">outside the folder</span>' : ""}</div>
-      <button class="ghost" data-x="diff">Show the diff again</button>`;
-    else if (ev.tool === "run_command") body = `<div><b>Run</b>${a.background ? " (background)" : ""}</div><pre class="mono">${esc(a.command)}</pre>`;
-    else body = `<div><b>${esc(ev.tool)}</b></div><pre class="mono">${esc(JSON.stringify(a, null, 1).slice(0, 1500))}</pre>`;
-    c.innerHTML = `<div class="faint">${esc(ev.agent || "Flintbox")} wants to:</div>${body}
-      <div class="row"><button data-d="allow">Allow</button><button class="ghost" data-d="always">Always in this chat</button><button class="ghost" data-d="deny">Deny</button></div>
+    const verb = ev.tool === "write_file" ? "write a file" : ev.tool === "edit_file" ? "edit a file" : ev.tool === "run_command" ? "run a command" : `use ${ev.tool}`;
+    if (edit) body = `<div class="what"><span class="link" data-x="open">${esc(rel(a.path || ""))}</span>${ev.outside_workspace ? ' · <span class="warn">outside the folder</span>' : ""}
+      · <span class="link" data-x="diff">show diff</span></div>`;
+    else if (ev.tool === "run_command") body = `<pre>${esc(a.command)}</pre>${a.background ? '<div class="faint">runs in the background</div>' : ""}`;
+    else body = `<pre>${esc(JSON.stringify(a, null, 1).slice(0, 1500))}</pre>`;
+    c.innerHTML = `<div class="head">${esc(ev.agent || "Flintbox")} wants to ${verb}</div>${body}
+      <div class="row wrap"><button data-d="allow">Allow</button><button class="ghost" data-d="always">Always in this chat</button><button class="ghost" data-d="deny">Deny</button></div>
       <input class="note" placeholder="Note to Flintbox (optional, e.g. why you deny)">`;
     c.querySelectorAll("[data-d]").forEach(btn => btn.onclick = () => {
       send({ type: "approval", id: ev.id, decision: btn.dataset.d, text: c.querySelector(".note").value });
-      c.className = "card done"; c.innerHTML = `<span class="faint">${btn.dataset.d === "deny" ? "Denied" : "Allowed"}: ${esc(ev.tool)} ${esc(summary(ev.tool, a))}</span>`;
+      c.className = "bubble done " + (btn.dataset.d === "deny" ? "errbox" : "files");
+      c.innerHTML = `<div class="head">${btn.dataset.d === "deny" ? "Denied" : "Allowed"}: ${esc(ev.tool)} ${esc(summary(ev.tool, a))}</div>`;
     });
     const d = c.querySelector("[data-x=diff]"); if (d) d.onclick = () => tell("diff", { tool: ev.tool, args: a });
+    const o = c.querySelector("[data-x=open]"); if (o) o.onclick = () => tell("open", { path: a.path });
     log.append(c); scroll();
     if (edit) tell("diff", { tool: ev.tool, args: a });
   }
 
   function clarifyCard(ev) {
-    const c = el("div", "card");
-    c.innerHTML = `<div><b>${esc(ev.question)}</b></div><div class="row wrap">${(ev.options || []).map(o => `<button class="ghost" data-o="${esc(o)}">${esc(o)}</button>`).join("")}</div>
+    const c = el("div", "bubble clarify");
+    c.innerHTML = `<div class="head">${esc(ev.question)}</div><div class="row wrap">${(ev.options || []).map(o => `<button class="ghost" data-o="${esc(o)}">${esc(o)}</button>`).join("")}</div>
       <div class="row"><input class="note grow" placeholder="Your answer"><button data-a>Answer</button></div>`;
-    const answer = v => { send({ type: "clarify", id: ev.id, decision: "answer", text: v }); c.className = "card done"; c.innerHTML = `<span class="faint">Answer: ${esc(v)}</span>`; };
+    const answer = v => { send({ type: "clarify", id: ev.id, decision: "answer", text: v }); c.className = "bubble done clarify"; c.innerHTML = `<div class="head">You answered: ${esc(v)}</div>`; };
     c.querySelectorAll("[data-o]").forEach(b => b.onclick = () => answer(b.dataset.o));
     c.querySelector("[data-a]").onclick = () => answer(c.querySelector(".note").value);
     log.append(c); scroll();
@@ -228,15 +262,15 @@
   }
 
   function filesCard(ev) {
-    const c = el("div", "card files");
-    c.innerHTML = `<div><b>Changed ${ev.files.length} file${ev.files.length > 1 ? "s" : ""}</b></div>` +
-      ev.files.map(f => `<div class="link mono" data-p="${esc(f)}" title="${esc(f)}">${esc(rel(f))}</div>`).join("") +
-      `<div class="row"><button class="ghost" data-u>Undo these changes</button></div>`;
+    const c = el("div", "bubble files");
+    c.innerHTML = `<div class="head">Changed ${ev.files.length} file${ev.files.length > 1 ? "s" : ""}</div><div class="flist">` +
+      ev.files.map(f => `<span class="link" data-p="${esc(f)}" title="${esc(f)}">${esc(rel(f))}</span>`).join("") +
+      `</div><div class="row"><button class="ghost" data-u>Undo these changes</button></div>`;
     c.querySelectorAll("[data-p]").forEach(e => e.onclick = () => tell("open", { path: e.dataset.p }));
     c.querySelector("[data-u]").onclick = async () => {
       try {
         const r = await api(`/api/sessions/${S.sid}/rewind`, { method: "POST", body: { turn: ev.turn } });
-        c.querySelector(".row").innerHTML = `<span class="faint">Restored ${r.restored.length} file(s) to how they were before this turn.</span>`;
+        c.querySelector(".row").innerHTML = `<span class="faint">↺ Restored ${r.restored.length} file(s) to how they were before this turn.</span>`;
       } catch (e) { toast(e.message); }
     };
     log.append(c); scroll();
@@ -244,7 +278,7 @@
 
   function handle(ev) {
     switch (ev.type) {
-      case "turn_start": setRunning(true); S.cur = null; break;
+      case "turn_start": setRunning(true); S.cur = null; S.newTurn = true; break;
       case "assistant_start": S.cur = assistantBlock(); break;
       case "text": if (!S.cur) S.cur = assistantBlock(); S.cur.raw += ev.delta; S.cur.text.innerHTML = md(S.cur.raw); scroll(); break;
       case "thinking": if (!S.cur) S.cur = assistantBlock(); S.cur.think.hidden = false; S.cur.rraw += ev.delta; S.cur.think.querySelector(".tbody").textContent = S.cur.rraw; break;
@@ -259,7 +293,7 @@
       case "verify_start": log.append(el("div", "faint status", "Verifying the work…")); break;
       case "verify_end": log.append(el("div", "faint status", `Verification: ${esc(ev.verdict || ev.result || "done")}`)); break;
       case "usage": $("#usage").textContent = ev.context_length ? `${Math.round(100 * ev.prompt_tokens / ev.context_length)}% context` : ""; break;
-      case "error": log.append(el("div", "card errbox", esc(ev.text))); scroll(); break;
+      case "error": log.append(el("div", "bubble errbox", `<div class="head">Error</div><div class="what">${esc(ev.text)}</div>`)); scroll(); break;
       case "turn_end": setRunning(false); S.cur = null; break;
     }
   }
@@ -269,6 +303,7 @@
     const c = $("#chips");
     c.innerHTML = S.images.map((u, i) => `<span class="chip"><img src="${u}"><a data-i="${i}">×</a></span>`).join("");
     c.querySelectorAll("[data-i]").forEach(a => a.onclick = () => { S.images.splice(+a.dataset.i, 1); drawChips(); });
+    fit();
   }
   function addImageFile(f) {
     if (!f || !f.type.startsWith("image/")) return;
@@ -289,7 +324,7 @@
     const r = await ask("problems", { all: false });
     if (!r.problems || !r.problems.length) { toast("No errors or warnings in the open file"); return; }
     input.value = (input.value ? input.value + "\n\n" : "Fix these problems:\n\n") + r.problems.join("\n");
-    input.focus();
+    fit(); input.focus();
   }
 
   async function submit() {
@@ -322,7 +357,7 @@
     const m = e.data;
     if (m.type === "reply") { const f = S.pending.get(m.id); if (f) { S.pending.delete(m.id); f(m); } return; }
     if (m.type === "status") { $("#hint") && ($("#hint").textContent = m.text); return; }
-    if (m.type === "fatal") { log.innerHTML = `<div class="card errbox">${esc(m.text)}</div><button id="retry">Try again</button>`; $("#retry").onclick = () => tell("restart"); return; }
+    if (m.type === "fatal") { log.innerHTML = `<div class="bubble errbox"><div class="head">Flintbox could not start</div><div class="what">${esc(m.text)}</div><div class="row"><button id="retry">Try again</button></div></div>`; $("#retry").onclick = () => tell("restart"); return; }
     if (m.type === "reload") { location.reload(); return; }
     if (m.type === "init") {
       S.url = m.url; S.workspace = m.workspace; S.settings = m.settings;
