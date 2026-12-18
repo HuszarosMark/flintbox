@@ -41,13 +41,14 @@ under the minor version they belong to, and they are included in the next publis
 - **Fix:** a refresh while a source folder or drive was not available deleted that source's whole index. Its
   documents now stay, and the run reports the source as not found.
 - **Release workflow on GitHub Actions** (`.github/workflows/release.yml`): builds the four programs, the installer
-  and the VS Code extension, attaches `SHA256SUMS.txt`, and – once SignPath Foundation is set up – signs the programs
-  and the installer after a manual approval. See [docs/signing.md](docs/signing.md).
+  and the VS Code extension and attaches `SHA256SUMS.txt`. Code signing through SignPath Foundation is prepared in it
+  but not active yet, so the installer is still unsigned. See [docs/signing.md](docs/signing.md).
 - `build.ps1 -Stage exes|package` builds the programs and the installer separately, so the programs can be signed in
   between.
 - All four programs carry the product name *Flintbox* (their own names are in the file description), and the installer
   has version information.
-- README: *Code signing policy* with team roles and the privacy statement.
+- README: a *Privacy* section (Flintbox sends no telemetry) and a note that the installer is not code-signed yet.
+- The repository is public.
 
 ### 0.13.6 (patch) – security review, MIT licence
 **Security fixes**
