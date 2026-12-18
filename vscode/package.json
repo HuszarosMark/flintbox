@@ -1,12 +1,15 @@
 {
   "name": "flintbox",
-  "displayName": "Flintbox",
-  "description": "Flintbox's agent in VS Code: chat with your local or open-weight models, edit code, run PowerShell, search the web, read images – with your permission settings.",
-  "version": "0.13.7",
+  "displayName": "Flintbox Agent",
+  "description": "Flintbox's coding agent in VS Code: chat with your local or open-weight models (llama.cpp, Ollama, LM Studio, any OpenAI-compatible server), edit code, run commands, search the web – with your permission settings. Needs the free Flintbox app for Windows.",
+  "version": "0.13.8",
   "publisher": "flintbox",
-  "private": true,
   "license": "MIT",
   "repository": { "type": "git", "url": "https://github.com/HuszarosMark/flintbox" },
+  "homepage": "https://github.com/HuszarosMark/flintbox#readme",
+  "bugs": { "url": "https://github.com/HuszarosMark/flintbox/issues" },
+  "pricing": "Free",
+  "galleryBanner": { "color": "#16181d", "theme": "dark" },
   "icon": "media/flintbox.png",
   "engines": { "vscode": "^1.90.0" },
   "capabilities": {
@@ -14,7 +17,7 @@
     "virtualWorkspaces": false
   },
   "categories": ["AI", "Chat", "Programming Languages"],
-  "keywords": ["agent", "local llm", "llama.cpp", "ollama", "qwen", "mcp"],
+  "keywords": ["agent", "local llm", "llama.cpp", "ollama", "lm studio", "qwen", "mcp", "offline", "coding agent"],
   "main": "./extension.js",
   "activationEvents": ["onStartupFinished"],
   "contributes": {
@@ -30,7 +33,8 @@
       { "command": "flintbox.askAboutSelection", "title": "Flintbox: Ask about the selection" },
       { "command": "flintbox.addProblems", "title": "Flintbox: Add problems of the open file to the chat" },
       { "command": "flintbox.restartServer", "title": "Flintbox: Restart the Flintbox server" },
-      { "command": "flintbox.showLog", "title": "Flintbox: Show the server log" }
+      { "command": "flintbox.showLog", "title": "Flintbox: Show the server log" },
+      { "command": "flintbox.downloadApp", "title": "Flintbox: Download the Flintbox app" }
     ],
     "menus": {
       "view/title": [

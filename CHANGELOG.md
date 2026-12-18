@@ -33,6 +33,16 @@ under the minor version they belong to, and they are included in the next publis
 ### Build
 - `packaging/vsix.py` packs the extension without Node.js. `build.ps1` runs it after the installer.
 
+### 0.13.8 (patch) – the extension on the VS Code Marketplace
+- **Flintbox Agent in the Extensions view.** The VS Code extension is published as *Flintbox Agent* (`flintbox.flintbox`) to the
+  Visual Studio Marketplace and Open VSX, so it can be found and installed (and updated) from VS Code, VSCodium or
+  Cursor. A release publishes it automatically (`.github/workflows/marketplace.yml`, Trusted Publishing – no stored
+  token). See [docs/vscode.md](docs/vscode.md#publishing).
+- **Without the Flintbox app,** the panel now explains what is missing, with *Download Flintbox*, *Try again* and *Flintbox is
+  installed elsewhere…* (picks the folder and saves `flintbox.installPath`). New command *Flintbox: Download the Flintbox app*.
+- Marketplace listing: description, links, gallery banner; the extension's README starts with the requirements.
+- `SHA256SUMS.txt` in releases has LF line endings, so `sha256sum -c` works on Linux and in Git Bash.
+
 ### 0.13.7 (patch) – watched knowledge bases, release workflow
 - **Knowledge bases can watch their folders.** *Watch for changes and update automatically* re-indexes only the
   files that changed, as soon as they change: new and edited files are added, deleted and moved ones removed. It uses

@@ -155,6 +155,9 @@ textarea { font: inherit; color: var(--vscode-input-foreground); }
 .bubble.clarify { --c: var(--k-blue); }
 .bubble.files { --c: var(--k-green); }
 .bubble.errbox { --c: var(--k-red); color: color-mix(in srgb, var(--k-red) 70%, var(--k-fg)); }
+.bubble.setup { --c: var(--k-green); }
+.bubble.setup ol { margin: 0; padding-left: 20px; line-height: 1.6; }
+.bubble .row { flex-wrap: wrap; }
 .bubble.done { background: transparent; padding: 0 2px; color: var(--k-muted); font-size: .9em; }
 .bubble.done .head { font-weight: normal; }
 .bubble .what { line-height: 1.5; }

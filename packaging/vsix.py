@@ -28,6 +28,7 @@ def main() -> Path:
     # The chat panel renders Markdown with the same code as the Flintbox app.
     shutil.copyfile(ROOT / "flintbox" / "static" / "md.js", EXT / "media" / "md.js")
 
+    repo = pkg["repository"]["url"]
     manifest = f"""<?xml version="1.0" encoding="utf-8"?>
 <PackageManifest Version="2.0.0" xmlns="http://schemas.microsoft.com/developer/vsx-schema/2011" xmlns:d="http://schemas.microsoft.com/developer/vsx-schema-design/2011">
   <Metadata>
@@ -43,6 +44,17 @@ def main() -> Path:
       <Property Id="Microsoft.VisualStudio.Code.ExtensionPack" Value="" />
       <Property Id="Microsoft.VisualStudio.Code.LocalizedLanguages" Value="" />
       <Property Id="Microsoft.VisualStudio.Services.GitHubFlavoredMarkdown" Value="true" />
+      <Property Id="Microsoft.VisualStudio.Code.ExecutesCode" Value="true" />
+      <Property Id="Microsoft.VisualStudio.Code.ExtensionKind" Value="workspace" />
+      <Property Id="Microsoft.VisualStudio.Code.EnabledApiProposals" Value="" />
+      <Property Id="Microsoft.VisualStudio.Services.Links.Source" Value="{escape(repo)}" />
+      <Property Id="Microsoft.VisualStudio.Services.Links.Getstarted" Value="{escape(repo)}" />
+      <Property Id="Microsoft.VisualStudio.Services.Links.GitHub" Value="{escape(repo)}" />
+      <Property Id="Microsoft.VisualStudio.Services.Links.Support" Value="{escape(pkg['bugs']['url'])}" />
+      <Property Id="Microsoft.VisualStudio.Services.Links.Learn" Value="{escape(pkg['homepage'])}" />
+      <Property Id="Microsoft.VisualStudio.Services.Branding.Color" Value="{escape(pkg['galleryBanner']['color'])}" />
+      <Property Id="Microsoft.VisualStudio.Services.Branding.Theme" Value="{escape(pkg['galleryBanner']['theme'])}" />
+      <Property Id="Microsoft.VisualStudio.Services.Content.Pricing" Value="{escape(pkg.get('pricing', 'Free'))}" />
     </Properties>
     <License>extension/LICENSE.txt</License>
     <Icon>extension/media/flintbox.png</Icon>

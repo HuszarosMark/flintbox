@@ -12,6 +12,7 @@ which VS Code also shows on the extension's page.
 - [Security model](#security-model)
 - [Editor integration](#editor-integration)
 - [Building the .vsix](#building-the-vsix)
+- [Publishing](#publishing)
 - [Developing](#developing)
 - [Limitations](#limitations)
 
@@ -132,7 +133,32 @@ uv run python packaging/vsix.py
 - It fails if `vscode/package.json` and `pyproject.toml` have different versions. The extension and Flintbox are
   released together, and the extension needs a Flintbox with the same or a later version.
 - The package is written directly as a zip in the VSIX format, so no Node.js or `vsce` is needed. It contains
-  only the files listed in the script.
+  only the files listed in the script. Its manifest carries the same properties `vsce package` writes (links,
+  branding, pricing, extension kind), so the Marketplace takes it as it is.
+
+## Publishing
+
+The extension is published as **Flintbox Agent**, ID `flintbox.flintbox` (publisher `flintbox`), to the
+[Visual Studio Marketplace](https://marketplace.visualstudio.com/) and to [Open VSX](https://open-vsx.org/) (VSCodium,
+Cursor and other VS Code–based editors). The display name is *Flintbox Agent* because the Marketplace requires unique
+display names and *Flintbox* is taken.
+
+`.github/workflows/marketplace.yml` publishes when a GitHub release is published, or by hand for a tag:
+
+1. It downloads `flintbox-<version>.vsix` from the release and checks it against the release's `SHA256SUMS.txt`, so the
+   registries get exactly the file attached to the release.
+2. `vsce publish --oidc` (Visual Studio Marketplace) and `ovsx publish --trusted-publishing` (Open VSX). No access
+   token is stored: both registries trust this workflow through GitHub's OIDC token (*Trusted Publishing*).
+   A version that is already published is skipped.
+
+Each registry is switched on by a repository variable once its trusted publisher is registered:
+
+| Registry | One-time setup | Variable |
+|---|---|---|
+| Visual Studio Marketplace | Create the publisher `flintbox` at [marketplace.visualstudio.com/manage](https://marketplace.visualstudio.com/manage). On the publisher, under *Trusted Publishing*, add a policy: owner `HuszarosMark`, repository `flintbox`, workflow `marketplace.yml`, no environment. | `VSCE_PUBLISH=true` |
+| Open VSX | Sign in at [open-vsx.org](https://open-vsx.org/) with GitHub and sign the Eclipse publisher agreement (*Settings › Profile*). Create the namespace `flintbox` (*Settings › Namespaces*). Under *Settings › Trusted publishers*, add this repository and `marketplace.yml`. | `OVSX_PUBLISH=true` |
+
+The Marketplace retires global personal access tokens on 27 January 2027; Trusted Publishing does not depend on them.
 
 ## Developing
 

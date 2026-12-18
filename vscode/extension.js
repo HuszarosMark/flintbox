@@ -10,6 +10,8 @@ const os = require("os");
 const path = require("path");
 const http = require("http");
 
+const DOWNLOAD_URL = "https://github.com/HuszarosMark/flintbox/releases/latest";
+
 let server = null;          // { url, proc }
 let starting = null;        // Promise<string> while the server starts
 let log;                    // OutputChannel
@@ -85,7 +87,13 @@ async function ensureServer() {
       proc = cp.spawn(cmd, { shell: true, windowsHide: true });
     } else {
       const exe = findExe();
-      if (!exe) throw new Error("Flintbox is not installed. Install it from the Flintbox releases page, or set flintbox.installPath.");
+      if (!exe) {
+        const e = new Error(process.platform === "win32"
+          ? "Flintbox is not installed on this computer."
+          : "The Flintbox app runs on Windows. On this system the extension can only use a Flintbox server set in flintbox.serverUrl.");
+        e.code = "NOT_INSTALLED";
+        throw e;
+      }
       const args = ["--headless", "--port", String(port), "--parent-pid", String(process.pid)];
       log.appendLine(`$ "${exe}" ${args.join(" ")}`);
       proc = cp.spawn(exe, args, { windowsHide: true, cwd: path.dirname(exe) });
@@ -105,6 +113,20 @@ async function ensureServer() {
     return url;
   })();
   try { return await starting; } finally { starting = null; }
+}
+
+// Flintbox installed somewhere else: let the user point at the folder (saved in the user settings, never the workspace)
+async function pickInstallFolder() {
+  const r = await vscode.window.showOpenDialog({ canSelectFolders: true, canSelectFiles: false, openLabel: "Use this Flintbox folder",
+    title: "The folder Flintbox is installed in (it contains Flintbox.exe)" });
+  if (!r || !r.length) return false;
+  const dir = r[0].fsPath;
+  if (!fs.existsSync(path.join(dir, "Flintbox.exe"))) {
+    vscode.window.showWarningMessage(`Flintbox: there is no Flintbox.exe in ${dir}.`);
+    return false;
+  }
+  await cfg().update("installPath", dir, vscode.ConfigurationTarget.Global);
+  return true;
 }
 
 function stopServer() {
@@ -280,9 +302,12 @@ class ChatView {
         case "setting": if (PANEL_SETTINGS.has(m.key)) await cfg().update(m.key, m.value, vscode.ConfigurationTarget.Global); break;
         case "toast": (m.error ? vscode.window.showErrorMessage : vscode.window.showInformationMessage)("Flintbox: " + m.text); break;
         case "restart": stopServer(); this.post({ type: "reload" }); break;
+        case "download": await vscode.env.openExternal(vscode.Uri.parse(DOWNLOAD_URL)); break;
+        case "pickInstall": if (await pickInstallFolder()) { stopServer(); this.post({ type: "reload" }); } break;
       }
     } catch (e) {
-      if (m.type === "ready") this.post({ type: "fatal", text: e.message });
+      if (m.type === "ready") this.post({ type: "fatal", text: e.message, notInstalled: e.code === "NOT_INSTALLED",
+        windows: process.platform === "win32" });
       else if (m.id) reply({ error: e.message });
       else vscode.window.showErrorMessage("Flintbox: " + e.message);
     }
@@ -309,6 +334,7 @@ function activate(ctx) {
     }),
     vscode.commands.registerCommand("flintbox.restartServer", () => { stopServer(); chat.post({ type: "reload" }); }),
     vscode.commands.registerCommand("flintbox.showLog", () => log.show()),
+    vscode.commands.registerCommand("flintbox.downloadApp", () => vscode.env.openExternal(vscode.Uri.parse(DOWNLOAD_URL))),
     { dispose: stopServer },
   );
 }

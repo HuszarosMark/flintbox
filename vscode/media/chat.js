@@ -385,6 +385,20 @@
     const m = e.data;
     if (m.type === "reply") { const f = S.pending.get(m.id); if (f) { S.pending.delete(m.id); f(m); } return; }
     if (m.type === "status") { $("#hint") && ($("#hint").textContent = m.text); return; }
+    if (m.type === "fatal" && m.notInstalled) {
+      log.innerHTML = `<div class="bubble setup"><div class="head">Flintbox needs the Flintbox app</div>
+        <div class="what">This extension is the VS Code side of <b>Flintbox</b>, a free, open-source agent for local and open-weight models.
+        The agent itself runs in the Flintbox app, on your computer: models, tools, memory and knowledge bases are set up there.</div>
+        ${m.windows ? `<ol><li>Download <b>Flintbox-Setup-&lt;version&gt;.exe</b> from the latest release and run it (no administrator rights needed).</li>
+        <li>Set up a model in Flintbox (<i>Settings › Providers</i>, or the built-in engine).</li>
+        <li>Come back here and press <b>Try again</b>.</li></ol>
+        <div class="row"><button id="dl">Download Flintbox</button><button id="retry" class="ghost">Try again</button><button id="pick" class="ghost">Flintbox is installed elsewhere…</button></div>`
+        : `<div class="what">${esc(m.text)}</div><div class="row"><button id="dl">About Flintbox</button><button id="retry" class="ghost">Try again</button></div>`}</div>`;
+      $("#dl").onclick = () => tell("download");
+      $("#retry").onclick = () => tell("restart");
+      $("#pick")?.addEventListener("click", () => tell("pickInstall"));
+      return;
+    }
     if (m.type === "fatal") { log.innerHTML = `<div class="bubble errbox"><div class="head">Flintbox could not start</div><div class="what">${esc(m.text)}</div><div class="row"><button id="retry">Try again</button></div></div>`; $("#retry").onclick = () => tell("restart"); return; }
     if (m.type === "reload") { location.reload(); return; }
     if (m.type === "init") {

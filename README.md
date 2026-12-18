@@ -112,7 +112,8 @@ environment are kept. Uninstalling removes the programs and their tools; your da
 
 ### VS Code extension
 
-Each release also has `flintbox-<version>.vsix`, the Flintbox chat panel for VS Code. Install Flintbox first, then in VS Code:
+The Flintbox chat panel for VS Code is **Flintbox Agent** in the Extensions view (Visual Studio Marketplace and Open VSX).
+Install Flintbox first, then search for *Flintbox Agent* and install it; each release also has `flintbox-<version>.vsix` for
 *Extensions* › **…** › *Install from VSIX…*. The extension starts Flintbox's server itself and uses your models and
 settings. You choose whether it may change files only in the open folder or anywhere. Details:
 [vscode/README.md](vscode/README.md).
