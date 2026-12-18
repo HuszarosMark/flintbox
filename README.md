@@ -71,7 +71,8 @@ optional: if it is present, the Flintbox engine prefers its CUDA build of `llama
 
 ## Install
 
-1. Download `Flintbox-Setup-<version>.exe` from [Releases](../../releases) (about 120 MB).
+1. Download `Flintbox-Setup-<version>.exe` from [Releases](../../releases) (about 120 MB). Release files are signed through
+   SignPath Foundation – see the [Code signing policy](#code-signing-policy).
 2. Run it. No administrator rights are needed: it installs into `%LOCALAPPDATA%\Programs\Flintbox`.
 3. Choose a setup type:
 
