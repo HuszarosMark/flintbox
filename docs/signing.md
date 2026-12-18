@@ -1,4 +1,9 @@
-# Signed releases (SignPath Foundation)
+# Release builds and code signing
+
+> **Status: code signing is prepared but not active.** Releases are currently unsigned. The release workflow builds
+> them on GitHub Actions without signing; the SignPath steps below switch on only after the project has been
+> accepted by SignPath Foundation and the repository secret and variable are set.
+
 
 Flintbox's release files are signed through [SignPath Foundation](https://signpath.org), which gives open-source
 projects a free code-signing certificate. Windows then shows the publisher instead of *Unknown Publisher*, and
