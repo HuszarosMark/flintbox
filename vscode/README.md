@@ -40,7 +40,7 @@ The model, permission mode, file access and web switch are also in the panel's t
 | Setting | Default | |
 |---|---|---|
 | `flintbox.fileAccess` | `workspace` | `workspace`: files are created and changed only inside the working folder. `machine`: anywhere on this computer. |
-| `flintbox.permissionMode` | `ask` | `plan` (read only), `ask` (every change and command asks), `auto_edit` (changes inside the folder are applied, commands ask), `yolo` (nothing asks). |
+| `flintbox.permissionMode` | `ask` | `plan` (read only), `ask` (every change and command asks), `auto_edit` (changes and commands that stay inside the folder run; others ask), `yolo` (nothing asks). |
 | `flintbox.webAccess` | `true` | Web search and reading web pages. Off: the web tools are not offered to the model at all. |
 | `flintbox.includeEditorContext` | `true` | Send the open file and selection with each message. |
 | `flintbox.saveBeforeSend` | `true` | Save the open folder's unsaved files before each message. Off: Flintbox does not see unsaved edits, and saving an editor after Flintbox changed the file overwrites Flintbox's change. |
@@ -53,7 +53,7 @@ The model, permission mode, file access and web switch are also in the panel's t
 The server enforces the file-access setting, not the panel:
 
 - A file write or edit outside the folder is refused before it runs. It is not offered for approval.
-- **Commands always ask in `workspace` mode, even in YOLO.** A PowerShell command can write anywhere, and Flintbox cannot know beforehand what a command will touch. Approving the command is the boundary.
+- **Commands are checked, not sandboxed.** In *Auto-edit*, and in YOLO with `workspace`, a command runs without asking if it stays in the folder: it names no path outside it (absolute, `..`, `~`, `$env:`/`%VAR%`) and is not risky (recursive delete, package install or removal, download, `git push`/`reset --hard`/`clean`, stopping processes, registry, system or environment settings, administrator rights). Other commands ask, and the card says why. The check reads the command text; it cannot see what a script it starts will do. Use *Ask* mode to approve every command.
 - Reading is not limited: Flintbox may read files outside the folder (for example a library's source) in every mode.
 
 `machine` mode with `yolo` gives the model free rein over your account. Use it only with a model and a task you trust.
@@ -83,6 +83,5 @@ The server accepts browser requests only from VS Code webviews (`vscode-webview:
 | *The Flintbox server did not start* | Look at `%USERPROFILE%\.flintbox\logs\flintbox-headless.log`, and at *Flintbox: Show the server log*. An older Flintbox (before 0.13.0) has no headless mode and opens a window instead: update it. |
 | No models in the list | Set up a provider or an engine model in the Flintbox app first. |
 | The model ignores images or says it cannot see them | The model has no vision. Use a vision model with its `mmproj`. |
-| A command asks although the mode is YOLO | File access is `workspace`: see above. |
-| A command asks in *Auto-edit* | Auto-edit applies file changes by itself, but commands always ask. *Always in this chat* stops it for the chat. |
+| A command asks in *Auto-edit* or YOLO | The command leaves the folder or is risky; the card says which. *Always in this chat* stops asking for commands in this chat. |
 | Flintbox says it changed a file, but the editor shows the old text | The editor had unsaved changes, so VS Code did not reload it. Keep `flintbox.saveBeforeSend` on, or use *File: Revert File* to load the version on disk. |

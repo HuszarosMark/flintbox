@@ -94,8 +94,9 @@ All other events are the same as in the app (`text`, `thinking`, `tool_call`, `t
 
 - **File scope is enforced by the server**, in the agent's permission check, before approval is asked. A client
   cannot bypass it by answering approvals. The check resolves the target path, so `..` and absolute paths are covered.
-- **Commands are not sandboxed.** In `workspace` scope they always need approval, because their effects cannot be
-  known in advance. This is the boundary the user controls.
+- **Commands are not sandboxed.** In *Auto-edit*, and in YOLO with `workspace` scope, a command runs without asking if it stays in the folder: it names no path outside it (absolute, `..`, `~`, `$env:`/`%VAR%`) and is not risky (recursive delete, package install or removal, download, `git push`/`reset --hard`/`clean`, stopping processes, registry, system or environment settings, administrator rights). Other commands ask, and the card says why.
+  The check (`flintbox/cmdcheck.py`) reads the command text only: a script the command starts is not inspected. *Ask*
+  mode asks before every command.
 - **Reads are not limited.** Read tools may read any file the user's account can read, in every mode.
 - **Network.** The server listens on `127.0.0.1` only. Browser requests are accepted from:
   - `vscode-webview://` origins (CORS for HTTP; checked on WebSocket upgrade);

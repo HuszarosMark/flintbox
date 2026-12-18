@@ -113,9 +113,9 @@ is running. The model inspector runs on the CPU and never competes for the GPU.
 - Secrets and provider API keys live in `config.json` and are referenced as `${NAME}` in provider headers and MCP
   configurations. The settings API returns them masked (`••••••••`). Saving a masked value keeps the stored one.
 - The agent's power is limited by the permission mode. *Plan* is read-only. *Ask* requires approval for every
-  write, command and MCP call. *Auto-edit* allows file edits inside the working folder only. *YOLO* allows everything.
+  write, command and MCP call. *Auto-edit* allows file edits, and commands that stay in the folder (`cmdcheck.py`), inside the working folder only. *YOLO* allows everything.
   A chat can also be limited to its working folder (`file_scope`, used by the VS Code extension): writes outside it
-  are refused, and commands ask even in YOLO.
+  are refused, and in YOLO commands are checked as in Auto-edit.
   Every file change is checkpointed and can be rewound.
 - Hugging Face models are loaded with `trust_remote_code` **off**. It runs a repository's own Python code, so it is
   a per-training switch in Flintbox LoRA's advanced settings, and you turn it on yourself.

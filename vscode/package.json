@@ -2,7 +2,7 @@
   "name": "flintbox",
   "displayName": "Flintbox",
   "description": "Flintbox's agent in VS Code: chat with your local or open-weight models, edit code, run PowerShell, search the web, read images – with your permission settings.",
-  "version": "0.13.2",
+  "version": "0.13.3",
   "publisher": "flintbox",
   "private": true,
   "license": "SEE LICENSE IN LICENSE.txt",
@@ -47,7 +47,7 @@
           "type": "string",
           "enum": ["workspace", "machine"],
           "enumDescriptions": [
-            "Files can be created and changed only inside the open folder. Commands always ask, because a command can write anywhere.",
+            "Files can be created and changed only inside the open folder. Commands that leave the folder or are risky ask, even in YOLO.",
             "Files anywhere on this computer (changes outside the folder still ask unless the permission mode is YOLO)."
           ],
           "default": "workspace",
@@ -59,7 +59,7 @@
           "enumDescriptions": [
             "Read only: Flintbox makes a plan for you to approve.",
             "Every file change and command waits for your approval (shown as a diff).",
-            "File changes inside the folder are applied; commands ask.",
+            "File changes and commands that stay inside the folder run; risky commands and anything outside ask.",
             "Everything runs without asking (still limited by File access)."
           ],
           "default": "ask",

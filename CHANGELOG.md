@@ -44,6 +44,12 @@ under the minor version they belong to, and they are included in the next publis
   - code blocks show their language and a copy button.
 - Fix: reopening a chat whose turn was still running showed that turn's steps twice.
 
+### 0.13.3 (patch)
+- **Auto-edit runs commands that stay in the working folder.** Before, every command asked. Now a command runs without asking if it stays in the folder: it names no path outside it (absolute, `..`, `~`, `$env:`/`%VAR%`) and is not risky (recursive delete, package install or removal, download, `git push`/`reset --hard`/`clean`, stopping processes, registry, system or environment settings, administrator rights). Other commands ask, and the card says why.
+  The same check applies in YOLO with *This folder only*. *Ask* mode still asks before every command. The check
+  reads the command text only (new `flintbox/cmdcheck.py`); it is a guard against mistakes, not a sandbox.
+- **VS Code:** the command approval card shows the reason it asks.
+
 ### 0.13.2 (patch)
 - **Shorter, proportionate answers.** The agent's instructions now separate questions from tasks:
   - a question is answered directly, using tools only to look up what the answer needs;

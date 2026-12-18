@@ -231,8 +231,9 @@
     if (edit) body = `<div class="what"><span class="link" data-x="open">${esc(rel(a.path || ""))}</span>${ev.outside_workspace ? ' · <span class="warn">outside the folder</span>' : ""}
       · <span class="link" data-x="diff">show diff</span></div>`;
     else if (ev.tool === "run_command") {
-      const why = $("#scope").value === "workspace" ? "With <i>This folder only</i>, every command asks, because a command can write anywhere."
-        : $("#mode").value === "auto_edit" ? "<i>Auto-edit</i> applies file changes by itself; commands still ask." : "";
+      const mode = $("#mode").value;
+      const why = ev.reason ? `Asks because the command ${esc(ev.reason)}; commands that stay in the folder run by themselves.`
+        : mode === "ask" ? "<i>Ask</i> mode asks before every command; <i>Auto-edit</i> runs commands that stay in the folder." : "";
       body = `<pre>${esc(a.command)}</pre>${a.background ? '<div class="faint">runs in the background</div>' : ""}` +
         (why ? `<div class="faint">${why} <i>Always in this chat</i> stops asking for commands in this chat.</div>` : "");
     }

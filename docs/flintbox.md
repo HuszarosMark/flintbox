@@ -109,18 +109,19 @@ a note of how many characters were left out in between.
 |---|---|---|---|
 | **Plan** | yes | no: the agent presents a plan for approval | no |
 | **Ask** (default) | yes | approval card with a diff preview | approval card |
-| **Auto-edit** | yes | allowed inside the working folder; outside it, approval card | approval card |
+| **Auto-edit** | yes | allowed inside the working folder; outside it, approval card | commands that stay in the folder run; others and MCP tools ask |
 | **YOLO** | yes | yes | yes |
 
 Read tools, the web tools (`web_search`, `web_fetch`) and meta tools (memory, plan, skills…) never need approval. An
 approval card offers *Allow*, *Always allow* (that tool, for the rest of the session) and *Reject*. You can write a
 note on a rejection, and the agent gets it as feedback. Subagents ask through the same cards.
 
+**Which commands run without asking.** In Auto-edit (and YOLO with `file_scope` `workspace`), a command runs without asking if it stays in the folder: it names no path outside it (absolute, `..`, `~`, `$env:`/`%VAR%`) and is not risky (recursive delete, package install or removal, download, `git push`/`reset --hard`/`clean`, stopping processes, registry, system or environment settings, administrator rights). Other commands ask, and the card says why. The check reads the command text only, so it is a guard against mistakes, not a sandbox.
+
 Two per-chat settings narrow these modes. The VS Code extension sets them, and the API accepts them as session meta:
 
 - **File access** (`file_scope`). With `workspace`, a file write or edit outside the working folder is refused
-  before any approval card, in every mode. Commands and MCP tools ask even in YOLO, because they can write
-  anywhere. `machine` (the default) applies the table as it stands.
+  before any approval card, in every mode. In YOLO, MCP tools ask, and commands are checked as in Auto-edit. `machine` (the default) applies the table as it stands.
 - **Web access** (`web`). With `false`, the web tools are removed from the model's tool list.
 
 ## Checkpoints and rewind

@@ -478,11 +478,19 @@ class Agent:
                                "Work inside the folder, or ask the user to allow the whole machine.")
         if t.name in root.meta().get("always_allow", []):
             return True, ""
-        if mode == "yolo" and not (workspace_only and t.risk in ("exec", "mcp")):
-            return True, ""  # workspace-only: commands can write anywhere, so they still ask
+        reason = ""
+        if t.risk == "exec" and mode in ("yolo", "auto_edit"):
+            if mode == "yolo" and not workspace_only:
+                return True, ""
+            # Auto-edit, and YOLO limited to the folder: commands that stay in the folder run; others ask.
+            confined, reason = self._command_confined(t, args, ctx)
+            if confined:
+                return True, ""
+        elif mode == "yolo" and not (workspace_only and t.risk == "mcp"):
+            return True, ""
         if mode == "auto_edit" and t.risk == "write" and not outside:
             return True, ""
-        decision, feedback = await root.request_approval(t, args, self.label, outside)
+        decision, feedback = await root.request_approval(t, args, self.label, outside, reason)
         if decision == "always":
             cur = root.meta().get("always_allow", [])
             store.update_session(root.session_id, meta={"always_allow": sorted(set(cur) | {t.name})})
@@ -491,12 +499,22 @@ class Agent:
             return True, ""
         return False, "User denied this action." + (f" User says: {feedback}" if feedback else "")
 
-    async def request_approval(self, t: Tool, args, label, outside) -> tuple[str, str]:
+    @staticmethod
+    def _command_confined(t: Tool, args: dict, ctx: ToolContext) -> tuple[bool, str]:
+        if t.name == "process_kill":
+            return True, ""  # only stops a background process this agent started
+        if t.name != "run_command":
+            return False, ""
+        from .cmdcheck import check
+        cwd = ctx.resolve(str(args["cwd"])) if args.get("cwd") else None
+        return check(str(args.get("command", "")), ctx.workspace, cwd)
+
+    async def request_approval(self, t: Tool, args, label, outside, reason: str = "") -> tuple[str, str]:
         aid = uuid.uuid4().hex[:10]
         fut = asyncio.get_running_loop().create_future()
         self.pending[aid] = fut
         await self._emit({"type": "approval", "id": aid, "tool": t.name, "risk": t.risk, "args": args,
-                          "agent": label, "outside_workspace": outside})
+                          "agent": label, "outside_workspace": outside, "reason": reason})
         try:
             stop = asyncio.ensure_future(self.stop_event.wait())
             done, _ = await asyncio.wait([fut, stop], return_when=asyncio.FIRST_COMPLETED)
