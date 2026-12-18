@@ -374,7 +374,10 @@ def validate(design: dict) -> dict:
     if data.get("hf") and not data.get("hf_list"):  # designs saved before 0.10: one Hugging Face dataset
         data["hf_list"] = dataprep.hf_list(data)
     data.pop("hf", None)
-    for u in dataprep.urls(data):
+    if data.get("hf_list"):
+        data["hf_list"] = dataprep.hf_list(data)
+    data["urls"] = dataprep.urls(data)  # the assistant may write plain strings
+    for u in data["urls"]:
         if not re.match(r"^https?://[^/\s]+", u["url"]):
             raise RuntimeError(f"Not a web address: {u['url']}")
     if not (data.get("files") or data.get("rag") or dataprep.urls(data) or dataprep.hf_list(data) or data.get("sft_dataset")):
@@ -568,7 +571,10 @@ use them, do not recompute them differently. Keep the answer short (under 250 wo
 only the fields you change (same structure as the design JSON):
 ```flintbox-design
 {"start": "inherit", "dims": {"layers": 12}, "train": {"tokens": 300000000}}
-```"""
+```
+Web sites go in data.urls as objects – the list replaces the current one, so repeat the sites already there:
+{"data": {"urls": [{"url": "https://example.com/docs/", "depth": -1, "max_pages": 500}]}} (depth -1 = every page below the
+address). Hugging Face datasets go in data.hf_list as {"name", "config", "field", "weight"}."""
 
 
 async def assist(messages: list[dict], design: dict, provider: str = "", model: str = "") -> str:

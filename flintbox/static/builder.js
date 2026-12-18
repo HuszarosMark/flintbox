@@ -177,10 +177,26 @@ window.Builder = (() => {
     $("#bArch").querySelectorAll("[data-dim]").forEach(i => i.oninput = () => { d.dims[i.dataset.dim] = +i.value; if (d.arch === "llama" && i.dataset.dim === "hidden" && d.dims.heads) d.dims.head_dim = Math.floor(d.dims.hidden / d.dims.heads); persist(); refreshAdvice(); });
   }
 
+  // web sites: objects {url, depth, max_pages}; the assistant may suggest plain strings or other keys
+  function normUrls(list) {
+    const out = [], seen = new Set();
+    for (let u of Array.isArray(list) ? list : []) {
+      if (typeof u === "string") u = { url: u };
+      if (!u || typeof u !== "object") continue;
+      let url = String(u.url || u.address || u.href || u.link || u.site || u.website || u.source || Object.values(u).find(v => typeof v === "string" && /^(https?:\/\/)?[\w-]+(\.[\w-]+)+(\/|$)/i.test(v.trim())) || "").trim();
+      if (!url) continue;
+      if (!/^https?:\/\//i.test(url)) url = "https://" + url.replace(/^\/+/, "");
+      if (seen.has(url)) continue;
+      seen.add(url);
+      out.push({ url, depth: Number.isFinite(+u.depth) && u.depth !== "" && u.depth != null ? +u.depth : -1, max_pages: +u.max_pages > 0 ? +u.max_pages : 500 });
+    }
+    return out;
+  }
+
   // ---------------- data ----------------
   function drawData() {
     const d = B.d, x = d.data;
-    x.urls = x.urls || []; x.hf_list = x.hf_list || []; x.prep = x.prep || { dir: "" };
+    x.urls = normUrls(x.urls); x.hf_list = (Array.isArray(x.hf_list) ? x.hf_list : []).map(h => typeof h === "string" ? { name: h, config: "", field: "text", weight: 1 } : h).filter(h => h && typeof h === "object" && h.name).map(h => ({ ...h, config: h.config || "", field: h.field || "text", weight: h.weight ?? 1 })); x.prep = x.prep || { dir: "" };
     const q = x.quality = { rules: true, dedupe: true, min_chars: 200, llm: "off", ...(x.quality || {}) };
     const hasTeacher = !!d.teacher;
     $("#bData").innerHTML = `<h4 style="margin:0 0 6px">Text to learn the language and knowledge from</h4>

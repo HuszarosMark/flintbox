@@ -55,20 +55,43 @@ def quality_opts(data: dict) -> dict:
 
 def urls(data: dict) -> list[dict]:
     out = []
+    seen = set()
     for u in data.get("urls") or []:
         if isinstance(u, str):
             u = {"url": u}
-        if (u.get("url") or "").strip():
-            out.append({"url": u["url"].strip(), "depth": int(u.get("depth", -1)), "max_pages": int(u.get("max_pages") or 500)})
+        if not isinstance(u, dict):
+            continue
+        url = next((str(u[k]) for k in ("url", "address", "href", "link", "site", "website", "source") if u.get(k)), "")
+        if not url:  # any value that looks like a web address
+            url = next((v for v in u.values() if isinstance(v, str) and re.match(r"(?i)^(https?://)?[\w-]+(\.[\w-]+)+(/|$)", v.strip())), "")
+        url = url.strip()
+        if not url:
+            continue
+        if not re.match(r"(?i)^https?://", url):
+            url = "https://" + url.lstrip("/")
+        if url in seen:
+            continue
+        seen.add(url)
+        try:
+            depth = int(u.get("depth", -1))
+        except (TypeError, ValueError):
+            depth = -1
+        try:
+            mx = int(u.get("max_pages") or 500)
+        except (TypeError, ValueError):
+            mx = 500
+        out.append({"url": url, "depth": depth, "max_pages": max(1, mx)})
     return out
 
 
 def hf_list(data: dict) -> list[dict]:
-    out = [d for d in (data.get("hf_list") or []) if d.get("name") and d.get("use", True)]
+    raw = [{"name": d} if isinstance(d, str) else d for d in (data.get("hf_list") or [])]
+    out = [d for d in raw if isinstance(d, dict) and d.get("name") and d.get("use", True)]
     old = data.get("hf") or {}
     if not out and old.get("use") and old.get("name"):
         out = [{**old, "weight": 1}]
-    return [{k: d.get(k, "") for k in ("name", "config", "field", "split")} | {"weight": float(d.get("weight", 1) or 0)}
+    return [{k: d.get(k) or "" for k in ("name", "config", "field", "split")} | {"field": d.get("field") or "text"}
+            | {"weight": float(1 if d.get("weight") is None else d.get("weight") or 0)}
             for d in out]
 
 

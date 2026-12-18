@@ -20,7 +20,8 @@ import textclean  # noqa: E402
 
 def hf_list(data: dict) -> list[dict]:
     """The design's Hugging Face datasets (the older single `hf` entry counts as one)."""
-    out = [d for d in (data.get("hf_list") or []) if d.get("name") and d.get("use", True)]
+    raw = [{"name": d, "field": "text"} if isinstance(d, str) else d for d in (data.get("hf_list") or [])]
+    out = [d for d in raw if isinstance(d, dict) and d.get("name") and d.get("use", True)]
     old = data.get("hf") or {}
     if not out and old.get("use") and old.get("name"):
         out = [{**old, "weight": 1}]
