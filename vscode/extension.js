@@ -205,7 +205,12 @@ async function fileChanged(file) {
 // What a turn changed in one file: its snapshot from before the turn against the file now.
 async function showChange(url, sid, turn, file) {
   const r = await fetch(`${url}/api/sessions/${encodeURIComponent(sid)}/before?turn=${turn}&path=${encodeURIComponent(file)}`);
-  if (!r.ok) { let t = r.statusText; try { t = (await r.json()).detail; } catch (_) { /* keep */ } throw new Error(t); }
+  if (!r.ok) {
+    let t = r.statusText; try { t = (await r.json()).detail; } catch (_) { /* keep */ }
+    // FastAPI's own "Not Found" means the route is missing: the installed Flintbox is older than this extension.
+    if (r.status === 404 && t === "Not Found") t = "showing changes needs Flintbox 0.13.2 or later. Update Flintbox, then run 'Flintbox: Restart the Flintbox server'.";
+    throw new Error(t);
+  }
   const before = await r.json();
   const left = vscode.Uri.from({ scheme: "flintbox-proposed", path: "/" + path.basename(file), query: "before" + Date.now() });
   proposals.set(left.toString(), before.content);
