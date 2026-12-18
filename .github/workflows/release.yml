@@ -131,9 +131,10 @@ jobs:
       - name: Checksums
         shell: pwsh
         run: |
-          Get-ChildItem build/installer/Flintbox-Setup-*.exe, build/installer/flintbox-*.vsix |
-            ForEach-Object { "{0}  {1}" -f (Get-FileHash $_ -Algorithm SHA256).Hash.ToLower(), $_.Name } |
-            Set-Content build/installer/SHA256SUMS.txt -Encoding ascii
+          # LF line endings, so `sha256sum -c SHA256SUMS.txt` works on Linux and in Git Bash too
+          $lines = Get-ChildItem build/installer/Flintbox-Setup-*.exe, build/installer/flintbox-*.vsix |
+            ForEach-Object { "{0}  {1}" -f (Get-FileHash $_ -Algorithm SHA256).Hash.ToLower(), $_.Name }
+          [IO.File]::WriteAllText("$PWD/build/installer/SHA256SUMS.txt", (($lines -join "`n") + "`n"))
           Get-Content build/installer/SHA256SUMS.txt
 
       - uses: actions/upload-artifact@v7
