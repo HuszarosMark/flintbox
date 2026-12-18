@@ -10,7 +10,6 @@
   --k-muted: color-mix(in srgb, var(--k-fg) 62%, transparent);
   --k-blue: var(--vscode-charts-blue, #3794ff);
   --k-green: var(--vscode-charts-green, #89d185);
-  --k-purple: var(--vscode-charts-purple, #b180d7);
   --k-orange: var(--vscode-charts-orange, #d18616);
   --k-red: var(--vscode-charts-red, #f14c4c);
   --k-yellow: var(--vscode-charts-yellow, #cca700);
@@ -69,7 +68,7 @@ textarea { font: inherit; color: var(--vscode-input-foreground); }
 
 .welcome { margin: auto 0; padding: 18px 6px; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 8px; }
 .welcome .logo { width: 42px; height: 42px; border-radius: 14px; display: grid; place-items: center; font-weight: 700; font-size: 20px;
-  color: #fff; background: linear-gradient(135deg, var(--k-blue), var(--k-purple)); box-shadow: 0 6px 18px color-mix(in srgb, var(--k-purple) 30%, transparent); }
+  color: var(--k-bg); background: var(--k-green); }
 .welcome h2 { margin: 4px 0 0; font-size: 1.25em; font-weight: 600; }
 .welcome .where { font-family: var(--k-mono); font-size: .88em; color: var(--k-muted); word-break: break-all; }
 .welcome .can { color: var(--k-muted); line-height: 1.5; max-width: 340px; }
@@ -80,18 +79,17 @@ textarea { font: inherit; color: var(--vscode-input-foreground); }
 .hint.warn { color: var(--k-yellow); text-align: left; margin: 0; padding: 8px 12px; border-radius: var(--k-radius);
   background: color-mix(in srgb, var(--k-yellow) 12%, transparent); }
 
-/* Your messages: an accent-tinted bubble on the right, impossible to mix up with Flintbox's answers. */
+/* Your messages: a solid green-tinted bubble on the right, impossible to mix up with Flintbox's answers. */
 .msg.user { align-self: flex-end; max-width: 88%; padding: 8px 13px; line-height: 1.5;
   border-radius: 16px 16px 5px 16px; color: var(--k-fg);
-  background: linear-gradient(135deg, color-mix(in srgb, var(--k-blue) 26%, var(--k-bg)), color-mix(in srgb, var(--k-purple) 22%, var(--k-bg)));
-  box-shadow: 0 1px 2px color-mix(in srgb, #000 18%, transparent); }
+  background: color-mix(in srgb, var(--k-green) 20%, var(--k-bg)); }
 .msg.user .thumb { max-width: 160px; max-height: 120px; border-radius: 10px; margin-top: 6px; display: block; }
 
 /* Flintbox's answers: plain text on the background, introduced by a small name line. */
 .msg.asst { display: flex; flex-direction: column; gap: 6px; }
 .who { display: flex; align-items: center; gap: 7px; font-weight: 600; font-size: .9em; }
-.who .av { width: 18px; height: 18px; border-radius: 6px; display: grid; place-items: center; font-size: 11px; color: #fff;
-  background: linear-gradient(135deg, var(--k-blue), var(--k-purple)); }
+.who .av { width: 18px; height: 18px; border-radius: 6px; display: grid; place-items: center; font-size: 11px; font-weight: 700;
+  color: var(--k-bg); background: var(--k-green); }
 .atext { line-height: 1.6; }
 .atext:empty { display: none; }
 .atext p { margin: .4em 0; }
@@ -120,14 +118,14 @@ textarea { font: inherit; color: var(--vscode-input-foreground); }
   padding: 3px 8px; margin: 0 -8px; border-radius: 8px; color: var(--k-muted); }
 .think summary::-webkit-details-marker, .tool summary::-webkit-details-marker { display: none; }
 .think summary:hover, .tool summary:hover { background: var(--k-surface); color: var(--k-fg); }
-.think summary::before { content: "✦"; color: var(--k-purple); font-size: .9em; }
+.think summary::before { content: "✦"; color: var(--k-green); font-size: .9em; }
 .think .tbody { white-space: pre-wrap; color: var(--k-muted); padding: 4px 0 4px 12px; margin-left: 4px;
-  border-left: 2px solid color-mix(in srgb, var(--k-purple) 45%, transparent); }
+  border-left: 2px solid color-mix(in srgb, var(--k-green) 45%, transparent); }
 .tool summary::before { content: ""; flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--dot, var(--k-blue)); }
 .tool.k-read { --dot: var(--k-blue); }
 .tool.k-write { --dot: var(--k-green); }
 .tool.k-exec { --dot: var(--k-orange); }
-.tool.k-web { --dot: var(--k-purple); }
+.tool.k-web { --dot: var(--k-yellow); }
 .tool.k-other { --dot: var(--k-muted); }
 .tool.err { --dot: var(--k-red); }
 .tool.err .tstat { color: var(--k-red); }
@@ -154,7 +152,7 @@ textarea { font: inherit; color: var(--vscode-input-foreground); }
 .bubble .head::before { content: ""; flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--c);
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--c) 25%, transparent); }
 .bubble.approval { --c: var(--k-orange); }
-.bubble.clarify { --c: var(--k-purple); }
+.bubble.clarify { --c: var(--k-blue); }
 .bubble.files { --c: var(--k-green); }
 .bubble.errbox { --c: var(--k-red); color: color-mix(in srgb, var(--k-red) 70%, var(--k-fg)); }
 .bubble.done { background: transparent; padding: 0 2px; color: var(--k-muted); font-size: .9em; }

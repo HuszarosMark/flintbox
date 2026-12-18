@@ -44,6 +44,21 @@ under the minor version they belong to, and they are included in the next publis
   - code blocks show their language and a copy button.
 - Fix: reopening a chat whose turn was still running showed that turn's steps twice.
 
+### 0.13.2 (patch)
+- **Shorter, proportionate answers.** The agent's instructions now separate questions from tasks:
+  - a question is answered directly, using tools only to look up what the answer needs;
+  - files are never changed and commands never run unless the user asked for it;
+  - answers lead with the answer, and their length matches the question.
+
+  Before, a question like "what is in the image?" could turn into dozens of tool calls and unrequested edits.
+- **Plan mode.** The model is told that commands and file changes are switched off. When asked to run something,
+  it says so in one sentence instead of searching for tools or delegating to subagents.
+- **VS Code:** the editor context sent with each message is marked as background, not as part of the request.
+- **VS Code look:**
+  - the panel uses solid colours instead of gradients;
+  - your messages, the Flintbox mark and the reasoning line are green-based;
+  - the purple accent is gone.
+
 ## 0.12.0 — 2026-12-18
 
 ### Self-contained installer

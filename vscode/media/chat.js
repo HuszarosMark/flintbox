@@ -98,7 +98,7 @@
         run PowerShell${$("#web").checked ? " and search the web" : ""} – as far as the permission mode allows.</div>
       <div class="tags"><span class="tag" style="--c:var(--k-blue)">${esc($("#mode").selectedOptions[0]?.text || "")}</span>
         <span class="tag" style="--c:var(--k-green)">${inFolder ? "This folder only" : "Whole computer"}</span>
-        <span class="tag" style="--c:var(--k-purple)">${$("#web").checked ? "Web on" : "Web off"}</span></div></div>`;
+        <span class="tag" style="--c:var(--k-orange)">${$("#web").checked ? "Web on" : "Web off"}</span></div></div>`;
   }
 
   async function newSession() {
@@ -337,7 +337,7 @@
       const r = await ask("context");
       const c = r.context;
       if (c) {
-        let block = `\n\n<editor_context>\nOpen file: ${c.file} (${c.language}), cursor at line ${c.line}${c.dirty ? ", has unsaved changes" : ""}`;
+        let block = `\n\n<editor_context>\nBackground only, sent automatically – what the user has open in VS Code. Use it if the message refers to it ("this", "here", the selection); otherwise ignore it. It is not a request.\nOpen file: ${c.file} (${c.language}), cursor at line ${c.line}${c.dirty ? ", has unsaved changes" : ""}`;
         if (c.selection) block += `\nSelected lines ${c.selStart}-${c.selEnd}:\n\`\`\`${c.language}\n${c.selection}\n\`\`\``;
         content += block + "\n</editor_context>";
       }

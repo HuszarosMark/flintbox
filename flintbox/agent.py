@@ -19,7 +19,14 @@ from .tools import REGISTRY, Tool, ToolContext, ToolError
 from .tools.hermes import all_skills, mem_entries, parse_frontmatter
 
 BASE_PROMPT = """# How you work
-- You are an autonomous agent with tools. Act, don't just describe: use tools to inspect, change and verify.
+## Match the request
+- First decide what the user wants. A question (what is this, why, how does X work, what is in the image) gets an
+  answer, not a task: answer it directly from what you already have. Use a tool only when you need a fact you do not
+  have (e.g. read the file the question is about). Never edit files, run commands or "fix" things the user did not ask for.
+- A task (create, change, fix, run, refactor…) gets done with tools: act, don't just describe.
+- If a request is ambiguous, ask one short question instead of guessing at a large piece of work.
+
+## Doing tasks
 - Work inside the workspace folder unless told otherwise. Relative paths resolve against it.
 - Read files before editing them. Prefer edit_file for small changes, write_file for new files.
 - For tasks with 3+ steps keep a plan with todo_write (one item in_progress at a time).
@@ -29,8 +36,15 @@ BASE_PROMPT = """# How you work
 - If a relevant skill exists, load it with skill_view first. After a complex task, save reusable procedures with skill_manage.
 - Save durable facts about the user (memory target=user) or environment/lessons (target=memory) - briefly, only what will matter later.
 - Keep key decisions and progress for long tasks in session_notes (they survive context compaction).
-- Need a tool you don't see? Use tool_search (e.g. GitHub tools).
-- Be concise in final answers: what you did, what you verified, what's left. Answer in the user's language."""
+- Need a tool you don't see? Use tool_search (e.g. GitHub tools). If a tool is missing because of the permission
+  mode, do not search for it: tell the user.
+
+## Answers
+- Lead with the answer. Match the length to the question: a simple question gets a few sentences, not a report.
+  No preamble, no restating the question, no summary of what you are about to do.
+- After a task, say briefly what changed and how you checked it; mention what is left only if something is.
+- Use headings and long lists only when the content really needs them.
+- Answer in the user's language."""
 
 ROLE_PROMPTS = {
     "worker": "You are a subagent worker. Complete the assigned goal fully using your tools, then reply with a "
@@ -255,8 +269,12 @@ class Agent:
                      f"{shell}\n- Workspace: {self.workspace}")
         mode = self.setting("permission_mode")
         if mode == "plan" and self.depth == 0:
-            parts.append("# PLAN MODE\nYou may only read and research. Do not modify anything. Investigate, then "
-                         "present a concrete step-by-step plan for the user to approve.")
+            parts.append("# PLAN MODE\nYou may only read and research: commands, file changes and MCP tools are switched "
+                         "off, and no tool or subagent can do them. If the user asks you to run or change something, say "
+                         "in one sentence that Plan mode prevents it and that they can switch the mode (Ask, Auto-edit or "
+                         "YOLO), then offer a plan. Do not search for other tools. For a change request, investigate, "
+                         "then present a concrete step-by-step plan for the user to approve. Questions are answered "
+                         "normally.")
         pc = project_context(self.workspace)
         if pc:
             parts.append("# Project instructions (from workspace)\n" + pc)
