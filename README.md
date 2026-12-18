@@ -3,6 +3,8 @@
 **A desktop suite for getting the most out of open-weight language models on your own hardware:
 run them, connect them to tools and knowledge, adapt them, build new small ones, and look inside them.**
 
+*Flintbox was called Flintbox until version 0.14.0. Upgrading keeps your data; see the [changelog](CHANGELOG.md).*
+
 Flintbox is one code base that ships as four Windows programs. They share one data folder, one model registry and one
 training environment, so a model or knowledge base produced in one program can be used in the others at once.
 
@@ -112,8 +114,8 @@ environment are kept. Uninstalling removes the programs and their tools; your da
 
 ### VS Code extension
 
-The Flintbox chat panel for VS Code is **Flintbox Agent** in the Extensions view (Visual Studio Marketplace and Open VSX).
-Install Flintbox first, then search for *Flintbox Agent* and install it; each release also has `flintbox-<version>.vsix` for
+The Flintbox chat panel for VS Code is **Flintbox** in the Extensions view (Visual Studio Marketplace and Open VSX).
+Install Flintbox first, then search for *Flintbox* and install it; each release also has `flintbox-<version>.vsix` for
 *Extensions* › **…** › *Install from VSIX…*. The extension starts Flintbox's server itself and uses your models and
 settings. You choose whether it may change files only in the open folder or anywhere. Details:
 [vscode/README.md](vscode/README.md).

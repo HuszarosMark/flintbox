@@ -104,7 +104,7 @@ def load_persona(name: str) -> str:
 
 def project_context(ws: Path) -> str:
     out = []
-    for name in ("AGENTS.md", "CLAUDE.md", ".flintbox.md", "FLINTBOX.md", ".cursorrules"):
+    for name in ("AGENTS.md", "CLAUDE.md", ".flintbox.md", "FLINTBOX.md", ".flintbox.md", "FLINTBOX.md", ".cursorrules"):
         p = ws / name
         if p.is_file():
             out.append(f"## {name}\n" + p.read_text(encoding="utf-8", errors="replace")[:6000])

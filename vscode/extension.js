@@ -314,7 +314,36 @@ class ChatView {
   }
 }
 
+// Flintbox was called Flintbox until 0.14.0: the extension was flintbox.flintbox with flintbox.* settings. Take over the user's own
+// settings once, and offer to remove the old extension (two chat panels would start two servers).
+const LEGACY_SETTINGS = ["fileAccess", "permissionMode", "webAccess", "includeEditorContext", "saveBeforeSend", "installPath",
+  "serverUrl", "serverCommand"];
+
+async function migrateFromFlintbox(ctx) {
+  if (!ctx.globalState.get("migratedFromFlintbox")) {
+    const old = vscode.workspace.getConfiguration("flintbox"), cur = cfg();
+    for (const k of LEGACY_SETTINGS) {
+      const v = old.inspect(k)?.globalValue;
+      if (v === undefined || cur.inspect(k)?.globalValue !== undefined) continue;
+      // the old install folder is gone after the upgrade; Flintbox looks in its own default folder
+      if (k === "installPath" && /[\\/]Programs[\\/]Flintbox[\\/]?$/i.test(String(v))) continue;
+      try { await cur.update(k, v, vscode.ConfigurationTarget.Global); } catch (_) { /* not ours to set */ }
+    }
+    await ctx.globalState.update("migratedFromFlintbox", true);
+  }
+  if (vscode.extensions.getExtension("flintbox.flintbox")) {
+    const pick = await vscode.window.showInformationMessage(
+      "Flintbox is now called Flintbox. The old Flintbox extension is still installed – remove it?", "Remove Flintbox", "Not now");
+    if (pick === "Remove Flintbox") {
+      await vscode.commands.executeCommand("workbench.extensions.uninstallExtension", "flintbox.flintbox");
+      const r = await vscode.window.showInformationMessage("Flintbox was removed. Reload the window to finish.", "Reload");
+      if (r === "Reload") vscode.commands.executeCommand("workbench.action.reloadWindow");
+    }
+  }
+}
+
 function activate(ctx) {
+  migrateFromFlintbox(ctx).catch(e => log && log.appendLine(`Migration from Flintbox: ${e.message}`));
   log = vscode.window.createOutputChannel("Flintbox");
   const chat = new ChatView(ctx);
   ctx.subscriptions.push(

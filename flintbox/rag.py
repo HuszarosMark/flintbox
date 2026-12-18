@@ -30,7 +30,7 @@ TEXT_EXT = {
     ".r", ".m", ".vue", ".svelte", ".css", ".scss", ".ipynb", ".pdf", ".docx", ".pptx", ".xlsx", ".odt", ".srt", ".vtt",
 }
 SKIP_DIRS = {".git", "node_modules", ".venv", "venv", "__pycache__", ".idea", ".vscode", "dist", "build", ".next",
-             ".cache", "target", ".flintbox_uploads", "site-packages"}
+             ".cache", "target", ".flintbox_uploads", ".flintbox_uploads", "site-packages"}
 MAX_FILE = 30 * 1024 * 1024
 
 _lock = threading.RLock()

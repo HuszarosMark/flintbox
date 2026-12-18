@@ -1,4 +1,4 @@
-# Flintbox Agent for VS Code
+# Flintbox for VS Code
 
 Flintbox's agent as a chat panel in VS Code. It works with your local or open-weight models: it writes and edits code, runs PowerShell, searches the web and reads images, and your permission settings decide what it may do without asking.
 
@@ -14,7 +14,7 @@ The extension is the VS Code side of [Flintbox](https://github.com/HuszarosMark/
 ## Install
 
 1. Install the Flintbox app (see above).
-2. In VS Code, open the Extensions view (`Ctrl+Shift+X`), search for **Flintbox Agent** and click *Install*. The extension is also on [Open VSX](https://open-vsx.org/), for VSCodium, Cursor and other VS Code–based editors.
+2. In VS Code, open the Extensions view (`Ctrl+Shift+X`), search for **Flintbox** and click *Install*. The extension is also on [Open VSX](https://open-vsx.org/), for VSCodium, Cursor and other VS Code–based editors.
    Without a marketplace: download `flintbox-<version>.vsix` from the [release](https://github.com/HuszarosMark/flintbox/releases/latest), then in the Extensions view **…** › **Install from VSIX…**.
 3. Click the Flintbox icon in the activity bar.
 

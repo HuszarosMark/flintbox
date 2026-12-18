@@ -4,14 +4,14 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Flintbox</title>
-<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect x='3' y='3' width='26' height='26' rx='6' fill='none' stroke='%23888' stroke-width='3'/><text x='16' y='22' font-family='Segoe UI,Arial' font-size='15' font-weight='700' text-anchor='middle' fill='%23888'>K</text></svg>">
-<script>document.documentElement.dataset.theme = localStorage.getItem("flintbox.theme") || (matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark");</script>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect x='3' y='3' width='26' height='26' rx='6' fill='none' stroke='%23888' stroke-width='3'/><text x='16' y='22' font-family='Segoe UI,Arial' font-size='15' font-weight='700' text-anchor='middle' fill='%23888'>F</text></svg>">
+<script>document.documentElement.dataset.theme = localStorage.getItem("flintbox.theme") || localStorage.getItem("flintbox.theme") || (matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark");</script>
 <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
 <div class="app">
   <aside class="sidebar">
-    <div class="brand"><span class="mark">K</span><span id="brandName">Flintbox</span></div>
+    <div class="brand"><span class="mark">F</span><span id="brandName">Flintbox</span></div>
     <div class="nav" id="nav">
       <button id="newSession" data-ic="plus">New conversation<span class="kbd">Ctrl K</span></button>
       <button data-view="extensions" data-ic="grid">Extensions</button>

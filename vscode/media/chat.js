@@ -105,7 +105,7 @@
   // ------------------------------------------------ sessions
   function welcome() {
     const inFolder = $("#scope").value === "workspace";
-    log.innerHTML = `<div class="welcome"><div class="logo">K</div><h2>What are we working on?</h2>
+    log.innerHTML = `<div class="welcome"><div class="logo">F</div><h2>What are we working on?</h2>
       <div class="where">${esc(S.workspace)}</div>
       <div class="can">Flintbox can read this folder, ${inFolder ? "create and change files only inside it" : "create and change files anywhere on this computer"},
         run PowerShell${$("#web").checked ? " and search the web" : ""} – as far as the permission mode allows.</div>
@@ -200,7 +200,7 @@
   }
   function assistantBlock() {
     const d = el("div", "msg asst");
-    if (S.newTurn) { d.append(el("div", "who", '<span class="av">K</span>Flintbox')); S.newTurn = false; }
+    if (S.newTurn) { d.append(el("div", "who", '<span class="av">F</span>Flintbox')); S.newTurn = false; }
     const think = el("details", "think"); think.hidden = true; think.innerHTML = "<summary>Reasoning</summary><div class='tbody'></div>";
     const text = el("div", "atext");
     d.append(think, text);
