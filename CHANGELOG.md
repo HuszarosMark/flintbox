@@ -33,6 +33,14 @@ under the minor version they belong to, and they are included in the next publis
 ### Build
 - `packaging/vsix.py` packs the extension without Node.js. `build.ps1` runs it after the installer.
 
+### 0.13.5 (patch)
+- **VS Code uses the Flintbox app's model.** The panel's model list starts with *Same as Flintbox app*, the default: the chat
+  uses the model chosen in the Flintbox app, read on every turn, so switching there (for example to a model served by
+  another PC on the network) switches VS Code too. Before, each new VS Code chat recorded the model shown at that
+  moment and kept looking for it. A model chosen in the list still stays with its chat (session meta
+  `model_pinned`). Chats from 0.13.0–0.13.4 follow the Flintbox app when they are opened. The list is refreshed when the
+  panel comes back into view.
+
 ### 0.13.4 (patch)
 - **LLM Builder: no false alarm about `causal_conv1d`.** With a Qwen 3.5 / 3.6 design, transformers warned that
   `causal_conv1d` "is falling back to its reference PyTorch implementation … much slower". That package has no

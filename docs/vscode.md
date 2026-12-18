@@ -77,7 +77,8 @@ saves before it sends the next message, so a message always runs under the setti
 | `permission_mode` | `plan`, `ask`, `auto_edit`, `yolo` | As in the app. See [Flintbox › Permission modes](flintbox.md). |
 | `file_scope` | `workspace`, `machine` (default when absent) | `workspace`: write tools are refused outside the working folder, and `exec`/`mcp` tools ask even in YOLO. |
 | `web` | `true` (default when absent), `false` | `false`: the web tools are removed from the model's tool list, in the main agent and in research subagents. |
-| `model` | `{provider, model}` | The chat's model. |
+| `model` | `{provider, model}` or absent | The chat's model. Absent (or `null`): the model active in the Flintbox app, read on every turn. |
+| `model_pinned` | `true` / absent | Set by the panel when the user chose the model. A chat without it follows the Flintbox app; the panel clears a `model` recorded without it (chats of 0.13.0–0.13.4). |
 | `client` | free text | Who created the chat. `vscode` for the extension. Informational only. |
 
 Messages are sent over the WebSocket as `{"type": "send", "content", "display", "images"}`:

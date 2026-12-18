@@ -37,6 +37,8 @@ Undo works through Flintbox's own file snapshots, not VS Code's `Ctrl+Z`: Flintb
 
 The model, permission mode, file access and web switch are also in the panel's top bar. A change there applies to the current chat and becomes the default for new chats.
 
+**Model.** The default, *Same as Flintbox app*, uses the model chosen in the Flintbox app and follows it when you switch there – for example to a model served by another PC on your network. Choose a model in the list to keep that model for the chat instead.
+
 | Setting | Default | |
 |---|---|---|
 | `flintbox.fileAccess` | `workspace` | `workspace`: files are created and changed only inside the working folder. `machine`: anywhere on this computer. |
@@ -82,6 +84,7 @@ The server accepts browser requests only from VS Code webviews (`vscode-webview:
 | *Flintbox is not installed* | Install Flintbox 0.13.0 or later, or set `flintbox.installPath`. |
 | *The Flintbox server did not start* | Look at `%USERPROFILE%\.flintbox\logs\flintbox-headless.log`, and at *Flintbox: Show the server log*. An older Flintbox (before 0.13.0) has no headless mode and opens a window instead: update it. |
 | No models in the list | Set up a provider or an engine model in the Flintbox app first. |
+| The chat uses a different model than the Flintbox app | The chat has its own model chosen in the list. Pick *Same as Flintbox app*. |
 | The model ignores images or says it cannot see them | The model has no vision. Use a vision model with its `mmproj`. |
 | A command asks in *Auto-edit* or YOLO | The command leaves the folder or is risky; the card says which. *Always in this chat* stops asking for commands in this chat. |
 | Flintbox says it changed a file, but the editor shows the old text | The editor had unsaved changes, so VS Code did not reload it. Keep `flintbox.saveBeforeSend` on, or use *File: Revert File* to load the version on disk. |

@@ -232,7 +232,7 @@ async def new_session(body: dict = Body(default={})):
     cfg = config.load()
     ws = body.get("workspace") or cfg.get("default_workspace")
     meta = {k: body[k] for k in ("instructions", "persona", "knowledge", "permission_mode", "file_scope", "web", "model",
-                                 "client") if k in body}
+                                 "model_pinned", "client") if k in body}
     if apps.APP == "rag":
         from . import rag
         all_ids = [c["id"] for c in rag.list_collections()]

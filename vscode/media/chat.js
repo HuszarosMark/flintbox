@@ -71,11 +71,20 @@
       if (/embed|bge-|minilm|nomic|mxbai/i.test(m)) continue;
       opts.push([`${p.id}::${m}`, `${m} · ${p.name || p.id}`]);
     }
-    const act = `${c.active.provider}::${c.active.model}`;
-    if (!opts.some(o => o[0] === act) && c.active.model) opts.unshift([act, c.active.model]);
-    sel.innerHTML = opts.map(([v, l]) => `<option value="${esc(v)}">${esc(l)}</option>`).join("") || '<option value="">no model – connect one in Flintbox › Settings</option>';
-    sel.value = S.modelSel || act;
+    // "" = follow the model chosen in the Flintbox app; the server reads it on every turn.
+    opts.unshift(["", c.active.model ? `Same as Flintbox app · ${c.active.model}` : "no model – connect one in Flintbox › Settings"]);
+    if (S.modelSel && !opts.some(o => o[0] === S.modelSel)) opts.push([S.modelSel, S.modelSel.split("::")[1] || S.modelSel]);
+    sel.innerHTML = opts.map(([v, l]) => `<option value="${esc(v)}">${esc(l)}</option>`).join("");
+    sel.value = S.modelSel || "";
+    sel.title = S.modelSel ? "Model of this chat" : "Uses the model chosen in the Flintbox app – it follows when you change it there";
   }
+  // The Flintbox app may switch its model at any time: refresh the list when the panel comes back into view.
+  async function refreshCfg() {
+    if (!S.url) return;
+    try { S.cfg = await api("/api/config"); fillModels(); } catch (_) { /* server restarting */ }
+  }
+  window.addEventListener("focus", refreshCfg);
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) refreshCfg(); });
   // Settings saves are chained; submit() waits for them so a message never runs under the old setting.
   S.saving = Promise.resolve();
   function patchMeta(meta) {
@@ -83,7 +92,11 @@
     const sid = S.sid;
     S.saving = S.saving.then(() => api(`/api/sessions/${sid}`, { method: "PATCH", body: { meta } })).catch(e => toast(e.message));
   }
-  $("#model").onchange = e => { S.modelSel = e.target.value; const [provider, model] = e.target.value.split("::"); patchMeta({ model: { provider, model } }); };
+  $("#model").onchange = e => {
+    S.modelSel = e.target.value; fillModels();
+    if (!S.modelSel) return patchMeta({ model: null, model_pinned: false });
+    const [provider, model] = S.modelSel.split("::"); patchMeta({ model: { provider, model }, model_pinned: true });
+  };
   $("#mode").onchange = e => { tell("setting", { key: "permissionMode", value: e.target.value }); patchMeta({ permission_mode: e.target.value }); if ($(".welcome")) welcome(); };
   $("#scope").onchange = e => { tell("setting", { key: "fileAccess", value: e.target.value }); patchMeta({ file_scope: e.target.value }); if ($(".welcome")) welcome(); };
   $("#web").onchange = e => { tell("setting", { key: "webAccess", value: e.target.checked }); patchMeta({ web: e.target.checked }); if ($(".welcome")) welcome(); };
@@ -105,7 +118,7 @@
     const [provider, model] = ($("#model").value || "").split("::");
     const s = await api("/api/sessions", { method: "POST", body: {
       workspace: S.workspace, permission_mode: $("#mode").value, file_scope: $("#scope").value, web: $("#web").checked,
-      client: "vscode", ...(model ? { model: { provider, model } } : {}) } });
+      client: "vscode", ...(model ? { model: { provider, model }, model_pinned: true } : {}) } });
     S.sid = s.id; save();
     welcome();
     connect();
@@ -120,7 +133,11 @@
     $("#mode").value = m.permission_mode || (S.cfg && S.cfg.permission_mode) || "ask";
     $("#scope").value = m.file_scope === "workspace" ? "workspace" : "machine";
     $("#web").checked = m.web !== false;
-    if (m.model && m.model.provider) { S.modelSel = `${m.model.provider}::${m.model.model}`; fillModels(); }
+    // A model chosen in the panel stays with the chat. Chats of Flintbox 0.13.0-0.13.4 recorded the default model
+    // without being asked to: they now follow the Flintbox app instead.
+    if (m.model && m.model.provider && m.model_pinned) S.modelSel = `${m.model.provider}::${m.model.model}`;
+    else { S.modelSel = ""; if (m.model) patchMeta({ model: null }); }
+    if (S.cfg) fillModels();
     for (const msg of s.messages || []) {
       if (msg.role === "user") { addUser(msg.display || textOf(msg.content), imagesOf(msg.content)); S.newTurn = true; }
       else if (msg.role === "assistant") {
@@ -339,6 +356,7 @@
   async function submit() {
     const text = input.value.trim();
     if ((!text && !S.images.length) || S.running) return;
+    refreshCfg();
     if (!S.sid) await newSession();
     await S.saving;
     let content = text;
