@@ -94,7 +94,7 @@ window.Hub = (() => {
       const size = m.match ? m.match.size_gb : m.est_gb;
       const li = el("div", "li" + (H.sel === m.id ? " on" : ""), `<div class="ico">${esc(m.author.slice(0, 2))}</div><div class="grow" style="min-width:0">
         <div class="nm" style="overflow:hidden;text-overflow:ellipsis">${esc(m.name)} <span class="faint" style="font-weight:400">· ${esc(m.author)}</span></div>
-        <div class="meta">${pLabel(m) ? `<span class="badge">${pLabel(m)}</span>` : ""}<span class="badge">${m.format === "safetensors" ? "eredeti" : m.format.toUpperCase()}</span>
+        <div class="meta">${pLabel(m) ? `<span class="badge">${pLabel(m)}</span>` : ""}<span class="badge">${m.format === "safetensors" ? "original" : m.format.toUpperCase()}</span>
         ${m.match ? `<span class="badge">${esc(m.match.quant)} · ${m.match.size_gb} GB</span>` : size ? `<span class="badge" title="estimate">~${size} GB</span>` : ""}${fitBadge(size)}
         ${m.gated ? '<span class="badge" title="Needs acceptance and an HF token">gated</span>' : ""}
         <span class="faint">↓ ${fmtN(m.downloads)} · ♥ ${fmtN(m.likes)} · ${isoAgo(m.updated)}</span></div></div>`);

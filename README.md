@@ -1,5 +1,10 @@
 # Flintbox
 
+[![Tests](https://github.com/HuszarosMark/flintbox/actions/workflows/tests.yml/badge.svg)](https://github.com/HuszarosMark/flintbox/actions/workflows/tests.yml)
+[![Release](https://img.shields.io/github/v/release/HuszarosMark/flintbox)](https://github.com/HuszarosMark/flintbox/releases/latest)
+[![VS Code Marketplace](https://img.shields.io/visual-studio-marketplace/v/flintbox.flintbox?label=VS%20Code)](https://marketplace.visualstudio.com/items?itemName=flintbox.flintbox)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+
 **A desktop suite for getting the most out of open-weight language models on your own hardware:
 run them, connect them to tools and knowledge, adapt them, build new small ones, and look inside them.**
 
@@ -131,6 +136,14 @@ settings. You choose whether it may change files only in the open folder or anyw
 
 ## Documentation
 
+**User manuals (PDF)**, step by step with screenshots and worked examples:
+[Flintbox](docs/manuals/Flintbox-User-Manual.pdf) ·
+[Flintbox RAG](docs/manuals/Flintbox-RAG-User-Manual.pdf) ·
+[Flintbox LoRA](docs/manuals/Flintbox-LoRA-User-Manual.pdf) ·
+[Flintbox LLM Builder](docs/manuals/Flintbox-LLM-Builder-User-Manual.pdf)
+
+Reference guides:
+
 | Document | Contents |
 |---|---|
 | [Architecture](docs/architecture.md) | Processes, ports, the shared data folder, runtimes, jobs, security model |
@@ -144,6 +157,7 @@ settings. You choose whether it may change files only in the open folder or anyw
 | [Configuration](docs/configuration.md) | `config.json` reference, environment variables, files on disk |
 | [Troubleshooting](docs/troubleshooting.md) | Known failure modes and their fixes |
 | [Changelog](CHANGELOG.md) | Release history |
+| [Contributing](CONTRIBUTING.md) | Development setup, tests, code style, releases |
 
 ## Building from source
 
@@ -160,6 +174,8 @@ uv run flintbox --app rag --port 7870         # any program in browser mode: cor
 powershell -File packaging\build.ps1      # PyInstaller (4 exes, one shared runtime) + bundled tools + Inno Setup → build\installer
 uv run python packaging/vsix.py           # VS Code extension only → build\installer\flintbox-<version>.vsix
 ```
+
+Tests: `uv run pytest`, `uv run ruff check` and `node --test tests/js/`; see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 The same build also runs on GitHub Actions ([release workflow](.github/workflows/release.yml), see
 [docs/signing.md](docs/signing.md)).
@@ -195,8 +211,11 @@ flintbox/
   tools/            agent tools: fs, shell, web, knowledge, hermes (memory, skills, todo…), orchestration
   static/           web UI: vanilla JavaScript, no build step
 vscode/             VS Code extension: extension.js (server, editor, diffs), media/ (chat panel)
-docs/               documentation
+tests/              pytest suite (one file per module) and tests/js/ (node:test)
+docs/               reference guides
+docs/manuals/       PDF user manuals, their sources and screenshots; scripts/manuals/ regenerates them
 packaging/          PyInstaller spec, Inno Setup script, vendor.ps1 (bundled tools), setup-train-env.ps1, icons, build.ps1
+.github/            workflows (tests, release, marketplace), issue and pull request templates
 ```
 
 ## Versioning

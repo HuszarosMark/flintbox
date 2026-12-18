@@ -1,0 +1,10 @@
+# Text files are stored with LF line endings; Windows-only scripts are checked out with CRLF.
+* text=auto
+*.bat text eol=crlf
+*.cmd text eol=crlf
+*.iss text eol=crlf
+
+*.ico binary
+*.png binary
+*.pdf binary
+*.vsix binary

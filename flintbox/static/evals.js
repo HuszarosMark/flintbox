@@ -33,7 +33,7 @@ window.Evals = (() => {
     const box = $("#evSets"); box.innerHTML = "";
     if (!E.sets.length) box.append(el("div", "li", '<span class="muted">No test set yet. Make one from a dataset (the model does not train on the examples taken out) or type the questions.</span>'));
     for (const s of E.sets) {
-      const li = el("div", "li" + (E.set?.name === s.name ? " on" : ""), `<div class="grow"><div class="nm">${esc(s.name)}</div><div class="faint">${s.items} questions · ${s.runs} runs${s.source ? " · " + esc(s.source) : ""}</div></div>`);
+      const li = el("div", "li" + (E.set?.name === s.name ? " on" : ""), `<div class="grow"><div class="nm">${esc(s.name)}</div><div class="faint">${s.items} question${s.items === 1 ? "" : "s"} · ${s.runs} run${s.runs === 1 ? "" : "s"}${s.source ? " · " + esc(s.source) : ""}</div></div>`);
       li.onclick = () => openSet(s.name);
       box.append(li);
     }

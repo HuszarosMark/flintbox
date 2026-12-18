@@ -3,6 +3,18 @@
 Versions follow `MAJOR.MINOR.PATCH`. Patch builds are not published as separate releases. Their changes are listed
 under the minor version they belong to, and they are included in the next published release.
 
+## Unreleased
+
+### Documentation and quality
+- **User manuals.** Illustrated PDF manuals for Flintbox, Flintbox RAG, Flintbox LoRA and Flintbox LLM Builder in
+  `docs/manuals`, generated from Markdown and screenshots of the programs running on synthetic demo data
+  (`scripts/manuals`).
+- **Tests.** A pytest suite for the server, the agent tools, RAG, the folder watcher, training, evaluation and the
+  Builder helpers, node:test tests for the Markdown renderer and the VS Code extension, and a *Tests* workflow that
+  runs them with ruff on every push.
+- Contributing guide, issue and pull request templates, Dependabot for the workflows, `.gitattributes`.
+- The last Hungarian labels in the UI are English (test runs, the base model, the *original* badge in Models).
+
 ## 0.14.0 — 2026-12-18
 
 ### Flintbox is now Flintbox

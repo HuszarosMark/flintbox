@@ -313,7 +313,7 @@ def start_run(set_name: str, variants: list[dict], max_new_tokens: int = 256, us
                        "base_model": cfg["base_model"], "load_in_4bit": cfg.get("load_in_4bit"),
                        "trust_remote_code": cfg.get("trust_remote_code")})
         elif v["kind"] == "base":
-            vs.append({"id": "base", "kind": "base", "label": "Alapmodell", "base_model": v.get("base_model")})
+            vs.append({"id": "base", "kind": "base", "label": "Base model", "base_model": v.get("base_model")})
         elif v["kind"] == "endpoint":
             prov = config.get_provider(config.load(), v.get("provider"))
             vs.append({"id": f"ep-{len(vs)}", "kind": "endpoint", "label": v.get("model") or prov["name"],
@@ -332,7 +332,7 @@ def start_run(set_name: str, variants: list[dict], max_new_tokens: int = 256, us
     if local and not env_python().exists():
         raise RuntimeError("Install the training environment (Training tab) for local tests.")
 
-    job = Job("eval", {"name": f"Teszt: {ts['name']}", "set": ts["name"]}, root=RUNS)
+    job = Job("eval", {"name": f"Test: {ts['name']}", "set": ts["name"]}, root=RUNS)
     run = {"id": job.id, "set": ts["name"], "variants": vs, "max_new_tokens": max_new_tokens, "status": "running",
            "started": time.time(), "results": [{"item": i, "outputs": {}} for i in range(len(items))],
            "judge": use_judge}

@@ -1,5 +1,8 @@
 # Flintbox documentation
 
+New to Flintbox? Start with the **user manuals** in [manuals/](manuals/README.md): one PDF per program, step by step,
+with screenshots and worked examples. The guides below are the reference: how each part works and every option.
+
 | Document | Contents |
 |---|---|
 | [Architecture](architecture.md) | Processes, ports, the shared data folder, runtimes, jobs, GPU ownership, security model, environment variables |
@@ -11,5 +14,6 @@
 | [VS Code](vscode.md) | The VS Code extension: headless server, session settings, security model, building and developing |
 | [Configuration](configuration.md) | `config.json` reference and files on disk |
 | [Troubleshooting](troubleshooting.md) | Symptoms, causes and fixes |
+| [Release builds](signing.md) | The release workflow on GitHub Actions and the prepared code signing |
 
-Release history: [CHANGELOG.md](../CHANGELOG.md).
+Release history: [CHANGELOG.md](../CHANGELOG.md). Working on Flintbox itself: [CONTRIBUTING.md](../CONTRIBUTING.md).
