@@ -2,13 +2,17 @@
   "name": "flintbox",
   "displayName": "Flintbox",
   "description": "Flintbox's agent in VS Code: chat with your local or open-weight models, edit code, run PowerShell, search the web, read images – with your permission settings.",
-  "version": "0.13.5",
+  "version": "0.13.6",
   "publisher": "flintbox",
   "private": true,
-  "license": "SEE LICENSE IN LICENSE.txt",
+  "license": "MIT",
   "repository": { "type": "git", "url": "https://github.com/HuszarosMark/flintbox" },
   "icon": "media/flintbox.png",
   "engines": { "vscode": "^1.90.0" },
+  "capabilities": {
+    "untrustedWorkspaces": { "supported": false, "description": "Flintbox runs commands and changes files in the open folder." },
+    "virtualWorkspaces": false
+  },
   "categories": ["AI", "Chat", "Programming Languages"],
   "keywords": ["agent", "local llm", "llama.cpp", "ollama", "qwen", "mcp"],
   "main": "./extension.js",
@@ -45,6 +49,7 @@
       "properties": {
         "flintbox.fileAccess": {
           "type": "string",
+          "scope": "application",
           "enum": ["workspace", "machine"],
           "enumDescriptions": [
             "Files can be created and changed only inside the open folder. Commands that leave the folder or are risky ask, even in YOLO.",
@@ -55,6 +60,7 @@
         },
         "flintbox.permissionMode": {
           "type": "string",
+          "scope": "application",
           "enum": ["plan", "ask", "auto_edit", "yolo"],
           "enumDescriptions": [
             "Read only: Flintbox makes a plan for you to approve.",
@@ -65,12 +71,12 @@
           "default": "ask",
           "description": "How much Flintbox may do without asking."
         },
-        "flintbox.webAccess": { "type": "boolean", "default": true, "description": "Allow web search and reading web pages." },
+        "flintbox.webAccess": { "type": "boolean", "scope": "application", "default": true, "description": "Allow web search and reading web pages." },
         "flintbox.includeEditorContext": { "type": "boolean", "default": true, "description": "Send the open file's name and the selected text with each message." },
         "flintbox.saveBeforeSend": { "type": "boolean", "default": true, "description": "Save unsaved files of the open folder before each message. Flintbox reads and changes the files on disk, so unsaved editor changes would be invisible to it, and saving them later would overwrite its changes." },
-        "flintbox.installPath": { "type": "string", "default": "", "description": "Flintbox's install folder. Empty: %LOCALAPPDATA%\\Programs\\Flintbox." },
-        "flintbox.serverUrl": { "type": "string", "default": "", "description": "Use an already running Flintbox server (e.g. http://127.0.0.1:7860) instead of starting one." },
-        "flintbox.serverCommand": { "type": "string", "default": "", "description": "Advanced: command that starts a headless Flintbox server (for running Flintbox from source). {port} and {pid} are replaced." }
+        "flintbox.installPath": { "type": "string", "scope": "machine", "default": "", "description": "Flintbox's install folder. Empty: %LOCALAPPDATA%\\Programs\\Flintbox." },
+        "flintbox.serverUrl": { "type": "string", "scope": "machine", "default": "", "description": "Use an already running Flintbox server (e.g. http://127.0.0.1:7860) instead of starting one." },
+        "flintbox.serverCommand": { "type": "string", "scope": "machine", "default": "", "description": "Advanced: command that starts a headless Flintbox server (for running Flintbox from source). {port} and {pid} are replaced." }
       }
     }
   }

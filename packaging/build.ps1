@@ -7,6 +7,8 @@ uv sync --quiet
 uv run python packaging/make_icon.py | Out-Null
 uv run pyinstaller packaging/flintbox.spec --noconfirm --distpath build/dist --workpath build/work
 & "$PSScriptRoot\vendor.ps1"   # uv, MinGit, Node.js, ripgrep, llama.cpp, converters -> build\dist\Flintbox\tools
+uv run python packaging/notices.py   # LICENSE.txt + THIRD-PARTY-NOTICES.txt -> build\dist\Flintbox
+if ($LASTEXITCODE) { throw "notices.py failed" }
 $iscc = @("$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe", "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
 if (-not $iscc) { throw "Inno Setup 6 not found (winget install JRSoftware.InnoSetup)" }
 & $iscc "/DAppVersion=$version" packaging\flintbox.iss

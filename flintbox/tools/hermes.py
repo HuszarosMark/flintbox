@@ -135,6 +135,8 @@ async def skill_view(ctx: ToolContext, name: str, file: str = ""):
 async def skill_manage(ctx: ToolContext, action: str, name: str, description: str = "", content: str = "",
                        old_text: str = "", new_text: str = ""):
     name = re.sub(r"[^a-z0-9\-]+", "-", name.lower()).strip("-")
+    if not name:  # an empty name would point at the skills folder itself (delete would remove every skill)
+        raise ToolError("name required: a kebab-case skill name")
     d = SKILLS_DIR / name
     f = d / "SKILL.md"
     if action == "create":

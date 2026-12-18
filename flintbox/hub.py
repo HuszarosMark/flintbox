@@ -335,7 +335,12 @@ def start_ollama_pull(name: str) -> tasks.Task:
 
 
 def start_file_download(repo: str, files: list[str]) -> tasks.Task:
+    if not re.fullmatch(r"[\w.-]+/[\w.-]+", repo or "") or ".." in repo:
+        raise ValueError(f"Not a Hugging Face repository id: {repo}")
     dest = MODELS_DIR / repo.replace("/", "__")
+    for f in files:  # file names come from the repository: keep them inside its folder
+        if (dest / f).resolve().parent != dest.resolve() and dest.resolve() not in (dest / f).resolve().parents:
+            raise ValueError(f"Unsafe file name: {f}")
 
     async def run(t: tasks.Task):
         t.unit = "B"

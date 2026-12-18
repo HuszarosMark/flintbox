@@ -7,6 +7,7 @@ import os
 import re
 import sys
 import threading
+import time
 from pathlib import Path
 
 DATA_DIR = Path(os.environ.get("FLINTBOX_HOME", Path.home() / ".flintbox"))
@@ -145,8 +146,7 @@ def load() -> dict:
             ensure_dirs()
             first_run = not CONFIG_PATH.exists()
             if not first_run:
-                user = json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
-                _config = _merge(DEFAULT_CONFIG, user)
+                _config = _merge(DEFAULT_CONFIG, _read_user())
             else:
                 _config = copy.deepcopy(DEFAULT_CONFIG)
                 try:  # first run: pull providers from Goose so local models work out of the box
@@ -160,14 +160,35 @@ def load() -> dict:
         return _config
 
 
+def _read_user() -> dict:
+    """Several Flintbox programs share config.json; on Windows a read can meet another program's replace for a moment."""
+    for i in range(20):
+        try:
+            return json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
+        except (PermissionError, json.JSONDecodeError):
+            if i == 19:
+                raise
+            time.sleep(0.05)
+    return {}
+
+
 def save(cfg: dict) -> None:
     global _config, _mtime
     with _lock:
         _config = cfg
         DATA_DIR.mkdir(parents=True, exist_ok=True)
-        tmp = CONFIG_PATH.with_suffix(".tmp")
+        # own temporary file per process: two programs saving at once must not share (and steal) one
+        tmp = CONFIG_PATH.with_name(f"config.{os.getpid()}.tmp")
         tmp.write_text(json.dumps(cfg, indent=2, ensure_ascii=False), encoding="utf-8")
-        tmp.replace(CONFIG_PATH)
+        for i in range(40):  # Windows refuses the replace while another program has the file open to read it
+            try:
+                tmp.replace(CONFIG_PATH)
+                break
+            except PermissionError:
+                if i == 39:
+                    tmp.unlink(missing_ok=True)
+                    raise
+                time.sleep(0.05)
         _mtime = _disk_mtime()
 
 

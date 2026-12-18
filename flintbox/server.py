@@ -12,7 +12,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import Body, FastAPI, HTTPException, WebSocket, WebSocketDisconnect
-from fastapi.responses import FileResponse, HTMLResponse
+from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 
 from . import apps, config, importers, plugins, store
@@ -128,12 +128,55 @@ app.add_middleware(CORSMiddleware, allow_origin_regex=r"^vscode-webview://[\w.-]
                    allow_methods=["*"], allow_headers=["*"])
 
 
+_LOCAL_HOSTS = ("127.0.0.1", "localhost", "::1")
+
+
 def _origin_ok(origin: str | None) -> bool:
-    """WebSockets are not covered by CORS: refuse ones opened by an ordinary web page."""
-    if not origin or origin == "null" or origin.startswith("vscode-webview://"):
+    """Requests from a browser carry an Origin: only Flintbox's own pages and VS Code webviews may drive the server.
+    A web page you visit could otherwise send it requests (CORS only hides the answers)."""
+    if not origin or origin.startswith("vscode-webview://"):
         return True
     from urllib.parse import urlparse
-    return (urlparse(origin).hostname or "") in ("127.0.0.1", "localhost", "::1")
+    return (urlparse(origin).hostname or "") in _LOCAL_HOSTS
+
+
+def _host_ok(host: str | None) -> bool:
+    """DNS rebinding: a web page whose domain later resolves to 127.0.0.1 is same-origin with the server, so the
+    Host header is the only thing that tells it apart."""
+    if not host:
+        return True
+    h = host.rsplit(":", 1)[0] if not host.endswith("]") else host
+    return h.strip("[]").lower() in _LOCAL_HOSTS
+
+
+class _LocalOnly:
+    """Refuse requests addressed to another host name, and state-changing requests or WebSockets from a foreign
+    web page (Origin). Reads from a foreign page are already unreadable to it (no CORS header)."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] in ("http", "websocket"):
+            hdr = {k.decode("latin-1"): v.decode("latin-1") for k, v in scope.get("headers") or []}
+            bad = not _host_ok(hdr.get("host"))
+            # ids in the path become file names (jobs, runs, personas…): no "..", "." or backslash segments
+            parts = scope.get("path", "").split("/")
+            bad = bad or "\\" in scope.get("path", "") or any(seg in ("..", ".") for seg in parts)
+            if scope["type"] == "websocket" or scope.get("method") not in ("GET", "HEAD", "OPTIONS"):
+                bad = bad or not _origin_ok(hdr.get("origin"))
+            if bad:
+                if scope["type"] == "websocket":
+                    await send({"type": "websocket.close", "code": 4403})
+                    return
+                await send({"type": "http.response.start", "status": 403,
+                            "headers": [(b"content-type", b"text/plain")]})
+                await send({"type": "http.response.body", "body": b"Forbidden: not a local Flintbox client"})
+                return
+        await self.app(scope, receive, send)
+
+
+app.add_middleware(_LocalOnly)
 app.mount("/static", StaticFiles(directory=STATIC), name="static")
 
 

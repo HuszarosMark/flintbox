@@ -45,6 +45,28 @@ def _read(p: Path) -> str:
         return ""
 
 
+def _name(n: str) -> str:
+    """Names and paths in a marketplace file are someone else's data: they must stay a plain folder name."""
+    n = str(n or "")
+    if not re.fullmatch(r"[\w.\- ]{1,100}", n) or n.strip(".") == "":
+        raise RuntimeError(f"unsafe name in the marketplace: {n!r}")
+    return n
+
+
+def _rel(base: Path, rel: str) -> Path:
+    """A relative path from a marketplace file, kept inside its base folder."""
+    p = (base / str(rel or "")).resolve()
+    if p != base.resolve() and base.resolve() not in p.parents:
+        raise RuntimeError(f"path leaves the plugin source: {rel!r}")
+    return p
+
+
+def _url(u: str) -> str:
+    if not re.match(r"^(https://|git@|ssh://)", u or ""):
+        raise RuntimeError(f"unsupported git address: {u!r}")
+    return u
+
+
 def _git(*args, cwd=None, timeout=300):
     r = subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True, timeout=timeout,
                        encoding="utf-8", errors="replace")
@@ -69,13 +91,13 @@ def market_path(m: dict) -> Path | None:
 
 
 def refresh_marketplace(m: dict) -> str:
-    own = MARKET_DIR / m["name"]
-    url = m.get("url") or f"https://github.com/{m['repo']}.git"
+    own = MARKET_DIR / _name(m["name"])
+    url = _url(m.get("url") or f"https://github.com/{m['repo']}.git")
     if (own / ".git").exists():
         _git("pull", "--ff-only", "--depth", "1", cwd=own)
         return "updated"
     MARKET_DIR.mkdir(parents=True, exist_ok=True)
-    _git("clone", "--depth", "1", url, str(own))
+    _git("clone", "--depth", "1", "--", url, str(own))
     return "cloned"
 
 
@@ -174,10 +196,10 @@ def skill_catalog() -> list[dict]:
 def install_skill(skill_id: str) -> str:
     mname, rel = skill_id.split(":", 1)
     m = next(x for x in marketplaces() if x["name"] == mname)
-    src = market_path(m) / rel
+    src = _rel(market_path(m), rel)
     if not (src / "SKILL.md").exists():
         raise FileNotFoundError(skill_id)
-    dst = SKILLS_DIR / src.name
+    dst = SKILLS_DIR / _name(src.name)
     if dst.exists():
         shutil.rmtree(dst)
     shutil.copytree(src, dst, ignore=shutil.ignore_patterns(".git"))
@@ -193,12 +215,13 @@ def _fetch_source(src, mp: Path | None, dest: Path):
     if isinstance(src, str):
         if mp is None:
             raise RuntimeError("marketplace not downloaded")
-        shutil.copytree((mp / src).resolve(), dest, ignore=shutil.ignore_patterns(".git"))
+        shutil.copytree(_rel(mp, src), dest, ignore=shutil.ignore_patterns(".git"))
         return
     kind = src.get("source")
     url = src.get("url") or (f"https://github.com/{src['repo']}.git" if src.get("repo") else None)
     if not url:
         raise RuntimeError(f"unsupported source: {src}")
+    url = _url(url)
     with tempfile.TemporaryDirectory() as tmp:
         t = Path(tmp) / "repo"
         args = ["clone", "--depth", "1", "--filter=blob:none"]
@@ -206,12 +229,13 @@ def _fetch_source(src, mp: Path | None, dest: Path):
             args.append("--sparse")
         if src.get("ref") and not re.fullmatch(r"[0-9a-f]{40}", src["ref"]):
             args += ["--branch", src["ref"]]
-        _git(*args, url, str(t))
+        _git(*args, "--", url, str(t))
         if kind == "git-subdir":
-            _git("sparse-checkout", "set", src["path"], cwd=t)
-            root = t / src["path"]
+            _rel(t, src["path"])
+            _git("sparse-checkout", "set", "--", src["path"], cwd=t)
+            root = _rel(t, src["path"])
         else:
-            root = t / src.get("path", "") if src.get("path") else t
+            root = _rel(t, src["path"]) if src.get("path") else t
         shutil.copytree(root, dest, ignore=shutil.ignore_patterns(".git"))
 
 
@@ -221,14 +245,14 @@ def install(plugin_id: str) -> dict:
         raise KeyError(plugin_id)
     m = next((x for x in marketplaces() if x["name"] == item["marketplace"]), None)
     mp = market_path(m) if m else None
-    dest = PLUGINS_DIR / item["name"]
+    dest = PLUGINS_DIR / _name(item["name"])
     if dest.exists():
         shutil.rmtree(dest)
     PLUGINS_DIR.mkdir(parents=True, exist_ok=True)
     if item.get("skills_list"):  # marketplace entry that bundles skills from the repo root
         dest.mkdir(parents=True)
         for s in item["skills_list"]:
-            shutil.copytree(mp / s, dest / "skills" / Path(s).name, ignore=shutil.ignore_patterns(".git"))
+            shutil.copytree(_rel(mp, s), dest / "skills" / _name(Path(s).name), ignore=shutil.ignore_patterns(".git"))
     else:
         _fetch_source(item["source"], mp, dest)
     cfg = config.load()

@@ -195,3 +195,29 @@ packaging/          PyInstaller spec, Inno Setup script, vendor.ps1 (bundled too
 Flintbox follows `MAJOR.MINOR.PATCH`. Minor versions add capabilities. Patch versions only fix defects, and their changes
 are folded into the next release's notes. Every release ships one installer that contains all four programs. See
 [CHANGELOG.md](CHANGELOG.md).
+
+## Security
+
+Flintbox runs code and changes files on your machine on a model's behalf; the permission modes decide how much of that
+needs your approval. Read [SECURITY.md](SECURITY.md) for what Flintbox protects against, what it does not, and how to
+report a vulnerability.
+
+## License
+
+Flintbox is released under the [MIT License](LICENSE).
+
+The installer also contains third-party software – the Python runtime and libraries, uv, MinGit (Git for Windows,
+GPL-2.0), Node.js, ripgrep and llama.cpp – each under its own licence. The installed `THIRD-PARTY-NOTICES.txt`
+lists them with their licence texts; `packaging/notices.py` generates it during the build. Models, datasets and
+other downloads that Flintbox fetches on your request (from Hugging Face, Ollama, plugin marketplaces or the web) are
+not part of Flintbox and come under their own licences and terms.
+
+Flintbox is an independent project. It is not affiliated with or endorsed by Anthropic, Microsoft, Ollama, Hugging Face,
+Alibaba (Qwen), Meta (Llama), Block (Goose) or the other projects and products whose names appear in this
+repository; the names are used only to say what Flintbox works with.
+
+## Acknowledgements
+
+Flintbox's memory, skills and session-search tools follow the design of [Hermes Agent](https://github.com/NousResearch/hermes-agent)
+(Nous Research). Plugins and skills use the format of Claude Code plugin marketplaces, so existing marketplaces can
+be installed as they are. Model running and conversion rely on [llama.cpp](https://github.com/ggml-org/llama.cpp).

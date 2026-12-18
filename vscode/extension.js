@@ -17,6 +17,13 @@ let view = null;            // the chat WebviewView
 const proposals = new Map(); // flintbox-proposed: URIs -> proposed file content
 
 function cfg() { return vscode.workspace.getConfiguration("flintbox"); }
+// Settings that decide which program runs, which server is trusted or what Flintbox may do are read from the user's own
+// settings only: a folder's .vscode/settings.json must not be able to change them (package.json also scopes them).
+function userSetting(key) {
+  const i = cfg().inspect(key) || {};
+  return i.globalValue !== undefined ? i.globalValue : i.defaultValue;
+}
+const PANEL_SETTINGS = new Set(["permissionMode", "fileAccess", "webAccess", "includeEditorContext"]);
 function workspaceDir() {
   const f = vscode.workspace.workspaceFolders;
   return f && f.length ? f[0].uri.fsPath : os.homedir();
@@ -50,7 +57,7 @@ async function waitReady(url, ms) {
 }
 
 function findExe() {
-  const base = cfg().get("installPath") || path.join(process.env.LOCALAPPDATA || "", "Programs", "Flintbox");
+  const base = userSetting("installPath") || path.join(process.env.LOCALAPPDATA || "", "Programs", "Flintbox");
   for (const n of ["Flintbox.exe", "Flintbox LoRA.exe", "Flintbox LLM Builder.exe", "Flintbox RAG.exe"]) {
     const p = path.join(base, n);
     if (fs.existsSync(p)) return p;
@@ -62,7 +69,7 @@ async function ensureServer() {
   if (server) return server.url;
   if (starting) return starting;
   starting = (async () => {
-    const fixed = (cfg().get("serverUrl") || "").replace(/\/+$/, "");
+    const fixed = (userSetting("serverUrl") || "").replace(/\/+$/, "");
     if (fixed) {
       if (!(await waitReady(fixed, 5000))) throw new Error(`No Flintbox server answers at ${fixed}`);
       server = { url: fixed, proc: null };
@@ -71,7 +78,7 @@ async function ensureServer() {
     const port = await freePort();
     const url = `http://127.0.0.1:${port}`;
     let proc;
-    const custom = cfg().get("serverCommand");
+    const custom = userSetting("serverCommand");
     if (custom) {
       const cmd = custom.replace(/\{port\}/g, String(port)).replace(/\{pid\}/g, String(process.pid));
       log.appendLine(`$ ${cmd}`);
@@ -255,7 +262,7 @@ class ChatView {
           this.post({ type: "status", text: "Starting Flintbox…" });
           const url = await ensureServer();
           this.post({ type: "init", url, workspace: workspaceDir(), hasFolder: !!(vscode.workspace.workspaceFolders || []).length,
-            settings: { fileAccess: c.get("fileAccess"), permissionMode: c.get("permissionMode"), webAccess: c.get("webAccess"),
+            settings: { fileAccess: userSetting("fileAccess"), permissionMode: userSetting("permissionMode"), webAccess: userSetting("webAccess"),
               includeEditorContext: c.get("includeEditorContext") } });
           break;
         }
@@ -270,7 +277,7 @@ class ChatView {
           if (m.line) { const p = new vscode.Position(Math.max(0, m.line - 1), 0); ed.selection = new vscode.Selection(p, p); ed.revealRange(new vscode.Range(p, p)); }
           break;
         }
-        case "setting": await cfg().update(m.key, m.value, vscode.ConfigurationTarget.Global); break;
+        case "setting": if (PANEL_SETTINGS.has(m.key)) await cfg().update(m.key, m.value, vscode.ConfigurationTarget.Global); break;
         case "toast": (m.error ? vscode.window.showErrorMessage : vscode.window.showInformationMessage)("Flintbox: " + m.text); break;
         case "restart": stopServer(); this.post({ type: "reload" }); break;
       }

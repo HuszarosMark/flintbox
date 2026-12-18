@@ -49,6 +49,9 @@ Write-Host "Bundled tools -> $tools"
 $n = "uv-x86_64-pc-windows-msvc.zip"
 $z = Fetch "https://github.com/astral-sh/uv/releases/download/$($V.uv)/$n" "uv-$($V.uv).zip" (GhDigest "astral-sh/uv" $V.uv $n)
 Unzip $z "$tools\uv"
+foreach ($l in "LICENSE-MIT", "LICENSE-APACHE") {   # the release zip has no licence files: take them from the same tag
+    Copy-Item (Fetch "https://raw.githubusercontent.com/astral-sh/uv/$($V.uv)/$l" "uv-$($V.uv)-$l" $null) "$tools\uv\$l"
+}
 
 # MinGit
 $z = Fetch "https://github.com/git-for-windows/git/releases/download/$($V.git)/$($V.mingit)" $V.mingit (GhDigest "git-for-windows/git" $V.git $V.mingit)
@@ -87,6 +90,7 @@ foreach ($f in "convert_hf_to_gguf.py", "convert_lora_to_gguf.py", "LICENSE") { 
 foreach ($d in "gguf-py", "conversion") {
     if (Test-Path (Join-Path $src.FullName $d)) { Copy-Item -Recurse (Join-Path $src.FullName $d) $conv }
 }
+Copy-Item (Join-Path $src.FullName "LICENSE") "$tools\llama.cpp\LICENSE"   # the binary zip lacks llama.cpp's own licence
 Remove-Item -Recurse -Force "$cache\src-x"
 Set-Content -Path "$conv\VERSION" -Value $V.llama
 

@@ -57,6 +57,7 @@ The server enforces the file-access setting, not the panel:
 - A file write or edit outside the folder is refused before it runs. It is not offered for approval.
 - **Commands are checked, not sandboxed.** In *Auto-edit*, and in YOLO with `workspace`, a command runs without asking if it stays in the folder: it names no path outside it (absolute, `..`, `~`, `$env:`/`%VAR%`) and is not risky (recursive delete, package install or removal, download, `git push`/`reset --hard`/`clean`, stopping processes, registry, system or environment settings, administrator rights). Other commands ask, and the card says why. The check reads the command text; it cannot see what a script it starts will do. Use *Ask* mode to approve every command.
 - Reading is not limited: Flintbox may read files outside the folder (for example a library's source) in every mode.
+- **A folder cannot change these settings.** Permission mode, file access, web access and the server settings are read from your user settings only, so a repository's `.vscode/settings.json` cannot loosen them or run a program. The extension stays off in untrusted (Restricted Mode) workspaces.
 
 `machine` mode with `yolo` gives the model free rein over your account. Use it only with a model and a task you trust.
 

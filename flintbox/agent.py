@@ -233,7 +233,6 @@ class Agent:
     # ---------- prompt ----------
     def system_prompt(self) -> str:
         meta = self.meta()
-        cfg = self.cfg
         parts = []
         soul = DATA_DIR / "SOUL.md"
         if self.depth == 0 and soul.exists():
@@ -314,7 +313,6 @@ class Agent:
                 parts.append("# Skills (load with skill_view before use)\n" + "\n".join(lines))
         deferred = self.deferred_names()
         if deferred:
-            tools = self.all_tools()
             groups: dict[str, list[str]] = {}
             for n in sorted(deferred):
                 srv = n.split("__")[1] if n.count("__") >= 2 else "other"

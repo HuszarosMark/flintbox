@@ -5,7 +5,9 @@
     const codes = [];
     s = s.replace(/`([^`\n]+)`/g, (_, c) => { codes.push(c); return `\u0000${codes.length - 1}\u0000`; });
     s = esc(s);
-    s = s.replace(/!\[([^\]]*)\]\((https?:[^)\s]+)\)/g, '<img alt="$1" src="$2" style="max-width:100%">');
+    // Remote images are shown as links, never loaded by themselves: a model steered by a web page or file could
+    // otherwise send data away in an image address just by answering.
+    s = s.replace(/!\[([^\]]*)\]\((https?:[^)\s]+)\)/g, (_, alt, u) => `<a href="${u}" target="_blank" rel="noopener">[image: ${alt || u.replace(/^https?:\/\/([^/]+).*/, "$1")}]</a>`);
     s = s.replace(/\[([^\]]+)\]\(((?:https?:|file:|\/)[^)\s]*)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>');
     s = s.replace(/(^|[\s(])(https?:\/\/[^\s<)]+)/g, '$1<a href="$2" target="_blank" rel="noopener">$2</a>');
     s = s.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>").replace(/__([^_]+)__/g, "<strong>$1</strong>");
