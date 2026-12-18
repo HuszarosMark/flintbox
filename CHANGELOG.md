@@ -1,0 +1,197 @@
+# Changelog
+
+Versions follow `MAJOR.MINOR.PATCH`. Patch builds are not published as separate releases. Their changes are listed
+under the minor version they belong to, and they are included in the next published release.
+
+## 0.11.0 — 2026-12-18
+
+### Documentation
+- New documentation set:
+  - [architecture](docs/architecture.md)
+  - [Flintbox](docs/flintbox.md)
+  - [Flintbox RAG](docs/rag.md)
+  - [Flintbox LoRA](docs/lora.md)
+  - [Flintbox engine](docs/engine.md)
+  - [configuration](docs/configuration.md)
+  - [troubleshooting](docs/troubleshooting.md)
+- The README is rewritten as an overview of the suite.
+
+### Fixed
+- **Flintbox RAG:** after changing a knowledge base's embedding model, an ordinary index run re-embedded the files but
+  skipped web pages whose content had not changed. Those pages stayed without vectors. Changing the model now
+  re-embeds every file and page.
+- **LLM Builder** (0.10.1): web sites and Hugging Face datasets proposed by the design assistant showed as empty rows
+  and were not crawled.
+  - Entries are now accepted as plain addresses or under any key, completed with `https://` and de-duplicated. This
+    happens in the UI, on save and during data preparation.
+  - The assistant is told the exact format.
+
+## 0.10.0 — 2026-12-18
+
+### LLM Builder: training data
+- **Web sites as sources.** Any address is crawled completely, like Flintbox RAG does it, with depth and a page limit per
+  site.
+- **Several Hugging Face datasets**, streamed and mixed by weight (3 : 1 gives 75 % / 25 %).
+- **Rule-based cleaning:**
+  - site-wide boilerplate (lines repeated on ≥ 30 % of a site's pages);
+  - page furniture (menus, cookie notices, sharing links);
+  - hard-wrapped lines;
+  - short, garbled, menu-like or mostly repeated pages;
+  - exact and near-exact duplicates, and repeated paragraphs.
+- **Model-based cleaning** (optional, for web pages or all text). The active Flintbox model rewrites each page into clean
+  running text, keeping the content word for word, or drops it. Results are cached, so a stopped run resumes.
+- **Prepare data** writes all training text into a folder you choose:
+  - `data/*.jsonl` for the training text;
+  - raw pages;
+  - the cleaning cache;
+  - `manifest.json`, with counts, token estimates and drop reasons.
+
+  The build reuses the folder while its signature matches the sources and quality settings.
+
+### LLM Builder: speed optimizer
+- Before training, the optimizer measures every micro-batch size that divides the effective batch, with and without
+  activation checkpointing. While it measures, it reserves the optimizer state, so the winner also fits during
+  training. The effective batch does not change, so neither does the learning result.
+- Adaptive loss-chunk size, dense loss slices, fused AdamW for small models, TF32, pinned memory, and one GPU sync
+  per report.
+- Measured on an RTX 3060 Laptop (6 GB):
+
+  | Model | Before | After |
+  |---|---|---|
+  | 8M | 23.1k tok/s | 69.7k tok/s |
+  | 61M | 7.4k tok/s | 10.4k tok/s |
+  | Qwen 3.5 inherit, 503M | 1.48k tok/s | 1.58k tok/s |
+
+- Out-of-memory ladder, in order:
+  1. checkpointing;
+  2. a smaller loss chunk;
+  3. a smaller micro-batch;
+  4. as a last resort, shared memory.
+- The size advisor's time estimate is calibrated to these measurements.
+
+## 0.9.0 – 0.9.2 — 2026-12-17
+
+### Flintbox LLM Builder (0.9.0), the fourth program
+- Start modes:
+  - **inherit:** keep the most influential layers of a Qwen 3.5 teacher by block influence, then heal by
+    distillation;
+  - **distill:** a new model of any shape trained on the teacher's soft targets;
+  - **from scratch:** own SentencePiece tokenizer, Llama layout.
+- Architectures: Qwen 3.5 / 3.6 hybrid (Gated DeltaNet + gated attention, 3 : 1), Qwen 3 dense, Llama mini.
+- Size advisor for any GPU, with parameter, memory, token and time estimates.
+- GPU check: unloads Flintbox's engines and Ollama models, lists other GPU users.
+- LISA-style layer-wise training and 8-bit optimizer for larger models in the same VRAM.
+- Teacher-written training text and answers.
+- Chat fine-tuning on Flintbox LoRA datasets.
+- Design assistant: the active Flintbox model proposes changes that can be applied in one click.
+- Output: one GGUF (Q8_0 by default) for Ollama and llama.cpp; listed in *My models*.
+
+### Model inspector (0.9.1)
+- **Live view:** FFN neuron activations per token and layer, and each neuron's reaction to every token.
+- **Attention:** token × token maps per head, with a guess of each head's role.
+- **Weights:** block heat maps, statistics and histograms of every matrix, also for GGUF files of any size and
+  quantization (split and MoE files included).
+- Runs on the CPU in the training environment.
+
+### Fixed (0.9.2)
+- With output type **F16**, the GGUF export deleted its own result: the temporary and the final file were the same.
+  Affected the LLM Builder and Flintbox LoRA. Models built before can be exported again from *My models*.
+
+## 0.8.0 — 2026-12-17
+
+### Flintbox LoRA
+- **Training folder:** a default output folder and a per-training *Save to*. Base-model GGUFs go to its
+  `base-models` subfolder.
+- **Every training ends with GGUF files:**
+  - the adapter (safetensors and GGUF);
+  - a standalone merged GGUF (Q4_K_M by default, up to F16).
+
+  The export can be retried without training again.
+- **My models:** every training is a model of its own, with an engine chosen per model:
+  - llama.cpp standalone;
+  - llama.cpp base + adapter;
+  - Ollama.
+
+  Nothing is added to the model picker by itself.
+- Each training keeps a copy of its dataset.
+
+### Fixed
+- 4-bit GPU training on Windows failed with `No module named 'triton'`. transformers' hub kernels are now disabled for
+  training and evaluation.
+
+## 0.7.0 — 2026-12-17
+
+- **Flintbox RAG research chat:**
+  - reasons first;
+  - searches the selected knowledge bases, then the web if allowed;
+  - cites `[n]` and URLs;
+  - knowledge bases and web access are set per conversation.
+- Conversations are kept per program.
+- The program is renamed *Flintbox LoRa* → **Flintbox LoRA**. The installer removes the old files.
+- The interface, messages, prompts, installer and documentation are in English.
+
+### Fixed
+- A message sent right after creating a conversation could be dropped.
+
+## 0.6.0 – 0.6.1 — 2026-12-17
+
+### Flintbox engine (0.6.0)
+- Built-in llama.cpp runner. It finds `llama-server` (own folder, `PATH`, or the copy bundled with Ollama) and picks
+  CUDA > ROCm > Vulkan.
+- LoRA results run as a shared quantized base GGUF + an adapter GGUF.
+- Per model:
+  - context;
+  - KV-cache quantization;
+  - `--n-cpu-moe`;
+  - LoRA strength;
+  - draft model;
+  - extra flags.
+- Downloaded GGUFs run in one click.
+
+### Flintbox RAG: whole-website indexing (0.6.1)
+- Crawls every page below an address. Uses links and sitemaps, follows PDF and Office attachments, and respects
+  `robots.txt`, `noindex` and `nofollow`.
+- Depth and page limit per source (default: whole site, 3000 pages).
+- Incremental refresh by content hash. Pages of unreachable sites are kept.
+
+### Fixed
+- The GGUF converter supports llama.cpp's new `conversion` package; this also fixes the Ollama export.
+- The quick LoRA wizard lists many more trainable models, with search and a *New* filter.
+
+## 0.5.0 — 2026-12-16
+
+- **Three programs (0.4):** Flintbox, Flintbox RAG and Flintbox LoRA. They share one data folder and runtime, and the installer
+  has selectable components.
+- **Test bench:**
+  - held-out test sets;
+  - base model vs. several trainings vs. any connected model;
+  - token F1, ROUGE-L, keywords, reference perplexity, change from the base, optional LLM judge.
+- **Insight:**
+  - architecture from file headers without downloading weights;
+  - quantization and memory calculator with MoE offload advice;
+  - LoRA ΔW heat maps and spectra;
+  - a knowledge base's vector space in 2-D.
+
+## 0.3.0 — 2026-12-16
+
+- Model connection wizard:
+  - local server discovery;
+  - cloud presets;
+  - context detection;
+  - test message;
+  - custom headers.
+- Knowledge bases: PDF, Office, Markdown, code and web sources. Keyword search, plus hybrid search with an embedding
+  model, and answers with citations.
+- Hugging Face models page:
+  - trending and newest models;
+  - filters for size, format, quantization and *fits this machine*;
+  - download into Ollama or as GGUF.
+- Quick LoRA wizard for small models, with training data generated from a knowledge base.
+
+## 0.2.0 — 2026-12-14
+
+- First desktop release: native WebView2 window with the server in the same process, and the child processes end with
+  the window.
+- Extensions: Claude plugins, Anthropic skills and the MCP registry, with one-click install. Plugin commands and
+  skills appear in the `/` menu, and plugin agents become subagent roles.
+- LoRA / QLoRA training: datasets from conversations or JSONL, live loss curve, merge, GGUF export.

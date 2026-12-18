@@ -1,0 +1,202 @@
+# Flintbox — the agent
+
+Flintbox is an agent for local and open-weight models. It drives any OpenAI-compatible chat endpoint through a tool loop:
+- It reads and edits files, runs commands, searches the web and your knowledge bases.
+- It delegates work to subagents and checks its own results.
+- It does all this under a permission mode you choose.
+
+- [Model connections](#model-connections)
+- [The agent loop](#the-agent-loop)
+- [Tools](#tools)
+- [Permission modes](#permission-modes)
+- [Checkpoints and rewind](#checkpoints-and-rewind)
+- [Context management](#context-management)
+- [Memory, identity and skills](#memory-identity-and-skills)
+- [Subagents and verification](#subagents-and-verification)
+- [Session context](#session-context)
+- [MCP plugins and extensions](#mcp-plugins-and-extensions)
+- [Recommendations for local models](#recommendations-for-local-models)
+
+## Model connections
+
+Settings › Models › *Add connection* opens a wizard:
+
+- **Local discovery.** It probes the default ports of these servers and lists the ones that answer:
+  - Ollama
+  - LM Studio
+  - llama.cpp server
+  - vLLM
+  - Jan
+  - KoboldCpp
+  - text-generation-webui
+  - LocalAI
+- **Cloud presets:**
+  - OpenRouter
+  - OpenAI
+  - Anthropic
+  - Google Gemini
+  - Groq
+  - Mistral
+  - DeepSeek
+  - Together AI
+- **Custom:** any OpenAI-compatible base URL, with optional custom HTTP headers.
+
+For every connection the wizard does three things:
+- fetches the model list;
+- detects the context length, where the server reports it;
+- can send a test message and show its latency.
+
+A separate **subagent model** can be set (Settings › Models). For example, a small fast model can do exploration
+while a large one does the main work.
+
+**Tool calling.** Flintbox uses native OpenAI tool calls when the server supports them. When a model writes tool calls as
+text instead, a fallback parser reads Hermes/Qwen `<tool_call>{…}</tool_call>` blocks and `<function=…>` blocks.
+Reasoning (`reasoning_content`, or `<think>` blocks) is shown on a separate, collapsible channel and is not sent back to
+the model.
+
+## The agent loop
+
+Each user turn runs this loop:
+
+1. The prompt is assembled: identity (`SOUL.md`), memory, the persona, project instructions, tool schemas, the
+   session context.
+2. The model answers. If it calls tools, each call is checked against the permission mode, executed, and the result
+   is appended.
+3. This repeats until the model answers without tool calls, or until `max_iterations` (default **60**) is reached.
+
+Tool results longer than `tool_output_limit` (default **12 000** characters) keep their first 70 % and last 30 %, with
+a note of how many characters were left out in between.
+
+## Tools
+
+| Tool | Risk class | Purpose |
+|---|---|---|
+| `read_file` | read | Read a text file with line numbers; offset/limit for large files |
+| `write_file` | write | Create or overwrite a file |
+| `edit_file` | write | Replace an exact snippet that must occur exactly once |
+| `list_dir` | read | Directory tree (default depth 2) |
+| `glob` | read | Find files by pattern |
+| `grep` | read | Regex search over file contents (ripgrep when installed) |
+| `run_command` | exec | PowerShell (Windows) or bash, with timeout; `background=true` for long-running processes |
+| `process_output` | read | Status and recent output of background processes |
+| `process_kill` | exec | Stop a background process |
+| `web_search` | network | Web search, see below |
+| `web_fetch` | network | Fetch a URL as readable text, with paging |
+| `knowledge_search` | read | Hybrid search over the attached knowledge bases ([Flintbox RAG](rag.md)) |
+| `memory` | meta | Add, replace or remove persistent memory entries (target `user` or `memory`) |
+| `skill_view` | meta | Load a skill's instructions or one of its files |
+| `skill_manage` | meta | Create or improve the agent's own skills |
+| `session_search` | meta | Full-text search over all past conversations |
+| `todo_write` | meta | The task plan shown in the right panel |
+| `session_notes` | meta | Living notes of the session; they survive compaction |
+| `ask_user` | meta | A clarifying question, optionally with choices |
+| `tool_search` | meta | Load deferred MCP tools by keyword or by name |
+| `delegate_task` | meta | Run independent subtasks in parallel subagents |
+| `verify_work` | meta | Spawn an independent verifier for the work done |
+
+**Web search engines**, in the order tried in `auto` mode:
+1. Tavily, if `TAVILY_API_KEY` is set;
+2. Brave, if `BRAVE_API_KEY` is set;
+3. SearXNG, if `web.searxng_url` is set;
+4. DuckDuckGo through the `ddgs` library (no key);
+5. a keyless last-resort fallback.
+
+`web.engine` can pin one engine.
+
+## Permission modes
+
+| Mode | Read, web and meta tools | File edits | Commands and MCP tools |
+|---|---|---|---|
+| **Plan** | yes | no: the agent presents a plan for approval | no |
+| **Ask** (default) | yes | approval card with a diff preview | approval card |
+| **Auto-edit** | yes | allowed inside the working folder; outside it, approval card | approval card |
+| **YOLO** | yes | yes | yes |
+
+Read tools, the web tools (`web_search`, `web_fetch`) and meta tools (memory, plan, skills…) never need approval. An
+approval card offers *Allow*, *Always allow* (that tool, for the rest of the session) and *Reject*. You can write a
+note on a rejection, and the agent gets it as feedback. Subagents ask through the same cards.
+
+## Checkpoints and rewind
+
+Before every file change, Flintbox stores the file's previous content in `flintbox.db`. The ↶ button next to any of your
+messages restores every file changed after that message and truncates the conversation to that point.
+
+## Context management
+
+- The real token usage reported by the server is shown as a ring in the header.
+- When a request would exceed 60 % of its budget, old tool outputs (all but the last 8 messages) are cut to their
+  first 600 characters. The budget is `context_length × compact_at − max_tokens`, with `compact_at` = 0.78 by default.
+- When it would still exceed the full budget, everything except the last 6 messages is **summarised by the model**.
+  The summary replaces them; the original messages stay in the database and in the UI.
+- **Lazy tool loading:** when the enabled MCP tools exceed `deferred_tools_threshold` (default **12**), their schemas
+  are left out of the prompt. The agent sees their names and loads what it needs with `tool_search`. On a 32k-context
+  model this is the difference between a usable and a full context.
+
+## Memory, identity and skills
+
+| File | Purpose |
+|---|---|
+| `~/.flintbox/SOUL.md` | The agent's identity and working style, in every prompt |
+| `~/.flintbox/memory/USER.md` | Facts about you that the agent should remember (size-limited) |
+| `~/.flintbox/memory/MEMORY.md` | The agent's own notes across sessions (size-limited) |
+| `~/.flintbox/skills/<name>/SKILL.md` | Skills: procedures the agent wrote or improved itself |
+| `~/.claude/skills/` | Also loaded: skills in the same format from other tools (`skill_dirs`) |
+| `~/.flintbox/personas/*.md` | Personas (Coder, Researcher, Orchestrator, or your own), chosen per session |
+
+Skills are listed in the prompt by name and description only. The agent loads the full instructions with
+`skill_view` when a task matches. Every skill is also a `/command` in the input box (`$ARGUMENTS`, `$1`…
+substitution).
+
+## Subagents and verification
+
+`delegate_task` runs independent subtasks in parallel, each with a fresh context. At most
+`max_parallel_subagents` (default **2**) run at once. Each subagent has a role:
+
+| Role | Tools | Use |
+|---|---|---|
+| `worker` | all tools allowed by the permission mode | Complete a self-contained piece of work |
+| `explorer` | read-only tools | Investigate and report |
+| `verifier` | read-only tools and commands | Check claims against the actual files, run tests, report PASS/FAIL |
+
+Subagents appear as live cards under the message. Agents defined by plugins become additional roles.
+
+**Verify switch.** When it is on, every task that changed something is followed by an independent, skeptical
+verifier. On FAIL the main agent gets the report and fixes the problem, for up to `verify_rounds` rounds (default
+**2**). The same check is available to the model as the `verify_work` tool.
+
+## Session context
+
+Per session you can set:
+- the working folder;
+- the persona;
+- custom instructions;
+- source files and folders the agent should base its answers on;
+- attached knowledge bases.
+
+From the working folder, each of these files that exists is added to the prompt automatically, up to 6000
+characters each: `AGENTS.md`, `CLAUDE.md`, `.flintbox.md`, `FLINTBOX.md`, `.cursorrules`.
+
+## MCP plugins and extensions
+
+- **Transports:** stdio, streamable HTTP, SSE. The configuration uses the Claude Desktop `mcpServers` format and lives
+  in `config.json`.
+- **Import** from Claude Desktop, Claude Code, Cursor, VS Code and Goose in one click. Goose providers are imported
+  automatically on first start.
+- **Built in:** GitHub's official remote MCP server. Set `GITHUB_TOKEN` under Settings › Secrets. The
+  `X-MCP-Toolsets` header narrows the tool set; the default is `repos,issues,pull_requests,actions,users`.
+- **Extensions browser:** these sources, with one-click install:
+  - the official Claude plugin marketplace (`anthropics/claude-plugins-official`);
+  - Anthropic's skills (`anthropics/skills`);
+  - the MCP registry;
+  - your own marketplaces (`marketplaces` in the config).
+
+  When a plugin is installed, its parts go live at once: skills, `/commands`, agents (as `delegate_task` roles) and
+  `.mcp.json` servers. Plugin hooks are not supported.
+
+## Recommendations for local models
+
+- With a 32k context, keep lazy tool loading on and enable only the MCP servers a task needs.
+- On a single-slot server (llama.cpp with `-np 1`), set parallel subagents to 1, or give subagents their own server.
+- Coding work: Qwen3-Coder or a recent Qwen3.5/3.6 model with native tool calling. Hermes-format models work through
+  the fallback parser.
+- `npx` MCP servers need Node.js; `uvx` servers need uv.

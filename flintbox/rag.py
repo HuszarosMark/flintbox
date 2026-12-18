@@ -122,7 +122,8 @@ def update_collection(cid: str, **kw) -> dict:
             if ("embed_model" in sets and sets["embed_model"] != old["embed_model"]) or \
                ("embed_provider" in sets and sets["embed_provider"] != old["embed_provider"]):
                 db().execute("UPDATE chunks SET vec=NULL WHERE coll=?", (cid,))
-                db().execute("UPDATE docs SET mtime=0 WHERE coll=?", (cid,))  # force re-embed on next index
+                # force re-embed on next index: files by mtime, web pages by content hash
+                db().execute("UPDATE docs SET mtime=0, hash='' WHERE coll=?", (cid,))
             db().commit()
     return get_collection(cid)
 

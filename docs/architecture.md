@@ -1,0 +1,124 @@
+# Architecture
+
+This document describes how the four Flintbox programs are put together, where they keep their data, which processes
+they start, and what crosses the network.
+
+## Process model
+
+Each program is the same executable code with a different *app* setting. A program runs as **one process** that
+holds both the user interface and the API server:
+
+```
+Flintbox LLM Builder.exe
+ ├─ WebView2 window (pywebview) ───────────── http://127.0.0.1:7890 ─┐
+ └─ uvicorn + FastAPI (same process) ◄──────────────────────────────┘
+     ├─ background tasks (asyncio): indexing, downloads, data preparation
+     ├─ child process: training / build / inspector worker  (Python in ~/.flintbox/train-env)
+     ├─ child process: llama-server per running Flintbox engine model
+     └─ child process: MCP servers (stdio)
+```
+
+| Program | `--app` | Exe | Port | Views |
+|---|---|---|---|---|
+| Flintbox | `core` | `Flintbox.exe` | 7860 | chat, extensions, models hub |
+| Flintbox RAG | `rag` | `Flintbox RAG.exe` | 7870 | research chat, knowledge bases |
+| Flintbox LoRA | `lora` | `Flintbox LoRA.exe` | 7880 | training, My models, test bench, insight, inspector, models hub |
+| Flintbox LLM Builder | `builder` | `Flintbox LLM Builder.exe` | 7890 | builder, My models, inspector |
+
+- If the preferred port is taken, the program uses a free port. `FLINTBOX_PORT` overrides the port.
+- Each program allows **one instance** (a named mutex per program).
+- On Windows the process puts its children in a **job object**. Closing the window ends every child process:
+  training, llama-server, MCP servers and background shell commands. A sibling program started from the sidebar
+  is launched detached, so it outlives the program that started it.
+- The UI is static HTML/CSS and vanilla JavaScript served by the same server. There is no build step and no external
+  web assets.
+
+## The shared data folder
+
+All four programs read and write one folder: `~/.flintbox` (`%USERPROFILE%\.flintbox`), or the folder named by `FLINTBOX_HOME`.
+When one program saves `config.json`, the others notice the new modification time and reload it.
+
+```
+~/.flintbox/
+  config.json            providers, active model, permissions, secrets, engine and training settings
+  flintbox.db                sessions, messages (FTS5), file checkpoints
+  SOUL.md                the agent's identity
+  memory/                USER.md (about you), MEMORY.md (the agent's notes)
+  skills/                skills written by the agent (SKILL.md format)
+  personas/              personas (Markdown with front matter)
+  plugins/  marketplaces/  installed plugins and marketplace caches
+  rag/rag.db             knowledge bases: collections, documents, chunks, vectors, FTS5 index
+  models/gguf/           shared base-model GGUFs for the Flintbox engine (when no training folder is set)
+  train/
+    datasets/            JSONL datasets (shared by Flintbox LoRA and the LLM Builder)
+    jobs/<id>/           one folder per training, build or export job: job.json, log.txt, metrics.jsonl
+    prepared/<name>/     LLM Builder prepared data folders (default location)
+  train-env/             Python 3.12 virtual environment for training and inspection
+  tools/                 llama.cpp converter sources, an optional llama.cpp binary folder
+  logs/                  program and llama-server logs
+```
+
+Training and build results can be written to a folder you choose (Flintbox LoRA › training folder; LLM Builder ›
+output). Job metadata always stays under `train/jobs`, so *My models* finds every result.
+
+## Runtimes
+
+| Runtime | Used for | Installed by |
+|---|---|---|
+| Embedded Python (PyInstaller) | The four programs | The installer |
+| `~/.flintbox/train-env` | LoRA training, LLM building, evaluation, the model inspector, Hugging Face dataset streaming | One click in Flintbox LoRA or the LLM Builder (`uv`): PyTorch (CUDA or CPU build), transformers, peft, accelerate, datasets, bitsandbytes; flash-linear-attention and triton-windows for Qwen 3.5 models |
+| `llama-server` | Flintbox engine (GGUF inference) | Found in Ollama's install folder, on `PATH`, or in a folder you set |
+| llama.cpp `convert_hf_to_gguf.py` | GGUF export | Sparse-cloned into `~/.flintbox/tools/llama.cpp` on first export |
+| Ollama | Optional runtime and model store; source of `llama-server` | You |
+
+The application never imports PyTorch. Everything that needs it runs as a child process in the training
+environment and reports progress as JSON lines. A failed training therefore cannot take the program down with it.
+
+## Jobs and tasks
+
+- **Tasks** are in-process asyncio jobs: indexing, downloads, dataset generation, data preparation. Each has
+  progress, a detail line and a stop flag that is checked between units of work.
+- **Training jobs** are child processes with a folder under `train/jobs/<id>`. The folder holds `job.json`
+  (configuration and state), `log.txt` (the full log) and `metrics.jsonl` (one JSON object per reported step). Jobs keep running when you switch views. Stopping a
+  job kills the whole process tree.
+
+## GPU ownership
+
+Before a training or build job starts, Flintbox:
+
+1. stops the models that Flintbox's own engine is running;
+2. asks Ollama to unload its loaded models (`keep_alive: 0`);
+3. lists every other process that still holds GPU memory, so you can close it.
+
+The Builder's design assistant and model-based data cleaning use your chat model, so they are refused while a build
+is running. The model inspector runs on the CPU and never competes for the GPU.
+
+## Network and security model
+
+- The servers bind to `127.0.0.1` only. Nothing listens on other network interfaces.
+- Outbound traffic happens only when you cause it:
+  - requests to the model providers you configure;
+  - web search and web fetch (agent tools, the research chat);
+  - crawling the websites you add as sources;
+  - Hugging Face API calls and downloads;
+  - plugin and marketplace downloads from GitHub;
+  - remote MCP servers you enable.
+- Secrets and provider API keys live in `config.json` and are referenced as `${NAME}` in provider headers and MCP
+  configurations. The settings API returns them masked (`••••••••`). Saving a masked value keeps the stored one.
+- The agent's power is limited by the permission mode. *Plan* is read-only. *Ask* requires approval for every
+  write, command and MCP call. *Auto-edit* allows file edits inside the working folder only. *YOLO* allows everything.
+  Every file change is checkpointed and can be rewound.
+- Hugging Face models are loaded with `trust_remote_code` **off**. It runs a repository's own Python code, so it is
+  a per-training switch in Flintbox LoRA's advanced settings, and you turn it on yourself.
+
+## Environment variables
+
+| Variable | Effect |
+|---|---|
+| `FLINTBOX_HOME` | Data folder instead of `~/.flintbox` |
+| `FLINTBOX_APP` | Program for `python -m flintbox`: `core`, `rag`, `lora`, `builder` |
+| `FLINTBOX_PORT` | Port override for the desktop programs |
+| `FLINTBOX_GGUF_PY` | Path to a llama.cpp `gguf-py` folder, for the inspector |
+| `OLLAMA_HOST` | Ollama address (default `http://127.0.0.1:11434`) |
+| `HF_TOKEN`, `HF_HOME`, `HF_HUB_CACHE` | Hugging Face authentication and cache location (also settable under Secrets) |
+| `CUDA_VISIBLE_DEVICES` | Restricts training jobs to particular GPUs |

@@ -10,6 +10,20 @@ or Qwen 3) passes it on through its layers, its output distribution or its writi
 > Small models are for testing and narrow tasks. A 100–500M-parameter model can write fluent text in a narrow domain,
 > but it will not be a general assistant. The size advisor tells you honestly what your hardware can do.
 
+**Contents:**
+1. [How a model starts](#1--how-a-model-starts)
+2. [Architectures](#2--architectures)
+3. [Size advisor](#3--size-advisor)
+4. [Training data](#4--training-data)
+5. [Training](#5--training)
+6. [Output](#6--output)
+7. [Design assistant](#7--design-assistant)
+8. [Model inspector](#8--model-inspector)
+9. [Requirements](#requirements)
+
+Related: [Flintbox engine](engine.md) (running the result) · [Flintbox LoRA](lora.md) (fine-tuning existing models) ·
+[Flintbox RAG](rag.md) (knowledge bases as training data) · [Troubleshooting](troubleshooting.md#training-flintbox-lora-llm-builder)
+
 ## 1 · How a model starts
 
 | Mode | What happens | Knowledge from the teacher | Best for |
