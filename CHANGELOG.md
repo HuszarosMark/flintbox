@@ -33,6 +33,16 @@ under the minor version they belong to, and they are included in the next publis
 ### Build
 - `packaging/vsix.py` packs the extension without Node.js. `build.ps1` runs it after the installer.
 
+### 0.13.7 (patch) – signed releases
+- **Release workflow on GitHub Actions** (`.github/workflows/release.yml`): builds the four programs, the installer
+  and the VS Code extension, attaches `SHA256SUMS.txt`, and – once SignPath Foundation is set up – signs the programs
+  and the installer after a manual approval. See [docs/signing.md](docs/signing.md).
+- `build.ps1 -Stage exes|package` builds the programs and the installer separately, so the programs can be signed in
+  between.
+- All four programs carry the product name *Flintbox* (their own names are in the file description), and the installer
+  has version information.
+- README: *Code signing policy* with team roles and the privacy statement.
+
 ### 0.13.6 (patch) – security review, MIT licence
 **Security fixes**
 - **VS Code: a folder could run a program.** The extension read `flintbox.serverCommand`, `flintbox.installPath` and

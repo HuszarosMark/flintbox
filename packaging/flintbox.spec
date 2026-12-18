@@ -38,7 +38,8 @@ def version_file(name: str, desc: str) -> str:
   ffi=FixedFileInfo(filevers={v}, prodvers={v}),
   kids=[StringFileInfo([StringTable('040904B0', [
     StringStruct('FileDescription', '{desc}'),
-    StringStruct('ProductName', '{name}'),
+    StringStruct('ProductName', 'Flintbox'),  # one product name for all four (code signing policy)
+    StringStruct('InternalName', '{name}'),
     StringStruct('FileVersion', '{VERSION}'),
     StringStruct('ProductVersion', '{VERSION}'),
     StringStruct('OriginalFilename', '{name}.exe')])]),

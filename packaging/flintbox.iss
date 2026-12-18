@@ -2,7 +2,7 @@
 ; One installer, four programs (selectable): Flintbox, Flintbox RAG, Flintbox LoRA, Flintbox LLM Builder – they share one runtime folder.
 #define AppName "Flintbox"
 #ifndef AppVersion
-  #define AppVersion "0.13.6"
+  #define AppVersion "0.13.7"
 #endif
 
 [Setup]
@@ -11,6 +11,10 @@ AppName={#AppName}
 AppVersion={#AppVersion}
 AppVerName=Flintbox {#AppVersion} (Flintbox, Flintbox RAG, Flintbox LoRA, Flintbox LLM Builder)
 AppPublisher=Flintbox
+VersionInfoProductName=Flintbox
+VersionInfoProductVersion={#AppVersion}
+VersionInfoVersion={#AppVersion}
+VersionInfoDescription=Flintbox setup
 AppComments=Agent harness, knowledge bases, LoRA training and a small-model builder for local LLMs
 DefaultDirName={localappdata}\Programs\Flintbox
 DefaultGroupName=Flintbox

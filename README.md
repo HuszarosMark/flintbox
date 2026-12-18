@@ -135,6 +135,7 @@ settings. You choose whether it may change files only in the open folder or anyw
 | [Flintbox engine](docs/engine.md) | llama.cpp discovery, deployment modes, launch flags, GGUF export |
 | [Flintbox LLM Builder](docs/llm-builder.md) | Start modes, architectures, size advisor, data and quality, speed optimizer, output, model inspector |
 | [VS Code](docs/vscode.md) | The VS Code extension: install, settings, file access, how it works |
+| [Signed releases](docs/signing.md) | How releases are built on GitHub Actions and signed through SignPath Foundation |
 | [Configuration](docs/configuration.md) | `config.json` reference, environment variables, files on disk |
 | [Troubleshooting](docs/troubleshooting.md) | Known failure modes and their fixes |
 | [Changelog](CHANGELOG.md) | Release history |
@@ -154,6 +155,9 @@ uv run flintbox --app rag --port 7870         # any program in browser mode: cor
 powershell -File packaging\build.ps1      # PyInstaller (4 exes, one shared runtime) + bundled tools + Inno Setup → build\installer
 uv run python packaging/vsix.py           # VS Code extension only → build\installer\flintbox-<version>.vsix
 ```
+
+Local builds are unsigned. Signed release files come only from the GitHub Actions release workflow
+([docs/signing.md](docs/signing.md)).
 
 ## Repository layout
 
@@ -195,6 +199,32 @@ packaging/          PyInstaller spec, Inno Setup script, vendor.ps1 (bundled too
 Flintbox follows `MAJOR.MINOR.PATCH`. Minor versions add capabilities. Patch versions only fix defects, and their changes
 are folded into the next release's notes. Every release ships one installer that contains all four programs. See
 [CHANGELOG.md](CHANGELOG.md).
+
+## Code signing policy
+
+Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by
+[SignPath Foundation](https://signpath.org).
+
+Release files are built from this repository by GitHub Actions ([release workflow](.github/workflows/release.yml))
+and signed only after a maintainer approves each signing request. Only Flintbox's own programs and its installer are
+signed; the bundled third-party tools keep their vendors' signatures (see `THIRD-PARTY-NOTICES.txt`).
+
+Team roles:
+
+- Committers and reviewers: [HuszarosMark](https://github.com/HuszarosMark)
+- Approvers: [HuszarosMark](https://github.com/HuszarosMark)
+
+Changes from anyone else (pull requests) are reviewed by a committer before they are merged.
+
+**Privacy.** Flintbox does not transfer any information to other networked systems unless you specifically ask for it.
+It has no telemetry and no update check. It connects to other systems only for what you set up or start: the model
+providers you configure (which may be on another computer or online), web search and web pages the agent fetches
+when web access is on, MCP servers and plugin marketplaces you add, and downloads you start (models from Hugging Face
+or Ollama, the training environment from PyPI and pytorch.org, llama.cpp converters from GitHub). See
+[SECURITY.md](SECURITY.md).
+
+Flintbox can be uninstalled from *Windows Settings › Apps*; your data in `~/.flintbox` is
+kept unless you delete that folder.
 
 ## Security
 

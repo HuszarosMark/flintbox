@@ -1,0 +1,156 @@
+# Builds the Flintbox installer and the VS Code extension on GitHub, and signs them through SignPath Foundation.
+#
+#   1. the four programs (PyInstaller) + bundled tools          build.ps1 -Stage exes
+#   2. sign the four programs                                    SignPath, artifact configuration "programs"
+#   3. the installer (with the signed programs) + VS Code .vsix  build.ps1 -Stage package
+#   4. sign the installer                                        SignPath, artifact configuration "installer"
+#   5. upload: workflow artifact "flintbox-release"; on a v* tag also a draft GitHub release
+#
+# Signing runs only when the repository variable SIGNPATH_ORGANIZATION_ID is set (see docs/signing.md); without
+# it the workflow builds unsigned files. Every signing request waits for manual approval in SignPath.
+name: Release build
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write   # draft release on a tag
+  actions: read     # SignPath reads the job and downloads the artifact to sign
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 240
+    env:
+      GH_TOKEN: ${{ github.token }}   # vendor.ps1 reads the published SHA-256 digests with gh
+      UV_PYTHON: "3.12"
+      SIGN: ${{ vars.SIGNPATH_ORGANIZATION_ID != '' }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@v10
+
+      - name: Install Inno Setup
+        run: choco install innosetup --no-progress -y
+
+      - name: Version
+        id: v
+        shell: pwsh
+        run: |
+          $v = (Select-String -Path pyproject.toml -Pattern '^version = "(.+)"').Matches[0].Groups[1].Value
+          if ($env:GITHUB_REF_TYPE -eq "tag" -and $env:GITHUB_REF_NAME -ne "v$v") { throw "Tag $env:GITHUB_REF_NAME does not match pyproject version $v" }
+          "version=$v" >> $env:GITHUB_OUTPUT
+
+      - name: Build the programs
+        shell: pwsh
+        run: ./packaging/build.ps1 -Stage exes
+
+      # ---------------------------------------------------------------- sign the four programs
+      - name: Upload the programs for signing
+        id: programs
+        if: env.SIGN == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: programs-unsigned
+          path: |
+            build/dist/Flintbox/Flintbox.exe
+            build/dist/Flintbox/Flintbox RAG.exe
+            build/dist/Flintbox/Flintbox LoRA.exe
+            build/dist/Flintbox/Flintbox LLM Builder.exe
+          if-no-files-found: error
+
+      - name: Sign the programs (waits for approval in SignPath)
+        if: env.SIGN == 'true'
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG || 'flintbox' }}
+          signing-policy-slug: ${{ vars.SIGNPATH_POLICY_SLUG || 'release-signing' }}
+          artifact-configuration-slug: programs
+          github-artifact-id: ${{ steps.programs.outputs.artifact-id }}
+          parameters: |
+            version: "${{ steps.v.outputs.version }}"
+          wait-for-completion-timeout-in-seconds: 7200
+          output-artifact-directory: build/signed-programs
+
+      - name: Use the signed programs
+        if: env.SIGN == 'true'
+        shell: pwsh
+        run: |
+          Copy-Item build/signed-programs/*.exe build/dist/Flintbox/ -Force
+          Get-ChildItem build/dist/Flintbox/*.exe | ForEach-Object { $s = Get-AuthenticodeSignature $_; "{0}: {1} ({2})" -f $_.Name, $s.Status, $s.SignerCertificate.Subject }
+
+      # ---------------------------------------------------------------- installer + VS Code extension
+      - name: Build the installer and the VS Code extension
+        shell: pwsh
+        run: ./packaging/build.ps1 -Stage package
+
+      - name: Upload the installer for signing
+        id: installer
+        if: env.SIGN == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: installer-unsigned
+          path: build/installer/Flintbox-Setup-${{ steps.v.outputs.version }}.exe
+          if-no-files-found: error
+
+      - name: Sign the installer (waits for approval in SignPath)
+        if: env.SIGN == 'true'
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG || 'flintbox' }}
+          signing-policy-slug: ${{ vars.SIGNPATH_POLICY_SLUG || 'release-signing' }}
+          artifact-configuration-slug: installer
+          github-artifact-id: ${{ steps.installer.outputs.artifact-id }}
+          parameters: |
+            version: "${{ steps.v.outputs.version }}"
+          wait-for-completion-timeout-in-seconds: 7200
+          output-artifact-directory: build/signed-installer
+
+      - name: Use the signed installer
+        if: env.SIGN == 'true'
+        shell: pwsh
+        run: |
+          Copy-Item build/signed-installer/*.exe build/installer/ -Force
+          $s = Get-AuthenticodeSignature "build/installer/Flintbox-Setup-${{ steps.v.outputs.version }}.exe"
+          "installer: $($s.Status) ($($s.SignerCertificate.Subject))"
+          if ($s.Status -ne "Valid") { throw "The installer is not validly signed" }
+
+      # ---------------------------------------------------------------- publish
+      - name: Checksums
+        shell: pwsh
+        run: |
+          Get-ChildItem build/installer/Flintbox-Setup-*.exe, build/installer/flintbox-*.vsix |
+            ForEach-Object { "{0}  {1}" -f (Get-FileHash $_ -Algorithm SHA256).Hash.ToLower(), $_.Name } |
+            Set-Content build/installer/SHA256SUMS.txt -Encoding ascii
+          Get-Content build/installer/SHA256SUMS.txt
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: flintbox-release
+          path: |
+            build/installer/Flintbox-Setup-${{ steps.v.outputs.version }}.exe
+            build/installer/flintbox-${{ steps.v.outputs.version }}.vsix
+            build/installer/SHA256SUMS.txt
+          if-no-files-found: error
+
+      - name: Draft GitHub release
+        if: github.ref_type == 'tag'
+        shell: pwsh
+        run: |
+          $v = "${{ steps.v.outputs.version }}"
+          $files = "build/installer/Flintbox-Setup-$v.exe", "build/installer/flintbox-$v.vsix", "build/installer/SHA256SUMS.txt"
+          gh release view $env:GITHUB_REF_NAME 2>$null
+          if ($LASTEXITCODE -eq 0) { gh release upload $env:GITHUB_REF_NAME @files --clobber }
+          else { gh release create $env:GITHUB_REF_NAME @files --draft --title "Flintbox $v" --notes "See CHANGELOG.md." }

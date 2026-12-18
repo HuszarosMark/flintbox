@@ -2,7 +2,7 @@
   "name": "flintbox",
   "displayName": "Flintbox",
   "description": "Flintbox's agent in VS Code: chat with your local or open-weight models, edit code, run PowerShell, search the web, read images – with your permission settings.",
-  "version": "0.13.6",
+  "version": "0.13.7",
   "publisher": "flintbox",
   "private": true,
   "license": "MIT",
