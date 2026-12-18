@@ -33,17 +33,6 @@ under the minor version they belong to, and they are included in the next publis
 ### Build
 - `packaging/vsix.py` packs the extension without Node.js. `build.ps1` runs it after the installer.
 
-### 0.13.1 (patch)
-- The VS Code chat panel has a new look, still in the VS Code theme's own colours:
-  - your messages are tinted bubbles on the right, and Flintbox's answers carry a small *Flintbox* name line;
-  - approvals, questions, changed files and errors are soft coloured panels instead of framed boxes;
-  - tool steps are single lines with a coloured dot (read, write, command, web), and details open on click;
-  - settings are rounded pills with a Web switch;
-  - the input box grows with the text, with round Send and Stop buttons;
-  - a new chat opens on a welcome screen that shows the folder and the active settings;
-  - code blocks show their language and a copy button.
-- Fix: reopening a chat whose turn was still running showed that turn's steps twice.
-
 ### 0.13.4 (patch)
 - **LLM Builder: no false alarm about `causal_conv1d`.** With a Qwen 3.5 / 3.6 design, transformers warned that
   `causal_conv1d` "is falling back to its reference PyTorch implementation … much slower". That package has no
@@ -85,6 +74,17 @@ under the minor version they belong to, and they are included in the next publis
   - the panel uses solid colours instead of gradients;
   - your messages, the Flintbox mark and the reasoning line are green-based;
   - the purple accent is gone.
+
+### 0.13.1 (patch)
+- The VS Code chat panel has a new look, still in the VS Code theme's own colours:
+  - your messages are tinted bubbles on the right, and Flintbox's answers carry a small *Flintbox* name line;
+  - approvals, questions, changed files and errors are soft coloured panels instead of framed boxes;
+  - tool steps are single lines with a coloured dot (read, write, command, web), and details open on click;
+  - settings are rounded pills with a Web switch;
+  - the input box grows with the text, with round Send and Stop buttons;
+  - a new chat opens on a welcome screen that shows the folder and the active settings;
+  - code blocks show their language and a copy button.
+- Fix: reopening a chat whose turn was still running showed that turn's steps twice.
 
 ## 0.12.0 — 2026-12-18
 
