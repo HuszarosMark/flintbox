@@ -116,6 +116,8 @@ All other events are the same as in the app (`text`, `thinking`, `tool_call`, `t
 | Diff before approval | For `write_file` and `edit_file`, the extension builds the proposed text and opens `vscode.diff` between the file on disk and a read-only `flintbox-proposed:` document. A new file is diffed against an empty one. |
 | Open a changed file | Opens it in a preview editor, at a line when given. |
 | Undo | `POST /api/sessions/{id}/rewind {"turn": N}` restores the files changed in turn N and later from Flintbox's snapshots. |
+| Show changes | `GET /api/sessions/{id}/before?turn=N&path=P` returns the file as it was before turn N first changed it. The extension diffs it against the file now. |
+| Unsaved files | Before each message, the extension saves the unsaved `file:` documents inside the working folder (`flintbox.saveBeforeSend`). After a write or edit, if that file's editor has unsaved changes (typed during the turn), it warns and offers *Compare* or *Load Flintbox's version*. |
 
 ## Building the .vsix
 

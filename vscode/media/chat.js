@@ -210,12 +210,14 @@
     }
     (b ? b.d : log).append(c);
     S.tools.set(ev.id, c);
+    c.dataset.path = a.path || "";
     scroll();
   }
   function toolResult(ev) {
     const c = S.tools.get(ev.id); if (!c) return;
     c.querySelector(".tout").textContent = String(ev.output || "").slice(0, 20000);
     c.classList.remove("running");
+    if (!ev.is_error && (ev.name === "write_file" || ev.name === "edit_file") && c.dataset.path && ev.ms != null) tell("changed", { path: c.dataset.path });
     c.querySelector(".tstat").textContent = ev.is_error ? "error" : ev.ms != null ? (ev.ms >= 1000 ? `${(ev.ms / 1000).toFixed(1)} s` : `${ev.ms} ms`) : "";
     if (ev.is_error) c.classList.add("err");
   }
@@ -228,7 +230,12 @@
     const verb = ev.tool === "write_file" ? "write a file" : ev.tool === "edit_file" ? "edit a file" : ev.tool === "run_command" ? "run a command" : `use ${ev.tool}`;
     if (edit) body = `<div class="what"><span class="link" data-x="open">${esc(rel(a.path || ""))}</span>${ev.outside_workspace ? ' · <span class="warn">outside the folder</span>' : ""}
       · <span class="link" data-x="diff">show diff</span></div>`;
-    else if (ev.tool === "run_command") body = `<pre>${esc(a.command)}</pre>${a.background ? '<div class="faint">runs in the background</div>' : ""}`;
+    else if (ev.tool === "run_command") {
+      const why = $("#scope").value === "workspace" ? "With <i>This folder only</i>, every command asks, because a command can write anywhere."
+        : $("#mode").value === "auto_edit" ? "<i>Auto-edit</i> applies file changes by itself; commands still ask." : "";
+      body = `<pre>${esc(a.command)}</pre>${a.background ? '<div class="faint">runs in the background</div>' : ""}` +
+        (why ? `<div class="faint">${why} <i>Always in this chat</i> stops asking for commands in this chat.</div>` : "");
+    }
     else body = `<pre>${esc(JSON.stringify(a, null, 1).slice(0, 1500))}</pre>`;
     c.innerHTML = `<div class="head">${esc(ev.agent || "Flintbox")} wants to ${verb}</div>${body}
       <div class="row wrap"><button data-d="allow">Allow</button><button class="ghost" data-d="always">Always in this chat</button><button class="ghost" data-d="deny">Deny</button></div>
@@ -264,9 +271,10 @@
   function filesCard(ev) {
     const c = el("div", "bubble files");
     c.innerHTML = `<div class="head">Changed ${ev.files.length} file${ev.files.length > 1 ? "s" : ""}</div><div class="flist">` +
-      ev.files.map(f => `<span class="link" data-p="${esc(f)}" title="${esc(f)}">${esc(rel(f))}</span>`).join("") +
+      ev.files.map(f => `<div class="fline"><span class="link" data-p="${esc(f)}" title="Open ${esc(f)}">${esc(rel(f))}</span><span class="link small" data-c="${esc(f)}">show changes</span></div>`).join("") +
       `</div><div class="row"><button class="ghost" data-u>Undo these changes</button></div>`;
     c.querySelectorAll("[data-p]").forEach(e => e.onclick = () => tell("open", { path: e.dataset.p }));
+    c.querySelectorAll("[data-c]").forEach(e => e.onclick = () => tell("showChange", { url: S.url, sid: S.sid, turn: ev.turn, path: e.dataset.c }));
     c.querySelector("[data-u]").onclick = async () => {
       try {
         const r = await api(`/api/sessions/${S.sid}/rewind`, { method: "POST", body: { turn: ev.turn } });
@@ -333,8 +341,9 @@
     if (!S.sid) await newSession();
     await S.saving;
     let content = text;
+    const r = await ask("context"); // also saves the folder's unsaved files (flintbox.saveBeforeSend)
+    if (r.saved && r.saved.length) log.append(el("div", "status", `Saved before sending: ${esc(r.saved.join(", "))}`));
     if ($("#ctx").checked) {
-      const r = await ask("context");
       const c = r.context;
       if (c) {
         let block = `\n\n<editor_context>\nBackground only, sent automatically – what the user has open in VS Code. Use it if the message refers to it ("this", "here", the selection); otherwise ignore it. It is not a request.\nOpen file: ${c.file} (${c.language}), cursor at line ${c.line}${c.dirty ? ", has unsaved changes" : ""}`;

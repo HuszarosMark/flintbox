@@ -67,6 +67,7 @@
         },
         "flintbox.webAccess": { "type": "boolean", "default": true, "description": "Allow web search and reading web pages." },
         "flintbox.includeEditorContext": { "type": "boolean", "default": true, "description": "Send the open file's name and the selected text with each message." },
+        "flintbox.saveBeforeSend": { "type": "boolean", "default": true, "description": "Save unsaved files of the open folder before each message. Flintbox reads and changes the files on disk, so unsaved editor changes would be invisible to it, and saving them later would overwrite its changes." },
         "flintbox.installPath": { "type": "string", "default": "", "description": "Flintbox's install folder. Empty: %LOCALAPPDATA%\\Programs\\Flintbox." },
         "flintbox.serverUrl": { "type": "string", "default": "", "description": "Use an already running Flintbox server (e.g. http://127.0.0.1:7860) instead of starting one." },
         "flintbox.serverCommand": { "type": "string", "default": "", "description": "Advanced: command that starts a headless Flintbox server (for running Flintbox from source). {port} and {pid} are replaced." }

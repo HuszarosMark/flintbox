@@ -186,6 +186,13 @@ def changed_files(sid: str, turn: int | None = None) -> list[str]:
     return [r[0] for r in rows]
 
 
+def file_before(sid: str, turn: int, path: str) -> dict | None:
+    """The file as it was before `turn` first changed it: {"existed": bool, "content": bytes | None}."""
+    r = db().execute("SELECT existed, content FROM checkpoints WHERE session_id=? AND turn=? AND path=? ORDER BY id LIMIT 1",
+                     (sid, turn, path)).fetchone()
+    return None if r is None else {"existed": bool(r["existed"]), "content": r["content"]}
+
+
 def rewind(sid: str, turn: int) -> list[str]:
     """Restore every file touched at or after `turn` to its state before that turn."""
     c = db()

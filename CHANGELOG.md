@@ -54,6 +54,17 @@ under the minor version they belong to, and they are included in the next publis
 - **Plan mode.** The model is told that commands and file changes are switched off. When asked to run something,
   it says so in one sentence instead of searching for tools or delegating to subagents.
 - **VS Code:** the editor context sent with each message is marked as background, not as part of the request.
+- **VS Code: Flintbox's changes are visible.**
+  - Before each message, the folder's unsaved files are saved (`flintbox.saveBeforeSend`, on by default). Before, an
+    editor with unsaved changes kept showing its own text after Flintbox changed the file on disk, and saving it then
+    overwrote Flintbox's change.
+  - If a file changes on disk while its editor has unsaved changes, VS Code warns and offers *Compare* or *Load
+    Flintbox's version*.
+  - The *Changed files* card has a *show changes* link per file. It opens a diff of the file before the turn
+    against the file now (new endpoint `GET /api/sessions/{id}/before?turn=&path=`).
+- **VS Code:** the command approval explains why it asks (*This folder only*, or *Auto-edit*) and that *Always in
+  this chat* stops it.
+- A step's duration no longer includes the time spent waiting for approval.
 - **VS Code look:**
   - the panel uses solid colours instead of gradients;
   - your messages, the Flintbox mark and the reasoning line are green-based;

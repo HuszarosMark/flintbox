@@ -165,6 +165,8 @@ textarea { font: inherit; color: var(--vscode-input-foreground); }
 .bubble button.ghost:hover { background: color-mix(in srgb, var(--k-fg) 15%, transparent); }
 .bubble .flist { display: flex; flex-direction: column; gap: 2px; }
 .bubble .flist .link { font-family: var(--k-mono); font-size: .92em; }
+.bubble .fline { display: flex; align-items: baseline; gap: 10px; }
+.bubble .fline .small { font-family: inherit; font-size: .85em; opacity: .85; flex: none; }
 
 /* ------------------------------------------------------------ composer */
 .composer { padding: 6px 10px 10px; }

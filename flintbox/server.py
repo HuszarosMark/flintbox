@@ -274,6 +274,22 @@ async def del_session(sid: str):
     return {"ok": True}
 
 
+@app.get("/api/sessions/{sid}/before")
+async def file_before(sid: str, turn: int, path: str):
+    """A changed file's content before the given turn, for showing what the turn changed."""
+    r = store.file_before(sid, turn, path)
+    if r is None:
+        raise HTTPException(404, "No snapshot of this file for that turn")
+    data = r["content"]
+    if r["existed"] and data is None:
+        raise HTTPException(413, "The file was too large to snapshot")
+    try:
+        text = data.decode("utf-8") if data is not None else ""
+    except UnicodeDecodeError:
+        raise HTTPException(415, "Not a text file") from None
+    return {"existed": r["existed"], "content": text}
+
+
 @app.post("/api/sessions/{sid}/rewind")
 async def rewind(sid: str, body: dict = Body(...)):
     turn = int(body["turn"])

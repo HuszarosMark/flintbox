@@ -167,6 +167,55 @@ async function showDiff(tool, args) {
     `Flintbox proposes: ${path.basename(file)}${exists ? "" : " (new file)"}`, { preview: true, preserveFocus: true });
 }
 
+// ---------------------------------------------------------------- keeping the editor and the disk in step
+const sameFile = (a, b) => path.resolve(a).toLowerCase() === path.resolve(b).toLowerCase();
+const openDoc = file => vscode.workspace.textDocuments.find(d => d.uri.scheme === "file" && sameFile(d.uri.fsPath, file));
+
+// Flintbox reads and writes files on disk. Unsaved editor changes are saved first, so both work on the same text.
+async function saveBeforeSend() {
+  if (!cfg().get("saveBeforeSend")) return [];
+  const root = workspaceDir(), saved = [];
+  for (const d of vscode.workspace.textDocuments) {
+    if (d.uri.scheme !== "file" || !d.isDirty || d.isUntitled) continue;
+    const rel = path.relative(root, d.uri.fsPath);
+    if (rel.startsWith("..") || path.isAbsolute(rel)) continue;
+    if (await d.save()) saved.push(rel);
+  }
+  return saved;
+}
+
+// Flintbox changed a file on disk. VS Code reloads a clean editor by itself; an editor with unsaved changes keeps its own
+// text, and saving it would overwrite Flintbox's change, so say so.
+async function fileChanged(file) {
+  const d = openDoc(file);
+  if (!d || !d.isDirty) return;
+  const name = path.basename(file);
+  const pick = await vscode.window.showWarningMessage(
+    `Flintbox changed ${name} on disk, but the editor has unsaved changes. Saving now would overwrite Flintbox's change.`,
+    "Compare", "Load Flintbox's version (discard my changes)");
+  if (pick === "Compare") {
+    await vscode.window.showTextDocument(d);
+    await vscode.commands.executeCommand("workbench.files.action.compareWithSaved");
+  } else if (pick && pick.startsWith("Load")) {
+    await vscode.window.showTextDocument(d);
+    await vscode.commands.executeCommand("workbench.action.files.revert");
+  }
+}
+
+// What a turn changed in one file: its snapshot from before the turn against the file now.
+async function showChange(url, sid, turn, file) {
+  const r = await fetch(`${url}/api/sessions/${encodeURIComponent(sid)}/before?turn=${turn}&path=${encodeURIComponent(file)}`);
+  if (!r.ok) { let t = r.statusText; try { t = (await r.json()).detail; } catch (_) { /* keep */ } throw new Error(t); }
+  const before = await r.json();
+  const left = vscode.Uri.from({ scheme: "flintbox-proposed", path: "/" + path.basename(file), query: "before" + Date.now() });
+  proposals.set(left.toString(), before.content);
+  const right = fs.existsSync(file) ? vscode.Uri.file(file)
+    : vscode.Uri.from({ scheme: "flintbox-proposed", path: "/(deleted)", query: "gone" + Date.now() });
+  if (!fs.existsSync(file)) proposals.set(right.toString(), "");
+  await vscode.commands.executeCommand("vscode.diff", left, right,
+    `Flintbox's changes: ${path.basename(file)}${before.existed ? "" : " (new file)"}`, { preview: true });
+}
+
 // ---------------------------------------------------------------- the chat view
 class ChatView {
   constructor(ctx) { this.ctx = ctx; }
@@ -205,7 +254,9 @@ class ChatView {
               includeEditorContext: c.get("includeEditorContext") } });
           break;
         }
-        case "context": reply({ context: editorContext() }); break;
+        case "context": reply({ context: editorContext(), saved: await saveBeforeSend() }); break;
+        case "changed": fileChanged(resolvePath(m.path)); break;
+        case "showChange": await showChange(m.url, m.sid, m.turn, m.path); break;
         case "problems": reply({ problems: problems(!!m.all) }); break;
         case "diff": await showDiff(m.tool, m.args || {}); break;
         case "open": {

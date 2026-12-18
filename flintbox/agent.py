@@ -543,6 +543,7 @@ class Agent:
         ok, why = await self.permit(t, args, ctx)
         if not ok:
             return why, True
+        self._exec_start = time.time()  # the reported duration excludes time spent waiting for approval
         try:
             sig = inspect.signature(t.fn)
             if not any(p.kind == p.VAR_KEYWORD for p in sig.parameters.values()):
@@ -636,8 +637,9 @@ class Agent:
                 n_calls += 1
                 await self.emit({"type": "tool_call", "id": call["id"], "name": call["function"]["name"],
                                  "args": call["function"]["arguments"]})
-                t0 = time.time()
+                t0 = self._exec_start = time.time()
                 out, err = await self.exec_tool(call, ctx)
+                t0 = max(t0, self._exec_start)
                 if n_calls >= 10 and not hinted and self.depth == 0:
                     hinted = True
                     out += ("\n\n[hint: this is a long task — keep session_notes current; if the workflow is "
