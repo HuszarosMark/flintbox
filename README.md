@@ -175,7 +175,7 @@ powershell -File packaging\build.ps1      # PyInstaller (4 exes, one shared runt
 uv run python packaging/vsix.py           # VS Code extension only → build\installer\flintbox-<version>.vsix
 ```
 
-Tests: `uv run pytest`, `uv run ruff check` and `node --test tests/js/`; see [CONTRIBUTING.md](CONTRIBUTING.md).
+Tests: `uv run pytest`, `uv run ruff check` and `node --test "tests/js/*.test.js"`; see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 The same build also runs on GitHub Actions ([release workflow](.github/workflows/release.yml), see
 [docs/signing.md](docs/signing.md)).

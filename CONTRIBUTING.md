@@ -33,7 +33,7 @@ The web interface (`flintbox/static/`) is plain JavaScript with no build step. R
 | Suite | Command | What it covers |
 |---|---|---|
 | Python | `uv run pytest` | Configuration and the migration from Flintbox, the API's local-only security layer, the session store, file tools, memory and skills, knowledge bases (extraction, chunking, search, incremental re-indexing, folder watching), the LLM response parser, connections, the Hugging Face browser, the test bench metrics, LLM Builder sizing, plugins, text cleaning, background tasks |
-| JavaScript | `node --test tests/js/` | The Markdown renderer (escaping, links, images) and the VS Code extension (activation, commands, the takeover of old Flintbox settings) |
+| JavaScript | `node --test "tests/js/*.test.js"` | The Markdown renderer (escaping, links, images) and the VS Code extension (activation, commands, the takeover of old Flintbox settings) |
 | Lint | `uv run ruff check` | Undefined names, unused imports, syntax and runtime errors |
 
 The [Tests workflow](.github/workflows/tests.yml) runs all three on every push and pull request.

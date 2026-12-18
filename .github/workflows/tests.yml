@@ -48,4 +48,4 @@ jobs:
         shell: bash
         run: for f in flintbox/static/*.js vscode/*.js vscode/media/*.js; do node --check "$f"; done
       - name: Test
-        run: node --test tests/js/
+        run: node --test "tests/js/*.test.js"
