@@ -401,6 +401,11 @@ html[data-app="builder"] .side-apps { margin-top: auto; }
 .bld-table { border: 1px solid var(--line); border-radius: 9px; overflow: hidden; font-size: 13px; }
 .bld-row { display: grid; grid-template-columns: 1.4fr 1.4fr 1.2fr 1.1fr .8fr auto; gap: 8px; padding: 8px 12px; border-top: 1px solid var(--line); align-items: center; }
 .bld-row:first-child { border-top: 0; }
+.bld-src { padding: 5px 0; border-bottom: 1px solid var(--line); }
+.bld-src:last-child { border-bottom: 0; }
+.bld-hf { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1.3fr) minmax(70px, .6fr) 64px 60px 40px 28px; gap: 6px; align-items: center; }
+@media (max-width: 900px) { .bld-hf { grid-template-columns: 1fr 1fr; } }
+.bld-prep { margin-top: 10px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 9px; background: var(--bg2, transparent); }
 .bld-row.head { color: var(--text3); font-size: 12px; background: var(--side); }
 .bld-row.rec { background: color-mix(in srgb, var(--accent) 6%, transparent); }
 .bld-cur { margin-top: 10px; font-size: 13px; }

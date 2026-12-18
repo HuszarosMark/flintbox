@@ -13,6 +13,8 @@ datas = [
     (str(ROOT / "flintbox" / "eval_script.py"), "flintbox"),
     (str(ROOT / "flintbox" / "build_script.py"), "flintbox"),
     (str(ROOT / "flintbox" / "probe_script.py"), "flintbox"),
+    (str(ROOT / "flintbox" / "hf_export.py"), "flintbox"),
+    (str(ROOT / "flintbox" / "textclean.py"), "flintbox"),
 ] + [(str(PKG / ico), ".") for ico in ("flintbox.ico", "flintbox-rag.ico", "flintbox-lora.ico", "flintbox-builder.ico")]
 binaries, hidden = [], []
 for pkg in ("webview", "ddgs", "mcp", "uvicorn", "clr_loader", "pythonnet", "lxml", "primp", "fake_useragent"):

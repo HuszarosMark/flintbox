@@ -38,7 +38,9 @@ D, TR, DATA = CFG["dims"], CFG.get("train") or {}, CFG.get("data") or {}
 DEV = "cuda" if CFG.get("device", "auto") != "cpu" and torch.cuda.is_available() and torch.cuda.device_count() else "cpu"
 BF16 = DEV == "cuda" and torch.cuda.is_bf16_supported()
 AMP = torch.bfloat16 if BF16 else torch.float32
-CHUNK = 128  # tokens per loss chunk – keeps the (vocab x tokens) logits small
+SPEED = (TR.get("speed") or "auto") != "off"  # the speed optimizer (see autotune)
+# tokens per loss chunk – keeps the (vocab x tokens) logits small; "on": activation checkpointing
+CK = {"chunk": 128, "on": True}
 SEP = "\x1e"
 CHATML = ("{% for m in messages %}<|im_start|>{{ m['role'] }}\n{{ m['content'] }}<|im_end|>\n{% endfor %}"
           "{% if add_generation_prompt %}<|im_start|>assistant\n{% endif %}")
@@ -92,18 +94,48 @@ def corpus_docs():
         yield "".join(buf).strip()
 
 
-def hf_docs():
-    hf = DATA.get("hf") or {}
-    if not (hf.get("use") and hf.get("name")):
+def prepared_docs():
+    """The prepared data folder (dataprep): data/*.jsonl, mixed in proportion to their size."""
+    d = CFG.get("prepared_dir")
+    if not d:
         return
-    from datasets import load_dataset
-    kw = {"split": hf.get("split") or "train", "streaming": True}
-    ds = load_dataset(hf["name"], hf["config"], **kw) if hf.get("config") else load_dataset(hf["name"], **kw)
-    field = hf.get("field") or "text"
-    for row in ds:
-        t = row.get(field)
-        if isinstance(t, str) and len(t) > 40:
-            yield t
+    files = [f for f in sorted((Path(d) / "data").glob("*.jsonl")) if f.stat().st_size]
+    if CFG.get("hf_prepared") is False:
+        files = [f for f in files if f.name != "hf.jsonl"]
+    fhs = [f.open(encoding="utf-8") for f in files]
+    w = [f.stat().st_size for f in files]
+    rng = random.Random(1)
+    try:
+        while fhs:
+            i = rng.choices(range(len(fhs)), weights=w)[0]
+            line = fhs[i].readline()
+            if not line:
+                fhs[i].close()
+                del fhs[i], w[i]
+                continue
+            try:
+                t = json.loads(line)["text"]
+            except (json.JSONDecodeError, KeyError):
+                continue
+            if t:
+                yield t
+    finally:
+        for f in fhs:
+            f.close()
+
+
+def hf_docs():
+    """Hugging Face datasets that are not in the prepared folder, streamed and mixed by weight."""
+    if CFG.get("hf_prepared"):
+        return
+    from hf_export import hf_list, hf_mix
+    for _name, t in hf_mix(hf_list(DATA), None, CFG.get("quality") or {}):
+        yield t
+
+
+def has_hf():
+    from hf_export import hf_list
+    return bool(hf_list(DATA)) and not CFG.get("hf_prepared")
 
 
 def sft_rows():
@@ -292,7 +324,9 @@ def choose_layers(teacher, calib):
 
 
 # ------------------------------------------------------------------ loss (chunked; optional distillation)
-def step_loss(student, teacher, ids, labels, alpha, T):
+def step_loss(student, teacher, ids, labels, alpha, T, dense=False):
+    """Loss of one micro-batch, backward included. Returns (loss, ce, kl) as GPU tensors – no CPU sync here.
+    dense: every label is a real token (pretraining), so the chunks are plain slices instead of a gather."""
     sb, shead = backbone(student)
     with torch.autocast(DEV, dtype=AMP, enabled=BF16):
         h = sb(input_ids=ids, use_cache=False).last_hidden_state
@@ -305,11 +339,17 @@ def step_loss(student, teacher, ids, labels, alpha, T):
     hs = hd[:, :-1].reshape(-1, hd.shape[-1])
     lab = labels[:, 1:].reshape(-1)
     tf = th[:, :-1].reshape(-1, th.shape[-1]) if th is not None else None
-    idx = (lab != -100).nonzero().squeeze(-1)
-    n = max(1, idx.numel())
-    tot = ce_t = kl_t = 0.0
-    for c in range(0, idx.numel(), CHUNK):
-        sel = idx[c:c + CHUNK]
+    if dense:
+        idx, n = None, lab.numel()
+    else:
+        idx = (lab != -100).nonzero().squeeze(-1)
+        n = max(1, idx.numel())
+    tot = torch.zeros((), device=hd.device)
+    ce_t = torch.zeros((), device=hd.device)
+    kl_t = torch.zeros((), device=hd.device)
+    C = CK["chunk"]
+    for c in range(0, n, C):
+        sel = slice(c, c + C) if idx is None else idx[c:c + C]
         with torch.autocast(DEV, dtype=AMP, enabled=BF16):
             sl = shead(hs[sel]).float()
         ce = F.cross_entropy(sl, lab[sel], reduction="sum")
@@ -320,13 +360,116 @@ def step_loss(student, teacher, ids, labels, alpha, T):
             tl = tl[:, :sl.shape[-1]]
             kl = F.kl_div(F.log_softmax(sl / T, -1), F.log_softmax(tl / T, -1), log_target=True, reduction="sum") * T * T
             loss = alpha * kl + (1 - alpha) * ce
-            kl_t += kl.item()
+            kl_t += kl.detach()
         (loss / n).backward()
-        tot += loss.item()
-        ce_t += ce.item()
+        tot += loss.detach()
+        ce_t += ce.detach()
     if hd.grad is not None:
         h.backward(hd.grad)
     return tot / n, ce_t / n, (kl_t / n if tf is not None else None)
+
+
+# ------------------------------------------------------------------ speed optimizer
+def set_ckpt(student, on: bool):
+    """Activation checkpointing: recompute activations in backward instead of storing them. Saves a lot of VRAM,
+    costs ~30% speed – only worth it when the model does not fit otherwise."""
+    if on:
+        (getattr(student, "activation_checkpointing_enable", None) or
+         (lambda k: student.gradient_checkpointing_enable(gradient_checkpointing_kwargs=k)))({"use_reentrant": False})
+    else:
+        (getattr(student, "activation_checkpointing_disable", None) or student.gradient_checkpointing_disable)()
+    CK["on"] = on
+
+
+def loss_chunk(vocab: int, distill: bool) -> int:
+    """Tokens per loss chunk: as many as fit in a small slice of the free VRAM. A 16k vocabulary gets ~1-2k tokens per
+    chunk (few, big matrix products), a 250k one stays at 128 so the logits never take more than ~100 MB."""
+    if not SPEED or DEV != "cuda":
+        return 128
+    free = torch.cuda.mem_get_info()[0]
+    per_tok = vocab * 4 * 3 * (2 if distill else 1)  # fp32 logits, their gradient, softmax; the teacher's as well
+    budget = min(1.0 * 2**30, 0.1 * free)
+    return int(max(128, min(4096, budget // per_tok)) // 128 * 128)
+
+
+def fast_optimizer_ok(student) -> bool:
+    """Plain fused AdamW (fp32 states, 8 bytes per parameter) is faster than the 8-bit one – use it when the states are
+    small next to the VRAM (models up to a few hundred million parameters)."""
+    if not SPEED or DEV != "cuda":
+        return False
+    n = sum(p.numel() for p in student.parameters() if p.requires_grad)
+    return 8 * n < 0.12 * torch.cuda.get_device_properties(0).total_memory
+
+
+def autotune(student, teacher, batches, eff, alpha, T):
+    """Try a few micro-batch sizes, with and without activation checkpointing, for a couple of steps each, and keep the
+    fastest that fits. The effective batch (micro-batch x accumulation) stays what the design asked for."""
+    if not SPEED or DEV != "cuda":
+        return
+    base = MB["B"]
+    # every micro-batch that divides the effective batch: smaller ones without checkpointing are often the fastest
+    sizes = [b for b in (1, 2, 4, 8, 16, 32, 64) if b <= eff and eff % b == 0] or [base]
+    trials, best = [], None
+    # the optimizer state is created at the first real step: hold that much memory during the trials as well
+    trainable_set(student, 0)
+    n_tr = sum(p.numel() for p in {id(p): p for p in student.parameters() if p.requires_grad}.values())
+    try:
+        hold = torch.empty(n_tr * (8 if fast_optimizer_ok(student) or not TR.get("optim8bit", True) else 2),
+                           dtype=torch.uint8, device=DEV)
+    except torch.OutOfMemoryError:
+        hold = None
+
+    def trial(b, ck):
+        MB["B"] = b
+        set_ckpt(student, ck)
+        torch.cuda.synchronize()
+        tok, t0 = 0, None
+        for i in range(3):
+            ids, labels = next(batches)
+            if i == 1:
+                torch.cuda.synchronize()
+                t0 = time.time()
+            if i >= 1:
+                tok += ids.numel()
+            step_loss(student, teacher, ids.to(DEV, non_blocking=True), labels.to(DEV, non_blocking=True), alpha, T, dense=True)
+        torch.cuda.synchronize()
+        student.zero_grad(set_to_none=True)
+        return tok / max(time.time() - t0, 1e-6)
+
+    fit_plain = 0
+    for ck in (False, True):
+        for b in sizes:
+            if ck and b <= fit_plain:
+                continue  # checkpointing only to fit a bigger batch than without it
+            try:
+                tps = trial(b, ck)
+            except torch.OutOfMemoryError:
+                student.zero_grad(set_to_none=True)
+                torch.cuda.empty_cache()
+                trials.append({"batch": b, "ckpt": ck, "tok_s": None})
+                break
+            trials.append({"batch": b, "ckpt": ck, "tok_s": int(tps)})
+            if not ck:
+                fit_plain = b
+            if best is None or tps > best[2] * 1.03:  # a clearly faster setting, not noise
+                best = (b, ck, tps)
+        torch.cuda.empty_cache()
+    del hold
+    torch.cuda.empty_cache()
+    if best is None:
+        MB["B"] = 1
+        set_ckpt(student, True)
+        print("speed optimizer: not even one sequence fits the free VRAM with activation checkpointing - "
+              "continuing with batch 1", flush=True)
+        emit(event="speed", batch=1, accum=eff, ckpt=True, chunk=CK["chunk"], trials=trials)
+        return
+    MB["B"] = best[0]
+    set_ckpt(student, best[1])
+    torch.cuda.reset_peak_memory_stats()
+    txt = ", ".join(f"{t['batch']}{' ckpt' if t['ckpt'] else ''}: {t['tok_s'] or 'OOM'}" for t in trials)
+    print(f"speed optimizer: micro-batch {best[0]} x {eff // best[0]} accumulation, activation checkpointing "
+          f"{'on' if best[1] else 'off'}, loss chunk {CK['chunk']} ({txt})", flush=True)
+    emit(event="speed", batch=best[0], accum=eff // best[0], ckpt=best[1], chunk=CK["chunk"], trials=trials)
 
 
 # ------------------------------------------------------------------ optimiser / layer-wise training
@@ -352,7 +495,7 @@ def trainable_set(student, step):
 
 def make_opt(student, lr):
     ps = [p for p in student.parameters() if p.requires_grad]
-    if TR.get("optim8bit", True) and DEV == "cuda":
+    if TR.get("optim8bit", True) and DEV == "cuda" and not fast_optimizer_ok(student):
         try:
             import bitsandbytes as bnb
             return bnb.optim.AdamW8bit(ps, lr=lr, betas=(0.9, 0.95), weight_decay=0.1)
@@ -376,15 +519,14 @@ def save(student, tok, note=""):
     print(f"saved model ({note})", flush=True)
 
 
-def run_phase(name, student, teacher, tok, batches, steps, lr, alpha, T, accum, last_save):
-    """One training phase. `batches` yields (ids, labels)."""
+def run_phase(name, student, teacher, tok, batches, steps, lr, alpha, T, eff, last_save, dense=False):
+    """One training phase. `batches` yields (ids, labels); `eff` sequences make one optimizer step."""
     lw = TR.get("layerwise") or {}
     switch = int(lw.get("switch_every", 200)) if lw.get("on") else 0
     active = trainable_set(student, 0)
     opt = make_opt(student, lr)
     warm = max(1, int(steps * 0.03))
     t0, seen = time.time(), 0
-    B0 = MB["B"]
     for step in range(1, steps + 1):
         if switch and step > 1 and (step - 1) % switch == 0:
             active = trainable_set(student, step)
@@ -393,21 +535,33 @@ def run_phase(name, student, teacher, tok, batches, steps, lr, alpha, T, accum, 
         for g in opt.param_groups:
             g["lr"] = cur
         while True:
-            n_acc = accum * B0 // MB["B"]
+            n_acc = max(1, eff // MB["B"])
             loss = ce = kl = 0.0
+            got = 0
             try:
                 for _ in range(n_acc):
                     ids, labels = next(batches)
-                    ids, labels = ids.to(DEV), labels.to(DEV)
-                    l, c, k = step_loss(student, teacher, ids, labels, alpha, T)
+                    got += ids.numel() if dense else int((labels[:, 1:] != -100).sum())  # on the CPU: no GPU sync
+                    ids, labels = ids.to(DEV, non_blocking=True), labels.to(DEV, non_blocking=True)
+                    l, c, k = step_loss(student, teacher, ids, labels, alpha, T, dense=dense)
                     loss, ce = loss + l / n_acc, ce + c / n_acc
                     kl = (kl + k / n_acc) if k is not None else None
-                    seen += int((labels != -100).sum())
+                seen += got
                 break
             except torch.OutOfMemoryError:
                 opt.zero_grad(set_to_none=True)
-                ids = labels = None
+                student.zero_grad(set_to_none=True)
+                ids = labels = l = c = k = loss = ce = kl = None
                 torch.cuda.empty_cache()
+                if SPEED and not CK["on"]:
+                    set_ckpt(student, True)
+                    print("out of GPU memory - activation checkpointing on from now on", flush=True)
+                    emit(event="speed", batch=MB["B"], accum=max(1, eff // MB["B"]), ckpt=True, chunk=CK["chunk"], reason="oom")
+                    continue
+                if SPEED and CK["chunk"] > 256:
+                    CK["chunk"] //= 2
+                    print(f"out of GPU memory - loss chunk {CK['chunk']} tokens from now on", flush=True)
+                    continue
                 if MB["B"] <= 1:
                     if MB.get("capped"):
                         # let the driver borrow system RAM rather than give up; slower, but the build finishes
@@ -416,13 +570,13 @@ def run_phase(name, student, teacher, tok, batches, steps, lr, alpha, T, accum, 
                         print("WARNING: the model does not fit the free VRAM even with batch 1 - continuing with shared "
                               "system memory, which can be much slower. A shorter sequence, fewer layers, layer-wise "
                               "training or closing other GPU programs helps.", flush=True)
-                        emit(event="batch", batch=1, accum=accum * B0, spill=True)
+                        emit(event="batch", batch=1, accum=eff, spill=True)
                         continue
                     raise SystemExit("Out of GPU memory even with batch 1 - use a shorter sequence length, fewer layers, "
                                      "layer-wise training or a smaller teacher")
-                MB["B"] //= 2
-                print(f"out of GPU memory - batch {MB['B']} x {accum * B0 // MB['B']} accumulation from now on", flush=True)
-                emit(event="batch", batch=MB["B"], accum=accum * B0 // MB["B"])
+                MB["B"] = max(1, MB["B"] // 2)
+                print(f"out of GPU memory - batch {MB['B']} x {max(1, eff // MB['B'])} accumulation from now on", flush=True)
+                emit(event="batch", batch=MB["B"], accum=max(1, eff // MB["B"]))
         torch.nn.utils.clip_grad_norm_([p for p in student.parameters() if p.requires_grad], 1.0)
         for p in student.parameters():
             if p.grad is not None and not p.requires_grad:
@@ -430,6 +584,8 @@ def run_phase(name, student, teacher, tok, batches, steps, lr, alpha, T, accum, 
         opt.step()
         opt.zero_grad(set_to_none=True)
         if step % 5 == 0 or step == 1 or step == steps:
+            loss, ce = float(loss), float(ce)  # the one CPU sync of the step
+            kl = float(kl) if kl is not None else None
             el = time.time() - t0
             tps = seen / max(el, 1e-6)
             emit(event="step", phase=name, step=step, max_steps=steps, loss=round(loss, 4), ce=round(ce, 4),
@@ -447,7 +603,9 @@ def lm_batches(path, n_tokens, S):
     while True:
         starts = np.random.randint(0, max(1, n_tokens - S - 1), size=MB["B"])
         x = torch.from_numpy(np.stack([data[s:s + S].astype(np.int64) for s in starts]))
-        yield x, x.clone()
+        if DEV == "cuda":
+            x = x.pin_memory()
+        yield x, x
 
 
 def sft_examples(tok, rows, S):
@@ -494,6 +652,9 @@ def main():
     B, S, accum = int(TR.get("batch", 4)), int(TR.get("seq_len", 512)), int(TR.get("grad_accum", 4))
     MB["B"] = B
     cap_vram()
+    if DEV == "cuda":
+        torch.backends.cuda.matmul.allow_tf32 = True
+        torch.backends.cudnn.allow_tf32 = True
     target = int(TR.get("tokens") or 0) or 50_000_000
     alpha, T = float(TR.get("distill_alpha", 0.7)), float(TR.get("temperature", 2.0))
     rows = sft_rows()
@@ -516,7 +677,7 @@ def main():
                     if m.get("role") == "user" and isinstance(m.get("content"), str):
                         prompts += [m["content"]] * gen_ans
         if gen_docs:
-            snippets = [d[:600] for _, d in zip(range(gen_docs), corpus_docs())]
+            snippets = [d[:600] for _, d in zip(range(gen_docs), prepared_docs())]
             while len(snippets) < gen_docs:
                 snippets.append(random.choice(["a short story", "how something in nature works", "a useful everyday skill",
                                                "a historical event", "a basic science idea", "a friendly conversation"]))
@@ -541,6 +702,7 @@ def main():
         def sample():
             yield from extra_docs
             yield from corpus_docs()
+            yield from prepared_docs()
             for r in rows:
                 yield " ".join(m.get("content") or "" for m in r["messages"] if isinstance(m.get("content"), str))
             if not (WORK / "_skiphf").exists():
@@ -560,9 +722,10 @@ def main():
     def all_docs():
         yield from extra_docs
         yield from corpus_docs()
+        yield from prepared_docs()
         yield from hf_docs()
     has_text = bool(extra_docs) or bool(CFG.get("corpus")) and Path(CFG["corpus"]).is_file() and Path(CFG["corpus"]).stat().st_size > 0 \
-        or bool((DATA.get("hf") or {}).get("use"))
+        or bool(CFG.get("prepared_docs")) or has_hf()
     n_tok = tokenize_all(tok, all_docs(), min(target, 2_000_000_000), tokfile) if has_text else 0
     print(f"{n_tok:,} tokens of text (target {target:,})", flush=True)
 
@@ -585,11 +748,9 @@ def main():
             student.lm_head.weight = sb.embed_tokens.weight
     student.to(DEV)
     student.config.use_cache = False
-    if hasattr(student, "activation_checkpointing_enable"):
-        student.activation_checkpointing_enable({"use_reentrant": False})
-    else:
-        student.gradient_checkpointing_enable(gradient_checkpointing_kwargs={"use_reentrant": False})
     student.train()
+    set_ckpt(student, not SPEED or DEV != "cuda")  # the speed optimizer starts without it and turns it on when needed
+    CK["chunk"] = loss_chunk(len(tok), teacher is not None and alpha > 0)
     total = sum(p.numel() for p in {id(p): p for p in student.parameters()}.values())
     emit(event="model", params=total, layers=student.config.num_hidden_layers, vocab=len(tok))
     print(f"student: {total / 1e6:.1f}M parameters, {student.config.num_hidden_layers} layers", flush=True)
@@ -599,18 +760,21 @@ def main():
     if n_tok > S * 4:
         steps = max(1, target // (B * S * accum))
         phase("pretrain", steps=steps, tokens=target)
-        last_save = run_phase("pretrain", student, teacher, tok, lm_batches(tokfile, n_tok, S), steps, lr, alpha, T,
-                              accum, last_save)
+        lb = lm_batches(tokfile, n_tok, S)
+        if SPEED and DEV == "cuda":
+            phase("speed optimizer")
+            autotune(student, teacher, lb, B * accum, alpha, T)
+        last_save = run_phase("pretrain", student, teacher, tok, lb, steps, lr, alpha, T, B * accum, last_save, dense=True)
         save(student, tok, "pretrain done")
     if rows:
         ex = sft_examples(tok, rows, S)
         epochs = float(TR.get("sft_epochs", 2))
         B = max(1, min(B, len(ex)))
         steps = max(1, int(len(ex) * epochs / (B * accum)))
-        MB["B"], accum = min(MB["B"], B), accum * B // min(MB["B"], B)  # keep a smaller batch found during pretraining
+        MB["B"] = min(MB["B"], B)  # keep a smaller batch found during pretraining
         phase("finetune", steps=steps, examples=len(ex))
         run_phase("finetune", student, teacher, tok, sft_batches(ex, tok.pad_token_id), steps, lr * 0.3,
-                  alpha, T, accum, last_save)
+                  alpha, T, B * accum, last_save)
     if n_tok <= S * 4 and not rows:
         raise SystemExit("No training data – add text or a fine-tuning dataset")
     save(student, tok, "final")

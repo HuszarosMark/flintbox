@@ -1183,6 +1183,21 @@ async def builder_build(body: dict = Body(...)):
         raise HTTPException(400, str(e))
 
 
+@app.post("/api/builder/prep")
+async def builder_prep(body: dict = Body(...)):
+    from . import dataprep
+    try:
+        return {"id": dataprep.start(body.get("design") or {}).id}
+    except Exception as e:  # noqa: BLE001
+        raise HTTPException(400, str(e))
+
+
+@app.post("/api/builder/prep/status")
+async def builder_prep_status(body: dict = Body(...)):
+    from . import dataprep
+    return await asyncio.to_thread(dataprep.status, body.get("design") or {})
+
+
 @app.get("/api/builder/jobs")
 async def builder_jobs():
     return [j for j in await asyncio.to_thread(train.list_jobs) if j["kind"] == "build"]

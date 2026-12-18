@@ -86,7 +86,11 @@ Text phase (pretraining / healing), any combination of:
 
 - **Your files and folders:** txt, md, pdf, docx, source code. They are read the same way as in Flintbox RAG.
 - **Flintbox RAG knowledge bases:** the already extracted text of their documents and websites.
-- **A public Hugging Face dataset**, streamed, so only as much as needed is downloaded. Presets:
+- **Web sites:** paste any address. It is crawled completely, the same way Flintbox RAG does it: every page below that
+  address on the same site, seeded by the site's sitemaps, respecting robots.txt. Per site you choose how deep to
+  follow links (all pages, this page only, 1–3 links deep) and the most pages to read.
+- **Any number of Hugging Face datasets**, streamed, so only as much as needed is downloaded. Each gets a **weight**;
+  the datasets are mixed in that proportion (weights 3 and 1 give 75 % and 25 % of the text). Presets:
   - FineWeb-Edu (educational web pages)
   - TinyStories (lets even tiny models write fluent English)
   - Hungarian and English Wikipedia
@@ -97,19 +101,82 @@ Text phase (pretraining / healing), any combination of:
 Chat phase (optional): a **fine-tuning dataset** from Flintbox LoRA, in the same JSONL formats (messages, ShareGPT, Alpaca).
 Only the answers are trained on. The teacher can also write extra answers to its questions.
 
+### Data quality
+
+**Clean with rules** (on by default) – applied to every source, Hugging Face included:
+
+- Unicode normalisation, control characters out, one space between words, lines broken in the middle of a sentence
+  joined again, words hyphenated across lines rejoined.
+- Page furniture out: short lines such as cookie notices, “share”, “log in”, “read more”, “all rights reserved”
+  (English, Hungarian, German).
+- Site-wide boilerplate out: a line that appears on many pages of the same site (menus, footers, sidebars) is removed
+  from all of them.
+- Documents dropped when they are too short (the **shortest document** setting, 200 characters by default), have too
+  few letters (number tables, code dumps), broken encoding, mostly repeated lines or mostly menu-like short lines.
+
+**Remove duplicates** (on by default): the same document twice (ignoring case, spaces and punctuation), and long
+paragraphs that already appeared elsewhere.
+
+**Clean with the language model** (off by default): your Flintbox model rewrites each web page – or, if you choose *All my
+text*, every file and knowledge-base document as well – into clean running text. The content is kept word for word, in
+its original language; navigation, ads, link lists, comment forms and footers are dropped; broken lines are joined. Pages
+with no real content (a login page, a list of links) are dropped. Long documents are cleaned in pieces of about 6,000
+characters. When the model's answer is clearly not a cleaned version of the input (much longer, or a chatty reply), the
+rule-cleaned text is kept instead. This is slow – one model call per piece – but thorough.
+
+### Prepared data folder
+
+**Prepare data** collects every source, cleans it and saves **all the training text** into a folder you choose
+(by default `~/.flintbox/train/prepared/<name>`):
+
+```
+data/local.jsonl   files and knowledge bases   {"text", "source", "title", "path"}
+data/web.jsonl     crawled web pages            {"text", "source", "title", "url"}
+data/hf.jsonl      Hugging Face text            {"text", "source", "dataset"}
+raw/web.jsonl      the crawled pages before cleaning
+cache/llm/         the model's answers, so a stopped preparation continues where it was
+manifest.json      sources, counts, what was removed and why
+```
+
+The Hugging Face part is sized to the training-token target (about 4.2 characters per token). The panel shows the
+progress, then the number of documents, the estimated tokens and what was removed.
+
+The build uses the folder when it is **ready and up to date** (same sources and cleaning settings). Change a source or a
+setting and it says so; press **Prepare again** – the model's answers come from the cache for unchanged pieces.
+
+Because a local LLM must not run while the model trains, **model-based cleaning only happens here**. With it on, the
+build refuses to start until the data is prepared. Without it, preparing is optional: the build cleans your files,
+knowledge bases and web sites with the rules on the fly and streams Hugging Face data while tokenizing.
+
 ## 5 · Training
 
 - **Loss.**
   - With a teacher: `α · KL(teacher ‖ student) · T² + (1 − α) · cross-entropy`. The defaults are α = 0.7 and
     temperature T = 2.
   - Without a teacher: cross-entropy only.
-  - The loss is computed in chunks of 128 tokens, so a 248K-token vocabulary does not fill the VRAM.
+  - The loss is computed in chunks of tokens, so a 248K-token vocabulary does not fill the VRAM.
 - **Layer-wise training (optional).** Only *N* randomly chosen layers learn at a time, and a new set is picked every *K*
   steps (as in LISA). Gradients and optimizer state exist only for those layers, so a bigger model fits in the same VRAM.
   It does **not** make training faster: every step still runs through all layers.
 - **Other defaults.** 8-bit AdamW (bitsandbytes), cosine learning-rate schedule with warm-up, gradient clipping, bf16
-  autocast, gradient checkpointing.
-- **Running out of VRAM.** Training is capped at the VRAM that is free when it starts. When a step does not fit, the
+  autocast.
+- **Speed optimizer** (on by default, *Training* section):
+  - Before pretraining it tries every micro-batch size that divides the effective batch (batch × accumulation), with
+    and without activation checkpointing, for a few steps each, and keeps the fastest that fits. The memory the
+    optimizer will need is held during the trials, so the choice still fits after the first real step. The effective
+    batch, and so the training result, does not change.
+  - Activation checkpointing is only used when the model does not fit without it (it costs about 30 % speed).
+  - The loss chunk grows with free VRAM and a small vocabulary (e.g. ~2,500 tokens for a 16K vocabulary instead of
+    128), so the output layer runs as a few large matrix products.
+  - Small models use the plain fused AdamW instead of the 8-bit one (its state is small next to the VRAM, and it is
+    faster).
+  - TF32 matmuls are allowed. Always on, also without the optimizer: one CPU–GPU sync per step instead of one per loss
+    chunk, and pinned-memory batches.
+  - Measured on an RTX 3060 Laptop (6 GB): 8M-parameter Llama 23k → 70k tokens/s, 61M Llama 7.4k → 10.4k tokens/s
+    (6k in 0.9.2), Qwen 3.5 inherit (0.5B, 0.8B teacher) 1.48k → 1.58k tokens/s. The size advisor's time estimates are
+    calibrated on these numbers. The chosen setting and every trial are shown on the build.
+- **Running out of VRAM.** Training is capped at the VRAM that is free when it starts. When a step does not fit,
+  activation checkpointing is turned on first (if it was off), then the loss chunk is made smaller, then the
   micro-batch is halved and gradient accumulation doubled, so the effective batch stays the same. (Without the cap, the
   Windows driver would silently spill into system RAM and training would run 5–10× slower.) If even a batch of one
   does not fit, the cap is lifted and the build goes on in shared memory, with a warning in the log.

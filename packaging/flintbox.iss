@@ -2,7 +2,7 @@
 ; One installer, four programs (selectable): Flintbox, Flintbox RAG, Flintbox LoRA, Flintbox LLM Builder – they share one runtime folder.
 #define AppName "Flintbox"
 #ifndef AppVersion
-  #define AppVersion "0.9.2"
+  #define AppVersion "0.10.0"
 #endif
 
 [Setup]

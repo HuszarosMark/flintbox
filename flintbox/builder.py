@@ -173,9 +173,14 @@ def _fmt(n: float) -> str:
 
 
 LOGIT_CHUNK = 128
-# share of the GPU's peak the training reaches, as counted by estimate(). Calibrated on an RTX 3060 Laptop (6 GB):
-# Qwen 3.5 inherit, 12 of 24 layers, Triton kernels of flash-linear-attention: 1475 tokens/s  ->  0.37
-MFU = {"qwen35": 0.35, "qwen3": 0.35, "llama": 0.35}
+# share of the GPU's peak the training reaches, as counted by estimate(), and a fixed cost per token (kernel launches,
+# Python) that dominates tiny models. Calibrated on an RTX 3060 Laptop (6 GB, 22 TFLOPS) with the speed optimizer on:
+#   Llama 8M scratch 69.7k tok/s, Llama 61M scratch 10.4k tok/s  ->  0.24 + 2 us/token
+#   Qwen 3.5 inherit (12 of 24 layers, 0.8B teacher, Triton kernels) 1577 tok/s  ->  0.40
+# Off: 23.1k / 7.4k tok/s  ->  0.21 + 30 us/token; Qwen 3.5 1475 tok/s.
+MFU = {"qwen35": 0.40, "qwen3": 0.38, "llama": 0.24}
+MFU_OFF = {"qwen35": 0.37, "qwen3": 0.35, "llama": 0.21}
+OVERHEAD_S = {"on": 2e-6, "off": 30e-6}
 
 
 def estimate(design: dict, hw: dict) -> dict:
@@ -212,16 +217,20 @@ def estimate(design: dict, hw: dict) -> dict:
     tokens = float(tr.get("tokens") or 0) or rec
     comp = p["layers"] + p["embed"]  # the output head costs a matmul per token
     per_tok = 8 * comp + (2 * (t["params"] * 1e9) if t else 0)
-    mfu = MFU.get(arch, 0.3)
+    fast = (tr.get("speed") or "auto") != "off"
+    mfu = (MFU if fast else MFU_OFF).get(arch, 0.3)
     tf = max(0.5, float(hw.get("tflops") or 1)) * 1e12 * mfu
+    # the fixed per-token cost, scaled from the calibration GPU (a faster card launches kernels faster, roughly)
+    over = OVERHEAD_S["on" if fast else "off"] * min(3.0, max(0.3, 22 / max(1.0, float(hw.get("tflops") or 1))))
     vram = float(hw.get("vram_gb") or 0)
     # the desktop, browser and driver usually hold ~1 GB of a display GPU
     fits = "yes" if need <= min(vram * 0.9, vram - 1.0) else "tight" if need <= vram else "no"
-    hours = tokens * per_tok / tf / 3600
+    sec_tok = per_tok / tf + over
+    hours = tokens * sec_tok / 3600
     return {"params": p["total"], "params_txt": _fmt(p["total"]), "embed_share": round(p["embed"] / p["total"], 2),
             "trainable": trainable, "vram_need_gb": round(need, 1), "fits": fits, "tokens_rec": int(rec),
-            "tokens": int(tokens), "hours": round(hours, 1), "hours_per_100m": round(1e8 * per_tok / tf / 3600, 1),
-            "tokens_per_s": int(tf / per_tok)}
+            "tokens": int(tokens), "hours": round(hours, 1), "hours_per_100m": round(1e8 * sec_tok / 3600, 1),
+            "tokens_per_s": int(1 / sec_tok)}
 
 
 def advise(design: dict, hw: dict) -> dict:
@@ -246,9 +255,11 @@ def default_design() -> dict:
     return {"name": "flintbox-mini", "arch": "qwen35", "start": "inherit", "teacher": t["id"], "dims": d,
             "train": {"seq_len": 512, "batch": 4, "grad_accum": 4, "lr": 3e-4, "tokens": 0, "sft_epochs": 2,
                       "distill_alpha": 0.7, "temperature": 2.0, "layerwise": {"on": False, "layers": 4, "switch_every": 200},
-                      "train_embeddings": False, "optim8bit": True},
-            "data": {"files": [], "rag": [], "hf": {"name": "HuggingFaceFW/fineweb-edu", "config": "sample-10BT", "field": "text",
-                                                     "use": True}, "sft_dataset": "", "teacher_answers": 0, "teacher_docs": 0},
+                      "train_embeddings": False, "optim8bit": True, "speed": "auto"},
+            "data": {"files": [], "rag": [], "urls": [],
+                     "hf_list": [{"name": "HuggingFaceFW/fineweb-edu", "config": "sample-10BT", "field": "text", "weight": 1}],
+                     "quality": {"rules": True, "dedupe": True, "min_chars": 200, "llm": "off"}, "prep": {"dir": ""},
+                     "sft_dataset": "", "teacher_answers": 0, "teacher_docs": 0},
             "out": {"root": "", "quant": "Q8_0"}}
 
 
@@ -328,45 +339,6 @@ def building() -> bool:
     return any(j.kind == "build" and j.status == "running" for j in train.JOBS_LIVE.values())
 
 
-# ------------------------------------------------------------------ data: local files and knowledge bases -> corpus.txt
-MAX_CORPUS = 4 * 2**30
-
-
-def _write_corpus(design: dict, dest: Path) -> dict:
-    from . import rag
-    data = design.get("data") or {}
-    n_docs, size = 0, 0
-    with dest.open("w", encoding="utf-8") as fh:
-        def put(txt: str):
-            nonlocal n_docs, size
-            txt = (txt or "").strip()
-            if len(txt) < 40 or size > MAX_CORPUS:
-                return
-            fh.write(txt.replace("\x00", "") + "\n\x1e\n")  # record separator between documents
-            n_docs += 1
-            size += len(txt)
-        for src in data.get("files") or []:
-            for f in rag._iter_files(src):
-                try:
-                    put(rag.extract_text(f))
-                except Exception:  # noqa: BLE001
-                    continue
-        for cid in data.get("rag") or []:
-            with rag._lock:
-                rows = rag.db().execute("SELECT d.id, k.text FROM chunks k JOIN docs d ON d.id=k.doc WHERE k.coll=? "
-                                        "ORDER BY k.doc, k.ord", (cid,)).fetchall()
-            cur, buf = None, []
-            for doc, text in rows:
-                if doc != cur and buf:
-                    put("\n".join(buf))
-                    buf = []
-                cur = doc
-                buf.append(text)
-            if buf:
-                put("\n".join(buf))
-    return {"docs": n_docs, "chars": size}
-
-
 # ------------------------------------------------------------------ the build job
 def validate(design: dict) -> dict:
     design = json.loads(json.dumps(design))
@@ -397,9 +369,15 @@ def validate(design: dict) -> dict:
         for k in ("hidden", "inter", "heads", "kv", "head_dim", "vocab", "lin_k", "lin_v", "lin_dim"):
             if k in t:
                 d[k] = t[k]
+    from . import dataprep
     data = design.get("data") or {}
-    hf = data.get("hf") or {}
-    if not (data.get("files") or data.get("rag") or (hf.get("use") and hf.get("name")) or data.get("sft_dataset")):
+    if data.get("hf") and not data.get("hf_list"):  # designs saved before 0.10: one Hugging Face dataset
+        data["hf_list"] = dataprep.hf_list(data)
+    data.pop("hf", None)
+    for u in dataprep.urls(data):
+        if not re.match(r"^https?://[^/\s]+", u["url"]):
+            raise RuntimeError(f"Not a web address: {u['url']}")
+    if not (data.get("files") or data.get("rag") or dataprep.urls(data) or dataprep.hf_list(data) or data.get("sft_dataset")):
         raise RuntimeError("Choose some training data")
     if data.get("sft_dataset") and not (train.DATASETS / f"{data['sft_dataset']}.jsonl").exists():
         raise RuntimeError("The chosen fine-tuning dataset does not exist")
@@ -430,6 +408,14 @@ async def start_build(design: dict, force: bool = False) -> train.Job:
     if building():
         raise RuntimeError("A model is already being built")
     design = validate(design)
+    from . import dataprep
+    prep = dataprep.status(design)
+    if prep["running"]:
+        raise RuntimeError("The training data is still being prepared – wait for it or stop it")
+    use_prepared = prep["ready"] and prep["up_to_date"]
+    if not use_prepared and dataprep.needs_model(design):
+        raise RuntimeError("Cleaning with the language model is on: press “Prepare data” first. The model cannot run "
+                           "during training, so the cleaning has to happen before the build.")
     await free_gpu()
     users = await asyncio.to_thread(gpu_users)
     if users and not force:
@@ -449,12 +435,21 @@ async def start_build(design: dict, force: bool = False) -> train.Job:
         job.phase("preparing data")
         work = od / "work"
         work.mkdir(exist_ok=True)
-        info = await asyncio.to_thread(_write_corpus, design, work / "corpus.txt")
+        if use_prepared:
+            pdir, man = Path(prep["dir"]), prep["manifest"]
+            with open(job.log, "a", encoding="utf-8") as fh:
+                fh.write(f"using the prepared data in {pdir}: {man.get('docs', 0):,} documents, ~{man.get('tokens_est', 0):,} tokens\n")
+        else:  # files, knowledge bases and web sites cleaned by the rules now; Hugging Face is streamed while tokenizing
+            pdir = work / "prepared"
+            man = await dataprep.prepare(design, pdir, job, use_model=False, include_hf=False)
+            if job.status != "running":
+                return
         sft = ""
         if design["data"].get("sft_dataset"):
             sft = str(job.dir / "sft.jsonl")
             shutil.copyfile(train.DATASETS / f"{design['data']['sft_dataset']}.jsonl", sft)
-        full = {**design, "corpus": str(work / "corpus.txt"), "corpus_docs": info["docs"], "sft_path": sft,
+        full = {**design, "prepared_dir": str(pdir), "prepared_docs": man.get("docs", 0),
+                "hf_prepared": bool(man.get("hf_included")), "quality": dataprep.quality_opts(design["data"]), "sft_path": sft,
                 "work_dir": str(work), "model_dir": str(od / "model"), "metrics_path": str(job.dir / "metrics.jsonl")}
         (job.dir / "config.json").write_text(json.dumps(full, indent=2), encoding="utf-8")
         if design["arch"] == "qwen35" and design.get("device") != "cpu" and train.gpu_info().get("name"):
@@ -463,7 +458,18 @@ async def start_build(design: dict, force: bool = False) -> train.Job:
         if job.status == "done" or (od / "model" / "config.json").exists() and job.status != "stopped":
             await export(job)
 
-    job.task = asyncio.create_task(run())
+    async def guarded():
+        try:
+            await run()
+        except Exception as e:  # noqa: BLE001 – show it on the build instead of leaving it "running"
+            with open(job.log, "a", encoding="utf-8") as fh:
+                fh.write(f"\nERROR: {e}\n")
+            if job.status == "running":
+                job.status = "failed"
+                job.ended = time.time()
+                job.save()
+
+    job.task = asyncio.create_task(guarded())
     return job
 
 

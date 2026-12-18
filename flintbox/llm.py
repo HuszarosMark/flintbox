@@ -118,11 +118,11 @@ class LLM:
             return [m["id"] for m in r.json().get("data", [])]
 
     async def complete(self, messages, tools=None, temperature=0.6, max_tokens=4096,
-                       on_delta: Delta | None = None, stop_event=None) -> dict:
+                       on_delta: Delta | None = None, stop_event=None, extra: dict | None = None) -> dict:
         await self._engine()
         body = {"model": self.model, "messages": messages, "stream": True,
                 "temperature": temperature, "max_tokens": max_tokens,
-                "stream_options": {"include_usage": True}}
+                "stream_options": {"include_usage": True}, **(extra or {})}
         if tools:
             body["tools"] = tools
             body["tool_choice"] = "auto"
