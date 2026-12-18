@@ -53,6 +53,20 @@ window.KB = (() => {
     const busy = K.list.some(c => c.task);
     if (busy && !K.timer) K.timer = setInterval(() => { if (S.view === "knowledge") load(); }, 1500);
     if (!busy && K.timer) { clearInterval(K.timer); K.timer = null; }
+    // watched collections update themselves: look again now and then so new documents and progress show up
+    const watched = K.list.some(c => c.watch);
+    if (watched && !K.wtimer) K.wtimer = setInterval(() => { if (S.view === "knowledge" && !K.timer) load(); }, 8000);
+    if (!watched && K.wtimer) { clearInterval(K.wtimer); K.wtimer = null; }
+  }
+
+  function watchInfo(c) {
+    const w = c.watching;
+    if (!c.watch) return "Off – press Refresh after files change";
+    if (!w) return "Starts in a few seconds…";
+    const st = { watching: "Watching", polling: "Watching (polling every 20 s – this drive gives no change notifications)",
+      waiting: "Waiting – a folder or drive is not available", idle: "Nothing to watch", starting: "Starting…", error: "Not working" }[w.state] || w.state;
+    return esc(st) + (w.pending ? ` · ${w.pending} changes queued` : "") + (w.last ? ` · last update ${ago(w.last)}` : "") +
+      (w.error ? ` · <span style="color:var(--warn)">${esc(w.error)}</span>` : "");
   }
 
   function prog(t) {
@@ -68,7 +82,7 @@ window.KB = (() => {
     for (const c of K.list) {
       const li = el("div", "li" + (K.sel === c.id ? " on" : ""), `<div class="ico">${icon("book", 16)}</div><div class="grow"><div class="nm">${esc(c.name)}</div>
         ${c.description ? `<div class="ds">${esc(c.description)}</div>` : ""}<div class="meta"><span class="faint">${c.n_docs} documents · ${c.n_chunks} chunks</span>
-        <span class="badge">${c.embed_model ? "semantic: " + esc(c.embed_model) : "keyword"}</span></div>${prog(c.task)}</div>`);
+        <span class="badge">${c.embed_model ? "semantic: " + esc(c.embed_model) : "keyword"}</span>${c.watch ? `<span class="badge" title="Re-indexes changed files automatically">${icon("eye", 11)} watching</span>` : ""}</div>${prog(c.task)}</div>`);
       li.onclick = () => { K.sel = c.id; list.querySelectorAll(".li").forEach(x => x.classList.toggle("on", x === li)); detail(c.id); };
       list.append(li);
     }
@@ -93,7 +107,9 @@ window.KB = (() => {
           <div class="faint" style="font-size:12px;margin-bottom:8px">Crawls every page below the address (same site, under that path – e.g. /docs/…) using the links and the site's sitemap.xml, including PDF/DOCX attachments. Respects robots.txt. A refresh only re-processes pages that changed.</div>
           <div class="btns"><button class="btn sm pri" id="kWgo">Crawl and index</button><button class="btn sm ghost" id="kWx">Cancel</button></div></div>
         <div class="btns"><button class="btn sm" id="kIdx">${icon("refresh", 14)} Refresh</button><button class="btn sm ghost" id="kFull">Full re-index</button>
-          <span class="faint">${c.indexed ? "last: " + ago(c.indexed) : "not indexed yet"}</span></div>${prog(c.task)}</div>
+          <span class="faint">${c.indexed ? "last: " + ago(c.indexed) : "not indexed yet"}</span></div>
+        <div style="margin-top:8px"><label class="switch" title="Flintbox notices when files in the folders, drives or files above change and re-indexes only those – new files are added, deleted ones removed. Websites are not watched; refresh them by hand."><input type="checkbox" id="kWatch" ${c.watch ? "checked" : ""}><span class="tr"></span>Watch for changes and update automatically</label>
+          <div class="faint" style="font-size:12px;margin-top:3px">${watchInfo(c)}</div></div>${prog(c.task)}</div>
       <div class="sec"><h4>Ask this knowledge base <span class="faint" style="font-weight:400">· ${esc(S.cfg?.active?.model || S.cfg?.active?.provider || "no model")}</span></h4><div class="row" style="gap:6px"><input class="inp" id="kQ" placeholder="Ask something about the documents…"><button class="btn sm pri" id="kAsk" title="Opens a chat: the model reasons, searches this knowledge base (and the web) and answers with sources">Ask in chat</button><button class="btn sm" id="kGo" title="Only the relevant excerpts, without a model">Search</button></div><div id="kAns"></div><div id="kRes"></div></div>
       <div class="sec"><div class="faint">In the Flintbox agent chat you can attach this knowledge base to a conversation on the <b>Context</b> tab of the right panel. <a href="#" id="kOpenFlintbox">Open Flintbox</a></div></div>
       <div class="sec"><h4>Documents (${c.docs.length})</h4><div class="doclist">${c.docs.slice(0, 400).map(x => `<div title="${esc(x.path)}"><span>${esc(x.title)}</span><span class="faint">${x.n_chunks} chunks</span></div>`).join("") || '<span class="faint">–</span>'}</div></div>`;
@@ -137,6 +153,10 @@ window.KB = (() => {
     };
     d.querySelector("#kIdx").onclick = async () => { await api(`/api/rag/collections/${id}/index`, { method: "POST" }); load(); };
     d.querySelector("#kFull").onclick = async () => { await api(`/api/rag/collections/${id}/index`, { method: "POST", body: { full: true } }); load(); };
+    d.querySelector("#kWatch").onchange = async e => {
+      await api(`/api/rag/collections/${id}`, { method: "PATCH", body: { watch: e.target.checked } });
+      toast(e.target.checked ? "Watching – changed files are re-indexed automatically" : "No longer watching"); load();
+    };
     d.querySelector("#kDesc").onchange = e => api(`/api/rag/collections/${id}`, { method: "PATCH", body: { description: e.target.value } }).then(load);
     d.querySelector("#kEmb").onchange = async e => {
       const [p, m] = e.target.value ? e.target.value.split("::") : ["", ""];

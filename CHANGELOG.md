@@ -33,7 +33,13 @@ under the minor version they belong to, and they are included in the next publis
 ### Build
 - `packaging/vsix.py` packs the extension without Node.js. `build.ps1` runs it after the installer.
 
-### 0.13.7 (patch) – signed releases
+### 0.13.7 (patch) – watched knowledge bases, release workflow
+- **Knowledge bases can watch their folders.** *Watch for changes and update automatically* re-indexes only the
+  files that changed, as soon as they change: new and edited files are added, deleted and moved ones removed. It uses
+  Windows change notifications, so a watched drive is not walked again; shares without notifications are polled.
+  See [docs/rag.md](docs/rag.md#watching-folders).
+- **Fix:** a refresh while a source folder or drive was not available deleted that source's whole index. Its
+  documents now stay, and the run reports the source as not found.
 - **Release workflow on GitHub Actions** (`.github/workflows/release.yml`): builds the four programs, the installer
   and the VS Code extension, attaches `SHA256SUMS.txt`, and – once SignPath Foundation is set up – signs the programs
   and the installer after a manual approval. See [docs/signing.md](docs/signing.md).

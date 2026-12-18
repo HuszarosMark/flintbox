@@ -63,7 +63,8 @@ def db() -> sqlite3.Connection:
               INSERT INTO chunks_fts(chunks_fts, rowid, text) VALUES('delete', old.id, old.text); END;
             """)
             for ddl in ("ALTER TABLE collections ADD COLUMN web TEXT DEFAULT '{}'",
-                        "ALTER TABLE docs ADD COLUMN hash TEXT DEFAULT ''"):
+                        "ALTER TABLE docs ADD COLUMN hash TEXT DEFAULT ''",
+                        "ALTER TABLE collections ADD COLUMN watch INTEGER DEFAULT 0"):
                 try:
                     c.execute(ddl)
                 except sqlite3.OperationalError:
@@ -91,6 +92,8 @@ def list_collections() -> list[dict]:
         d = dict(r)
         d["sources"] = json.loads(d["sources"] or "[]")
         d["web"] = json.loads(d.get("web") or "{}")
+        d["watch"] = bool(d.get("watch"))
+        d["watching"] = watch_state(d["id"]) if d["watch"] else None
         t = tasks.running("index", d["id"])
         d["task"] = t.info() if t else None
         out.append(d)
@@ -111,11 +114,13 @@ def create_collection(name: str, description: str = "", embed_provider: str = ""
 
 
 def update_collection(cid: str, **kw) -> dict:
-    allowed = {"name", "description", "embed_provider", "embed_model", "chunk_chars"}
+    allowed = {"name", "description", "embed_provider", "embed_model", "chunk_chars", "watch"}
     old = get_collection(cid)
     if not old:
         raise KeyError(cid)
     sets = {k: v for k, v in kw.items() if k in allowed}
+    if "watch" in sets:
+        sets["watch"] = 1 if sets["watch"] else 0
     if sets:
         with _lock:
             db().execute(f"UPDATE collections SET {', '.join(k + '=?' for k in sets)} WHERE id=?", (*sets.values(), cid))
@@ -310,6 +315,46 @@ async def embed(provider_id: str, model: str, texts: list[str], kind: str = "doc
 
 
 # ------------------------------------------------------------------ indexing
+def _wanted(f: Path, root: Path | None = None) -> bool:
+    """A file the indexer takes: a known text/document type, not too big, not an Office lock or temp file."""
+    if f.name.startswith(("~$", ".~lock")) or f.suffix.lower() not in TEXT_EXT:
+        return False
+    if root is not None and root != f and any(part in SKIP_DIRS for part in f.relative_to(root).parts[:-1]):
+        return False
+    try:
+        return f.is_file() and f.stat().st_size <= MAX_FILE
+    except OSError:
+        return False
+
+
+def _under(path: str, root: str) -> bool:
+    r = root.rstrip("\\/")
+    return path == r or path.startswith(r + "\\") or path.startswith(r + "/")
+
+
+def local_sources(coll: dict) -> list[str]:
+    return [s for s in coll["sources"] if not s.startswith(("http://", "https://"))]
+
+
+# folder watcher state, written by ragwatch in the process that runs the watcher and read by every app
+WATCH_FILE = RAG_DIR / "watch.json"
+_watch_cache: tuple[float, dict] = (0.0, {})
+
+
+def watch_state(cid: str) -> dict | None:
+    global _watch_cache
+    try:
+        mt = WATCH_FILE.stat().st_mtime
+        if mt != _watch_cache[0]:
+            _watch_cache = (mt, json.loads(WATCH_FILE.read_text(encoding="utf-8")))
+    except (OSError, ValueError):
+        return None
+    st = _watch_cache[1]
+    if time.time() - st.get("alive", 0) > 60:  # the watching process is gone
+        return None
+    return (st.get("collections") or {}).get(cid)
+
+
 def _iter_files(src: str):
     p = Path(src).expanduser()
     if p.is_file():
@@ -318,7 +363,7 @@ def _iter_files(src: str):
         for f in p.rglob("*"):
             if any(part in SKIP_DIRS for part in f.relative_to(p).parts[:-1]):
                 continue
-            if f.is_file() and f.suffix.lower() in TEXT_EXT and f.stat().st_size <= MAX_FILE:
+            if _wanted(f, p):
                 yield f
 
 
@@ -564,7 +609,32 @@ def _store_doc(cid: str, path: str, title: str, mtime: float, size: int, chunks:
         c.commit()
 
 
-def start_index(cid: str, full: bool = False) -> tasks.Task:
+def _changed_files(coll: dict, paths: set[str]) -> tuple[list[Path], set[str]]:
+    """For a watcher run: the files to (re)index among the changed paths, and the indexed paths that are gone."""
+    roots = [s for s in local_sources(coll) if Path(s).exists()]  # a vanished source keeps its index
+    files: dict[str, Path] = {}
+    gone: set[str] = set()
+    known = [d["path"] for d in docs(coll["id"])]
+    for p in paths:
+        root = next((r for r in roots if _under(p, r)), None)
+        if root is None:
+            continue
+        f = Path(p)
+        if f.is_dir():
+            files.update((str(x), x) for x in _iter_files(p))
+            r = Path(root)
+            if r != f and any(part in SKIP_DIRS for part in f.relative_to(r).parts):
+                files = {k: v for k, v in files.items() if not _under(k, p)}
+        elif _wanted(f, Path(root) if Path(root).is_dir() else None):
+            files[str(f)] = f
+        if not f.exists():
+            gone.update(k for k in known if _under(k, p))
+    return list(files.values()), gone
+
+
+def start_index(cid: str, full: bool = False, paths: set[str] | None = None) -> tasks.Task:
+    """Index a collection. paths: only these changed files/folders (the folder watcher); otherwise every source,
+    skipping files whose modification time is unchanged."""
     t = tasks.running("index", cid)
     if t:
         return t
@@ -577,13 +647,22 @@ def start_index(cid: str, full: bool = False) -> tasks.Task:
         task.progress(detail="Collecting files…")
         files: list[Path] = []
         webs: list[str] = []
-        for s in coll["sources"]:
-            if s.startswith(("http://", "https://")):
-                webs.append(s)
-            else:
-                files += await asyncio.to_thread(lambda s=s: list(_iter_files(s)))
+        errors: list[str] = []
+        keep: list[str] = []  # local sources that are not there now: their documents stay indexed
+        gone_paths: set[str] = set()
+        if paths is not None:
+            files, gone_paths = await asyncio.to_thread(_changed_files, coll, paths)
+        else:
+            for s in coll["sources"]:
+                if s.startswith(("http://", "https://")):
+                    webs.append(s)
+                elif not Path(s).expanduser().exists():
+                    keep.append(s)
+                    errors.append(f"{s}: not found (drive or folder not available) – kept its previous index")
+                else:
+                    files += await asyncio.to_thread(lambda s=s: list(_iter_files(s)))
         known = {d["path"]: d for d in docs(cid)}
-        seen, errors = set(), []
+        seen: set[str] = set()
         stats = {"chunks": 0, "pages": 0, "unchanged": 0}
         emb = (coll["embed_provider"], coll["embed_model"]) if coll["embed_model"] else None
         size = int(coll.get("chunk_chars") or 1600)
@@ -652,17 +731,22 @@ def start_index(cid: str, full: bool = False) -> tasks.Task:
                 seen.update(p for p in known if p == w or p.startswith(pre))
                 if not errors or not errors[-1].startswith(w):
                     errors.append(f"{w}: could not read a single page")
+        if paths is not None:
+            gone_all = gone_paths & set(known)
+        else:
+            gone_all = {p for p in set(known) - seen if not any(_under(p, k) for k in keep)}
         with _lock:
-            for gone in set(known) - seen:
+            for gone in gone_all:
                 db().execute("DELETE FROM chunks WHERE doc=?", (known[gone]["id"],))
                 db().execute("DELETE FROM docs WHERE id=?", (known[gone]["id"],))
             db().execute("UPDATE collections SET indexed=? WHERE id=?", (time.time(), cid))
             db().commit()
         task.progress(base + stats["pages"], base + stats["pages"], detail="Done")
         return {"files": len(files), "pages": stats["pages"], "unchanged_pages": stats["unchanged"],
-                "chunks": stats["chunks"], "errors": errors[:20]}
+                "chunks": stats["chunks"], "removed": len(gone_all), "errors": errors[:20]}
 
-    return tasks.start("index", f"Indexing: {coll['name']}", run, ref=cid)
+    title = f"Updating: {coll['name']}" if paths is not None else f"Indexing: {coll['name']}"
+    return tasks.start("index", title, run, ref=cid)
 
 
 # ------------------------------------------------------------------ search

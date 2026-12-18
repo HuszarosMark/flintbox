@@ -154,6 +154,30 @@ base with a good embedding model.
 *Full re-index* re-processes every file and page. Changing the embedding model triggers a full re-embedding on the next
 run.
 
+A local source that is not there during a run (an unplugged drive, an unreachable network share) keeps its previous
+index; the run reports it as *not found*. Remove the source to drop its documents.
+
+## Watching folders
+
+Switch on *Watch for changes and update automatically* in a knowledge base, and Flintbox keeps its index current by itself:
+
+- **What is watched:** the folder, drive and single-file sources. Websites are not watched; press *Refresh* for them.
+- **How:** Flintbox uses the operating system's change notifications (`ReadDirectoryChangesW` on Windows), so an idle
+  watcher costs nothing, even on a whole drive. Changes are collected for 2.5 seconds, then only the changed files are
+  processed: new and modified files are extracted, chunked and embedded, deleted or moved-away files and folders leave
+  the index. The rest of the drive is not walked again.
+- **Skipped:** the folders Flintbox never indexes (`.git`, `node_modules`, `.venv` and the like), Office lock files
+  (`~$…`) and temporary download files.
+- **Catching up:** when watching starts (Flintbox starts, the switch is turned on, a drive is plugged back in), one normal
+  incremental index picks up whatever changed while nothing was watching.
+- **Drives without notifications:** some network shares do not send them. Flintbox then polls that source every 20
+  seconds; the knowledge base shows *polling*.
+- **Errors:** if an update fails (for example the embedding server is not running), the same files are tried again a
+  minute later.
+- **Which app watches:** Flintbox and Flintbox RAG both can; whichever starts first runs the watchers for every knowledge base
+  (`~/.flintbox/rag/watch.lock`), and its state is in `~/.flintbox/rag/watch.json`. The watchers run only while one of these
+  apps (or the VS Code extension's Flintbox server) is running.
+
 ## Database schema
 
 All knowledge bases live in one SQLite database: `~/.flintbox/rag/rag.db` (WAL mode).

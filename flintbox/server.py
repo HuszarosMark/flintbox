@@ -15,7 +15,7 @@ from fastapi import Body, FastAPI, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import apps, config, importers, plugins, store
+from . import apps, config, importers, plugins, ragwatch, store
 from .agent import Agent
 from .config import DATA_DIR, MEMORY_DIR, PERSONAS_DIR
 from .llm import LLM
@@ -111,7 +111,10 @@ async def lifespan(app):
     config.load()
     # MCP servers belong to the agent (Flintbox); Flintbox RAG / Flintbox LoRA don't start them
     task = asyncio.create_task(MANAGER.sync() if apps.APP == "core" else asyncio.sleep(0))
+    # knowledge-base folder watchers: in the apps that use knowledge bases; one process runs them (a file lock)
+    watch = asyncio.create_task(ragwatch.run() if apps.APP in ("core", "rag") else asyncio.sleep(0))
     yield
+    watch.cancel()
     task.cancel()
     await MANAGER.shutdown()
     from . import engine

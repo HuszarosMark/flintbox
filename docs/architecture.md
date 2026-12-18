@@ -51,6 +51,7 @@ When one program saves `config.json`, the others notice the new modification tim
   personas/              personas (Markdown with front matter)
   plugins/  marketplaces/  installed plugins and marketplace caches
   rag/rag.db             knowledge bases: collections, documents, chunks, vectors, FTS5 index
+  rag/watch.lock, watch.json   folder watcher: which process runs it, and its state
   models/gguf/           shared base-model GGUFs for the Flintbox engine (when no training folder is set)
   train/
     datasets/            JSONL datasets (shared by Flintbox LoRA and the LLM Builder)

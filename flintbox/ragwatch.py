@@ -1,0 +1,227 @@
+"""Folder watcher for knowledge bases: re-index a collection's changed files as soon as they change on disk.
+
+A collection with `watch` on gets one watcher over its local sources (folders, whole drives or single files). It
+uses the operating system's change notifications (ReadDirectoryChangesW on Windows, via watchfiles), so an idle
+watcher costs nothing and a change does not walk the whole drive: only the changed files are re-extracted and
+re-embedded, deleted ones leave the index. A drive or share where notifications do not work is polled instead.
+
+Only one Flintbox process runs the watchers (Flintbox, Flintbox RAG and the VS Code server can run side by side): the one that
+holds RAG_DIR/watch.lock. It writes the watchers' state to watch.json, which every app shows.
+"""
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import os
+import time
+from pathlib import Path
+
+from . import rag, tasks
+
+log = logging.getLogger("flintbox.ragwatch")
+
+SYNC_EVERY = 10          # s: pick up collections switched on/off, sources added, drives plugged in
+DEBOUNCE_MS = 2500       # changes closer together than this are handled as one batch
+POLL_MS = 20000          # fallback polling interval where notifications do not work (some network shares)
+RETRY_AFTER = 60         # s: after a failed update (e.g. the embedding server is down) try the same files again
+
+_lock_fh = None
+_watchers: dict[str, dict] = {}      # cid -> {"roots", "task", "stop", "state", "error"}
+_pending: dict[str, set[str]] = {}   # cid -> changed paths waiting for an update
+_drainers: dict[str, asyncio.Task] = {}
+_owner = False
+
+
+def _take_lock() -> bool:
+    """Cross-process: True if this process now runs the watchers. The OS drops the lock when the process ends."""
+    global _lock_fh
+    if _lock_fh is not None:
+        return True
+    rag.RAG_DIR.mkdir(parents=True, exist_ok=True)
+    fh = open(rag.RAG_DIR / "watch.lock", "a+b")  # noqa: SIM115 — held for the life of the process
+    try:
+        if os.name == "nt":
+            import msvcrt
+            fh.seek(0)
+            msvcrt.locking(fh.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        fh.close()
+        return False
+    _lock_fh = fh
+    return True
+
+
+def _write_state():
+    st = {"alive": time.time(), "pid": os.getpid(), "collections": {}}
+    for cid, w in _watchers.items():
+        st["collections"][cid] = {"state": w["state"], "error": w.get("error", ""), "roots": w["roots"],
+                                  "pending": len(_pending.get(cid, ())), "last": w.get("last", 0)}
+    tmp = rag.WATCH_FILE.with_suffix(f".{os.getpid()}.tmp")
+    try:
+        tmp.write_text(json.dumps(st, ensure_ascii=False), encoding="utf-8")
+        os.replace(tmp, rag.WATCH_FILE)
+    except OSError:
+        pass
+
+
+def _filter(roots: list[str]):
+    """Only changes the indexer cares about: known document types, or paths without an extension (a folder that
+    was moved or deleted). Skips Flintbox's own data, VCS and dependency folders, Office lock files."""
+    from watchfiles import Change, DefaultFilter
+
+    files = {os.path.normcase(r) for r in roots if Path(r).is_file()}
+    dirs = [os.path.normcase(r).rstrip("\\/") for r in roots if os.path.normcase(r) not in files]
+    data = os.path.normcase(str(rag.RAG_DIR))
+
+    class F(DefaultFilter):
+        def __call__(self, change, path: str) -> bool:
+            if not super().__call__(change, path):
+                return False
+            n = os.path.normcase(path)
+            if n.startswith(data):
+                return False
+            if n not in files and not any(n == d or n.startswith(d + os.sep) for d in dirs):
+                return False  # e.g. a sibling of a single-file source in the watched parent folder
+            root = next((d for d in dirs if n == d or n.startswith(d + os.sep)), None)
+            p = Path(path)
+            if root is not None and any(part in rag.SKIP_DIRS for part in Path(n[len(root):]).parts):
+                return False
+            if p.name.startswith(("~$", ".~lock")) or p.suffix.lower() in (".tmp", ".crdownload", ".part"):
+                return False
+            if change == Change.deleted:
+                return True  # may have been a folder, whatever its name: the update drops what was under it
+            return p.suffix.lower() in rag.TEXT_EXT or not p.suffix
+
+    return F(ignore_dirs=tuple(rag.SKIP_DIRS))
+
+
+async def _drain(cid: str):
+    """Run updates for the collected paths, one at a time, until nothing is pending."""
+    try:
+        while _pending.get(cid):
+            t = tasks.running("index", cid)
+            if t:  # a manual index (or the previous update) is running: let it finish, then do ours
+                await asyncio.wait({t._task})
+                continue
+            paths = _pending.pop(cid)
+            try:
+                t = rag.start_index(cid, paths=paths)
+            except KeyError:  # collection deleted
+                return
+            await asyncio.wait({t._task})
+            w = _watchers.get(cid)
+            if t.status == "failed":
+                _pending.setdefault(cid, set()).update(paths)
+                if w:
+                    w["error"] = f"update failed, retrying: {t.error}"[:300]
+                _write_state()
+                await asyncio.sleep(RETRY_AFTER)
+            elif w:
+                w["error"], w["last"] = "", time.time()
+                _write_state()
+    finally:
+        _drainers.pop(cid, None)
+
+
+def _queue(cid: str, paths: set[str]):
+    _pending.setdefault(cid, set()).update(paths)
+    if cid not in _drainers:
+        _drainers[cid] = asyncio.create_task(_drain(cid))
+
+
+async def _watch(cid: str, roots: list[str], stop: asyncio.Event):
+    from watchfiles import awatch
+
+    w = _watchers[cid]
+    targets = sorted({str(Path(r).parent) if Path(r).is_file() else r for r in roots})
+    poll = False
+    while not stop.is_set():
+        try:
+            w["state"], w["error"] = ("polling" if poll else "watching"), ""
+            _write_state()
+            async for changes in awatch(*targets, watch_filter=_filter(roots), debounce=DEBOUNCE_MS, step=200,
+                                        stop_event=stop, recursive=True, force_polling=poll,
+                                        poll_delay_ms=POLL_MS, ignore_permission_denied=True, raise_interrupt=False):
+                _queue(cid, {p for _, p in changes})
+                _write_state()
+            return
+        except asyncio.CancelledError:
+            raise
+        except Exception as e:  # noqa: BLE001 — e.g. notifications unsupported on this share, or the drive went away
+            log.warning("watcher %s: %s", cid, e)
+            if not all(Path(t).exists() for t in targets):
+                w["state"], w["error"] = "waiting", "a source is not available"
+                _write_state()
+                return  # the sync loop restarts it when the drive is back
+            if poll:
+                w["state"], w["error"] = "error", str(e)[:300]
+                _write_state()
+                await asyncio.sleep(RETRY_AFTER)
+            poll = True
+
+
+def _stop(cid: str):
+    w = _watchers.pop(cid, None)
+    if w:
+        w["stop"].set()
+        w["task"].cancel()
+
+
+async def _sync():
+    wanted: dict[str, list[str]] = {}
+    for c in await asyncio.to_thread(rag.list_collections):
+        if c["watch"]:
+            # uploaded files are Flintbox's own copies: nothing to watch there
+            wanted[c["id"]] = sorted(s for s in rag.local_sources(c) if not rag._under(s, str(rag.RAG_DIR)))
+    for cid in list(_watchers):
+        w = _watchers[cid]
+        if wanted.get(cid) != w["roots"] or w["task"].done():
+            _stop(cid)
+    for cid, roots in wanted.items():
+        if cid in _watchers:
+            continue
+        if not roots:
+            _watchers[cid] = {"roots": roots, "task": asyncio.create_task(asyncio.sleep(0)), "stop": asyncio.Event(),
+                              "state": "idle", "error": "no folder or file sources (web pages are not watched)"}
+            continue
+        if not all(Path(r).exists() for r in roots):
+            _watchers[cid] = {"roots": roots, "task": asyncio.create_task(asyncio.sleep(0)), "stop": asyncio.Event(),
+                              "state": "waiting", "error": "a source is not available"}
+            # recreated on the next sync; task done → restarted once the roots exist
+            continue
+        stop = asyncio.Event()
+        _watchers[cid] = {"roots": roots, "stop": stop, "state": "starting", "error": ""}
+        _watchers[cid]["task"] = asyncio.create_task(_watch(cid, roots, stop))
+        # catch up with whatever changed while nothing was watching (Flintbox closed, drive unplugged, just switched
+        # on): one normal incremental index, which skips unchanged files by their modification time
+        if not tasks.running("index", cid):
+            try:
+                rag.start_index(cid)
+            except KeyError:
+                pass
+    for cid in [c for c in _watchers if c not in wanted]:
+        _stop(cid)
+    _write_state()
+
+
+async def run():
+    """Started with the server; runs until it stops. Waits for the lock if another Flintbox app holds it."""
+    global _owner
+    try:
+        while True:
+            if not _owner:
+                _owner = await asyncio.to_thread(_take_lock)
+            if _owner:
+                try:
+                    await _sync()
+                except Exception:  # noqa: BLE001
+                    log.exception("knowledge base watcher sync failed")
+            await asyncio.sleep(SYNC_EVERY)
+    except asyncio.CancelledError:
+        for cid in list(_watchers):
+            _stop(cid)
+        raise
