@@ -206,7 +206,7 @@ def extract_text(p: Path) -> str:
     if ext == ".pdf":
         from pypdf import PdfReader
         r = PdfReader(str(p))
-        return "\n\n".join(f"[oldal {i + 1}]\n" + (pg.extract_text() or "") for i, pg in enumerate(r.pages))
+        return "\n\n".join(f"[page {i + 1}]\n" + (pg.extract_text() or "") for i, pg in enumerate(r.pages))
     if ext in (".docx", ".odt"):
         with zipfile.ZipFile(p) as z:
             if ext == ".docx":
@@ -216,7 +216,7 @@ def extract_text(p: Path) -> str:
         with zipfile.ZipFile(p) as z:
             names = sorted((n for n in z.namelist() if re.match(r"ppt/slides/slide\d+\.xml$", n)),
                            key=lambda n: int(re.findall(r"\d+", n)[-1]))
-            return "\n\n".join(f"[dia {i + 1}]\n" + _xml_text(z.read(n).decode("utf-8", "replace"), "a:p", "a:t")
+            return "\n\n".join(f"[slide {i + 1}]\n" + _xml_text(z.read(n).decode("utf-8", "replace"), "a:p", "a:t")
                                for i, n in enumerate(names))
     if ext == ".xlsx":
         with zipfile.ZipFile(p) as z:

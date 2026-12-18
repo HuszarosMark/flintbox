@@ -145,7 +145,7 @@ async def _watch(cid: str, roots: list[str], stop: asyncio.Event):
             _write_state()
             async for changes in awatch(*targets, watch_filter=_filter(roots), debounce=DEBOUNCE_MS, step=200,
                                         stop_event=stop, recursive=True, force_polling=poll,
-                                        poll_delay_ms=POLL_MS, ignore_permission_denied=True, raise_interrupt=False):
+                                        poll_delay_ms=POLL_MS, ignore_permission_denied=True):
                 _queue(cid, {p for _, p in changes})
                 _write_state()
             return

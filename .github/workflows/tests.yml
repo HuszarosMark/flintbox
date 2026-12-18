@@ -1,0 +1,51 @@
+# Runs on every push and pull request: Python tests (pytest), lint (ruff) and the JavaScript tests (node:test).
+# Everything runs against throw-away data folders and synthetic files; no model, GPU or network service is needed.
+name: Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  python:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    env:
+      UV_PYTHON: "3.12"
+      PYTHONIOENCODING: utf-8
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951   # v10.4.2
+      - name: Install
+        run: uv sync --locked
+      - name: Lint
+        run: uv run ruff check
+      - name: Test
+        run: uv run pytest
+
+  javascript:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce   # v7.2.0
+        with:
+          node-version: 22
+      - name: Syntax check
+        shell: bash
+        run: for f in flintbox/static/*.js vscode/*.js vscode/media/*.js; do node --check "$f"; done
+      - name: Test
+        run: node --test tests/js/

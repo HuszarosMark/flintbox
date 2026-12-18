@@ -32,4 +32,19 @@ build-backend = "hatchling.build"
 dev = [
     "pillow>=13.0.0",
     "pyinstaller>=6.22.3",
+    "pytest>=9.2.0",
+    "ruff>=0.17.8",
 ]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"
+
+[tool.ruff]
+line-length = 120
+target-version = "py311"
+extend-exclude = ["vscode", "flintbox/static"]
+
+[tool.ruff.lint]
+# real errors only: undefined names, unused imports/variables, syntax and runtime errors
+select = ["F", "E9", "PLE"]

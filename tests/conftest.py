@@ -1,0 +1,56 @@
+"""Shared test setup.
+
+Every test runs against a throw-away data folder: FLINTBOX_HOME is set before `flintbox` is imported (its paths are
+fixed at import time), so the tests can never read or change a real ~/.flintbox or ~/.flintbox.
+"""
+from __future__ import annotations
+
+import asyncio
+import os
+import sys
+import tempfile
+from pathlib import Path
+
+_HOME = Path(tempfile.mkdtemp(prefix="flintbox-test-home-"))
+os.environ["FLINTBOX_HOME"] = str(_HOME)
+os.environ.pop("FLINTBOX_HOME", None)
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+import pytest  # noqa: E402
+
+from flintbox import config  # noqa: E402
+
+assert config.DATA_DIR == _HOME, "tests must not touch a real data folder"
+config.ensure_dirs()
+
+
+@pytest.fixture(scope="session")
+def data_home() -> Path:
+    return _HOME
+
+
+@pytest.fixture
+def run():
+    """Run a coroutine to completion: `run(coro)`."""
+    return lambda coro: asyncio.run(coro)
+
+
+@pytest.fixture
+def workspace(tmp_path) -> Path:
+    ws = tmp_path / "workspace"
+    ws.mkdir()
+    return ws
+
+
+@pytest.fixture
+def ctx(workspace):
+    """A ToolContext for the built-in tools, working in a fresh workspace with its own session."""
+    from flintbox import store
+    from flintbox.tools import ToolContext
+
+    s = store.create_session(str(workspace), "test")
+
+    async def emit(_ev):
+        return None
+
+    return ToolContext(session_id=s["id"], workspace=workspace, turn=1, emit=emit, agent=None)
