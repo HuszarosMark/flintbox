@@ -67,7 +67,9 @@ Qwen 3.5.
 [flash-linear-attention](https://github.com/fla-org/flash-linear-attention). The first hybrid build installs them
 into the training environment (on Windows together with `triton-windows`). The first steps of each build are slow while
 Triton compiles the kernels; the compiled kernels are cached. Without them (offline install) training falls back to the
-exact but slow PyTorch path.
+exact but slow PyTorch path. The build log says which path runs. The short 4-wide convolution of these layers
+always runs in PyTorch on Windows (the `causal-conv1d` package has no Windows build); it is a small part of the
+time, so transformers' warning about it is not shown.
 
 **The vocabulary is large.** Qwen's tokenizer has about 248K (Qwen 3.5) or 152K (Qwen 3) tokens, and a model that
 learns from the teacher's outputs must use the same tokenizer. In a small model the embedding then accounts for a large

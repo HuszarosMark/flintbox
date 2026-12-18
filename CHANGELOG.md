@@ -44,6 +44,16 @@ under the minor version they belong to, and they are included in the next publis
   - code blocks show their language and a copy button.
 - Fix: reopening a chat whose turn was still running showed that turn's steps twice.
 
+### 0.13.4 (patch)
+- **LLM Builder: no false alarm about `causal_conv1d`.** With a Qwen 3.5 / 3.6 design, transformers warned that
+  `causal_conv1d` "is falling back to its reference PyTorch implementation … much slower". That package has no
+  Windows build, and the 4-wide convolution it covers is a small part of the work; the Gated DeltaNet layers, which
+  matter for speed, run on flash-linear-attention. The warning is dropped, and the log now says which kernels run –
+  with a clear warning if flash-linear-attention is missing.
+- **LLM Builder: the training environment is not reported missing while it is busy.** When the check of an
+  installed environment fails or times out (for example during a build), the badge says *not confirmed* with the
+  reason instead of *missing* with an install button, and the failed result is not cached.
+
 ### 0.13.3 (patch)
 - **Auto-edit runs commands that stay in the working folder.** Before, every command asked. Now a command runs without asking if it stays in the folder: it names no path outside it (absolute, `..`, `~`, `$env:`/`%VAR%`) and is not risky (recursive delete, package install or removal, download, `git push`/`reset --hard`/`clean`, stopping processes, registry, system or environment settings, administrator rights). Other commands ask, and the card says why.
   The same check applies in YOLO with *This folder only*. *Ask* mode still asks before every command. The check

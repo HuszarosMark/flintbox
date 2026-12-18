@@ -62,12 +62,17 @@ async def env_status(force=False) -> dict:
                 "for m in ['transformers','peft','bitsandbytes','datasets']: r[m]=bool(u.find_spec(m))\nprint(json.dumps(r))")
         p = await asyncio.create_subprocess_exec(str(env_python()), "-c", code, stdout=asyncio.subprocess.PIPE,
                                                  stderr=asyncio.subprocess.PIPE)
-        out, err = await p.communicate()
+        try:
+            out, err = await asyncio.wait_for(p.communicate(), 90)
+        except asyncio.TimeoutError:
+            p.kill()
+            out, err = b"", b"the check timed out (the machine is busy)"
         try:
             st.update(json.loads(out.decode().strip().splitlines()[-1]))
         except Exception:
             st["error"] = err.decode(errors="replace")[-500:]
-    _env_cache.update(t=time.time(), v=st)
+    if not st["installed"] or st.get("torch"):  # a failed check (busy machine, timeout) is not cached
+        _env_cache.update(t=time.time(), v=st)
     return st
 
 

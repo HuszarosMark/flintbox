@@ -56,6 +56,32 @@ def phase(p, **kw):
     emit(event="phase", phase=p, **kw)
 
 
+def kernel_note():
+    """Qwen 3.5 hybrid layers: say plainly which kernels run. transformers warns that `causal_conv1d` falls back to
+    PyTorch – that package has no Windows build, and the 4-wide convolution it covers is a tiny share of the work, so
+    the warning is dropped. The Gated DeltaNet kernels (flash-linear-attention) are what matter for speed."""
+    import importlib.util
+    import logging
+
+    class _NoConvWarning(logging.Filter):
+        def filter(self, rec):
+            return "causal_conv1d" not in rec.getMessage()
+
+    logging.getLogger("transformers.integrations.hub_kernels").addFilter(_NoConvWarning())
+    if DEV != "cuda":
+        print("Gated DeltaNet layers: PyTorch on the CPU", flush=True)
+    elif importlib.util.find_spec("fla") and importlib.util.find_spec("triton"):
+        print("Gated DeltaNet layers: fast GPU kernels (flash-linear-attention). The short convolution runs in "
+              "PyTorch (causal-conv1d has no Windows build) – a small part of the time.", flush=True)
+    else:
+        print("WARNING: flash-linear-attention is not installed – the Gated DeltaNet layers use the slow PyTorch path "
+              "(5-10x slower). Flintbox installs it before a build when uv is available.", flush=True)
+
+
+if ARCH == "qwen35" or "qwen3.5" in str(CFG.get("teacher", "")).lower():
+    kernel_note()
+
+
 # micro-batch size; halved automatically when the GPU runs out of memory (grad accumulation doubles to match)
 MB = {"B": 4}
 
