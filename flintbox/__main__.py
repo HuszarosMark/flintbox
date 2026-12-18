@@ -12,9 +12,10 @@ def main():
     ap.add_argument("--app", choices=["core", "rag", "lora", "builder"], default="core",
                     help="core = Flintbox, rag = Flintbox RAG, lora = Flintbox LoRA, builder = Flintbox LLM Builder")
     a = ap.parse_args()
-    from . import apps
+    from . import apps, bundled
 
     apps.set_app(a.app)
+    bundled.setup_path()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
     import uvicorn
 

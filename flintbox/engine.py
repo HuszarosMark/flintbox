@@ -59,6 +59,9 @@ def _candidate_dirs() -> list[tuple[Path, str]]:
     for r in roots:
         for d in (r / "lib" / "ollama", r.parent / "lib" / "ollama"):
             out.append((d, "Ollama"))
+    from . import bundled
+    if bundled.llama_dir():
+        out.append((bundled.llama_dir(), "bundled"))
     seen, uniq = set(), []
     for d, s in out:
         k = str(d).lower()

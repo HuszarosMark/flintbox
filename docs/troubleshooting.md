@@ -35,7 +35,8 @@ which is also shown in the job view. Start there.
 
 | Symptom | Cause | Fix |
 |---|---|---|
-| `uv is required` | uv not installed | `winget install astral-sh.uv`, restart the program |
+| `uv was not found` | Running from source, or the `tools` folder of the installation is damaged | Reinstall Flintbox (uv ships in `tools\uv`); from source: `winget install astral-sh.uv` |
+| *Training environment missing* although setup ran | The download was skipped or failed (no internet) | Press *Install training environment*; the setup log is `~/.flintbox/logs/setup-train-env.log` |
 | `No module named 'triton'` while loading a model | transformers' hub kernels | Fixed since 0.8.0 (`USE_HUB_KERNELS=NO`); update Flintbox |
 | CUDA out of memory | Model, batch or sequence too large | LoRA: enable 4-bit, lower `max_seq_len`. Builder: keep the speed optimizer on; its out-of-memory ladder turns on checkpointing, shrinks the loss chunk and halves the micro-batch by itself |
 | Training is 5–10× slower than estimated | VRAM overflowed into shared system memory (Windows sysmem fallback) | Close other GPU programs; the GPU check lists them. Lower the batch or model size |
@@ -47,7 +48,7 @@ which is also shown in the job view. Start there.
 
 | Symptom | Cause | Fix |
 |---|---|---|
-| `llama-quantize not found` | No llama.cpp binaries found | Install Ollama, or set the llama.cpp folder under Settings › Engine |
-| Export fails on a new architecture | The converter is too old | Delete `~/.flintbox/tools/llama.cpp`; the next export clones the current version |
+| `llama-quantize not found` | The `tools` folder of the installation is damaged | Reinstall Flintbox, or set a llama.cpp folder under Settings › Engine |
+| Export fails on a new architecture | The shipped converter is older than the model | Put a current converter in `~/.flintbox/tools/llama.cpp` (it takes precedence): `& "$env:LOCALAPPDATA\Programs\Flintbox\tools\git\cmd\git.exe" clone --depth 1 https://github.com/ggml-org/llama.cpp "$env:USERPROFILE\.flintbox\tools\llama.cpp"` |
 | A model built before 0.9.2 with output F16 has no GGUF | Fixed export defect | *My models* › **Export GGUF** |
 | A tiny test model fails to convert | It has no real tokenizer | Expected for synthetic models; use a real base model |

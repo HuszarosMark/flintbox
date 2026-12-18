@@ -53,7 +53,7 @@ flowchart LR
 | Model building | Qwen 3.5/3.6 hybrid (Gated DeltaNet + gated attention), Qwen 3 dense and Llama layouts; layer selection by block influence; logit distillation; LISA-style layer-wise training; data from files, knowledge bases, websites and weighted Hugging Face mixes; rule-based and model-based data cleaning. |
 | Evaluation | Held-out test sets; token F1, ROUGE-L, keywords, reference perplexity, optional LLM judge; win/loss against the base model across runs. |
 | Inspection | Architecture from file headers without downloading weights (safetensors, GGUF, Ollama); quantization and memory calculator; LoRA ΔW heat maps and spectra; neuron activations and attention maps; weight maps of GGUF files of any size; 2-D view of a knowledge base's vector space. |
-| Runtime | llama.cpp `llama-server` with CUDA > ROCm > Vulkan detection; standalone or base + LoRA adapter deployment; KV-cache quantization; MoE experts on the CPU; speculative decoding. |
+| Runtime | llama.cpp `llama-server` (bundled Vulkan build, or Ollama's / your own CUDA build) with CUDA > ROCm > Vulkan detection; standalone or base + LoRA adapter deployment; KV-cache quantization; MoE experts on the CPU; speculative decoding. |
 
 ## System requirements
 
@@ -61,19 +61,49 @@ flowchart LR
 |---|---|---|
 | OS | Windows 10/11 x64 with the Microsoft Edge WebView2 Runtime (part of Windows 11) | Windows 11 Pro |
 | Chat and RAG | Any machine that can reach a model server | — |
-| Training (LoRA, Builder) | NVIDIA GPU with CUDA, 6 GB VRAM; 16 GB RAM; [uv](https://docs.astral.sh/uv/) | RTX 3060 Laptop 6 GB, 64 GB RAM |
-| Optional tools | Ollama (its bundled `llama-server` powers the Flintbox engine), Node.js (`npx` MCP servers), git (plugin installs) | Ollama 0.40 |
+| Training (LoRA, Builder) | NVIDIA GPU with CUDA, 6 GB VRAM; 16 GB RAM; ~8 GB free disk for the training environment | RTX 3060 Laptop 6 GB, 64 GB RAM |
 
-The training environment (`~/.flintbox/train-env`, about 6 GB) is installed from inside Flintbox LoRA or the LLM Builder with
-one click. A CPU-only variant exists for small experiments.
+Nothing else has to be installed. The installer brings every tool the programs use (see below). Ollama remains
+optional: if it is present, the Flintbox engine prefers its CUDA build of `llama-server`.
 
 ## Install
 
-1. Download `Flintbox-Setup-<version>.exe` from [Releases](../../releases).
+1. Download `Flintbox-Setup-<version>.exe` from [Releases](../../releases) (about 120 MB).
 2. Run it. No administrator rights are needed: it installs into `%LOCALAPPDATA%\Programs\Flintbox`.
-3. Choose the programs (all four by default). They share one runtime, so installing all four costs no extra space.
+3. Choose a setup type:
 
-Upgrades install over the previous version. Settings, conversations, knowledge bases and models are kept.
+| Setup type | Programs | Downloaded during setup |
+|---|---|---|
+| **Everything** (default) | Flintbox, Flintbox RAG, Flintbox LoRA, Flintbox LLM Builder | **+ ~6 GB**: the training environment |
+| **Flintbox and Flintbox RAG only** | Flintbox, Flintbox RAG | nothing |
+| **Custom** | your choice | + ~6 GB only if *Training environment* is ticked |
+
+> **About the 6 GB.** Flintbox LoRA and Flintbox LLM Builder train with PyTorch, which is too large to ship inside an
+> installer. When the *Training environment* component is selected, setup downloads it **once**, after the files are
+> copied, and shows its progress in a console window:
+> - PyTorch with CUDA and the training libraries;
+> - Python 3.12, fetched by uv.
+>
+> About 6 GB, typically 5–20 minutes, into `%USERPROFILE%\.flintbox\train-env`. The component is only useful together
+> with Flintbox LoRA or Flintbox LLM Builder, and the installer says so if the selection does not match. A setup with only
+> Flintbox and Flintbox RAG downloads nothing. If the download is skipped or fails, both training programs offer it again
+> with an *Install training environment* button. On a later upgrade an existing environment is detected and nothing
+> is downloaded again. On a machine without an NVIDIA GPU, the CPU build of PyTorch (~1 GB) is installed instead.
+
+**Included in the installer** (`<install folder>\tools`), so nothing has to be installed separately:
+
+| Tool | Version | Used for |
+|---|---|---|
+| uv / uvx | 0.14.0 | Creating the training environment; `uvx` MCP servers |
+| MinGit | 2.56.1 | Plugin and marketplace installs |
+| Node.js | 26.15.1 | `npx` MCP servers |
+| ripgrep | 16.0.0 | The agent's `grep` tool |
+| llama.cpp (Vulkan + CPU) | b13435 | Flintbox engine: `llama-server`, `llama-quantize`; runs on NVIDIA, AMD and Intel GPUs |
+| llama.cpp GGUF converters | b13435 | GGUF export of trained and built models |
+
+Upgrades install over the previous version. Settings, conversations, knowledge bases, models and the training
+environment are kept. Uninstalling removes the programs and their tools; your data in `%USERPROFILE%\.flintbox`
+(including the training environment) stays until you delete it.
 
 ## Quick start
 
@@ -100,7 +130,8 @@ Upgrades install over the previous version. Settings, conversations, knowledge b
 
 ## Building from source
 
-Requires Python 3.12 and [uv](https://docs.astral.sh/uv/).
+Requires Python 3.12 and [uv](https://docs.astral.sh/uv/); building the installer also needs Inno Setup 6 and the GitHub
+CLI (`gh`, used to verify the checksums of the bundled tools).
 
 ```powershell
 uv sync
@@ -109,7 +140,7 @@ uv run flintbox-rag                           # Flintbox RAG
 uv run flintbox-lora                          # Flintbox LoRA
 uv run flintbox-builder                       # Flintbox LLM Builder
 uv run flintbox --app rag --port 7870         # any program in browser mode: core | rag | lora | builder
-powershell -File packaging\build.ps1      # PyInstaller (4 exes, one shared runtime) + Inno Setup → build\installer
+powershell -File packaging\build.ps1      # PyInstaller (4 exes, one shared runtime) + bundled tools + Inno Setup → build\installer
 ```
 
 ## Repository layout
@@ -121,6 +152,7 @@ flintbox/
   server.py         FastAPI REST + WebSocket API (one server per program)
   desktop.py        desktop shell (pywebview / WebView2); the server runs in the same process
   apps.py           the four programs and how they launch each other
+  bundled.py        tools shipped with the installer (uv, git, node, rg, llama.cpp, converters)
   config.py         configuration, data paths, secret expansion
   store.py          SQLite: sessions, messages, FTS5 search, checkpoints
   mcp_manager.py    MCP client (stdio / streamable HTTP / SSE)
@@ -142,7 +174,7 @@ flintbox/
   tools/            agent tools: fs, shell, web, knowledge, hermes (memory, skills, todo…), orchestration
   static/           web UI: vanilla JavaScript, no build step
 docs/               documentation
-packaging/          PyInstaller spec, Inno Setup script, icons, build.ps1
+packaging/          PyInstaller spec, Inno Setup script, vendor.ps1 (bundled tools), setup-train-env.ps1, icons, build.ps1
 ```
 
 ## Versioning

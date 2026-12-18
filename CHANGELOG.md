@@ -3,6 +3,34 @@
 Versions follow `MAJOR.MINOR.PATCH`. Patch builds are not published as separate releases. Their changes are listed
 under the minor version they belong to, and they are included in the next published release.
 
+## 0.12.0 — 2026-12-18
+
+### Self-contained installer
+- The installer ships every tool the programs use, so nothing has to be installed separately:
+  - uv / uvx 0.14.0;
+  - MinGit 2.56.1;
+  - Node.js 26.15.1;
+  - ripgrep 16.0.0;
+  - llama.cpp b13435 (`llama-server`, `llama-quantize`, Vulkan + CPU);
+  - the matching GGUF converters.
+
+  They live in `<install folder>\tools`. Each download is pinned to a version and verified against its published
+  SHA-256 at build time.
+- **Training environment, an optional component (+ ~6 GB download).** When it is selected, setup downloads the
+  training environment once, after copying the files, with progress in a console window. It contains PyTorch with
+  CUDA, the training libraries and Python 3.12.
+  - A new setup type, *Flintbox and Flintbox RAG only*, downloads nothing.
+  - Setup warns when the selection does not match: the environment without the training programs, or the training
+    programs without the environment.
+  - The *Ready to install* page lists what will be downloaded.
+  - An existing environment is detected and not downloaded again.
+  - Without an NVIDIA GPU, the CPU build is installed.
+- The Flintbox engine works without Ollama, using the bundled Vulkan build of llama.cpp (NVIDIA, AMD, Intel). Ollama's
+  CUDA build is still preferred when Ollama is installed.
+- GGUF export no longer needs git: the converters ship with Flintbox. A checkout of your own in `~/.flintbox/tools/llama.cpp`
+  still takes precedence.
+- The install buttons in Flintbox LoRA and the LLM Builder say that the ~6 GB is a download and disk space, not GPU memory.
+
 ## 0.11.0 — 2026-12-18
 
 ### Documentation

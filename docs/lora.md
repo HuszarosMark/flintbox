@@ -17,8 +17,18 @@ changed, and writes every result as GGUF files that run in llama.cpp, Ollama or 
 
 ## Training environment
 
-Training runs in an isolated Python 3.12 virtual environment, `~/.flintbox/train-env`, which is created with
-[uv](https://docs.astral.sh/uv/). It is installed with one click, in one of two variants:
+Training runs in an isolated Python 3.12 virtual environment, `~/.flintbox/train-env`, created with the
+[uv](https://docs.astral.sh/uv/) that ships with Flintbox. It is a **one-time download of about 6 GB** (the CUDA variant;
+the CPU variant is about 1 GB), and it is installed in one of two ways:
+
+- **By the installer:** the *Training environment* component, part of the *Everything* setup type. It downloads
+  after the files are copied and shows its progress in a console window. A setup without Flintbox LoRA and Flintbox LLM
+  Builder does not need it and does not download it.
+- **From the program:** *Install – NVIDIA GPU (~6 GB download)* in Flintbox LoRA › Training, or *Install training
+  environment* in the LLM Builder.
+
+The size is disk space and download, not GPU memory. The variant is chosen automatically by the installer (CUDA when
+an NVIDIA driver is present) and by hand in the program:
 
 | Variant | PyTorch | Extra |
 |---|---|---|

@@ -177,6 +177,8 @@ def main(app: str | None = None):
         return
     _redirect_output(DATA_DIR)
     _hide_child_consoles()
+    from . import bundled
+    bundled.setup_path()  # uv, git, node, rg shipped with the installer
     _bind_children_to_lifetime()
     _app_id(app)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")

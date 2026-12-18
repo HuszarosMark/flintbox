@@ -66,10 +66,11 @@ output). Job metadata always stays under `train/jobs`, so *My models* finds ever
 | Runtime | Used for | Installed by |
 |---|---|---|
 | Embedded Python (PyInstaller) | The four programs | The installer |
-| `~/.flintbox/train-env` | LoRA training, LLM building, evaluation, the model inspector, Hugging Face dataset streaming | One click in Flintbox LoRA or the LLM Builder (`uv`): PyTorch (CUDA or CPU build), transformers, peft, accelerate, datasets, bitsandbytes; flash-linear-attention and triton-windows for Qwen 3.5 models |
-| `llama-server` | Flintbox engine (GGUF inference) | Found in Ollama's install folder, on `PATH`, or in a folder you set |
-| llama.cpp `convert_hf_to_gguf.py` | GGUF export | Sparse-cloned into `~/.flintbox/tools/llama.cpp` on first export |
-| Ollama | Optional runtime and model store; source of `llama-server` | You |
+| Bundled tools (`<install folder>/tools`) | uv/uvx, MinGit, Node.js, ripgrep, llama.cpp (Vulkan + CPU), GGUF converters | The installer; put at the front of `PATH` at start-up (llama.cpp excepted, see below) |
+| `~/.flintbox/train-env` (~6 GB) | LoRA training, LLM building, evaluation, the model inspector, Hugging Face dataset streaming | **Downloaded by the installer** when the *Training environment* component is selected (only useful with Flintbox LoRA or the LLM Builder), or later with one click in either program. Contents: Python 3.12, PyTorch (CUDA 12.8 or CPU build), transformers, peft, accelerate, datasets, bitsandbytes; flash-linear-attention and triton-windows for Qwen 3.5 models |
+| `llama-server` | Flintbox engine (GGUF inference) | The first that sees a GPU of: your own llama.cpp folder, `PATH`, Ollama's CUDA build, the bundled Vulkan build |
+| llama.cpp converters | GGUF export | Your own checkout in `~/.flintbox/tools/llama.cpp` if present, otherwise the bundled copy |
+| Ollama | Optional runtime and model store | You |
 
 The application never imports PyTorch. Everything that needs it runs as a child process in the training
 environment and reports progress as JSON lines. A failed training therefore cannot take the program down with it.

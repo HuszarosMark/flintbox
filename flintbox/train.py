@@ -218,17 +218,24 @@ def job_info(jid: str) -> dict:
     return j.info()
 
 
+def install_spec() -> dict:
+    """What the training environment consists of – used by start_install and written into the installer, whose setup
+    step (packaging/setup-train-env.ps1) installs the same thing."""
+    return {"python": "3.12", "torch_index": TORCH_INDEX, "packages": PKGS, "cuda_extra": ["bitsandbytes>=0.45"],
+            "builder_extra": FLA_PKGS}
+
+
 def start_install(variant: str = "cuda") -> Job:
     uv = shutil.which("uv")
     if not uv:
-        raise RuntimeError("uv is required (winget install astral-sh.uv)")
+        raise RuntimeError("uv was not found. It ships with the Flintbox installer (tools\\uv) – reinstall Flintbox, or install it: winget install astral-sh.uv")
     job = Job("install", {"variant": variant, "name": f"Environment ({variant})"})
     py = str(env_python())
     cmds = []
     if not env_python().exists():
-        cmds.append([uv, "venv", str(ENV_DIR), "--python", "3.12"])
+        cmds.append([uv, "venv", str(ENV_DIR), "--python", install_spec()["python"]])
     cmds.append([uv, "pip", "install", "--python", py, "torch", "--index-url", TORCH_INDEX[variant]])
-    pk = PKGS + (["bitsandbytes>=0.45"] if variant == "cuda" else [])
+    pk = PKGS + (install_spec()["cuda_extra"] if variant == "cuda" else [])
     cmds.append([uv, "pip", "install", "--python", py, *pk])
     JOBS_LIVE[job.id] = job
     job.task = asyncio.create_task(job.run_cmds(cmds))
@@ -568,7 +575,11 @@ def converter_dir() -> Path:
     user = (load().get("train") or {}).get("llama_cpp_dir") or ""
     if user and (Path(user) / "convert_hf_to_gguf.py").exists():
         return Path(user)
-    return TOOLS_DIR / "llama.cpp"
+    own = TOOLS_DIR / "llama.cpp"
+    if (own / "convert_hf_to_gguf.py").exists():  # a checkout made earlier (or updated by you) wins
+        return own
+    from . import bundled
+    return bundled.converter_dir() or own  # the installer's copy; else cloned on first export
 
 
 def _converter_setup() -> list[list[str]]:

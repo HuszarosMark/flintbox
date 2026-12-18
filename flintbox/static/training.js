@@ -52,8 +52,8 @@ window.Train = (() => {
       ${e.installed ? `<span>PyTorch</span><span>${esc(e.torch || "–")} ${e.cuda ? "· CUDA active" : "· CPU only"}</span><span>4-bit (QLoRA)</span><span>${e.bitsandbytes ? "available" : "not available"}</span>` : ""}
       <span>Location</span><span class="mono" style="font-size:12px">${esc(e.path)}</span></div>
       ${e.error ? `<div class="errbox" style="margin-top:8px">${esc(e.error)}</div>` : ""}
-      <div class="btns"><button class="btn ${ready ? "" : "pri"}" id="envCuda">${e.installed ? "Reinstall" : "Install"} – NVIDIA GPU</button><button class="btn ghost" id="envCpu">CPU only</button>
-      <span class="faint">Goes into a separate environment (~5–6 GB download for the GPU variant); it does not affect Flintbox itself.</span></div>`;
+      <div class="btns"><button class="btn ${ready ? "" : "pri"}" id="envCuda">${e.installed ? "Reinstall" : "Install"} – NVIDIA GPU (~6 GB download)</button><button class="btn ghost" id="envCpu">CPU only (~1 GB)</button>
+      <span class="faint">The size is the download and disk space of the environment (PyTorch and the training libraries), not GPU memory. It goes into its own folder and does not affect Flintbox itself; the Flintbox installer can set it up for you.</span></div>`;
     $("#envRe").onclick = () => drawEnv(true);
     const inst = async v => { try { const j = await api("/api/train/env/install", { method: "POST", body: { variant: v } }); T.sel = j.id; await drawJobs(); drawJob(j.id); toast("Installation started – see the log below"); } catch (err) { toast(err.message, 5000); } };
     $("#envCuda").onclick = () => inst("cuda"); $("#envCpu").onclick = () => inst("cpu");

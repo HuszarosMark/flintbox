@@ -199,4 +199,4 @@ characters each: `AGENTS.md`, `CLAUDE.md`, `.flintbox.md`, `FLINTBOX.md`, `.curs
 - On a single-slot server (llama.cpp with `-np 1`), set parallel subagents to 1, or give subagents their own server.
 - Coding work: Qwen3-Coder or a recent Qwen3.5/3.6 model with native tool calling. Hermes-format models work through
   the fallback parser.
-- `npx` MCP servers need Node.js; `uvx` servers need uv.
+- Node.js (`npx`) and uv (`uvx`) for stdio MCP servers ship with Flintbox; no separate installation is needed.

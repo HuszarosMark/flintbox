@@ -11,9 +11,11 @@ Flintbox looks for `llama-server` in this order, and uses the first one that can
 1. the llama.cpp folder set under Settings › Engine;
 2. `PATH`;
 3. `~/.flintbox/tools/llama.cpp-bin`;
-4. the copy bundled with **Ollama** (`%LOCALAPPDATA%\Programs\Ollama\lib\ollama`).
+4. the copy bundled with **Ollama** (`%LOCALAPPDATA%\Programs\Ollama\lib\ollama`), which is a CUDA build;
+5. the copy **shipped with Flintbox** (`<install folder>\tools\llama.cpp`), a Vulkan + CPU build.
 
-So an Ollama installation is enough; no separate llama.cpp is needed.
+Nothing has to be installed: the shipped Vulkan build runs on NVIDIA, AMD and Intel GPUs. If Ollama is installed, its
+CUDA build is preferred, because on NVIDIA GPUs it is usually faster.
 
 Within a folder, the GPU backend subfolders are tried in this order:
 1. CUDA, newest version first;
@@ -68,8 +70,10 @@ the error.
 
 ## GGUF export
 
-Training and build results are converted with llama.cpp's Python converters. On the first export Flintbox sparse-clones
-them into `~/.flintbox/tools/llama.cpp`, and they run in the training environment.
+Training and build results are converted with llama.cpp's Python converters, which run in the training environment.
+Flintbox ships them in `<install folder>\tools\llama.cpp-convert`, from the same llama.cpp build as the bundled
+`llama-server`. A checkout of your own in `~/.flintbox/tools/llama.cpp` takes precedence, so a newer converter can be
+used for a brand-new architecture without waiting for a Flintbox release.
 
 | Step | Tool |
 |---|---|

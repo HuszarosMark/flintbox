@@ -274,9 +274,12 @@ GGUF export downloads. Log: `~/.flintbox/logs/inspector.log`.
 
 ## Requirements
 
-- Flintbox's training environment, the same one Flintbox LoRA uses (`~/.flintbox/train-env`; install it from the Builder or from
-  Flintbox LoRA › Training).
+- Flintbox's training environment, the same one Flintbox LoRA uses (`~/.flintbox/train-env`, a one-time **~6 GB download**).
+  The installer downloads it when the *Training environment* component is selected; otherwise use *Install training
+  environment* in the Builder. When this component is selected together with the Builder, setup also installs the
+  Qwen 3.5 kernels (flash-linear-attention, triton-windows).
 - An NVIDIA GPU with CUDA. A CPU works for tiny tests only.
-- git, which fetches llama.cpp's GGUF converter on first export, and Ollama if you want to run the result there.
+- Nothing else: the GGUF converters and `llama-quantize` ship with Flintbox. Ollama is only needed to run the result in
+  Ollama.
 - Disk space: teachers are downloaded to the Hugging Face cache, and the token file of a long run takes about 4 bytes per
   token. Choose a training folder on a big drive in *My models*.
