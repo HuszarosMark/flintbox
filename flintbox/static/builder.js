@@ -39,7 +39,7 @@ window.Builder = (() => {
           <h2>Builds</h2><div id="bJobs"></div><div id="bJob" style="margin-top:12px"></div>
         </div><aside class="bld-side"><div class="card" id="bChat"></div></aside></div>`;
       B.meta = await api("/api/builder/meta");
-      const saved = localStorage.getItem("flintbox.builder.design") || localStorage.getItem("flintbox.builder.design");
+      const saved = localStorage.getItem("flintbox.builder.design");
       const sv = saved ? JSON.parse(saved) : {};
       if (sv.data?.hf && !sv.data.hf_list) { sv.data.hf_list = sv.data.hf.use && sv.data.hf.name ? [{ ...sv.data.hf, weight: 1 }] : []; }
       if (sv.data) delete sv.data.hf;

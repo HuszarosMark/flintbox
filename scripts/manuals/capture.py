@@ -59,7 +59,8 @@ DETECT = [{"kind": "llamacpp", "name": "llama.cpp server", "base_url": "http://1
            "models": ["qwen3:8b", "qwen3-coder:30b", "bge-m3:latest"]}]
 
 # Models in this machine's own Ollama that are the user's, not part of the demo: renamed in every API answer.
-PRIVATE_MODELS = {"flintbox-7m": "qwen3:4b"}
+# FLINTBOX_DEMO_RENAME="my-model=qwen3:4b,other=qwen3:8b"
+PRIVATE_MODELS = dict(p.split("=", 1) for p in os.environ.get("FLINTBOX_DEMO_RENAME", "").split(",") if "=" in p)
 
 
 def private_models(route):
@@ -97,7 +98,6 @@ def api(app: str, path: str, body: dict | None = None, method: str | None = None
 
 def start_servers(apps: list[str]) -> list[subprocess.Popen]:
     env = {**os.environ, "FLINTBOX_HOME": str(DEMO / "home"), "PYTHONIOENCODING": "utf-8"}
-    env.pop("FLINTBOX_HOME", None)
     log = open(DEMO / "servers.log", "w", encoding="utf-8")  # noqa: SIM115
     procs = [subprocess.Popen([sys.executable, str(HERE / "mock_server.py"), str(MOCK_PORT)], stdout=log, stderr=log)]
     for app in apps:

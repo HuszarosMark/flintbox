@@ -90,58 +90,6 @@ Filename: "{app}\Flintbox LoRA.exe"; Description: "{cm:LaunchProgram,Flintbox Lo
 Filename: "{app}\Flintbox LLM Builder.exe"; Description: "{cm:LaunchProgram,Flintbox LLM Builder}"; Components: builder; Flags: nowait postinstall skipifsilent unchecked
 
 [Code]
-// ---------------------------------------------------------------- upgrade from Flintbox
-// Flintbox was called Flintbox until 0.14.0, with another AppId, install folder and data folder (~/.flintbox).
-const
-  FlintboxKey = 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{6F2C7A1E-4B7D-4E3A-9C55-2B1D0E8A7A0BA}_is1';
-
-function FlintboxUninstaller(var Cmd: String): Boolean;
-begin
-  Result := RegQueryStringValue(HKCU, FlintboxKey, 'UninstallString', Cmd) or
-            RegQueryStringValue(HKLM, FlintboxKey, 'UninstallString', Cmd);
-end;
-
-function FlintboxInstalled: Boolean;
-var
-  Cmd: String;
-begin
-  Result := FlintboxUninstaller(Cmd);
-end;
-
-// Remove the old Flintbox programs (its uninstaller leaves the data folder alone), then wait until it is gone.
-procedure RemoveFlintbox;
-var
-  Cmd: String;
-  Code, I: Integer;
-begin
-  if not FlintboxUninstaller(Cmd) then Exit;
-  WizardForm.StatusLabel.Caption := 'Removing Flintbox, the previous name of Flintbox…';
-  Exec(RemoveQuotes(Cmd), '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART', '', SW_HIDE, ewWaitUntilTerminated, Code);
-  for I := 1 to 60 do
-  begin
-    if not FlintboxInstalled then Break;
-    Sleep(500);
-  end;
-end;
-
-// ~/.flintbox -> ~/.flintbox, with a junction at the old path so absolute paths that point into it keep working
-// (the training environment's scripts, settings). Flintbox finishes the rest on its first start.
-procedure MoveFlintboxData;
-var
-  Home, Old, New: String;
-  Code: Integer;
-begin
-  Home := ExpandConstant('{%USERPROFILE}');
-  Old := Home + '\.flintbox';
-  New := Home + '\.flintbox';
-  if (GetEnv('FLINTBOX_HOME') <> '') or (GetEnv('FLINTBOX_HOME') <> '') then Exit;
-  if DirExists(New) or not DirExists(Old) then Exit;
-  if RenameFile(Old, New) then
-    Exec(ExpandConstant('{cmd}'), '/c mklink /J "' + Old + '" "' + New + '"', '', SW_HIDE, ewWaitUntilTerminated, Code)
-  else
-    Log('Could not move ' + Old + ' (in use?) – Flintbox moves it on its first start.');
-end;
-
 function TrainEnvSelected: Boolean;
 begin
   Result := WizardIsComponentSelected('trainenv');
@@ -175,10 +123,6 @@ begin
   Result := MemoDirInfo + NewLine + NewLine + MemoTypeInfo + NewLine + NewLine + MemoComponentsInfo + NewLine + NewLine;
   if MemoTasksInfo <> '' then
     Result := Result + MemoTasksInfo + NewLine + NewLine;
-  if FlintboxInstalled then
-    Result := Result + 'Flintbox, the previous name of Flintbox, is removed first.' + NewLine + Space +
-      'Your chats, settings, knowledge bases and models move from %USERPROFILE%\.flintbox to %USERPROFILE%\.flintbox.' +
-      NewLine + NewLine;
   if TrainEnvSelected then
     Result := Result + 'Download during setup:' + NewLine + Space +
       'Training environment – about 6 GB (PyTorch with CUDA and the training libraries), 5–20 minutes.' + NewLine +
@@ -192,11 +136,6 @@ var
   Params: String;
   Code, Show: Integer;
 begin
-  if CurStep = ssInstall then
-  begin
-    RemoveFlintbox;
-    MoveFlintboxData;
-  end;
   if (CurStep = ssPostInstall) and TrainEnvSelected then
   begin
     WizardForm.StatusLabel.Caption := 'Downloading the training environment (~6 GB). This takes 5–20 minutes…';

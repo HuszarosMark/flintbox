@@ -13,25 +13,17 @@ under the minor version they belong to, and they are included in the next publis
   Builder helpers, node:test tests for the Markdown renderer and the VS Code extension, and a *Tests* workflow that
   runs them with ruff on every push.
 - Contributing guide, issue and pull request templates, Dependabot for the workflows, `.gitattributes`.
+- Removed the code that took over data and settings from versions before 0.14.0. To upgrade from one of those,
+  install 0.14.0 first.
 - The last Hungarian labels in the UI are English (test runs, the base model, the *original* badge in Models).
 
 ## 0.14.0 — 2026-12-18
 
-### Flintbox is now Flintbox
-- **New name.** The project, the four programs (*Flintbox*, *Flintbox RAG*, *Flintbox LoRA*, *Flintbox LLM
-  Builder*), the installer (`Flintbox-Setup-<version>.exe`), the VS Code extension and the repository
-  (`HuszarosMark/flintbox`; the old address redirects) are renamed. *Flintbox* was already the name of other AI tools,
-  among them a local-first coding workspace on the VS Code Marketplace.
-- **Upgrading from Flintbox keeps everything.** The installer removes the old Flintbox programs (`%LOCALAPPDATA%\Programs\Flintbox`)
-  and moves the data folder from `~/.flintbox` to `~/.flintbox`: chats, settings, memory, skills, knowledge bases,
-  trained models and the training environment. A junction is left at `~/.flintbox`, so paths that point into it still
-  work. On its first start Flintbox renames `flintbox.db` to `flintbox.db` and updates the stored paths and engine
-  provider ids (`migrated-from-flintbox.json` records what it did). `FLINTBOX_HOME` replaces `FLINTBOX_HOME`; the old variable
-  still works.
-- Project instruction files: `FLINTBOX.md` / `.flintbox.md`; `FLINTBOX.md` / `.flintbox.md` are still read.
-- New icons (an *F*).
-- **VS Code:** the extension is `flintbox.flintbox` with `flintbox.*` settings. It takes over the user settings of
-  the old `flintbox.flintbox` extension once and offers to remove it.
+### New name, new icons
+- The project, the four programs (*Flintbox*, *Flintbox RAG*, *Flintbox LoRA*, *Flintbox LLM Builder*), the installer
+  (`Flintbox-Setup-<version>.exe`), the VS Code extension (`flintbox.flintbox`, settings `flintbox.*`) and the
+  repository (`HuszarosMark/flintbox`) carry the name Flintbox. The data folder is `~/.flintbox` (`FLINTBOX_HOME`).
+- Project instruction files: `FLINTBOX.md` / `.flintbox.md`.
 
 ### VS Code extension on the marketplaces
 - **Flintbox in the Extensions view.** The VS Code extension is published as *Flintbox* (`flintbox.flintbox`) to the

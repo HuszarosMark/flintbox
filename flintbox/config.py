@@ -12,88 +12,9 @@ from pathlib import Path
 
 IS_WIN = sys.platform == "win32"
 
-# Flintbox was called Flintbox until 0.14.0; its data folder was ~/.flintbox.
-LEGACY_DIR = Path.home() / ".flintbox"
-_MIGRATED = "migrated-from-flintbox.json"
-
-
-def _move_legacy(new: Path) -> bool:
-    """~/.flintbox → ~/.flintbox, leaving a junction (Windows) or symlink at the old path, so the absolute paths stored in
-    configs, the training environment's scripts and anything else that remembers ~/.flintbox keep working.
-    The installer does the same before it sets up the training environment."""
-    try:
-        LEGACY_DIR.rename(new)
-    except OSError:
-        return False  # an old Flintbox still has files open: keep using ~/.flintbox this time
-    try:
-        if IS_WIN:
-            import subprocess
-            subprocess.run(["cmd", "/c", "mklink", "/J", str(LEGACY_DIR), str(new)], capture_output=True,
-                           creationflags=0x08000000)
-        else:
-            LEGACY_DIR.symlink_to(new, target_is_directory=True)
-    except OSError:
-        pass
-    return True
-
-
-def _finish_migration(home: Path):
-    """After the move: rename Flintbox's own files and ids inside the data folder. Runs once (marker file)."""
-    marker = home / _MIGRATED
-    if marker.exists() or not ((home / "flintbox.db").exists() or (home / "config.json").exists() and LEGACY_DIR.exists()):
-        return
-    done = []
-    for ext in ("", "-wal", "-shm"):
-        a, b = home / f"flintbox.db{ext}", home / f"flintbox.db{ext}"
-        if a.exists() and not b.exists():
-            try:
-                a.rename(b)
-                done.append(b.name)
-            except OSError:
-                pass
-    old_j, new_j = json.dumps(str(LEGACY_DIR))[1:-1], json.dumps(str(home))[1:-1]
-    cfg = home / "config.json"
-    try:
-        text = cfg.read_text(encoding="utf-8")
-        new_text = text.replace(old_j, new_j).replace('"flintbox-engine-', '"flintbox-engine-')
-        if new_text != text:
-            cfg.write_text(new_text, encoding="utf-8")
-            done.append("config.json")
-    except OSError:
-        pass
-    import sqlite3
-    for dbf, stmts in ((home / "flintbox.db", ["UPDATE sessions SET meta=replace(meta, 'flintbox-engine-', 'flintbox-engine-')"]),
-                       (home / "rag" / "rag.db", ["UPDATE docs SET path=replace(path, ?, ?)",
-                                                  "UPDATE collections SET sources=replace(sources, ?, ?)"])):
-        if not dbf.exists():
-            continue
-        try:
-            c = sqlite3.connect(dbf)
-            for st in stmts:
-                c.execute(st, (str(LEGACY_DIR), str(home)) if "?" in st else ())
-                if "sources" in st:
-                    c.execute(st, (old_j, new_j))
-            c.commit()
-            c.close()
-            done.append(dbf.name)
-        except sqlite3.Error:
-            pass
-    try:
-        marker.write_text(json.dumps({"from": str(LEGACY_DIR), "at": time.time(), "renamed": done}), encoding="utf-8")
-    except OSError:
-        pass
-
-
 def _data_dir() -> Path:
-    env = os.environ.get("FLINTBOX_HOME") or os.environ.get("FLINTBOX_HOME")
-    if env:
-        return Path(env)
-    new = Path.home() / ".flintbox"
-    if not new.exists() and LEGACY_DIR.is_dir() and not _move_legacy(new):
-        return LEGACY_DIR
-    if new.is_dir():
-        _finish_migration(new)
-    return new
+    env = os.environ.get("FLINTBOX_HOME")
+    return Path(env) if env else Path.home() / ".flintbox"
 
 
 DATA_DIR = _data_dir()

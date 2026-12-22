@@ -5,4 +5,3 @@ build/
 dist/
 *.spec.bak
 .flintbox_uploads/
-.flintbox_uploads/

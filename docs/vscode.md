@@ -140,8 +140,7 @@ uv run python packaging/vsix.py
 
 The extension is published as **Flintbox**, ID `flintbox.flintbox` (publisher `flintbox`), to the
 [Visual Studio Marketplace](https://marketplace.visualstudio.com/) and to [Open VSX](https://open-vsx.org/) (VSCodium,
-Cursor and other VS Code–based editors). Until 0.14.0 the project was called Flintbox; the old extension, `flintbox.flintbox`, was
-never published to a marketplace.
+Cursor and other VS Code–based editors).
 
 `.github/workflows/marketplace.yml` publishes when a GitHub release is published, or by hand for a tag:
 

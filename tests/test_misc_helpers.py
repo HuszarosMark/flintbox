@@ -9,11 +9,11 @@ def test_truncate_keeps_both_ends():
     assert agent._truncate("short", 20) == "short"
 
 
-def test_project_context_reads_agents_md_and_legacy_flintbox_md(tmp_path):
+def test_project_context_reads_agents_md_and_flintbox_md(tmp_path):
     (tmp_path / "AGENTS.md").write_text("Use tabs.", encoding="utf-8")
-    (tmp_path / "FLINTBOX.md").write_text("Old instructions.", encoding="utf-8")
+    (tmp_path / "FLINTBOX.md").write_text("Use British spelling.", encoding="utf-8")
     ctx = agent.project_context(tmp_path)
-    assert "Use tabs." in ctx and "Old instructions." in ctx
+    assert "Use tabs." in ctx and "Use British spelling." in ctx
 
 
 def test_project_context_empty_folder(tmp_path):

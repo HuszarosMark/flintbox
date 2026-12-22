@@ -8,8 +8,6 @@
 **A desktop suite for getting the most out of open-weight language models on your own hardware:
 run them, connect them to tools and knowledge, adapt them, build new small ones, and look inside them.**
 
-*Flintbox was called Flintbox until version 0.14.0. Upgrading keeps your data; see the [changelog](CHANGELOG.md).*
-
 Flintbox is one code base that ships as four Windows programs. They share one data folder, one model registry and one
 training environment, so a model or knowledge base produced in one program can be used in the others at once.
 

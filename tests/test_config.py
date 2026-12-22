@@ -1,12 +1,9 @@
-"""config: merging, secrets, masking and the move from Flintbox's ~/.flintbox to ~/.flintbox."""
-import json
+"""config: merging, secrets, masking and the data folder."""
 import os
-import sqlite3
 import subprocess
 import sys
 from pathlib import Path
 
-import pytest
 
 from flintbox import config
 
@@ -57,11 +54,10 @@ def test_get_provider_falls_back_to_the_first():
     assert config.get_provider(cfg, "missing")["id"] == "a"
 
 
-# ---------------------------------------------------------------- Flintbox -> Flintbox
+# ---------------------------------------------------------------- data folder
 def _start(home: Path) -> str:
     """Import flintbox.config in a fresh process with `home` as the user's home folder; return DATA_DIR."""
     env = {**os.environ, "USERPROFILE": str(home), "HOME": str(home)}
-    env.pop("FLINTBOX_HOME", None)
     env.pop("FLINTBOX_HOME", None)
     r = subprocess.run([sys.executable, "-c", "from flintbox import config; print(config.DATA_DIR)"], env=env,
                        capture_output=True, text=True, cwd=ROOT)
@@ -69,73 +65,14 @@ def _start(home: Path) -> str:
     return r.stdout.strip()
 
 
-def _flintbox_home(home: Path) -> Path:
-    old = home / ".flintbox"
-    (old / "rag" / "files" / "kb").mkdir(parents=True)
-    (old / "memory").mkdir()
-    (old / "memory" / "MEMORY.md").write_text("synthetic memory", encoding="utf-8")
-    c = sqlite3.connect(old / "flintbox.db")
-    c.execute("CREATE TABLE sessions(id TEXT, title TEXT, workspace TEXT, created REAL, updated REAL, meta TEXT)")
-    c.execute("INSERT INTO sessions VALUES('s1','t','w',0,0,?)",
-              (json.dumps({"model": {"provider": "flintbox-engine-abc", "model": "m"}}),))
-    c.commit()
-    c.close()
-    (old / "config.json").write_text(json.dumps({"active": {"provider": "flintbox-engine-abc"},
-                                                 "engine": {"models_dir": str(old / "models")}}), encoding="utf-8")
-    up = old / "rag" / "files" / "kb" / "a.txt"
-    up.write_text("x", encoding="utf-8")
-    r = sqlite3.connect(old / "rag" / "rag.db")
-    r.execute("CREATE TABLE docs(id INTEGER, coll TEXT, path TEXT)")
-    r.execute("CREATE TABLE collections(id TEXT, sources TEXT)")
-    r.execute("INSERT INTO docs VALUES(1,'kb',?)", (str(up),))
-    r.execute("INSERT INTO collections VALUES('kb',?)", (json.dumps([str(up), "D:\\Docs"]),))
-    r.commit()
-    r.close()
-    return old
-
-
-@pytest.mark.parametrize("installer_moved_it", [False, True])
-def test_flintbox_data_moves_to_flintbox(tmp_path, installer_moved_it):
-    home = tmp_path / "home"
-    old = _flintbox_home(home)
-    new = home / ".flintbox"
-    up_old = old / "rag" / "files" / "kb" / "a.txt"
-    if installer_moved_it:  # what the installer does before Flintbox first starts
-        old.rename(new)
-        if os.name == "nt":
-            subprocess.run(["cmd", "/c", "mklink", "/J", str(old), str(new)], capture_output=True)
-        else:
-            old.symlink_to(new, target_is_directory=True)
-
-    assert _start(home) == str(new)
-
-    assert (new / "memory" / "MEMORY.md").read_text(encoding="utf-8") == "synthetic memory"
-    assert (old / "memory" / "MEMORY.md").exists(), "the old path keeps working"
-    assert (new / "flintbox.db").exists() and not (new / "flintbox.db").exists()
-    cfg = json.loads((new / "config.json").read_text(encoding="utf-8"))
-    assert cfg["active"]["provider"] == "flintbox-engine-abc"
-    assert cfg["engine"]["models_dir"] == str(new / "models")
-    meta = json.loads(sqlite3.connect(new / "flintbox.db").execute("SELECT meta FROM sessions").fetchone()[0])
-    assert meta["model"]["provider"] == "flintbox-engine-abc"
-    r = sqlite3.connect(new / "rag" / "rag.db")
-    moved = str(new / "rag" / "files" / "kb" / "a.txt")
-    assert r.execute("SELECT path FROM docs").fetchone()[0] == moved
-    assert json.loads(r.execute("SELECT sources FROM collections").fetchone()[0]) == [moved, "D:\\Docs"]
-    assert str(up_old) != moved
-    assert (new / "migrated-from-flintbox.json").exists()
-    assert _start(home) == str(new)  # second start: nothing more to do
-
-
-def test_fresh_install_has_no_migration(tmp_path):
+def test_default_data_folder(tmp_path):
     home = tmp_path / "home"
     home.mkdir()
     assert _start(home) == str(home / ".flintbox")
-    assert not (home / ".flintbox").exists()
 
 
-def test_flintbox_home_variable_still_works(tmp_path):
+def test_home_variable_sets_the_data_folder(tmp_path):
     env = {**os.environ, "FLINTBOX_HOME": str(tmp_path / "custom")}
-    env.pop("FLINTBOX_HOME", None)
     r = subprocess.run([sys.executable, "-c", "from flintbox import config; print(config.DATA_DIR)"], env=env,
                        capture_output=True, text=True, cwd=ROOT)
     assert r.stdout.strip() == str(tmp_path / "custom")

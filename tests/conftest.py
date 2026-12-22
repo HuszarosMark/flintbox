@@ -1,7 +1,7 @@
 """Shared test setup.
 
 Every test runs against a throw-away data folder: FLINTBOX_HOME is set before `flintbox` is imported (its paths are
-fixed at import time), so the tests can never read or change a real ~/.flintbox or ~/.flintbox.
+fixed at import time), so the tests can never read or change a real ~/.flintbox.
 """
 from __future__ import annotations
 
@@ -13,7 +13,6 @@ from pathlib import Path
 
 _HOME = Path(tempfile.mkdtemp(prefix="flintbox-test-home-"))
 os.environ["FLINTBOX_HOME"] = str(_HOME)
-os.environ.pop("FLINTBOX_HOME", None)
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import pytest  # noqa: E402

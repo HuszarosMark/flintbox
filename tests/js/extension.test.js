@@ -1,4 +1,4 @@
-// VS Code extension: activation, registered commands, and the one-time takeover from the old Flintbox extension.
+// VS Code extension: activation, registered commands and the manifest.
 "use strict";
 const test = require("node:test");
 const assert = require("node:assert/strict");
@@ -9,7 +9,7 @@ const ROOT = path.resolve(__dirname, "..", "..");
 const pkg = require(path.join(ROOT, "vscode", "package.json"));
 
 // A small stand-in for the `vscode` module: enough for activate() to run outside the editor.
-function fakeVscode({ settings = {}, flintboxInstalled = false, answer = "Remove Flintbox" } = {}) {
+function fakeVscode({ settings = {} } = {}) {
   const calls = [], commands = new Set();
   const conf = sec => ({
     get: k => settings[`${sec}.${k}`],
@@ -18,9 +18,9 @@ function fakeVscode({ settings = {}, flintboxInstalled = false, answer = "Remove
   });
   const vscode = {
     workspace: { getConfiguration: s => conf(s), registerTextDocumentContentProvider: () => ({}), textDocuments: [] },
-    extensions: { getExtension: id => (id === "flintbox.flintbox" && flintboxInstalled ? {} : undefined) },
+    extensions: { getExtension: () => undefined },
     window: {
-      showInformationMessage: async (m, ...buttons) => { calls.push(["info", m]); return buttons.includes(answer) ? answer : undefined; },
+      showInformationMessage: async m => { calls.push(["info", m]); },
       createOutputChannel: () => ({ appendLine() {}, append() {}, show() {}, dispose() {} }),
       registerWebviewViewProvider: () => ({}),
     },
@@ -66,54 +66,10 @@ test("manifest basics", () => {
   assert.equal(pkg.version, require(path.join(ROOT, "vscode", "package.json")).version);
 });
 
-test("old flintbox.* settings are taken over once, without overwriting flintbox.* ones", async () => {
-  const fake = fakeVscode({ settings: {
-    "flintbox.permissionMode": "auto_edit", "flintbox.webAccess": false, "flintbox.fileAccess": "workspace",
-    "flintbox.fileAccess": "machine", "flintbox.installPath": "C:\\Users\\x\\AppData\\Local\\Programs\\Flintbox",
-    "flintbox.serverUrl": "http://127.0.0.1:9000",
-  } });
-  const { state } = activate(fake);
-  await settle();
-  assert.equal(fake.settings["flintbox.permissionMode"], "auto_edit");
-  assert.equal(fake.settings["flintbox.webAccess"], false);
-  assert.equal(fake.settings["flintbox.serverUrl"], "http://127.0.0.1:9000");
-  assert.equal(fake.settings["flintbox.fileAccess"], "machine", "the user's Flintbox setting wins");
-  assert.equal(fake.settings["flintbox.installPath"], undefined, "the removed Programs\\Flintbox folder is not copied");
-  assert.equal(state.migratedFromFlintbox, true);
-});
-
-test("the takeover runs only once", async () => {
+test("activation shows no prompt and changes no settings", async () => {
   const fake = fakeVscode({ settings: { "flintbox.permissionMode": "auto_edit" } });
-  const orig = Module._load;
-  Module._load = function (req, ...rest) { return req === "vscode" ? fake.vscode : orig.call(this, req, ...rest); };
-  const file = require.resolve(path.join(ROOT, "vscode", "extension.js"));
-  delete require.cache[file];
-  try {
-    const ext = require(file);
-    const ctx = { subscriptions: { push() {} }, globalState: { get: k => k === "migratedFromFlintbox", update: async () => {} } };
-    ext.activate(ctx);
-  } finally { Module._load = orig; }
-  await settle();
-  assert.equal(fake.settings["flintbox.permissionMode"], undefined);
-});
-
-test("offers to remove the old Flintbox extension when it is installed", async () => {
-  const fake = fakeVscode({ flintboxInstalled: true });
   activate(fake);
   await settle();
-  assert.ok(fake.calls.some(c => c[0] === "cmd" && c[1] === "workbench.extensions.uninstallExtension" && c[2] === "flintbox.flintbox"));
-});
-
-test("leaves Flintbox alone when the user says not now", async () => {
-  const fake = fakeVscode({ flintboxInstalled: true, answer: "Not now" });
-  activate(fake);
-  await settle();
-  assert.ok(!fake.calls.some(c => c[0] === "cmd" && c[1] === "workbench.extensions.uninstallExtension"));
-});
-
-test("no prompt when Flintbox is not installed", async () => {
-  const fake = fakeVscode();
-  activate(fake);
-  await settle();
-  assert.ok(!fake.calls.some(c => c[0] === "info"));
+  assert.deepEqual(fake.calls.filter(c => c[0] === "info" || c[0] === "update"), []);
+  assert.deepEqual(fake.settings, { "flintbox.permissionMode": "auto_edit" });
 });
