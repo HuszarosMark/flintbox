@@ -3,7 +3,7 @@
 ; they share one runtime folder. Flintbox Model Builder replaces Flintbox LoRA and Flintbox LLM Builder (up to 0.15).
 #define AppName "Flintbox"
 #ifndef AppVersion
-  #define AppVersion "0.15.0"
+  #define AppVersion "0.16.0"
 #endif
 
 [Setup]

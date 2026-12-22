@@ -132,3 +132,12 @@ def test_setup_and_app_install_the_same_packages():
     spec = train.install_spec()
     assert spec["wsl_distro"] == trainenv.DISTRO_NAME and spec["wsl_image"] == "Ubuntu-24.04"
     assert set(trainenv.WSL_PKGS_EXTRA) <= set(spec["wsl_extra"])
+
+
+def test_setup_script_escapes_quotes_for_windows_powershell():
+    """The installer runs setup-train-env.ps1 with Windows PowerShell 5.1, which passes embedded double quotes to
+    wsl.exe unescaped – the shell scripts (with quotes, like BUILD_TOOLS) then break."""
+    from pathlib import Path
+    ps1 = (Path(__file__).parent.parent / "packaging" / "setup-train-env.ps1").read_text(encoding="utf-8-sig")
+    assert "PSVersion.Major -lt 7" in ps1 and "-replace '\"', '\\\"'" in ps1
+    assert '"' in trainenv.BUILD_TOOLS  # the case that broke

@@ -37,7 +37,9 @@ function WslText([string[]]$argv) {  # wsl.exe writes its own messages in UTF-16
     try { return (& wsl.exe @argv 2>&1 | Out-String) -replace "`0", "" } finally { [Console]::OutputEncoding = $old }
 }
 function InWsl($distro, $script) {
-    & wsl.exe -d $distro --exec sh -c $script
+    # Windows PowerShell 5.1 passes embedded double quotes to native programs unescaped: escape them for the C runtime
+    $arg = if ($PSVersionTable.PSVersion.Major -lt 7) { $script -replace '"', '\"' } else { $script }
+    & wsl.exe -d $distro --exec sh -c $arg
     if ($LASTEXITCODE -ne 0) { throw "in WSL ($distro): '$($script.Substring(0, [Math]::Min(60, $script.Length)))...' failed with exit code $LASTEXITCODE" }
 }
 
