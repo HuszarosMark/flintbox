@@ -41,6 +41,9 @@ EXPERT_RE = re.compile(r"\.ffn_(?:gate|up|down|gate_up)_exps\b")
 LAYER_RE = re.compile(r"^blk\.(\d+)\.")
 SHARD_RE = re.compile(r"-(\d{5})-of-(\d{5})\.gguf$", re.I)
 LAZY_MIN = 4 * GiB  # llama-server reads per-layer embedding tables this big from disk on demand (--lazy-mode auto)
+# an expert cache smaller than this many times the experts one token uses swaps them all the time and is slower than
+# no cache (measured: 0.5x -10..-27 %, 1.15x even, 1.45x +5..9 %)
+MOE_CACHE_MIN = 1.4
 RECURRENT_MIB = 96  # state of linear-attention / SSM layers and other small buffers
 
 _prof_cache: dict = {}
@@ -137,6 +140,10 @@ def profile(path: str | Path) -> dict:
     dense: dict[int, int] = {}
     experts: dict[int, int] = {}
     attn_layers: set[int] = set()
+    # multi-token-prediction layers (the last ones): llama-server leaves them out unless it drafts with them
+    first_mtp = n_layer - int(g("nextn_predict_layers") or 0) if n_layer else 1 << 30
+    mtp = 0
+    idx_keys: dict[int, int] = {}  # sparse-attention models keep a second cache with the indexer's keys
     embd = ple = output = other = 0
     for t in tensors:
         b = _tensor_bytes(t)
@@ -144,12 +151,17 @@ def profile(path: str | Path) -> dict:
         lm = LAYER_RE.match(name)
         if lm:
             i = int(lm.group(1))
+            if i >= first_mtp:
+                mtp += b
+                continue
             if EXPERT_RE.search(name):
                 experts[i] = experts.get(i, 0) + b
             else:
                 dense[i] = dense.get(i, 0) + b
             if re.search(r"\.attn_(?:k|k_b|qkv|kv_a_mqa)\.weight$", name):
                 attn_layers.add(i)
+            if name.endswith(".indexer.k_proj.weight") and len(t["shape"]) > 1:
+                idx_keys[i] = int(t["shape"][1])
         elif name == "token_embd.weight":
             embd += b
         elif name.startswith("per_layer_token_embd"):
@@ -161,7 +173,7 @@ def profile(path: str | Path) -> dict:
     if not output:  # tied embeddings: the head is a GPU copy of the embedding table
         output = embd
     layers = sorted(set(dense) | set(experts))
-    n_layer = max(n_layer, (layers[-1] + 1) if layers else 0)
+    n_layer = max(min(n_layer, first_mtp), (layers[-1] + 1) if layers else 0)
 
     def per_layer(v, i, default=0):
         if isinstance(v, list):
@@ -191,6 +203,7 @@ def profile(path: str | Path) -> dict:
             e = int(mla) + int(g("rope.dimension_count") or 64)
         else:
             e = per_layer(kvh, i, 1) * (k_len + v_len)
+        e += per_layer(kvh, i, 1) * idx_keys.get(i, 0)
         if i in swa:
             kv_swa += e
         else:
@@ -199,8 +212,9 @@ def profile(path: str | Path) -> dict:
     vocab = vocab.get("_array_len") if isinstance(vocab, dict) else (len(vocab) if vocab else 32000)
     prof = {"arch": a, "name": meta.get("general.name") or p.stem, "n_layer": n_layer, "n_embd": emb, "vocab": int(vocab),
             "ctx_train": int(g("context_length") or 0), "moe": bool(experts), "n_experts": int(g("expert_count") or 0),
+            "experts_used": int(g("expert_used_count") or 0),
             "dense": [dense.get(i, 0) for i in range(n_layer)], "experts": [experts.get(i, 0) for i in range(n_layer)],
-            "embd": embd, "ple": ple, "output": output, "other": other, "kv_full": kv_full, "kv_swa": kv_swa,
+            "embd": embd, "ple": ple, "mtp": mtp, "output": output, "other": other, "kv_full": kv_full, "kv_swa": kv_swa,
             "window": window, "attn_layers": len(attn_layers), "file_bytes": sum(s.stat().st_size for s in parts),
             "recurrent": len(attn_layers) < n_layer}
     _prof_cache[key] = prof
@@ -255,8 +269,10 @@ def plan(prof: dict, ctx: int, *, gpu: dict | None, ram_avail: int, kv: str = "a
                         "total_mib": (gpu_w + gpu_kv + gpu_cb) // MiB},
                    ram={"weights_mib": cpu_w // MiB, "kv_mib": cpu_kv // MiB, "total_mib": (cpu_w + cpu_kv) // MiB})
         room = budget - (gpu_w + gpu_kv + gpu_cb)
-        if moe_cache and ncmoe and room > 384 * MiB:
-            out["moe_cache_mib"] = int((room - 256 * MiB) // MiB)  # the rest of the card caches CPU experts
+        if moe_cache and ncmoe and prof["n_experts"] and prof.get("experts_used"):
+            per_token = sum(experts[:ncmoe]) * prof["experts_used"] / prof["n_experts"]
+            if room - 256 * MiB >= MOE_CACHE_MIN * per_token:
+                out["moe_cache_mib"] = int((room - 256 * MiB) // MiB)  # the rest of the card caches CPU experts
         need_ram = cpu_w + cpu_kv
         free_ram = ram_avail - int(ram_keep_gib * GiB)
         if need_ram > free_ram:

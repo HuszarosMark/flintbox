@@ -65,12 +65,18 @@ def test_moe_keeps_dense_parts_on_the_card_and_moves_the_first_layers_experts():
 
 
 def test_left_over_vram_becomes_an_expert_cache_only_when_supported():
-    prof = profile(n=10, dense_mib=50, expert_mib=3000)
+    prof = profile(n=10, dense_mib=50, expert_mib=3000, n_experts=128, experts_used=2)
     without = mp.plan(prof, 8192, gpu=card(6000), ram_avail=64 * GiB)
     with_cache = mp.plan(prof, 8192, gpu=card(6000), ram_avail=64 * GiB, moe_cache=True)
     assert without["moe_cache_mib"] == 0
     assert with_cache["moe_cache_mib"] > 0
     assert with_cache["gpu"]["total_mib"] + with_cache["moe_cache_mib"] <= with_cache["budget_mib"]
+
+
+def test_an_expert_cache_too_small_for_one_token_is_left_out():
+    """Smaller than the experts one token uses, the cache only swaps: slower than no cache."""
+    prof = profile(n=10, dense_mib=50, expert_mib=3000, n_experts=128, experts_used=32)
+    assert mp.plan(prof, 8192, gpu=card(6000), ram_avail=64 * GiB, moe_cache=True)["moe_cache_mib"] == 0
 
 
 def test_a_dense_model_too_big_for_the_card_offloads_the_last_layers():
@@ -127,7 +133,8 @@ def test_too_little_ram_is_reported():
 
 
 def test_args_only_use_switches_the_server_knows():
-    p = mp.plan(profile(n=10, dense_mib=50, expert_mib=3000), 8192, gpu=card(6000), ram_avail=64 * GiB, moe_cache=True)
+    prof = profile(n=10, dense_mib=50, expert_mib=3000, n_experts=128, experts_used=2)
+    p = mp.plan(prof, 8192, gpu=card(6000), ram_avail=64 * GiB, moe_cache=True)
     a = mp.args(p, {"--moe-cache-mib", "--fit"})
     assert a[a.index("--n-cpu-moe") + 1] == str(p["ncmoe"])
     assert "--moe-cache-mib" in a and a[a.index("--fit") + 1] == "off"
@@ -151,30 +158,51 @@ def test_ram_and_gpu_queries_do_not_fail():
     assert isinstance(mp.gpus(0), list)
 
 
-def test_profile_of_a_real_gguf_header(tmp_path):
-    """A tiny GGUF written by hand: two layers, one with attention, MoE experts and a tied head."""
+def write_gguf(path, meta, tensors):
+    """A tiny GGUF header written by hand (F16 tensors, no data)."""
     import struct
 
     def s(x):
         b = x.encode()
         return struct.pack("<Q", len(b)) + b
-
-    def kv_u32(k, v):
-        return s(k) + struct.pack("<I", 4) + struct.pack("<I", v)
-    meta = [kv_u32("test.block_count", 2), kv_u32("test.embedding_length", 64), kv_u32("test.attention.head_count", 4),
-            kv_u32("test.attention.head_count_kv", 2), kv_u32("test.context_length", 2048)]
-    meta = [s("general.architecture") + struct.pack("<I", 8) + s("test")] + meta
-    tensors = [("token_embd.weight", [64, 100]), ("blk.0.attn_k.weight", [64, 32]), ("blk.0.attn_v.weight", [64, 32]),
-               ("blk.0.ffn_up_exps.weight", [64, 128, 4]), ("blk.1.ffn_up_exps.weight", [64, 128, 4]),
-               ("blk.1.ssm_in.weight", [64, 64])]
-    body = b"GGUF" + struct.pack("<I", 3) + struct.pack("<Q", len(tensors)) + struct.pack("<Q", len(meta)) + b"".join(meta)
+    kv = [s("general.architecture") + struct.pack("<I", 8) + s("test")]
+    kv += [s(f"test.{k}") + struct.pack("<I", 4) + struct.pack("<I", v) for k, v in meta.items()]
+    body = b"GGUF" + struct.pack("<I", 3) + struct.pack("<Q", len(tensors)) + struct.pack("<Q", len(kv)) + b"".join(kv)
     for name, dims in tensors:
         body += s(name) + struct.pack("<I", len(dims)) + b"".join(struct.pack("<Q", d) for d in dims)
         body += struct.pack("<I", 1) + struct.pack("<Q", 0)  # F16, offset
-    f = tmp_path / "tiny.gguf"
-    f.write_bytes(body + b"\0" * 64)
-    p = mp.profile(f)
+    path.write_bytes(body + b"\0" * 64)
+    return path
+
+
+META = {"block_count": 2, "embedding_length": 64, "attention.head_count": 4, "attention.head_count_kv": 2,
+        "context_length": 2048}
+
+
+def test_profile_of_a_real_gguf_header(tmp_path):
+    """Two layers, one with attention, MoE experts and a tied head."""
+    p = mp.profile(write_gguf(tmp_path / "tiny.gguf", META, [
+        ("token_embd.weight", [64, 100]), ("blk.0.attn_k.weight", [64, 32]), ("blk.0.attn_v.weight", [64, 32]),
+        ("blk.0.ffn_up_exps.weight", [64, 128, 4]), ("blk.1.ffn_up_exps.weight", [64, 128, 4]),
+        ("blk.1.ssm_in.weight", [64, 64])]))
     assert p["n_layer"] == 2 and p["moe"] and p["attn_layers"] == 1 and p["recurrent"]
     assert p["experts"][0] == 64 * 128 * 4 * 2 and p["dense"][0] == 2 * 64 * 32 * 2
     assert p["output"] == p["embd"] == 64 * 100 * 2  # tied head
     assert p["kv_full"] == 2 * (16 + 16)  # 2 kv heads x (k 16 + v 16), only layer 0
+    assert p["mtp"] == 0
+
+
+def test_prediction_layers_are_not_planned_for(tmp_path):
+    """llama-server does not load the multi-token-prediction layers at the end: they take no memory."""
+    p = mp.profile(write_gguf(tmp_path / "mtp.gguf", {**META, "nextn_predict_layers": 1}, [
+        ("token_embd.weight", [64, 100]), ("blk.0.attn_k.weight", [64, 32]), ("blk.0.ffn_up_exps.weight", [64, 128, 4]),
+        ("blk.1.attn_k.weight", [64, 32]), ("blk.1.ffn_up_exps.weight", [64, 128, 4]),
+        ("blk.1.nextn.eh_proj.weight", [128, 64])]))
+    assert p["n_layer"] == 1 and p["attn_layers"] == 1 and len(p["experts"]) == 1 and not p["recurrent"]
+    assert p["mtp"] == (64 * 32 + 64 * 128 * 4 + 128 * 64) * 2
+
+
+def test_the_sparse_attention_indexer_has_its_own_key_cache(tmp_path):
+    p = mp.profile(write_gguf(tmp_path / "idx.gguf", {**META, "block_count": 1}, [
+        ("token_embd.weight", [64, 100]), ("blk.0.attn_k.weight", [64, 32]), ("blk.0.indexer.k_proj.weight", [64, 24])]))
+    assert p["kv_full"] == 2 * (16 + 16) + 2 * 24

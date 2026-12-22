@@ -90,7 +90,7 @@ llama-server's switches (`flintbox/memplan.py`):
 |---|---|---|
 | All on the GPU | the whole model, KV cache and work buffers fit | `-ngl 999`; KV in f16, or q8_0 if only that fits |
 | MoE split | a Mixture-of-Experts model that does not fit | Everything needed for every token (attention, routers, shared experts, norms, head, KV cache) on the GPU; the experts of the first *n* layers in RAM, computed by the CPU (`--n-cpu-moe n`, smallest *n* that fits) |
-| Expert cache | MoE split, VRAM left over, llama-server has `--moe-cache-mib` | The rest of the card caches the experts kept in RAM, so the most-used ones run on the GPU |
+| Expert cache | MoE split, llama-server has `--moe-cache-mib`, and the VRAM left over holds at least 1.4 times the experts one token uses | The rest of the card caches the experts kept in RAM, so the most-used ones run on the GPU. A smaller cache would only swap experts and slow the answers down, so it is left out |
 | Layers | a dense model that does not fit | The last layers (and their KV cache) on the GPU, the rest on the CPU (`-ngl k`) |
 | CPU | not even one layer fits | `-ngl 0 --device none`; the context is halved until its KV cache fits in RAM |
 

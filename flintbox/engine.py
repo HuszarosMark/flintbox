@@ -314,6 +314,8 @@ def make_plan(m: dict, extra_reserve: int = 0, own_mib: int = 0) -> dict | None:
     draft_bytes = Path(m["draft"]).stat().st_size if m.get("draft") and Path(m["draft"]).exists() else 0
     if gpu and (lora_bytes or draft_bytes):  # adapters and a draft model sit on the card too
         reserve += int((lora_bytes + draft_bytes * 1.3) / memplan.MiB)
+    if gpu and prof.get("mtp") and "mtp" in str(m.get("extra") or "").lower():
+        reserve += prof["mtp"] // memplan.MiB  # the user drafts with the model's own prediction layers
     p = memplan.plan(prof, int(m.get("ctx") or 8192), gpu=gpu, ram_avail=memplan.ram()["available"],
                      kv=m.get("kv") or "auto", reserve_mib=reserve, ram_keep_gib=float(ec.get("ram_keep_gib", 4)),
                      own_mib=own_mib, moe_cache="--moe-cache-mib" in fl and ec.get("moe_cache", True),

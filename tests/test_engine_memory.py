@@ -197,3 +197,12 @@ def test_status_hides_the_key_and_shows_the_plan(fake, run):
     run(engine.ensure(m["id"]))
     st = next(x for x in run(engine.status()) if x["id"] == m["id"])
     assert "key" not in st and st["plan"]["mode"] == "moe"
+
+
+def test_prediction_layers_count_only_when_the_user_drafts_with_them(fake, monkeypatch):
+    _state, m = fake
+    prof = {**mp.profile(""), "mtp": 700 * MiB}
+    monkeypatch.setattr(mp, "profile", lambda p: prof)
+    base = engine.make_plan(m)
+    drafting = engine.make_plan({**m, "extra": "--spec-type draft-mtp"})
+    assert drafting["reserve_mib"] == base["reserve_mib"] + 700

@@ -12,6 +12,9 @@ under the minor version they belong to, and they are included in the next publis
   first (`--n-cpu-moe`), and left-over VRAM caches them (`--moe-cache-mib`, when llama-server has it); dense models
   offload whole layers. The KV cache goes to q8_0 only when that is what makes the model fit; the context is lowered
   only when even RAM cannot hold it. Ideas from PolyStrata's engine.
+- The expert cache is used only when it holds at least 1.4 times the experts one token needs: measured on a 6 GB card,
+  a smaller one made a 35B MoE model 10-27 % slower than none. Multi-token-prediction layers, which llama-server does
+  not load, are left out of the plan, and the key cache of sparse-attention indexers is counted.
 - CUDA's free-memory figure on Windows can be far off (4.6 GB "free" on a 6 GB laptop card where another server held
   5.1 GB): the planner uses the driver's figure and keeps a reserve (512 MiB with a display, 256 without), so a start
   no longer spills into slow system memory.
