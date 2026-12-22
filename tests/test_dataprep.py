@@ -27,8 +27,9 @@ class FakeLLM:
     refers to the excerpt and one that is invented, which the checks must remove), answers questions without the text."""
     model = "fake-model"
 
-    def __init__(self):
-        self.calls = {"clean": 0, "pairs": 0, "reject": 0, "check": 0}
+    def __init__(self, verdict: str = "worse"):
+        self.calls = {"clean": 0, "pairs": 0, "reject": 0, "check": 0, "judge": 0}
+        self.verdict = verdict
 
     async def complete(self, messages, tools=None, temperature=0.6, max_tokens=4096, extra=None, **kw):
         system = messages[0]["content"] if messages[0]["role"] == "system" else ""
@@ -40,6 +41,9 @@ class FakeLLM:
         if system == dataprep.CLEAN_SYSTEM:
             self.calls["clean"] += 1
             return {"content": text}
+        if system == dataprep.JUDGE_SYSTEM:
+            self.calls["judge"] += 1
+            return {"content": json.dumps({"verdict": self.verdict, "reason": "test"})}
         if system == dataprep.REJECT_SYSTEM:
             self.calls["reject"] += 1
             return {"content": "Bananas and mangoes grow in tropical countries, far away from any cold climate zones."}
@@ -190,6 +194,14 @@ def test_preference_preparation_writes_pairs(run, docs_dir, tmp_path):
     assert p["prompt"][-1]["role"] == "user" and p["chosen"][0]["role"] == p["rejected"][0]["role"] == "assistant"
     assert p["chosen"][0]["content"] != p["rejected"][0]["content"]
     assert man["files"]["preference"] == {"train": "preference/train.jsonl", "eval": "preference/eval.jsonl"}
+    assert llm.calls["judge"] == llm.calls["reject"]
+
+
+def test_pairs_whose_rejected_answer_is_as_good_are_dropped(run, docs_dir, tmp_path):
+    llm, out = FakeLLM(verdict="equal"), tmp_path / "out-pref-equal"
+    man = run(dataprep.prepare(_spec(docs_dir, out, "dpo"), out, _job(), llm=llm))
+    assert man["counts"]["pref_train"] == 0 and man["counts"]["chat_train"] > 0
+    assert man["dropped"]["pair: answer without the text is as good"] == man["counts"]["chat_train"]
 
 
 def test_status_tells_when_the_settings_changed(run, docs_dir, tmp_path):
@@ -247,7 +259,7 @@ def test_api_meta_status_and_errors(tmp_path):
     from flintbox.server import app
     c = TestClient(app, base_url="http://127.0.0.1")
     meta = c.get("/api/dataprep/meta").json()
-    assert meta["types"][0]["id"] == "qlora" and set(meta["prompts"]) == {"clean", "examples", "rejected"}
+    assert meta["types"][0]["id"] == "qlora" and set(meta["prompts"]) == {"clean", "examples", "rejected", "judge"}
     st = c.post("/api/dataprep/status", json={"name": "x", "out_dir": str(tmp_path / "new")}).json()
     assert st["ready"] is False and st["dir"].endswith("new")
     assert c.post("/api/dataprep/start", json={"name": "x"}).status_code == 400  # no sources

@@ -495,9 +495,12 @@ async def _sitemap_urls(c: httpx.AsyncClient, root: str, robots_txt: str, limit:
     return urls
 
 
-async def crawl(start: str, depth: int = -1, max_pages: int = WEB_MAX, should_stop=None, on_progress=None):
+async def crawl(start: str, depth: int = -1, max_pages: int = WEB_MAX, should_stop=None, on_progress=None,
+                stats: dict | None = None):
     """Breadth-first crawl of every page below `start` (same host, same path prefix), seeded by the site's sitemaps.
-    Yields (url, title, text). depth: -1 = unlimited, 0 = only the start page."""
+    Yields (url, title, text). depth: -1 = unlimited, 0 = only the start page. `stats` counts the pages that could not
+    be downloaded, by reason ("HTTP 403", "robots.txt", "error")."""
+    st = stats if stats is not None else {}
     from urllib.parse import urlsplit
     from urllib.robotparser import RobotFileParser
     from .tools.web import UA
@@ -540,12 +543,17 @@ async def crawl(start: str, depth: int = -1, max_pages: int = WEB_MAX, should_st
             if should_stop and should_stop():
                 return
             batch, queue = queue[:WEB_CONC * 2], queue[WEB_CONC * 2:]
-            batch = [(u, d) for u, d in batch if allowed(u)]
+            ok = [(u, d) for u, d in batch if allowed(u)]
+            if len(ok) < len(batch):
+                st["robots.txt"] = st.get("robots.txt", 0) + len(batch) - len(ok)
+            batch = ok
             results = await asyncio.gather(*(fetch(u) for u, _ in batch))
             for (u, d), (_, r, err) in zip(batch, results):
                 if done >= max_pages:
                     break
                 if err or r is None or r.status_code >= 400:
+                    why = "error" if err or r is None else f"HTTP {r.status_code}"
+                    st[why] = st.get(why, 0) + 1
                     continue
                 final = _norm_url(str(r.url))
                 if final != u and (final in seen or not _in_scope(final, scope)):

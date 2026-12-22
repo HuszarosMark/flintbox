@@ -107,7 +107,13 @@ Return ONLY a JSON array, no other text: [{{"question": "...", "answer": "..."}}
 
 REJECT_SYSTEM = """Answer the user's question from general knowledge only, in 2-5 sentences, in the language of the question. Do not ask for more information and do not mention any source."""
 
-PROMPTS = {"clean": CLEAN_SYSTEM, "examples": QA_SYSTEM, "rejected": REJECT_SYSTEM}
+JUDGE_SYSTEM = """You check training data. You get a source excerpt, a question and a candidate answer that was written WITHOUT seeing the excerpt. Compare the candidate with what the excerpt says.
+
+Answer "worse" if the candidate states something the excerpt contradicts, misses an important fact the excerpt gives for this question, says it does not know, or is vague where the excerpt is specific. Answer "equal" if the candidate is correct and about as complete and specific as the excerpt allows (extra correct details do not make it worse).
+
+Return ONLY JSON: {"verdict": "worse" | "equal", "reason": "a few words"}"""
+
+PROMPTS = {"clean": CLEAN_SYSTEM, "examples": QA_SYSTEM, "rejected": REJECT_SYSTEM, "judge": JUDGE_SYSTEM}
 NO_THINK = {"chat_template_kwargs": {"enable_thinking": False}}
 
 
@@ -566,6 +572,27 @@ class _Model:
         f.write_text(out, encoding="utf-8")
         return got
 
+    async def judge(self, source: str, question: str, candidate: str) -> str:
+        """'worse' when the answer written without the source is clearly worse than the source allows, else 'equal'
+        (also when the model's verdict cannot be read: a doubtful pair is better left out)."""
+        user = f"EXCERPT:\n{source}\n\nQUESTION:\n{question}\n\nCANDIDATE ANSWER:\n{candidate}"
+        f = self._cached("judge", JUDGE_SYSTEM, user)
+        if f.exists():
+            self.stats["cached"] += 1
+            out = f.read_text(encoding="utf-8")
+        else:
+            try:
+                out = await self._ask(JUDGE_SYSTEM, user, 0.0, 200)
+            except asyncio.CancelledError:
+                return "equal"
+            except Exception as e:  # noqa: BLE001
+                _log(self.job, f"model error (judging a pair): {str(e)[:200]}")
+                self.stats["errors"] += 1
+                return "equal"
+            f.write_text(out, encoding="utf-8")
+        m = re.search(r'"verdict"\s*:\s*"(\w+)"', out) or re.search(r"\b(worse|equal)\b", out.lower())
+        return "worse" if m and m.group(1).lower() == "worse" else "equal"
+
     async def rejected(self, question: str) -> str:
         f = self._cached("reject", REJECT_SYSTEM, question)
         if f.exists():
@@ -696,16 +723,21 @@ async def prepare(spec: dict, out: Path, job, llm=None) -> dict:
                 job.phase(f"crawling {s['url']}")
                 _log(job, f"crawling {s['url']} (depth {'unlimited' if s['depth'] < 0 else s['depth']}, at most {s['max_pages']} pages)")
                 n0 = len(pages)
+                cst: dict = {}
                 try:
                     async for url, title, text in rag.crawl(s["url"], depth=s["depth"], max_pages=s["max_pages"],
-                                                            should_stop=stopped):
+                                                            should_stop=stopped, stats=cst):
                         pages.append((url, title, textclean.normalize(text)))
                         raw.write(json.dumps({"url": url, "title": title, "text": text}, ensure_ascii=False) + "\n")
                         if len(pages) % 5 == 0:
                             _emit(job, stage="crawl", site=s["url"], pages=len(pages) - n0, total_pages=len(pages))
                 except Exception as e:  # noqa: BLE001
                     _log(job, f"{s['url']}: {e}")
-                _log(job, f"{s['url']}: {len(pages) - n0} pages")
+                fails = ", ".join(f"{k} ×{v}" for k, v in sorted(cst.items()))
+                _log(job, f"{s['url']}: {len(pages) - n0} pages" + (f" (not downloaded: {fails})" if fails else ""))
+                if len(pages) == n0 and any(k in cst for k in ("HTTP 401", "HTTP 403", "HTTP 429")):
+                    _log(job, f"{s['url']}: the site refuses automated downloads – add its pages as files, or use a "
+                              "Hugging Face dataset of it (Wikipedia: wikimedia/wikipedia)")
                 if stopped():
                     return man
         bp = textclean.Boilerplate()
@@ -829,6 +861,9 @@ async def prepare(spec: dict, out: Path, job, llm=None) -> dict:
                     rej = (await model.rejected(p["q"])).strip()
                     if len(rej) < 20 or similar(rej, p["a"]) > 0.6:
                         drop("pair: rejected answer too close or empty")
+                        rej = ""
+                    elif await model.judge(piece, p["q"], rej) != "worse":
+                        drop("pair: answer without the text is as good")
                         rej = ""
                 ok.append((p, rej))
             return d, where, ok

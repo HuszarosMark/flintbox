@@ -24,7 +24,9 @@ Any combination of:
 
 - **Web sites.** Paste an address. It is crawled the same way Flintbox RAG crawls: every page below that address on the
   same site, seeded by the site's sitemaps, respecting robots.txt. Per site: how deep to follow links (all pages, this
-  page only, 1–3 links deep) and the most pages to read (500 by default).
+  page only, 1–3 links deep) and the most pages to read (500 by default). Pages that could not be downloaded are counted
+  in the log by reason. Some sites refuse automated downloads altogether (Wikipedia answers HTTP 403): use a Hugging
+  Face dataset of them instead (`wikimedia/wikipedia`), or save the pages and add them as files.
 - **Files and folders:** txt, md, pdf, docx, html, source code. They are read the same way as in Flintbox RAG.
 - **Flintbox RAG knowledge bases:** the already extracted text of their documents and web pages.
 - **Hugging Face datasets**, streamed, mixed by **weight** (weights 3 and 1 give 75 % and 25 %), up to an **amount** in
@@ -88,7 +90,11 @@ Every pair is **checked** before it is written; the reasons a pair was removed a
 - not too short or too long, and no question twice
 
 **Preference pairs.** *Chosen* is the grounded answer above; *rejected* is the model's answer to the same question
-**without** the source text. Pairs whose two answers are nearly the same (more than 60 % shared words) are dropped.
+**without** the source text. Pairs whose two answers are nearly the same (more than 60 % shared words) are dropped. Then
+the model **judges** the rejected answer against the source: the pair stays only when it is clearly worse – wrong,
+missing an important fact, “I don't know”, or vague where the source is specific. For questions that general knowledge
+answers well (common programming facts, for example) the pair is dropped (“answer without the text is as good”), because
+it would teach the model nothing or the wrong thing.
 
 ## 4 · The local model and its instructions
 
@@ -99,9 +105,11 @@ one-word request. The model works with three **fixed instructions**, shown read-
 - **Writing examples** – self-contained realistic questions of mixed kinds, answers based only on the excerpt, in the
   excerpt's language, a JSON array and nothing else.
 - **Rejected answer** – answer from general knowledge, briefly, without mentioning a source.
+- **Checking a pair** – compare the answer written without the source with the source: `worse` or `equal`, as JSON.
+  An unreadable verdict counts as `equal`, so a doubtful pair is left out.
 
 Thinking is switched off (`chat_template_kwargs.enable_thinking = false`) and the temperature is low (0.1 for cleaning,
-0.3 for examples). Two requests run at a time. Every answer is cached in the folder (`cache/llm/`), keyed by the model,
+0.3 for examples, 0 for checking). Two requests run at a time. Every answer is cached in the folder (`cache/llm/`), keyed by the model,
 the instruction and the input: a stopped or repeated preparation continues where it was, and changing a setting only
 asks the model about what changed.
 

@@ -14,6 +14,11 @@ under the minor version they belong to, and they are included in the next publis
   grounded question-answer pairs, and an answer without the source as the rejected side of a preference pair. Thinking
   is off, the temperature low, and every answer is checked – valid JSON, grounded in the source text, no “according to
   the text”, no duplicate questions – with the removed counts in the result.
+- **Preference pairs are judged.** The rejected side is the model's answer without the source text, and a pair is kept
+  only when the model, comparing it with the source, finds it clearly worse; questions that general knowledge answers
+  just as well do not become pairs.
+- The web crawler counts the pages it could not download (HTTP status, robots.txt), and Data Prep says when a site
+  refuses automated downloads (Wikipedia, for example) instead of finishing with no pages.
 - **Documented folder format** `flintbox-data` v2 (`flintbox-data.json`, `text/`, `chat/`, `preference/`), see
   [docs/data-prep.md](docs/data-prep.md). Answers are cached, so a stopped run continues where it was. Saved setups,
   a look at the first examples, and *Add to Flintbox LoRA datasets*.

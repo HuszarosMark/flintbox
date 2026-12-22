@@ -168,7 +168,7 @@ window.DataPrep = (() => {
         <div class="field"><label>Evaluation share</label><input class="inp" id="dpEval" type="number" min="0" max="50" step="1" value="${Math.round(c.eval_share * 100)}"><div class="faint">% kept apart for testing</div></div>
         <div class="field"><label>At most</label><input class="inp" id="dpMax" type="number" min="0" step="50" value="${c.max_pieces}"><div class="faint">pieces (0 = all)</div></div></div>
       <div class="field"><label>System message of the examples <span class="faint">(optional – the role the trained model gets)</span></label><input class="inp" id="dpSys" value="${esc(c.system)}" placeholder="You are the support assistant of …"></div>
-      <div class="faint">Every example is checked: valid JSON, the answer grounded in the source text (most of its words occur there), no “according to the text”, no duplicate questions.${f === "preference" ? " The rejected answer is the model's answer without the text; pairs where it is nearly the same as the grounded answer are dropped." : ""}</div>` : ""}`;
+      <div class="faint">Every example is checked: valid JSON, the answer grounded in the source text (most of its words occur there), no “according to the text”, no duplicate questions.${f === "preference" ? " The rejected answer is the model's answer without the text; the model then checks it against the text, and the pair stays only when it is clearly worse (wrong, missing facts, vague)." : ""}</div>` : ""}`;
     $("#dpRules").onchange = e => { q.rules = e.target.checked; persist(); };
     $("#dpDup").onchange = e => { q.dedupe = e.target.checked; persist(); };
     $("#dpMin").oninput = e => { q.min_chars = Math.max(0, +e.target.value); persist(); };
@@ -199,7 +199,7 @@ window.DataPrep = (() => {
       <div class="faint">The model chosen in Settings › Models (shared with every Flintbox program). It cleans the text and writes the examples; nothing trains meanwhile, so it may use the GPU.</div>
       <div class="btns" style="margin-top:8px"><button class="btn sm" id="dpCheck">${icon("check", 13)} Check it answers</button><button class="btn sm ghost" id="dpSet">${icon("sliders", 13)} Settings</button></div><div class="faint" id="dpCheckRes" style="margin-top:6px"></div>
       <h4 style="margin:14px 0 6px">Built-in instructions</h4><div class="faint" style="margin-bottom:6px">Fixed, so the model works the same way every time. Thinking is switched off and the temperature kept low.</div>
-      ${[["clean", "Cleaning"], ["examples", "Writing examples"], ["rejected", "Rejected answer (preference)"]].map(([k, l]) => `<details class="dp-prompt"><summary>${l}</summary><pre>${esc(P[k])}</pre></details>`).join("")}`;
+      ${[["clean", "Cleaning"], ["examples", "Writing examples"], ["rejected", "Rejected answer (preference)"], ["judge", "Checking a pair (preference)"]].map(([k, l]) => `<details class="dp-prompt"><summary>${l}</summary><pre>${esc(P[k])}</pre></details>`).join("")}`;
     $("#dpSet").onclick = () => $("#openSettings").click();
     $("#dpCheck").onclick = async e => {
       e.target.disabled = true; $("#dpCheckRes").textContent = "Asking…";
