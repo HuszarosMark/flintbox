@@ -65,6 +65,7 @@ jobs:
             build/dist/Flintbox/Flintbox RAG.exe
             build/dist/Flintbox/Flintbox LoRA.exe
             build/dist/Flintbox/Flintbox LLM Builder.exe
+            build/dist/Flintbox/Flintbox Data Prep.exe
           if-no-files-found: error
 
       - name: Sign the programs (waits for approval in SignPath)

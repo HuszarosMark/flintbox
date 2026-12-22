@@ -1,0 +1,188 @@
+# Flintbox Data Prep
+
+Flintbox Data Prep turns **web sites, documents, knowledge bases and Hugging Face datasets** into training data. You
+choose the sources, what the data is for (the **training type**) and a **folder**; your local language model cleans the
+text and writes it in the format that training needs. Flintbox Model Builder and Flintbox LLM Builder read the folder.
+
+Nothing here trains, so the local model can use the GPU while Data Prep runs.
+
+**Contents:**
+1. [Sources](#1--sources)
+2. [Training type](#2--training-type)
+3. [Cleaning and examples](#3--cleaning-and-examples)
+4. [The local model and its instructions](#4--the-local-model-and-its-instructions)
+5. [Output folder](#5--output-folder)
+6. [Folder format](#6--folder-format)
+7. [Using the folder](#7--using-the-folder)
+
+Related: [Flintbox RAG](rag.md) (the crawler and knowledge bases) · [Flintbox LLM Builder](llm-builder.md) ·
+[Flintbox LoRA](lora.md) · [Architecture](architecture.md)
+
+## 1 · Sources
+
+Any combination of:
+
+- **Web sites.** Paste an address. It is crawled the same way Flintbox RAG crawls: every page below that address on the
+  same site, seeded by the site's sitemaps, respecting robots.txt. Per site: how deep to follow links (all pages, this
+  page only, 1–3 links deep) and the most pages to read (500 by default).
+- **Files and folders:** txt, md, pdf, docx, html, source code. They are read the same way as in Flintbox RAG.
+- **Flintbox RAG knowledge bases:** the already extracted text of their documents and web pages.
+- **Hugging Face datasets**, streamed, mixed by **weight** (weights 3 and 1 give 75 % and 25 %), up to an **amount** in
+  million tokens (about 4.2 characters per token). They need the training environment (Flintbox LoRA › Training).
+  Presets: FineWeb-Edu, TinyStories, Hungarian and English Wikipedia, Cosmopedia.
+
+## 2 · Training type
+
+The training type decides the **format** of the data.
+
+| Training type | Format | Typical use |
+|---|---|---|
+| **QLoRA** (most used) | chat examples | LoRA on a 4-bit quantized base model – the least VRAM per model size |
+| **LoRA** | chat examples | Low-rank adapters on a 16-bit base model |
+| **DoRA** | chat examples | Weight-decomposed LoRA, often a little better than LoRA at the same rank |
+| **Full fine-tuning** | chat examples | Every weight of a small model learns |
+| **Continued pretraining** | clean text | An existing model reads your domain text to learn its facts and words |
+| **New model** | clean text | From scratch, inherited layers or distillation in the Model Builder / LLM Builder |
+| **Preference tuning (DPO / ORPO)** | preference pairs | A better and a worse answer to the same question |
+
+Every folder also holds the cleaned text, so a chat folder can train *continued pretraining* and *new model* as well, and
+a preference folder can train every type (it holds the chat examples too). The manifest lists this as `suits`.
+
+## 3 · Cleaning and examples
+
+**Clean with rules** (on by default), applied to every source:
+
+- Unicode normalisation, control characters out, one space between words, lines broken in the middle of a sentence
+  joined again, words hyphenated across lines rejoined.
+- Page furniture out: short lines such as cookie notices, “share”, “log in”, “read more”, “all rights reserved”
+  (English, Hungarian, German).
+- Site-wide boilerplate out: a line that appears on many pages of the same site (menus, footers, sidebars).
+- Documents dropped when they are too short (**shortest document**, 200 characters by default), have too few letters,
+  broken encoding, mostly repeated lines or mostly menu-like short lines.
+
+**Remove duplicates** (on by default): the same document twice (ignoring case, spaces and punctuation), and long
+paragraphs that already appeared elsewhere.
+
+**Clean with the local model** – *Off*, *Web pages* (default) or *All text*: the model rewrites each page into clean
+running text, keeping the content word for word in its original language and dropping navigation, ads, link lists and
+footers. Pages with no real content are dropped. Long documents are cleaned in pieces of about 6,000 characters. When
+the answer is clearly not a cleaned version of the input (much longer, or a chatty reply), the rule-cleaned text stays.
+
+**Chat examples** (chat and preference formats). The cleaned text is cut into pieces of about 3,500 characters; from each
+the model writes question–answer pairs:
+
+| Setting | Default | Meaning |
+|---|---|---|
+| Questions per piece | 3 | 1–8 |
+| Answer style | Balanced | *Short* (1–3 sentences), *Balanced* (2–6), *Detailed* (paragraphs, lists) |
+| Evaluation share | 5 % | Examples kept apart for testing; the same question always lands on the same side |
+| At most | 0 (all) | Pieces used, spread evenly over the text |
+| System message | empty | Added as the first message of every example – the role the trained model gets |
+
+Every pair is **checked** before it is written; the reasons a pair was removed are counted in the manifest:
+
+- the answer is valid JSON from the model (a second, firmer request is made once when it is not)
+- *grounded*: at least half of the answer's content words (compared by their first five letters, so inflected Hungarian
+  and German words match) occur in the source piece – otherwise “not in the source”
+- the question makes sense on its own: no “the text”, “the excerpt”, “according to the document”, “a szöveg”…
+- not too short or too long, and no question twice
+
+**Preference pairs.** *Chosen* is the grounded answer above; *rejected* is the model's answer to the same question
+**without** the source text. Pairs whose two answers are nearly the same (more than 60 % shared words) are dropped.
+
+## 4 · The local model and its instructions
+
+Data Prep uses the model chosen in **Settings › Models** (shared by every Flintbox program). *Check it answers* sends a
+one-word request. The model works with three **fixed instructions**, shown read-only in the program:
+
+- **Cleaning** – return only the real content, word for word; answer `NONE` for pages without content.
+- **Writing examples** – self-contained realistic questions of mixed kinds, answers based only on the excerpt, in the
+  excerpt's language, a JSON array and nothing else.
+- **Rejected answer** – answer from general knowledge, briefly, without mentioning a source.
+
+Thinking is switched off (`chat_template_kwargs.enable_thinking = false`) and the temperature is low (0.1 for cleaning,
+0.3 for examples). Two requests run at a time. Every answer is cached in the folder (`cache/llm/`), keyed by the model,
+the instruction and the input: a stopped or repeated preparation continues where it was, and changing a setting only
+asks the model about what changed.
+
+## 5 · Output folder
+
+By default `~/.flintbox/dataprep/folders/<name>`; **Choose** any other folder (another drive, for large data). It must be
+empty, new, or a folder prepared here before – a non-empty foreign folder is refused. **Prepare again** rewrites the
+data files but keeps the cache.
+
+The setup (sources, type, settings, folder) can be **saved** under its name; saved setups live in
+`~/.flintbox/dataprep/projects.json`. Finished folders are remembered in `~/.flintbox/dataprep/folders.json`, which the
+Builder uses to list them.
+
+After a run: the counts, what was removed and why, **Look at examples** (the first records of every file), **Open
+folder**, and for chat data **Add to Flintbox LoRA datasets** (copies `chat/train.jsonl` into
+`~/.flintbox/train/datasets/<name>.jsonl`).
+
+## 6 · Folder format
+
+Format `flintbox-data`, version 2. All data files are UTF-8 JSON Lines (one JSON object per line).
+
+```
+<folder>/
+  flintbox-data.json          the manifest (below)
+  text/local.jsonl            files and knowledge bases      {"text", "source": "local", "title", "path"}
+  text/web.jsonl              crawled web pages              {"text", "source": "web", "title", "url"}
+  text/hf.jsonl               Hugging Face text              {"text", "source": "hf", "dataset"}
+  chat/train.jsonl            chat examples                  {"messages": [...], "meta": {...}}     chat, preference
+  chat/eval.jsonl
+  preference/train.jsonl      preference pairs               {"prompt", "chosen", "rejected", "meta"}  preference
+  preference/eval.jsonl
+  raw/web.jsonl               the crawled pages before cleaning {"url", "title", "text"}
+  cache/llm/                  the model's answers
+  hf_spec.json, hf_progress.json   the Hugging Face download (when used)
+```
+
+A chat example:
+
+```json
+{"messages": [{"role": "system", "content": "You explain heat pumps."},
+              {"role": "user", "content": "Why does a heat pump need a backup heater in very cold weather?"},
+              {"role": "assistant", "content": "In very cold weather its efficiency drops, so …"}],
+ "meta": {"source": "web", "title": "Heat pumps", "url": "https://example.com/heat-pumps"}}
+```
+
+The system message is present only when one was set. A preference pair uses the conversational format of TRL's
+`DPOTrainer` / `ORPOTrainer`:
+
+```json
+{"prompt": [{"role": "user", "content": "…"}],
+ "chosen": [{"role": "assistant", "content": "grounded answer"}],
+ "rejected": [{"role": "assistant", "content": "answer without the source"}],
+ "meta": {"source": "local", "title": "manual.pdf", "path": "D:\\docs\\manual.pdf"}}
+```
+
+The manifest, `flintbox-data.json`:
+
+| Key | Meaning |
+|---|---|
+| `format`, `version` | `"flintbox-data"`, `2` |
+| `name`, `created` | The setup's name; Unix time |
+| `complete` | `true` only when the run finished – readers must refuse other folders |
+| `training_type` | The chosen type: `qlora`, `lora`, `dora`, `full`, `continued`, `pretrain`, `dpo` |
+| `data_format` | `text`, `chat` or `preference` |
+| `suits` | Every training type the folder can train |
+| `files` | `{"text": [paths], "chat": {"train", "eval"}, "preference": {"train", "eval"}}`, relative to the folder |
+| `counts` | `text_docs`, `pieces`, `chat_train`, `chat_eval`, `pref_train`, `pref_eval` |
+| `sources` | Per source (`local`, `web`, `hf`): documents and characters kept, pages crawled, datasets |
+| `dropped` | What was removed and why, with counts |
+| `docs`, `chars`, `tokens_est` | The cleaned text in all (tokens ≈ characters / 4) |
+| `model`, `llm` | The model used; its calls, cache hits, errors and seconds |
+| `signature` | Hash of the sources and settings; the program says “changed” when it differs |
+| `spec` | The sources and settings the folder was made with |
+
+Folders made by Flintbox 0.14 (`manifest.json`, `data/*.jsonl`) are older; the LLM Builder still reads their text, but
+prepare them again in Data Prep to get the new format.
+
+## 7 · Using the folder
+
+- **Flintbox LLM Builder** (and the coming Model Builder): step 4 › *Data Prep folder* lists the finished folders that
+  hold text; *Choose folder* opens any other.
+- **Flintbox LoRA**: *Add to Flintbox LoRA datasets* in Data Prep, then pick the dataset in Training.
+- **Other tools**: the chat and preference files load directly with Hugging Face `datasets`
+  (`load_dataset("json", data_files=...)`) and TRL's SFT / DPO / ORPO trainers.

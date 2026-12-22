@@ -121,11 +121,12 @@ def corpus_docs():
 
 
 def prepared_docs():
-    """The prepared data folder (dataprep): data/*.jsonl, mixed in proportion to their size."""
+    """The Data Prep folder: text/*.jsonl (data/*.jsonl in folders of 0.14), mixed in proportion to their size."""
     d = CFG.get("prepared_dir")
     if not d:
         return
-    files = [f for f in sorted((Path(d) / "data").glob("*.jsonl")) if f.stat().st_size]
+    sub = Path(d) / "text" if (Path(d) / "text").is_dir() else Path(d) / "data"
+    files = [f for f in sorted(sub.glob("*.jsonl")) if f.stat().st_size]
     if CFG.get("hf_prepared") is False:
         files = [f for f in files if f.name != "hf.jsonl"]
     fhs = [f.open(encoding="utf-8") for f in files]

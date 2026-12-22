@@ -41,7 +41,7 @@ VS Code ────────────────────────
 Flintbox.exe --headless [--port N] [--parent-pid PID]
 ```
 
-Any of the four program executables accepts `--headless`. In this mode:
+Any of the program executables accepts `--headless`. In this mode:
 
 - No window opens, and the single-instance check is skipped, so it runs alongside an open Flintbox app.
 - It serves the Flintbox (core) server on `127.0.0.1:N`. Without `--port` it takes the first free port from 7895 upwards.

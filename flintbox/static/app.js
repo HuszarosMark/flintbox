@@ -11,10 +11,11 @@ const api = async (path, opts = {}) => {
 const toast = (t, ms = 2600) => { const d = el("div", "toast", esc(t)); document.body.append(d); setTimeout(() => d.remove(), ms); };
 const ago = ts => { const s = Date.now() / 1000 - ts; return s < 60 ? "just now" : s < 3600 ? `${Math.floor(s / 60)} min ago` : s < 86400 ? `${Math.floor(s / 3600)} h ago` : `${Math.floor(s / 86400)} d ago`; };
 
-// One UI, four programs: Flintbox (agent), Flintbox RAG (knowledge bases), Flintbox LoRA (training), Flintbox LLM Builder (new small models)
+// One UI, five programs: Flintbox (agent), Flintbox RAG (knowledge bases), Flintbox LoRA (training), Flintbox LLM Builder (new small models),
+// Flintbox Data Prep (training data)
 const APP = document.documentElement.dataset.app || "core";
-const APP_VIEWS = { core: ["chat", "extensions", "hub"], rag: ["chat", "knowledge"], lora: ["training", "mymodels", "evals", "insight", "inspect", "hub"], builder: ["builder", "mymodels", "inspect"] }[APP];
-const APP_NAMES = { core: "Flintbox", rag: "Flintbox RAG", lora: "Flintbox LoRA", builder: "Flintbox LLM Builder" };
+const APP_VIEWS = { core: ["chat", "extensions", "hub"], rag: ["chat", "knowledge"], lora: ["training", "mymodels", "evals", "insight", "inspect", "hub"], builder: ["builder", "mymodels", "inspect"], dataprep: ["dataprep"] }[APP];
+const APP_NAMES = { core: "Flintbox", rag: "Flintbox RAG", lora: "Flintbox LoRA", builder: "Flintbox LLM Builder", dataprep: "Flintbox Data Prep" };
 const hasView = v => APP_VIEWS.includes(v);
 const launchApp = async name => {
   try { await api(`/api/app/launch/${name}`, { method: "POST" }); toast(`Starting ${APP_NAMES[name]}…`); }
@@ -56,6 +57,7 @@ function showView(v) {
   if (v === "training") window.Train?.render();
   if (v === "mymodels") window.MyModels?.render();
   if (v === "builder") window.Builder?.render();
+  if (v === "dataprep") window.DataPrep?.render();
   if (v === "hub") window.Hub?.render();
   if (v === "knowledge") window.KB?.render();
   if (v === "evals") window.Evals?.render();
@@ -438,7 +440,7 @@ $("#modelSel").onchange = async e => {
 };
 $("#togglePanel").onclick = () => $("#right").classList.toggle("hidden");
 $("#newSession").onclick = () => newSession();
-document.addEventListener("keydown", e => { if (APP !== "lora" && APP !== "builder" && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") { e.preventDefault(); newSession(); } });
+document.addEventListener("keydown", e => { if (!["lora", "builder", "dataprep"].includes(APP) && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") { e.preventDefault(); newSession(); } });
 let searchT;
 $("#search").oninput = e => {
   clearTimeout(searchT); const q = e.target.value.trim();
@@ -520,7 +522,7 @@ function modal(html, nav, small) {
 }
 const SECTIONS = { models: "Models", soul: "Identity and memory", personas: "Personas", secrets: "Keys and web", engine: "Engine (llama.cpp)", advanced: "Advanced" };
 function openSettings(sec = "models") {
-  const allowed = { core: Object.keys(SECTIONS), rag: ["models", "secrets"], lora: ["models", "engine", "secrets"], builder: ["models", "engine", "secrets"] }[APP];
+  const allowed = { core: Object.keys(SECTIONS), rag: ["models", "secrets"], lora: ["models", "engine", "secrets"], builder: ["models", "engine", "secrets"], dataprep: ["models", "secrets"] }[APP];
   if (!allowed.includes(sec)) sec = allowed[0];
   const nav = `<nav><h3>Settings</h3>${Object.entries(SECTIONS).filter(([k]) => allowed.includes(k)).map(([k, v]) => `<button data-s="${k}">${v}</button>`).join("")}</nav>`;
   const { root } = modal("", nav);
@@ -634,11 +636,11 @@ const SET = {
 // ---------------- boot ----------------
 function setupApp(info) {
   document.querySelectorAll("#nav [data-view]").forEach(b => { if (!hasView(b.dataset.view)) b.remove(); });
-  if (APP !== "core") $("#brandName").innerHTML = `Flintbox <span class="appsub">${{ rag: "RAG", lora: "LoRA", builder: "LLM Builder" }[APP]}</span>`;
+  if (APP !== "core") $("#brandName").innerHTML = `Flintbox <span class="appsub">${{ rag: "RAG", lora: "LoRA", builder: "LLM Builder", dataprep: "Data Prep" }[APP]}</span>`;
   const others = Object.keys(APP_NAMES).filter(k => k !== APP && (info?.siblings?.[k] ?? true));
   const box = $("#sideApps");
   if (others.length) {
-    box.innerHTML = `<div class="lbl">Programs</div>` + others.map(k => `<button class="btn ghost" data-app="${k}" data-ic="${{ core: "message", rag: "book", lora: "activity", builder: "build" }[k]}">${APP_NAMES[k]}</button>`).join("");
+    box.innerHTML = `<div class="lbl">Programs</div>` + others.map(k => `<button class="btn ghost" data-app="${k}" data-ic="${{ core: "message", rag: "book", lora: "activity", builder: "build", dataprep: "layers" }[k]}">${APP_NAMES[k]}</button>`).join("");
     box.querySelectorAll("button").forEach(b => b.onclick = () => launchApp(b.dataset.app));
   }
   hydrateIcons(box);
@@ -677,7 +679,7 @@ window.addEventListener("focus", async () => { try { S.cfg = await api("/api/con
   setupApp(await api("/api/app").catch(() => null));
   hydrateIcons(); setTheme(document.documentElement.dataset.theme); setRunning(false);
   S.cfg = await api("/api/config");
-  if (APP === "lora" || APP === "builder") { showView(APP_VIEWS[0]); return; }
+  if (["lora", "builder", "dataprep"].includes(APP)) { showView(APP_VIEWS[0]); return; }
   renderModels(); setWs(S.cfg.default_workspace); renderMode();
   await loadSessions();
   const last = localStorage.getItem(`flintbox.sid.${APP}`) || (APP === "core" ? localStorage.getItem("flintbox.sid") : null);

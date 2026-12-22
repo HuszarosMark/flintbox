@@ -9,7 +9,7 @@ Three ways to start (`design["start"]`):
 
 Architectures: qwen35 (Qwen 3.5 / 3.6 hybrid – Gated DeltaNet + gated attention, 3:1), qwen3 (dense), llama (mini).
 The training itself runs build_script.py in the training environment (see train.py); this module does the planning,
-the hardware check, data preparation and the GGUF export.
+the hardware check and the GGUF export. The training text comes from a folder made by Flintbox Data Prep (dataprep.py).
 """
 from __future__ import annotations
 
@@ -256,20 +256,8 @@ def default_design() -> dict:
             "train": {"seq_len": 512, "batch": 4, "grad_accum": 4, "lr": 3e-4, "tokens": 0, "sft_epochs": 2,
                       "distill_alpha": 0.7, "temperature": 2.0, "layerwise": {"on": False, "layers": 4, "switch_every": 200},
                       "train_embeddings": False, "optim8bit": True, "speed": "auto"},
-            "data": {"files": [], "rag": [], "urls": [],
-                     "hf_list": [{"name": "HuggingFaceFW/fineweb-edu", "config": "sample-10BT", "field": "text", "weight": 1}],
-                     "quality": {"rules": True, "dedupe": True, "min_chars": 200, "llm": "off"}, "prep": {"dir": ""},
-                     "sft_dataset": "", "teacher_answers": 0, "teacher_docs": 0},
+            "data": {"folder": "", "sft_dataset": "", "teacher_answers": 0, "teacher_docs": 0},
             "out": {"root": "", "quant": "Q8_0"}}
-
-
-HF_PRESETS = [
-    {"name": "HuggingFaceFW/fineweb-edu", "config": "sample-10BT", "field": "text", "desc": "Educational web pages (English) – good general knowledge"},
-    {"name": "roneneldan/TinyStories", "config": "", "field": "text", "desc": "Simple short stories – lets even tiny models write fluent English"},
-    {"name": "wikimedia/wikipedia", "config": "20231101.hu", "field": "text", "desc": "Hungarian Wikipedia"},
-    {"name": "wikimedia/wikipedia", "config": "20231101.en", "field": "text", "desc": "English Wikipedia"},
-    {"name": "HuggingFaceTB/smollm-corpus", "config": "cosmopedia-v2", "field": "text", "desc": "Synthetic textbooks (what SmolLM was trained on)"},
-]
 
 
 # ------------------------------------------------------------------ the GPU must be free while training
@@ -369,19 +357,11 @@ def validate(design: dict) -> dict:
         for k in ("hidden", "inter", "heads", "kv", "head_dim", "vocab", "lin_k", "lin_v", "lin_dim"):
             if k in t:
                 d[k] = t[k]
-    from . import dataprep
-    data = design.get("data") or {}
-    if data.get("hf") and not data.get("hf_list"):  # designs saved before 0.10: one Hugging Face dataset
-        data["hf_list"] = dataprep.hf_list(data)
-    data.pop("hf", None)
-    if data.get("hf_list"):
-        data["hf_list"] = dataprep.hf_list(data)
-    data["urls"] = dataprep.urls(data)  # the assistant may write plain strings
-    for u in data["urls"]:
-        if not re.match(r"^https?://[^/\s]+", u["url"]):
-            raise RuntimeError(f"Not a web address: {u['url']}")
-    if not (data.get("files") or data.get("rag") or dataprep.urls(data) or dataprep.hf_list(data) or data.get("sft_dataset")):
-        raise RuntimeError("Choose some training data")
+    old = design.get("data") or {}
+    # the sources and cleaning settings of designs saved before Flintbox Data Prep are dropped: the folder replaces them
+    data = {k: old.get(k) for k in ("folder", "sft_dataset", "teacher_answers", "teacher_docs")}
+    data["folder"] = str(data.get("folder") or "").strip()
+    design["data"] = data
     if data.get("sft_dataset") and not (train.DATASETS / f"{data['sft_dataset']}.jsonl").exists():
         raise RuntimeError("The chosen fine-tuning dataset does not exist")
     design["name"] = (design.get("name") or "flintbox-mini").strip()
@@ -412,13 +392,10 @@ async def start_build(design: dict, force: bool = False) -> train.Job:
         raise RuntimeError("A model is already being built")
     design = validate(design)
     from . import dataprep
-    prep = dataprep.status(design)
-    if prep["running"]:
-        raise RuntimeError("The training data is still being prepared – wait for it or stop it")
-    use_prepared = prep["ready"] and prep["up_to_date"]
-    if not use_prepared and dataprep.needs_model(design):
-        raise RuntimeError("Cleaning with the language model is on: press “Prepare data” first. The model cannot run "
-                           "during training, so the cleaning has to happen before the build.")
+    data = design["data"]
+    prep = dataprep.inspect(data["folder"], "pretrain") if data["folder"] else None
+    if not prep and not data.get("sft_dataset"):
+        raise RuntimeError("Choose the training data: a folder prepared in Flintbox Data Prep")
     await free_gpu()
     users = await asyncio.to_thread(gpu_users)
     if users and not force:
@@ -438,21 +415,17 @@ async def start_build(design: dict, force: bool = False) -> train.Job:
         job.phase("preparing data")
         work = od / "work"
         work.mkdir(exist_ok=True)
-        if use_prepared:
-            pdir, man = Path(prep["dir"]), prep["manifest"]
+        pdir = Path(prep["dir"]) if prep else None
+        if prep:
             with open(job.log, "a", encoding="utf-8") as fh:
-                fh.write(f"using the prepared data in {pdir}: {man.get('docs', 0):,} documents, ~{man.get('tokens_est', 0):,} tokens\n")
-        else:  # files, knowledge bases and web sites cleaned by the rules now; Hugging Face is streamed while tokenizing
-            pdir = work / "prepared"
-            man = await dataprep.prepare(design, pdir, job, use_model=False, include_hf=False)
-            if job.status != "running":
-                return
+                fh.write(f"training text from the Data Prep folder {pdir}: {prep['docs']:,} documents, "
+                         f"~{prep['tokens_est']:,} tokens\n")
         sft = ""
         if design["data"].get("sft_dataset"):
             sft = str(job.dir / "sft.jsonl")
             shutil.copyfile(train.DATASETS / f"{design['data']['sft_dataset']}.jsonl", sft)
-        full = {**design, "prepared_dir": str(pdir), "prepared_docs": man.get("docs", 0),
-                "hf_prepared": bool(man.get("hf_included")), "quality": dataprep.quality_opts(design["data"]), "sft_path": sft,
+        full = {**design, "prepared_dir": str(pdir or ""), "prepared_docs": prep["docs"] if prep else 0,
+                "hf_prepared": True, "quality": {}, "sft_path": sft,
                 "work_dir": str(work), "model_dir": str(od / "model"), "metrics_path": str(job.dir / "metrics.jsonl")}
         (job.dir / "config.json").write_text(json.dumps(full, indent=2), encoding="utf-8")
         if design["arch"] == "qwen35" and design.get("device") != "cpu" and train.gpu_info().get("name"):
@@ -572,9 +545,8 @@ only the fields you change (same structure as the design JSON):
 ```flintbox-design
 {"start": "inherit", "dims": {"layers": 12}, "train": {"tokens": 300000000}}
 ```
-Web sites go in data.urls as objects – the list replaces the current one, so repeat the sites already there:
-{"data": {"urls": [{"url": "https://example.com/docs/", "depth": -1, "max_pages": 500}]}} (depth -1 = every page below the
-address). Hugging Face datasets go in data.hf_list as {"name", "config", "field", "weight"}."""
+The training text is a folder made by Flintbox Data Prep (data.folder); you cannot change the sources here – if the user
+wants other text, tell them to prepare it in Flintbox Data Prep and choose the folder in step 4."""
 
 
 async def assist(messages: list[dict], design: dict, provider: str = "", model: str = "") -> str:

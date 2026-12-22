@@ -98,71 +98,21 @@ T4, L4, A100, H100…) or enter its VRAM and bf16 TFLOPS. All the numbers are es
 
 ## 4 · Training data
 
-Text phase (pretraining / healing), any combination of:
+Text phase (pretraining / healing): a folder made by **[Flintbox Data Prep](data-prep.md)**. Collecting and cleaning
+the text – web sites, files, knowledge bases, Hugging Face datasets, rule-based and model-based cleaning – happens
+there, before the build, while the local model may still use the GPU. Choose a training type whose folder holds text
+(every Data Prep folder does).
 
-- **Your files and folders:** txt, md, pdf, docx, source code. They are read the same way as in Flintbox RAG.
-- **Flintbox RAG knowledge bases:** the already extracted text of their documents and websites.
-- **Web sites:** paste any address. It is crawled completely, the same way Flintbox RAG does it: every page below that
-  address on the same site, seeded by the site's sitemaps, respecting robots.txt. Per site you choose how deep to
-  follow links (all pages, this page only, 1–3 links deep) and the most pages to read.
-- **Any number of Hugging Face datasets**, streamed, so only as much as needed is downloaded. Each gets a **weight**;
-  the datasets are mixed in that proportion (weights 3 and 1 give 75 % and 25 % of the text). Presets:
-  - FineWeb-Edu (educational web pages)
-  - TinyStories (lets even tiny models write fluent English)
-  - Hungarian and English Wikipedia
-  - Cosmopedia (synthetic textbooks)
+- **Data Prep folder:** the list shows the finished folders this PC made; **Choose folder** opens any other folder
+  with a `flintbox-data.json`. The build refuses a folder that is not finished. **Open Flintbox Data Prep** starts it.
 - **Teacher-written documents.** Before training, the teacher writes explanations of topics taken from your text
   (sequence-level distillation). This is the way a *from scratch* model can learn from a teacher.
 
+The text files of the folder (`text/*.jsonl`) are mixed in proportion to their size. Designs saved before Data Prep
+lose their sources and cleaning settings when opened; prepare that text in Data Prep and choose the folder.
+
 Chat phase (optional): a **fine-tuning dataset** from Flintbox LoRA, in the same JSONL formats (messages, ShareGPT, Alpaca).
 Only the answers are trained on. The teacher can also write extra answers to its questions.
-
-### Data quality
-
-**Clean with rules** (on by default) – applied to every source, Hugging Face included:
-
-- Unicode normalisation, control characters out, one space between words, lines broken in the middle of a sentence
-  joined again, words hyphenated across lines rejoined.
-- Page furniture out: short lines such as cookie notices, “share”, “log in”, “read more”, “all rights reserved”
-  (English, Hungarian, German).
-- Site-wide boilerplate out: a line that appears on many pages of the same site (menus, footers, sidebars) is removed
-  from all of them.
-- Documents dropped when they are too short (the **shortest document** setting, 200 characters by default), have too
-  few letters (number tables, code dumps), broken encoding, mostly repeated lines or mostly menu-like short lines.
-
-**Remove duplicates** (on by default): the same document twice (ignoring case, spaces and punctuation), and long
-paragraphs that already appeared elsewhere.
-
-**Clean with the language model** (off by default): your Flintbox model rewrites each web page – or, if you choose *All my
-text*, every file and knowledge-base document as well – into clean running text. The content is kept word for word, in
-its original language; navigation, ads, link lists, comment forms and footers are dropped; broken lines are joined. Pages
-with no real content (a login page, a list of links) are dropped. Long documents are cleaned in pieces of about 6,000
-characters. When the model's answer is clearly not a cleaned version of the input (much longer, or a chatty reply), the
-rule-cleaned text is kept instead. This is slow – one model call per piece – but thorough.
-
-### Prepared data folder
-
-**Prepare data** collects every source, cleans it and saves **all the training text** into a folder you choose
-(by default `~/.flintbox/train/prepared/<name>`):
-
-```
-data/local.jsonl   files and knowledge bases   {"text", "source", "title", "path"}
-data/web.jsonl     crawled web pages            {"text", "source", "title", "url"}
-data/hf.jsonl      Hugging Face text            {"text", "source", "dataset"}
-raw/web.jsonl      the crawled pages before cleaning
-cache/llm/         the model's answers, so a stopped preparation continues where it was
-manifest.json      sources, counts, what was removed and why
-```
-
-The Hugging Face part is sized to the training-token target (about 4.2 characters per token). The panel shows the
-progress, then the number of documents, the estimated tokens and what was removed.
-
-The build uses the folder when it is **ready and up to date** (same sources and cleaning settings). Change a source or a
-setting and it says so; press **Prepare again** – the model's answers come from the cache for unchanged pieces.
-
-Because a local LLM must not run while the model trains, **model-based cleaning only happens here**. With it on, the
-build refuses to start until the data is prepared. Without it, preparing is optional: the build cleans your files,
-knowledge bases and web sites with the rules on the fly and streams Hugging Face data while tokenizing.
 
 ## 5 · Training
 

@@ -299,5 +299,9 @@ def main_builder():
     main("builder")
 
 
+def main_dataprep():
+    main("dataprep")
+
+
 if __name__ == "__main__":
     main()

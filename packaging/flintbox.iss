@@ -1,5 +1,6 @@
 ﻿; Inno Setup script – build with: iscc packaging\flintbox.iss  (after PyInstaller)
-; One installer, four programs (selectable): Flintbox, Flintbox RAG, Flintbox LoRA, Flintbox LLM Builder – they share one runtime folder.
+; One installer, five programs (selectable): Flintbox, Flintbox RAG, Flintbox LoRA, Flintbox LLM Builder, Flintbox Data Prep –
+; they share one runtime folder.
 #define AppName "Flintbox"
 #ifndef AppVersion
   #define AppVersion "0.14.0"
@@ -9,13 +10,13 @@
 AppId={{BDEBF2A5-EADB-44C9-95E7-04D24C1805B5}
 AppName={#AppName}
 AppVersion={#AppVersion}
-AppVerName=Flintbox {#AppVersion} (Flintbox, Flintbox RAG, Flintbox LoRA, Flintbox LLM Builder)
+AppVerName=Flintbox {#AppVersion} (Flintbox, Flintbox RAG, Flintbox LoRA, Flintbox LLM Builder, Flintbox Data Prep)
 AppPublisher=Flintbox
 VersionInfoProductName=Flintbox
 VersionInfoProductVersion={#AppVersion}
 VersionInfoVersion={#AppVersion}
 VersionInfoDescription=Flintbox setup
-AppComments=Agent harness, knowledge bases, LoRA training and a small-model builder for local LLMs
+AppComments=Agent harness, knowledge bases, LoRA training, a small-model builder and training data preparation for local LLMs
 DefaultDirName={localappdata}\Programs\Flintbox
 DefaultGroupName=Flintbox
 DisableProgramGroupPage=yes
@@ -37,7 +38,7 @@ CloseApplications=yes
 Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [Types]
-Name: "full"; Description: "Everything – all four programs + training environment (downloads ~6 GB during setup)"
+Name: "full"; Description: "Everything – all five programs + training environment (downloads ~6 GB during setup)"
 Name: "basic"; Description: "Flintbox and Flintbox RAG only – no extra download"
 Name: "custom"; Description: "Custom selection"; Flags: iscustom
 
@@ -46,13 +47,14 @@ Name: "core"; Description: "Flintbox – agent, chat, extensions, models"; Types
 Name: "rag"; Description: "Flintbox RAG – knowledge bases, research chat with web search"; Types: full basic
 Name: "lora"; Description: "Flintbox LoRA – LoRA training, evaluation, llama.cpp/Ollama export (needs the training environment)"; Types: full
 Name: "builder"; Description: "Flintbox LLM Builder – design and train small models, GGUF for Ollama (needs the training environment)"; Types: full
+Name: "dataprep"; Description: "Flintbox Data Prep – training data from web sites, files and datasets, cleaned by your local model"; Types: full
 Name: "trainenv"; Description: "Training environment for Flintbox LoRA and Flintbox LLM Builder – + ~6 GB download during setup (PyTorch with CUDA)"; Types: full; ExtraDiskSpaceRequired: 7000000000
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"
 
 [Files]
-; shared runtime (needed by any of the four)
+; shared runtime (needed by any of the five)
 Source: "..\build\dist\Flintbox\_internal\*"; DestDir: "{app}\_internal"; Flags: ignoreversion recursesubdirs createallsubdirs
 ; bundled tools: uv, MinGit, Node.js, ripgrep, llama.cpp (Vulkan + CPU), GGUF converters, training env setup
 Source: "..\build\dist\Flintbox\tools\*"; DestDir: "{app}\tools"; Flags: ignoreversion recursesubdirs createallsubdirs
@@ -63,6 +65,7 @@ Source: "..\build\dist\Flintbox\Flintbox.exe"; DestDir: "{app}"; Components: cor
 Source: "..\build\dist\Flintbox\Flintbox RAG.exe"; DestDir: "{app}"; Components: rag; Flags: ignoreversion
 Source: "..\build\dist\Flintbox\Flintbox LoRA.exe"; DestDir: "{app}"; Components: lora; Flags: ignoreversion
 Source: "..\build\dist\Flintbox\Flintbox LLM Builder.exe"; DestDir: "{app}"; Components: builder; Flags: ignoreversion
+Source: "..\build\dist\Flintbox\Flintbox Data Prep.exe"; DestDir: "{app}"; Components: dataprep; Flags: ignoreversion
 
 [InstallDelete]
 ; bundled tools are replaced as a whole (a newer version may drop files)
@@ -72,22 +75,26 @@ Type: files; Name: "{app}\Flintbox RAG.exe"; Check: not WizardIsComponentSelecte
 Type: files; Name: "{app}\Flintbox LoRA.exe"; Check: not WizardIsComponentSelected('lora')
 Type: files; Name: "{app}\Flintbox.exe"; Check: not WizardIsComponentSelected('core')
 Type: files; Name: "{app}\Flintbox LLM Builder.exe"; Check: not WizardIsComponentSelected('builder')
+Type: files; Name: "{app}\Flintbox Data Prep.exe"; Check: not WizardIsComponentSelected('dataprep')
 
 [Icons]
 Name: "{autoprograms}\Flintbox"; Filename: "{app}\Flintbox.exe"; AppUserModelID: "Flintbox.core"; Components: core
 Name: "{autoprograms}\Flintbox RAG"; Filename: "{app}\Flintbox RAG.exe"; AppUserModelID: "Flintbox.rag"; Components: rag
 Name: "{autoprograms}\Flintbox LoRA"; Filename: "{app}\Flintbox LoRA.exe"; AppUserModelID: "Flintbox.lora"; Components: lora
 Name: "{autoprograms}\Flintbox LLM Builder"; Filename: "{app}\Flintbox LLM Builder.exe"; AppUserModelID: "Flintbox.builder"; Components: builder
+Name: "{autoprograms}\Flintbox Data Prep"; Filename: "{app}\Flintbox Data Prep.exe"; AppUserModelID: "Flintbox.dataprep"; Components: dataprep
 Name: "{autodesktop}\Flintbox"; Filename: "{app}\Flintbox.exe"; AppUserModelID: "Flintbox.core"; Components: core; Tasks: desktopicon
 Name: "{autodesktop}\Flintbox RAG"; Filename: "{app}\Flintbox RAG.exe"; AppUserModelID: "Flintbox.rag"; Components: rag; Tasks: desktopicon
 Name: "{autodesktop}\Flintbox LoRA"; Filename: "{app}\Flintbox LoRA.exe"; AppUserModelID: "Flintbox.lora"; Components: lora; Tasks: desktopicon
 Name: "{autodesktop}\Flintbox LLM Builder"; Filename: "{app}\Flintbox LLM Builder.exe"; AppUserModelID: "Flintbox.builder"; Components: builder; Tasks: desktopicon
+Name: "{autodesktop}\Flintbox Data Prep"; Filename: "{app}\Flintbox Data Prep.exe"; AppUserModelID: "Flintbox.dataprep"; Components: dataprep; Tasks: desktopicon
 
 [Run]
 Filename: "{app}\Flintbox.exe"; Description: "{cm:LaunchProgram,Flintbox}"; Components: core; Flags: nowait postinstall skipifsilent
 Filename: "{app}\Flintbox RAG.exe"; Description: "{cm:LaunchProgram,Flintbox RAG}"; Components: rag; Flags: nowait postinstall skipifsilent unchecked
 Filename: "{app}\Flintbox LoRA.exe"; Description: "{cm:LaunchProgram,Flintbox LoRA}"; Components: lora; Flags: nowait postinstall skipifsilent unchecked
 Filename: "{app}\Flintbox LLM Builder.exe"; Description: "{cm:LaunchProgram,Flintbox LLM Builder}"; Components: builder; Flags: nowait postinstall skipifsilent unchecked
+Filename: "{app}\Flintbox Data Prep.exe"; Description: "{cm:LaunchProgram,Flintbox Data Prep}"; Components: dataprep; Flags: nowait postinstall skipifsilent unchecked
 
 [Code]
 function TrainEnvSelected: Boolean;

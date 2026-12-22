@@ -5,6 +5,24 @@ under the minor version they belong to, and they are included in the next publis
 
 ## Unreleased
 
+### Flintbox Data Prep (new program)
+- **A fifth program for training data.** Choose web sites (crawled completely), files and folders, Flintbox RAG
+  knowledge bases and Hugging Face datasets, the **training type** (QLoRA, LoRA, DoRA, full fine-tuning, continued
+  pretraining, a new model, preference tuning with DPO / ORPO) and a folder. Your local model cleans the text and writes
+  the data in the format of that type: clean running text, chat examples, or preference pairs.
+- **Fixed instructions for the local model** (shown in the program): cleaning word for word, writing self-contained,
+  grounded question-answer pairs, and an answer without the source as the rejected side of a preference pair. Thinking
+  is off, the temperature low, and every answer is checked – valid JSON, grounded in the source text, no “according to
+  the text”, no duplicate questions – with the removed counts in the result.
+- **Documented folder format** `flintbox-data` v2 (`flintbox-data.json`, `text/`, `chat/`, `preference/`), see
+  [docs/data-prep.md](docs/data-prep.md). Answers are cached, so a stopped run continues where it was. Saved setups,
+  a look at the first examples, and *Add to Flintbox LoRA datasets*.
+- Own entry in the installer (component *Flintbox Data Prep*), Start menu shortcut, port 7900, `--app dataprep`.
+
+### Flintbox LLM Builder
+- **Training data comes from a Data Prep folder.** The sources, the cleaning settings and *Prepare data* moved to
+  Flintbox Data Prep; step 4 chooses a finished folder. Designs saved earlier lose their sources when opened.
+
 ### Documentation and quality
 - **User manuals.** Illustrated PDF manuals for Flintbox, Flintbox RAG, Flintbox LoRA and Flintbox LLM Builder in
   `docs/manuals`, generated from Markdown and screenshots of the programs running on synthetic demo data

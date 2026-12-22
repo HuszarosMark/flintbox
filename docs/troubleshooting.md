@@ -7,7 +7,7 @@ which is also shown in the job view. Start there.
 
 | Symptom | Cause | Fix |
 |---|---|---|
-| The installer says a Flintbox program is running | Files in use cannot be replaced | Close all four programs, then run the installer again |
+| The installer says a Flintbox program is running | Files in use cannot be replaced | Close all Flintbox programs, then run the installer again |
 | The window stays blank | WebView2 Runtime missing or broken | Install the *Microsoft Edge WebView2 Runtime* (Evergreen) |
 | A second window does not open | Each program allows one instance | The running window is restored and brought to the front instead |
 | Port already in use | Another program holds 7860/7870/7880/7890 | Flintbox picks a free port automatically; set `FLINTBOX_PORT` to choose one |
@@ -42,7 +42,8 @@ which is also shown in the job view. Start there.
 | Training is 5–10× slower than estimated | VRAM overflowed into shared system memory (Windows sysmem fallback) | Close other GPU programs; the GPU check lists them. Lower the batch or model size |
 | The GPU check lists another program | A local LLM server or game holds VRAM | Stop it before training. Flintbox unloads its own engines and Ollama models, but never stops other programs |
 | First Qwen 3.5 build step takes ~2 minutes | Triton compiles the Gated DeltaNet kernels | Once per environment; later runs start immediately |
-| *Prepare data first* when starting a build | Model-based cleaning is on and the prepared folder is outdated | Press *Prepare data*; the build reuses the result |
+| *Choose the training data* when starting a build | No Data Prep folder is chosen | Prepare the text in Flintbox Data Prep, then choose its folder in step 4 |
+| Data Prep: *the model wrote no usable examples* | The model answers without JSON, or its answers are not in the source | Check the model answers (side panel); look at *Removed* and the log; a larger or instruction-tuned model writes better examples |
 
 ## GGUF export
 

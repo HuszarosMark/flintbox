@@ -1,6 +1,6 @@
 # Architecture
 
-This document describes how the four Flintbox programs are put together, where they keep their data, which processes
+This document describes how the five Flintbox programs are put together, where they keep their data, which processes
 they start, and what crosses the network.
 
 ## Process model
@@ -24,6 +24,7 @@ Flintbox LLM Builder.exe
 | Flintbox RAG | `rag` | `Flintbox RAG.exe` | 7870 | research chat, knowledge bases |
 | Flintbox LoRA | `lora` | `Flintbox LoRA.exe` | 7880 | training, My models, test bench, insight, inspector, models hub |
 | Flintbox LLM Builder | `builder` | `Flintbox LLM Builder.exe` | 7890 | builder, My models, inspector |
+| Flintbox Data Prep | `dataprep` | `Flintbox Data Prep.exe` | 7900 | data preparation |
 
 - If the preferred port is taken, the program uses a free port. `FLINTBOX_PORT` overrides the port.
 - Each program allows **one instance** (a named mutex per program).
@@ -38,7 +39,7 @@ Flintbox LLM Builder.exe
 
 ## The shared data folder
 
-All four programs read and write one folder: `~/.flintbox` (`%USERPROFILE%\.flintbox`), or the folder named by `FLINTBOX_HOME`.
+All five programs read and write one folder: `~/.flintbox` (`%USERPROFILE%\.flintbox`), or the folder named by `FLINTBOX_HOME`.
 When one program saves `config.json`, the others notice the new modification time and reload it.
 
 ```
@@ -56,7 +57,10 @@ When one program saves `config.json`, the others notice the new modification tim
   train/
     datasets/            JSONL datasets (shared by Flintbox LoRA and the LLM Builder)
     jobs/<id>/           one folder per training, build or export job: job.json, log.txt, metrics.jsonl
-    prepared/<name>/     LLM Builder prepared data folders (default location)
+  dataprep/
+    folders/<name>/      Data Prep output folders (default location; format in data-prep.md)
+    projects.json        saved Data Prep setups
+    folders.json         finished Data Prep folders (the Builder lists them)
   train-env/             Python 3.12 virtual environment for training and inspection
   tools/                 llama.cpp converter sources, an optional llama.cpp binary folder
   logs/                  program and llama-server logs
@@ -69,7 +73,7 @@ output). Job metadata always stays under `train/jobs`, so *My models* finds ever
 
 | Runtime | Used for | Installed by |
 |---|---|---|
-| Embedded Python (PyInstaller) | The four programs | The installer |
+| Embedded Python (PyInstaller) | The five programs | The installer |
 | Bundled tools (`<install folder>/tools`) | uv/uvx, MinGit, Node.js, ripgrep, llama.cpp (Vulkan + CPU), GGUF converters | The installer; put at the front of `PATH` at start-up (llama.cpp excepted, see below) |
 | `~/.flintbox/train-env` (~6 GB) | LoRA training, LLM building, evaluation, the model inspector, Hugging Face dataset streaming | **Downloaded by the installer** when the *Training environment* component is selected (only useful with Flintbox LoRA or the LLM Builder), or later with one click in either program. Contents: Python 3.12, PyTorch (CUDA 12.8 or CPU build), transformers, peft, accelerate, datasets, bitsandbytes; flash-linear-attention and triton-windows for Qwen 3.5 models |
 | `llama-server` | Flintbox engine (GGUF inference) | The first that sees a GPU of: your own llama.cpp folder, `PATH`, Ollama's CUDA build, the bundled Vulkan build |
@@ -95,8 +99,9 @@ Before a training or build job starts, Flintbox:
 2. asks Ollama to unload its loaded models (`keep_alive: 0`);
 3. lists every other process that still holds GPU memory, so you can close it.
 
-The Builder's design assistant and model-based data cleaning use your chat model, so they are refused while a build
-is running. The model inspector runs on the CPU and never competes for the GPU.
+The Builder's design assistant uses your chat model, so it is refused while a build is running. Flintbox Data Prep
+also uses the chat model (cleaning, writing examples) and runs in its own process: prepare the data before a build, not
+during one. The model inspector runs on the CPU and never competes for the GPU.
 
 ## Network and security model
 
@@ -126,7 +131,7 @@ is running. The model inspector runs on the CPU and never competes for the GPU.
 | Variable | Effect |
 |---|---|
 | `FLINTBOX_HOME` | Data folder instead of `~/.flintbox` |
-| `FLINTBOX_APP` | Program for `python -m flintbox`: `core`, `rag`, `lora`, `builder` |
+| `FLINTBOX_APP` | Program for `python -m flintbox`: `core`, `rag`, `lora`, `builder`, `dataprep` |
 | `FLINTBOX_PORT` | Port override for the desktop programs |
 | `FLINTBOX_GGUF_PY` | Path to a llama.cpp `gguf-py` folder, for the inspector |
 | `OLLAMA_HOST` | Ollama address (default `http://127.0.0.1:11434`) |

@@ -1,6 +1,6 @@
 # Configuration
 
-All four programs share `~/.flintbox/config.json` (or `$FLINTBOX_HOME/config.json`). Everything in it can be set from the
+All five programs share `~/.flintbox/config.json` (or `$FLINTBOX_HOME/config.json`). Everything in it can be set from the
 Settings views; this page is the reference for editing it directly. Flintbox re-reads the file when its modification
 time changes. Keys you leave out take their default values.
 

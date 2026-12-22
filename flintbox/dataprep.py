@@ -1,21 +1,27 @@
-"""Flintbox LLM Builder – training data preparation.
+"""Flintbox Data Prep – turns web sites, files, knowledge bases and Hugging Face datasets into a training data folder.
 
-Collects the training text of a design from every source, cleans it and saves all of it into a folder:
-  sources   your files and folders, Flintbox RAG knowledge bases, web sites (crawled completely, like Flintbox RAG does),
-            any number of Hugging Face datasets (mixed by weight)
-  rules     textclean: normalising, page furniture, site-wide boilerplate (menus, footers), short / garbled pages,
-            duplicate documents and repeated paragraphs
-  model     optional: Flintbox's own language model rewrites each web page (or every document) into clean running text,
-            keeping the content word for word and dropping what is not content; it answers NONE for useless pages.
-            Results are cached per piece in the folder, so a stopped preparation continues where it was.
+The user chooses
+  sources        web sites (crawled completely, like Flintbox RAG does), files and folders, Flintbox RAG knowledge bases,
+                 any number of Hugging Face datasets (mixed by weight)
+  training type  what the data is for (QLoRA, LoRA, DoRA, full fine-tuning, continued pretraining, a new model,
+                 preference tuning) – it decides the output format: plain text, chat examples or preference pairs
+  folder         where everything is written
+and Flintbox's own language model (the one chosen in Settings › Models) does the work with fixed instructions:
+  clean          rewrites each page into clean running text, content word for word (optional for text, on by default
+                 for web pages)
+  write examples question-answer pairs grounded in the text (chat formats), and an answer without the text as the
+                 rejected side of a preference pair
+Every answer of the model is checked (JSON shape, grounded in the source, no "according to the text", length) and cached
+per piece in the folder, so a stopped preparation continues where it was. The rules of textclean run on everything.
 
-The folder:
-  data/local.jsonl  data/web.jsonl  data/hf.jsonl   {"text", "source", "title", "url" | "path" | "dataset"}
-  raw/web.jsonl     the crawled pages before cleaning
-  cache/llm/        the model's answers
-  manifest.json     sources, counts, what was removed and why, the design signature
-The build reads this folder when it matches the design; the language model is not running during training, so the
-model-based cleaning can only happen here, before the build.
+The folder (format "flintbox-data", version 2 – see docs/data-prep.md):
+  flintbox-data.json        the manifest: training type, format, sources, counts, what was removed and why, the model
+  text/local.jsonl  text/web.jsonl  text/hf.jsonl      {"text", "source", "title", "url" | "path" | "dataset"}
+  chat/train.jsonl  chat/eval.jsonl                    {"messages": [...], "meta": {...}}           (chat, preference)
+  preference/train.jsonl  preference/eval.jsonl        {"prompt": [...], "chosen": [...], "rejected": [...], "meta"}
+  raw/web.jsonl             the crawled pages before cleaning
+  cache/llm/                the model's answers
+Flintbox Model Builder (and the LLM Builder until then) reads these folders; nothing here needs the GPU.
 """
 from __future__ import annotations
 
@@ -24,16 +30,56 @@ import hashlib
 import json
 import re
 import time
+import uuid
 from pathlib import Path
 from urllib.parse import urlsplit
 
 from . import textclean, train
+from .config import DATA_DIR
 
 HF_SCRIPT = Path(__file__).parent / "hf_export.py"
-MANIFEST = "manifest.json"
-PIECE = 6000  # characters per model call (about 1.5k tokens in, the same out)
+FORMAT, VERSION = "flintbox-data", 2
+MANIFEST = "flintbox-data.json"
+HOME = DATA_DIR / "dataprep"
+PROJECTS = HOME / "projects.json"
+FOLDERS = HOME / "folders.json"
+PIECE = 6000      # characters per cleaning call (about 1.5k tokens in, the same out)
+QA_PIECE = 3500   # characters of source text per example-writing call
 LLM_CONC = 2
 
+# ------------------------------------------------------------------ training types and formats
+TRAINING_TYPES = [
+    {"id": "qlora", "label": "QLoRA", "format": "chat", "top": True,
+     "desc": "LoRA on a 4-bit quantized base model – the least VRAM per model size. Chat examples."},
+    {"id": "lora", "label": "LoRA", "format": "chat",
+     "desc": "Low-rank adapters on a 16-bit base model. Chat examples."},
+    {"id": "dora", "label": "DoRA", "format": "chat",
+     "desc": "Weight-decomposed LoRA – often a little better than LoRA at the same rank. Chat examples."},
+    {"id": "full", "label": "Full fine-tuning", "format": "chat",
+     "desc": "Every weight of a small model learns. Chat examples."},
+    {"id": "continued", "label": "Continued pretraining", "format": "text",
+     "desc": "An existing model reads your domain text to learn its facts and words. Clean running text."},
+    {"id": "pretrain", "label": "New model", "format": "text",
+     "desc": "From scratch, inherited layers or distillation in the Model Builder. Clean running text."},
+    {"id": "dpo", "label": "Preference tuning (DPO / ORPO)", "format": "preference",
+     "desc": "Pairs of a better and a worse answer: grounded in your text vs. written without it. Also writes the chat examples."},
+]
+TYPES = {t["id"]: t for t in TRAINING_TYPES}
+FORMATS = {"text": "clean running text", "chat": "chat examples (question and answer)",
+           "preference": "preference pairs (chosen and rejected answer)"}
+# what a folder of each format can train: every format also has the cleaned text, preference also has chat examples
+SUITS = {"text": ["continued", "pretrain"], "chat": ["qlora", "lora", "dora", "full", "continued", "pretrain"],
+         "preference": [t["id"] for t in TRAINING_TYPES]}
+
+HF_PRESETS = [
+    {"name": "HuggingFaceFW/fineweb-edu", "config": "sample-10BT", "field": "text", "desc": "Educational web pages (English) – good general knowledge"},
+    {"name": "roneneldan/TinyStories", "config": "", "field": "text", "desc": "Simple short stories – lets even tiny models write fluent English"},
+    {"name": "wikimedia/wikipedia", "config": "20231101.hu", "field": "text", "desc": "Hungarian Wikipedia"},
+    {"name": "wikimedia/wikipedia", "config": "20231101.en", "field": "text", "desc": "English Wikipedia"},
+    {"name": "HuggingFaceTB/smollm-corpus", "config": "cosmopedia-v2", "field": "text", "desc": "Synthetic textbooks (what SmolLM was trained on)"},
+]
+
+# ------------------------------------------------------------------ the model's fixed instructions
 CLEAN_SYSTEM = """You prepare text for training a language model. You get the automatically extracted text of one web page or document (or a part of it). It may contain menus, cookie notices, link lists, share buttons, footers, ads and lines broken in the middle of sentences.
 
 Return ONLY the real content, cleaned:
@@ -43,20 +89,49 @@ Return ONLY the real content, cleaned:
 - do not summarise, shorten, translate, explain, comment or add anything; no markdown apart from "- " lists
 If there is no real content (only a menu, a login or error page, a list of links), answer exactly: NONE"""
 
+STYLES = {"short": "Answers are 1-3 sentences: direct and complete.",
+          "balanced": "Answers are 2-6 sentences: complete, with the important details and reasons from the excerpt.",
+          "detailed": "Answers are thorough explanations (one or more paragraphs, lists where they help), using everything relevant in the excerpt."}
 
-# ------------------------------------------------------------------ design -> what to prepare
-def quality_opts(data: dict) -> dict:
-    q = {"rules": True, "dedupe": True, "min_chars": 200, "llm": "off", **(data.get("quality") or {})}
+QA_SYSTEM = """You write training examples for a chat assistant from a source excerpt. Write {n} question-answer pairs.
+
+Rules:
+- Questions are what a real user would ask; each one makes sense on its own, without the excerpt. Never write "the text", "the excerpt", "the passage", "the article", "according to the document" or similar – name the subject instead.
+- Mix the kinds of questions: facts, explanations (why / how), step-by-step how-to, comparisons, definitions – as the excerpt allows. No two questions ask the same thing.
+- Every answer is correct and based ONLY on the excerpt. Do not add facts, numbers, names or advice that are not in it. If the excerpt does not answer something, do not ask it.
+- {style}
+- Write questions and answers in the language of the excerpt.
+- If the excerpt has no real content (menus, link lists, legal notices only), return [].
+
+Return ONLY a JSON array, no other text: [{{"question": "...", "answer": "..."}}]"""
+
+REJECT_SYSTEM = """Answer the user's question from general knowledge only, in 2-5 sentences, in the language of the question. Do not ask for more information and do not mention any source."""
+
+PROMPTS = {"clean": CLEAN_SYSTEM, "examples": QA_SYSTEM, "rejected": REJECT_SYSTEM}
+NO_THINK = {"chat_template_kwargs": {"enable_thinking": False}}
+
+
+# ------------------------------------------------------------------ the spec (what to prepare)
+def default_spec() -> dict:
+    return {"name": "my-data", "type": "qlora", "out_dir": "",
+            "sources": {"urls": [], "files": [], "rag": [], "hf_list": [], "hf_tokens": 20_000_000},
+            "quality": {"rules": True, "dedupe": True, "min_chars": 200, "llm": "web"},
+            "chat": {"pairs": 3, "style": "balanced", "system": "", "eval_share": 0.05, "max_pieces": 0}}
+
+
+def quality_opts(q: dict | None) -> dict:
+    q = {"rules": True, "dedupe": True, "min_chars": 200, "llm": "off", **(q or {})}
+    q["rules"], q["dedupe"] = bool(q["rules"]), bool(q["dedupe"])
     q["min_chars"] = max(0, int(q.get("min_chars") or 0))
     if q["llm"] not in ("off", "web", "all"):
         q["llm"] = "off"
     return q
 
 
-def urls(data: dict) -> list[dict]:
-    out = []
-    seen = set()
-    for u in data.get("urls") or []:
+def urls(items) -> list[dict]:
+    """Web sites as {"url", "depth", "max_pages"}; plain strings and other key names (as a model may write them) too."""
+    out, seen = [], set()
+    for u in items or []:
         if isinstance(u, str):
             u = {"url": u}
         if not isinstance(u, dict):
@@ -84,52 +159,276 @@ def urls(data: dict) -> list[dict]:
     return out
 
 
-def hf_list(data: dict) -> list[dict]:
-    raw = [{"name": d} if isinstance(d, str) else d for d in (data.get("hf_list") or [])]
+def hf_list(items) -> list[dict]:
+    raw = [{"name": d} if isinstance(d, str) else d for d in (items or [])]
     out = [d for d in raw if isinstance(d, dict) and d.get("name") and d.get("use", True)]
-    old = data.get("hf") or {}
-    if not out and old.get("use") and old.get("name"):
-        out = [{**old, "weight": 1}]
-    return [{k: d.get(k) or "" for k in ("name", "config", "field", "split")} | {"field": d.get("field") or "text"}
+    return [{k: str(d.get(k) or "") for k in ("name", "config", "split")} | {"field": str(d.get("field") or "text")}
             | {"weight": float(1 if d.get("weight") is None else d.get("weight") or 0)}
             for d in out]
 
 
-def signature(data: dict) -> str:
-    """What decides the prepared text: the sources and the cleaning settings (not the folder, not the token target)."""
-    sig = {"files": sorted(data.get("files") or []), "rag": sorted(data.get("rag") or []), "urls": urls(data),
-           "hf": hf_list(data), "quality": quality_opts(data)}
+def validate(spec: dict) -> dict:
+    """A clean copy of the spec, or RuntimeError with what is wrong."""
+    base = default_spec()
+    s = json.loads(json.dumps(spec or {}))
+    src = {**base["sources"], **(s.get("sources") or {})}
+    src["urls"], src["hf_list"] = urls(src.get("urls")), hf_list(src.get("hf_list"))
+    src["files"] = [str(p) for p in src.get("files") or [] if str(p).strip()]
+    src["rag"] = [str(c) for c in src.get("rag") or [] if str(c).strip()]
+    try:
+        src["hf_tokens"] = max(1_000_000, int(src.get("hf_tokens") or base["sources"]["hf_tokens"]))
+    except (TypeError, ValueError):
+        src["hf_tokens"] = base["sources"]["hf_tokens"]
+    for u in src["urls"]:
+        if not re.match(r"^https?://[^/\s]+", u["url"]):
+            raise RuntimeError(f"Not a web address: {u['url']}")
+    t = s.get("type") or base["type"]
+    if t not in TYPES:
+        raise RuntimeError(f"Unknown training type: {t}")
+    ch = {**base["chat"], **(s.get("chat") or {})}
+    ch["pairs"] = min(8, max(1, int(ch.get("pairs") or 3)))
+    ch["style"] = ch["style"] if ch.get("style") in STYLES else "balanced"
+    ch["system"] = str(ch.get("system") or "").strip()
+    ch["eval_share"] = min(0.5, max(0.0, float(ch.get("eval_share") or 0)))
+    ch["max_pieces"] = max(0, int(ch.get("max_pieces") or 0))
+    name = (str(s.get("name") or "").strip() or base["name"])[:80]
+    return {"id": str(s.get("id") or ""), "name": name, "type": t, "out_dir": str(s.get("out_dir") or "").strip(),
+            "sources": src, "quality": quality_opts(s.get("quality")), "chat": ch}
+
+
+def fmt(spec: dict) -> str:
+    return TYPES[spec["type"]]["format"]
+
+
+def signature(spec: dict) -> str:
+    """What decides the folder's content: sources, cleaning, format and example settings (not the folder or the name)."""
+    s = validate(spec)
+    sig = {"sources": {k: sorted(v) if k in ("files", "rag") else v for k, v in s["sources"].items()},
+           "quality": s["quality"], "format": fmt(s), "chat": s["chat"] if fmt(s) != "text" else None}
     return hashlib.sha1(json.dumps(sig, sort_keys=True).encode()).hexdigest()[:16]
 
 
 def default_dir(name: str) -> Path:
-    return train.TRAIN_DIR / "prepared" / train._safe(name or "flintbox-mini")
+    return HOME / "folders" / train._safe(name or "my-data")
 
 
-def folder(design: dict) -> Path:
-    p = ((design.get("data") or {}).get("prep") or {}).get("dir") or ""
-    return Path(p).expanduser() if p else default_dir(design.get("name", ""))
+def folder(spec: dict) -> Path:
+    p = spec.get("out_dir") or ""
+    return Path(p).expanduser() if p else default_dir(spec.get("name", ""))
 
 
-def status(design: dict) -> dict:
-    d = folder(design)
+def has_sources(spec: dict) -> bool:
+    s = spec["sources"]
+    return bool(s["files"] or s["rag"] or s["urls"] or s["hf_list"])
+
+
+# ------------------------------------------------------------------ saved projects and finished folders
+def _read_json(p: Path, default):
+    try:
+        return json.loads(p.read_text(encoding="utf-8"))
+    except Exception:  # noqa: BLE001
+        return default
+
+
+def _write_json(p: Path, data):
+    p.parent.mkdir(parents=True, exist_ok=True)
+    tmp = p.with_suffix(f".{uuid.uuid4().hex[:6]}.tmp")
+    tmp.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
+    tmp.replace(p)
+
+
+def list_projects() -> list[dict]:
+    return sorted(_read_json(PROJECTS, {}).values(), key=lambda p: -float(p.get("saved") or 0))
+
+
+def save_project(spec: dict) -> dict:
+    s = validate(spec)
+    s["id"] = s["id"] if re.fullmatch(r"[\w-]{1,40}", s["id"] or "") else uuid.uuid4().hex[:10]
+    s["saved"] = time.time()
+    allp = _read_json(PROJECTS, {})
+    allp[s["id"]] = s
+    _write_json(PROJECTS, allp)
+    return s
+
+
+def delete_project(pid: str) -> None:
+    allp = _read_json(PROJECTS, {})
+    allp.pop(pid, None)
+    _write_json(PROJECTS, allp)
+
+
+def read_manifest(d: Path) -> dict:
+    m = _read_json(Path(d) / MANIFEST, None)
+    if not isinstance(m, dict) or m.get("format") != FORMAT:
+        raise RuntimeError(f"Not a Flintbox Data Prep folder: {d}")
+    return m
+
+
+def summary(d: Path, m: dict) -> dict:
+    """The parts of a folder's manifest other programs show and check."""
+    return {"dir": str(d), "name": m.get("name", ""), "type": m.get("training_type", ""), "format": m.get("data_format", ""),
+            "suits": m.get("suits", []), "complete": bool(m.get("complete")), "created": m.get("created"),
+            "counts": m.get("counts", {}), "tokens_est": m.get("tokens_est", 0), "docs": m.get("docs", 0),
+            "model": m.get("model", ""), "files": m.get("files", {})}
+
+
+def register(d: Path, m: dict) -> None:
+    reg = [r for r in _read_json(FOLDERS, []) if isinstance(r, dict) and r.get("dir") != str(d)]
+    reg.insert(0, {"dir": str(d), "name": m.get("name", ""), "created": m.get("created")})
+    _write_json(FOLDERS, reg[:200])
+
+
+def list_folders(suits: str = "") -> list[dict]:
+    """Finished folders this PC made (newest first), optionally only those that can train `suits`."""
+    out = []
+    for r in _read_json(FOLDERS, []):
+        try:
+            s = summary(Path(r["dir"]), read_manifest(Path(r["dir"])))
+        except Exception:  # noqa: BLE001 – moved or deleted
+            continue
+        if s["complete"] and (not suits or suits in s["suits"]):
+            out.append(s)
+    return out
+
+
+def inspect(d: str, suits: str = "") -> dict:
+    p = Path(d).expanduser()
+    s = summary(p, read_manifest(p))
+    if not s["complete"]:
+        raise RuntimeError("This folder is not finished – prepare it again in Flintbox Data Prep")
+    if suits and suits not in s["suits"]:
+        raise RuntimeError(f"This folder holds {FORMATS.get(s['format'], s['format'])}, which cannot train "
+                           f"{TYPES.get(suits, {}).get('label', suits)}")
+    return s
+
+
+def status(spec: dict) -> dict:
+    s = validate(spec)
+    d = folder(s)
     st = {"dir": str(d), "ready": False, "up_to_date": False, "running": None}
     for j in train.JOBS_LIVE.values():
         if j.kind == "dataprep" and j.status == "running" and j.cfg.get("out_dir") == str(d):
             st["running"] = j.id
-    mf = d / MANIFEST
-    if mf.exists():
+    if (d / MANIFEST).exists():
         try:
-            m = json.loads(mf.read_text(encoding="utf-8"))
-        except Exception:  # noqa: BLE001
+            m = read_manifest(d)
+        except RuntimeError:
             return st
-        st.update(manifest=m, ready=bool(m.get("complete")),
-                  up_to_date=bool(m.get("complete")) and m.get("signature") == signature(design.get("data") or {}))
+        st.update(manifest=summary(d, m) | {"dropped": m.get("dropped", {}), "sources": m.get("sources", {}),
+                                            "llm": m.get("llm")},
+                  ready=bool(m.get("complete")), up_to_date=bool(m.get("complete")) and m.get("signature") == signature(s))
     return st
 
 
-def needs_model(design: dict) -> bool:
-    return quality_opts(design.get("data") or {})["llm"] != "off"
+def preview(d: str, n: int = 3) -> dict:
+    """The first few records of every data file of a folder (for a look before training)."""
+    p = Path(d).expanduser()
+    m = read_manifest(p)
+    out = {}
+    rels = []
+    for v in (m.get("files") or {}).values():  # {"text": [..], "chat": {"train": .., "eval": ..}, ...}
+        rels += v if isinstance(v, list) else list(v.values()) if isinstance(v, dict) else [v]
+    for rel in rels:
+        f = (p / rel).resolve()
+        if p.resolve() not in f.parents or not f.is_file():
+            continue
+        rows = []
+        with f.open(encoding="utf-8") as fh:
+            for line in fh:
+                try:
+                    rows.append(json.loads(line))
+                except json.JSONDecodeError:
+                    continue
+                if len(rows) >= n:
+                    break
+        for r in rows:
+            if isinstance(r.get("text"), str) and len(r["text"]) > 1500:
+                r["text"] = r["text"][:1500] + " …"
+        out[rel] = rows
+    return out
+
+
+def to_lora(d: str, name: str = "") -> dict:
+    """Copy a folder's chat examples into Flintbox LoRA's datasets (the LoRA program reads datasets by name)."""
+    p = Path(d).expanduser()
+    m = read_manifest(p)
+    if not m.get("complete") or "train" not in (m.get("files") or {}).get("chat", {}):
+        raise RuntimeError("This folder has no chat examples")
+    train._dirs()
+    dest = train.DATASETS / f"{train._safe(name or m.get('name') or p.name)}.jsonl"
+    n = 0
+    with (p / m["files"]["chat"]["train"]).open(encoding="utf-8") as src, dest.open("w", encoding="utf-8") as out:
+        for line in src:
+            try:
+                r = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            out.write(json.dumps({"messages": r["messages"]}, ensure_ascii=False) + "\n")
+            n += 1
+    return {"name": dest.stem, "examples": n}
+
+
+# ------------------------------------------------------------------ checks on what the model writes
+_REFERS = re.compile(r"(?i)\b(the|this|that|given|above|provided)\s+(text|excerpt|passage|article|document|source|snippet)\b|"
+                     r"\baccording to the\b|\b(a|az|ez\s+a|ebben\s+a|fenti|megadott)\s+(szöveg|szövegben|szövegrész|cikk|cikkben|részlet|dokumentum)|"
+                     r"\b(der|dieser|diesem|im)\s+(text|textabschnitt|artikel|auszug)\b")
+_WORDS = re.compile(r"[^\W\d_]{4,}", re.U)
+
+
+def _stems(text: str) -> set[str]:
+    # a five-letter prefix is a crude stem that also works for inflected languages (Hungarian, German)
+    return {w.lower()[:5] for w in _WORDS.findall(text)}
+
+
+def grounded(answer: str, source: str) -> float:
+    """Share of the answer's content words that occur in the source (by their five-letter stem)."""
+    a = _stems(answer)
+    return 1.0 if not a else len(a & _stems(source)) / len(a)
+
+
+def check_pair(q: str, a: str, source: str, min_grounded: float = 0.5) -> str:
+    """'' when a question-answer pair is usable, otherwise why not."""
+    if len(q) < 10 or len(a) < 20:
+        return "too short"
+    if len(a) > 6000 or len(q) > 600:
+        return "too long"
+    if _REFERS.search(q) or _REFERS.search(a[:200]):
+        return "refers to the excerpt"
+    if grounded(a, source) < min_grounded:
+        return "not in the source"
+    return ""
+
+
+def similar(a: str, b: str) -> float:
+    x, y = _stems(a), _stems(b)
+    return len(x & y) / max(1, len(x | y))
+
+
+def parse_pairs(txt: str) -> list[dict]:
+    """The model's JSON array of {"question", "answer"} – also with text around it or a cut-off end."""
+    txt = re.sub(r"(?s)<think>.*?</think>", "", txt or "").strip()
+    txt = re.sub(r"^```\w*\s*|\s*```$", "", txt)
+    a, b = txt.find("["), txt.rfind("]")
+    if a >= 0 and b > a:
+        try:
+            arr = json.loads(txt[a:b + 1])
+            if isinstance(arr, list):
+                return [{"q": str(x.get("question") or x.get("q") or "").strip(), "a": str(x.get("answer") or x.get("a") or "").strip()}
+                        for x in arr if isinstance(x, dict)]
+        except json.JSONDecodeError:
+            pass
+    out = []
+    for q, a_ in re.findall(r'"question"\s*:\s*"((?:[^"\\]|\\.)*)"\s*,\s*"answer"\s*:\s*"((?:[^"\\]|\\.)*)"', txt):
+        try:
+            out.append({"q": json.loads(f'"{q}"').strip(), "a": json.loads(f'"{a_}"').strip()})
+        except json.JSONDecodeError:
+            continue
+    return out
+
+
+def is_eval(key: str, share: float) -> bool:
+    """A stable split: the same question always lands on the same side."""
+    return share > 0 and int(hashlib.sha1(key.encode()).hexdigest()[:8], 16) / 0xFFFFFFFF < share
 
 
 # ------------------------------------------------------------------ the preparation
@@ -164,56 +463,72 @@ def _pieces(text: str, n: int = PIECE) -> list[str]:
     return [p for p in out if p]
 
 
-class _Cleaner:
-    """Flintbox's language model as a text cleaner, with a cache in the folder."""
+def _llm():
+    from .config import get_provider, load
+    from .llm import LLM
+    cfg = load()
+    prov = get_provider(cfg, cfg["active"]["provider"])
+    return LLM(prov, cfg["active"]["model"], timeout=900)
 
-    def __init__(self, cache: Path, job):
-        from .config import get_provider, load
-        from .llm import LLM
-        cfg = load()
-        prov = get_provider(cfg, cfg["active"]["provider"])
-        self.llm = LLM(prov, cfg["active"]["model"], timeout=900)
+
+async def check_model(llm=None) -> str:
+    llm = llm or _llm()
+    try:
+        await llm.complete([{"role": "user", "content": "Answer with OK."}], temperature=0, max_tokens=8, extra=NO_THINK)
+    except Exception as e:  # noqa: BLE001
+        raise RuntimeError(f"Flintbox's language model ({llm.model}) does not answer – start it, or choose another one in "
+                           f"Settings › Models. ({e})")
+    return llm.model
+
+
+class _Model:
+    """Flintbox's language model with the fixed instructions above and a cache in the folder."""
+
+    def __init__(self, cache: Path, job, llm=None):
+        self.llm = llm or _llm()
         self.model = self.llm.model
         self.cache, self.job = cache, job
         cache.mkdir(parents=True, exist_ok=True)
         self.sem = asyncio.Semaphore(LLM_CONC)
-        self.stats = {"pieces": 0, "cached": 0, "none": 0, "fallback": 0, "chars_in": 0, "chars_out": 0, "secs": 0.0}
+        self.stats = {"pieces": 0, "cached": 0, "none": 0, "fallback": 0, "chars_in": 0, "chars_out": 0, "secs": 0.0,
+                      "calls": 0, "errors": 0}
 
-    async def check(self):
-        try:
-            await self.llm.complete([{"role": "user", "content": "Answer with OK."}], temperature=0, max_tokens=8,
-                                    extra={"chat_template_kwargs": {"enable_thinking": False}})
-        except Exception as e:  # noqa: BLE001
-            raise RuntimeError(f"Flintbox's language model ({self.model}) does not answer – start it, or turn the "
-                               f"model-based cleaning off. ({e})")
+    def _cached(self, kind: str, *parts: str) -> Path:
+        key = hashlib.sha1("\n".join((kind, self.model, *parts)).encode()).hexdigest()
+        return self.cache / f"{kind}-{key}.txt"
 
+    async def _ask(self, system: str, user: str, temperature: float, max_tokens: int) -> str:
+        async with self.sem:
+            if self.job.status != "running":
+                raise asyncio.CancelledError
+            t0 = time.time()
+            self.stats["calls"] += 1
+            r = await self.llm.complete([{"role": "system", "content": system}, {"role": "user", "content": user}],
+                                        temperature=temperature, max_tokens=max_tokens, extra=NO_THINK)
+            self.stats["secs"] += time.time() - t0
+            return re.sub(r"(?s)<think>.*?</think>", "", r["content"] or "").strip()
+
+    # ---- cleaning
     async def piece(self, title: str, where: str, text: str) -> str | None:
-        key = hashlib.sha1((self.model + "\n" + CLEAN_SYSTEM + "\n" + text).encode()).hexdigest()
-        f = self.cache / f"{key}.txt"
+        f = self._cached("clean", CLEAN_SYSTEM, text)
         self.stats["pieces"] += 1
         self.stats["chars_in"] += len(text)
         if f.exists():
             out = f.read_text(encoding="utf-8")
             self.stats["cached"] += 1
         else:
-            async with self.sem:
-                if self.job.status != "running":
-                    return text
-                t0 = time.time()
-                try:
-                    r = await self.llm.complete(
-                        [{"role": "system", "content": CLEAN_SYSTEM},
-                         {"role": "user", "content": f"Source: {title} ({where})\n\n---\n{text}"}],
-                        temperature=0.1, max_tokens=min(8000, int(len(text) / 2.2) + 300),
-                        extra={"chat_template_kwargs": {"enable_thinking": False}})
-                    out = re.sub(r"(?s)<think>.*?</think>", "", r["content"] or "").strip()
-                except Exception as e:  # noqa: BLE001
-                    _log(self.job, f"model error on {where}: {str(e)[:200]} – keeping the rule-cleaned text")
-                    self.stats["fallback"] += 1
-                    return text
-                self.stats["secs"] += time.time() - t0
+            try:
+                out = await self._ask(CLEAN_SYSTEM, f"Source: {title} ({where})\n\n---\n{text}", 0.1,
+                                      min(8000, int(len(text) / 2.2) + 300))
+            except asyncio.CancelledError:
+                return text
+            except Exception as e:  # noqa: BLE001
+                _log(self.job, f"model error on {where}: {str(e)[:200]} – keeping the rule-cleaned text")
+                self.stats["fallback"] += 1
+                self.stats["errors"] += 1
+                return text
             # a model that starts to invent or chat instead of cleaning: keep the rule-cleaned text
-            if len(out) > 1.25 * len(text) + 200 or out.lower().startswith(("here is", "itt van", "here's", "sure")):
+            if len(out) > 1.25 * len(text) + 200 or out.lower().startswith(("here is", "itt van", "here's", "sure", "certainly")):
                 self.stats["fallback"] += 1
                 out = text
             f.write_text(out, encoding="utf-8")
@@ -223,43 +538,97 @@ class _Cleaner:
         self.stats["chars_out"] += len(out)
         return out
 
-    async def doc(self, title: str, where: str, text: str) -> str:
+    async def clean(self, title: str, where: str, text: str) -> str:
         parts = await asyncio.gather(*(self.piece(title, where, p) for p in _pieces(text)))
         return "\n\n".join(p for p in parts if p)
 
+    # ---- examples
+    async def pairs(self, title: str, where: str, text: str, n: int, style: str) -> list[dict]:
+        system = QA_SYSTEM.format(n=n, style=STYLES[style])
+        f = self._cached("pairs", system, text)
+        if f.exists():
+            self.stats["cached"] += 1
+            return parse_pairs(f.read_text(encoding="utf-8"))
+        user = f"Source: {title} ({where})\n\n---\n{text}"
+        try:
+            out = await self._ask(system, user, 0.3, 400 + n * (700 if style == "detailed" else 350))
+            got = parse_pairs(out)
+            if not got and out.strip() not in ("[]", ""):  # not JSON: ask once more, firmly
+                out = await self._ask(system, user + "\n\n---\nReturn ONLY the JSON array.", 0.1,
+                                      400 + n * (700 if style == "detailed" else 350))
+                got = parse_pairs(out)
+        except asyncio.CancelledError:
+            return []
+        except Exception as e:  # noqa: BLE001
+            _log(self.job, f"model error on {where}: {str(e)[:200]}")
+            self.stats["errors"] += 1
+            return []
+        f.write_text(out, encoding="utf-8")
+        return got
 
-async def prepare(design: dict, out: Path, job, use_model: bool = True, include_hf: bool = True,
-                  target_tokens: int = 0) -> dict:
-    """Collect, clean and save the training text of `design` into `out`. Returns the manifest."""
+    async def rejected(self, question: str) -> str:
+        f = self._cached("reject", REJECT_SYSTEM, question)
+        if f.exists():
+            self.stats["cached"] += 1
+            return f.read_text(encoding="utf-8")
+        try:
+            out = await self._ask(REJECT_SYSTEM, question, 0.7, 500)
+        except asyncio.CancelledError:
+            return ""
+        except Exception as e:  # noqa: BLE001
+            _log(self.job, f"model error (rejected answer): {str(e)[:200]}")
+            self.stats["errors"] += 1
+            return ""
+        f.write_text(out, encoding="utf-8")
+        return out
+
+
+def _sample(items: list, n: int) -> list:
+    """At most n items, spread evenly over the list (n = 0: all)."""
+    if not n or len(items) <= n:
+        return items
+    step = len(items) / n
+    return [items[int(i * step)] for i in range(n)]
+
+
+async def prepare(spec: dict, out: Path, job, llm=None) -> dict:
+    """Collect, clean and save the data of `spec` into `out` in the format of its training type. Returns the manifest."""
     from . import rag
-    data = design.get("data") or {}
-    q = quality_opts(data)
-    rules, model_scope = q["rules"], (q["llm"] if use_model else "off")
+    spec = validate(spec)
+    src, q, ch, f_ = spec["sources"], spec["quality"], spec["chat"], fmt(spec)
+    rules = q["rules"]
     out.mkdir(parents=True, exist_ok=True)
-    (out / "data").mkdir(exist_ok=True)
-    (out / "raw").mkdir(exist_ok=True)
+    for sub in ("text", "raw"):
+        (out / sub).mkdir(exist_ok=True)
     (out / MANIFEST).unlink(missing_ok=True)
-    man = {"version": 1, "created": time.time(), "signature": signature(data), "complete": False, "quality": q,
-           "sources": {}, "dropped": {}, "files": []}
+    for old in ("chat", "preference"):  # a folder prepared before in another format
+        for f in (out / old).glob("*.jsonl") if (out / old).exists() else []:
+            f.unlink()
+    man = {"format": FORMAT, "version": VERSION, "name": spec["name"], "created": time.time(), "complete": False,
+           "training_type": spec["type"], "data_format": f_, "suits": SUITS[f_], "signature": signature(spec),
+           "spec": {k: spec[k] for k in ("sources", "quality", "chat")}, "sources": {}, "dropped": {}, "counts": {},
+           "files": {"text": []}}
     dd = textclean.Dedupe() if q["dedupe"] else None
-    cleaner = None
-    if model_scope != "off":
-        cleaner = _Cleaner(out / "cache" / "llm", job)
+    model = None
+    if q["llm"] != "off" or f_ != "text":
+        model = _Model(out / "cache" / "llm", job, llm)
         job.phase("checking the language model")
-        await cleaner.check()
-        man["model"] = cleaner.model
-        _log(job, f"model-based cleaning with {cleaner.model} ({'web pages' if model_scope == 'web' else 'all text'})")
+        await check_model(model.llm)
+        man["model"] = model.model
+        _log(job, f"language model: {model.model}"
+             + (f" – cleaning {'web pages' if q['llm'] == 'web' else 'all text'}" if q["llm"] != "off" else "")
+             + (f" – writing {FORMATS[f_]}" if f_ != "text" else ""))
 
-    def drop(why: str):
-        man["dropped"][why] = man["dropped"].get(why, 0) + 1
+    def drop(why: str, n: int = 1):
+        man["dropped"][why] = man["dropped"].get(why, 0) + n
 
     def stopped() -> bool:
         return job.status != "running"
 
     async def finish(text: str, title: str, where: str, by_model: bool) -> str:
         """Model (optional) -> rules -> duplicates. '' when the document does not stay."""
-        if by_model and cleaner and len(text) >= max(40, q["min_chars"] // 2):
-            text = await cleaner.doc(title, where, text)
+        if by_model and model and len(text) >= max(40, q["min_chars"] // 2):
+            text = await model.clean(title, where, text)
             if not text.strip():
                 drop("no content (model)")
                 return ""
@@ -278,15 +647,17 @@ async def prepare(design: dict, out: Path, job, use_model: bool = True, include_
                 return ""
         return text
 
+    docs: list[dict] = []  # the cleaned local and web documents (the examples are written from them)
+
     # ---- 1. files, folders and knowledge bases
     local = []
-    for src in data.get("files") or []:
-        for f in rag._iter_files(src):
+    for s in src["files"]:
+        for f in rag._iter_files(s):
             try:
                 local.append((f.name, str(f), await asyncio.to_thread(rag.extract_text, f)))
             except Exception:  # noqa: BLE001
-                continue
-    for cid in data.get("rag") or []:
+                drop("unreadable file")
+    for cid in src["rag"]:
         with rag._lock:
             rows = rag.db().execute("SELECT d.id, d.title, d.path, k.text FROM chunks k JOIN docs d ON d.id=k.doc "
                                     "WHERE k.coll=? ORDER BY k.doc, k.ord", (cid,)).fetchall()
@@ -302,25 +673,26 @@ async def prepare(design: dict, out: Path, job, use_model: bool = True, include_
     if local:
         job.phase(f"cleaning {len(local)} local documents")
         n = c = 0
-        with (out / "data" / "local.jsonl").open("w", encoding="utf-8") as fh:
+        with (out / "text" / "local.jsonl").open("w", encoding="utf-8") as fh:
             for i, (title, path, text) in enumerate(local):
                 if stopped():
                     return man
-                t = await finish(textclean.normalize(text), title, path, model_scope == "all")
+                t = await finish(textclean.normalize(text), title, path, q["llm"] == "all")
                 if t:
-                    fh.write(json.dumps({"text": t, "source": "local", "title": title, "path": path}, ensure_ascii=False) + "\n")
+                    rec = {"text": t, "source": "local", "title": title, "path": path}
+                    fh.write(json.dumps(rec, ensure_ascii=False) + "\n")
+                    docs.append(rec)
                     n, c = n + 1, c + len(t)
                 if i % 10 == 0:
-                    _emit(job, stage="local", done=i + 1, total=len(local), docs=n, chars=c, llm=cleaner and cleaner.stats)
+                    _emit(job, stage="local", done=i + 1, total=len(local), docs=n, chars=c, llm=model and model.stats)
         man["sources"]["local"] = {"docs": n, "chars": c, "read": len(local)}
-        man["files"].append("data/local.jsonl")
+        man["files"]["text"].append("text/local.jsonl")
 
     # ---- 2. web sites: crawl everything, strip site-wide boilerplate, then clean page by page
-    sites = urls(data)
-    if sites:
+    if src["urls"]:
         pages = []
         with (out / "raw" / "web.jsonl").open("w", encoding="utf-8") as raw:
-            for s in sites:
+            for s in src["urls"]:
                 job.phase(f"crawling {s['url']}")
                 _log(job, f"crawling {s['url']} (depth {'unlimited' if s['depth'] < 0 else s['depth']}, at most {s['max_pages']} pages)")
                 n0 = len(pages)
@@ -340,18 +712,20 @@ async def prepare(design: dict, out: Path, job, use_model: bool = True, include_
         if rules:
             for url, _t, text in pages:
                 bp.add(urlsplit(url).netloc, text)
-        job.phase(f"cleaning {len(pages)} web pages" + (" with the language model" if cleaner else ""))
+        job.phase(f"cleaning {len(pages)} web pages" + (" with the language model" if q["llm"] != "off" else ""))
         n = c = 0
         t0 = time.time()
-        with (out / "data" / "web.jsonl").open("w", encoding="utf-8") as fh:
+        with (out / "text" / "web.jsonl").open("w", encoding="utf-8") as fh:
             batch = []
 
             async def flush():
                 nonlocal n, c
-                res = await asyncio.gather(*(finish(t, ti, u, model_scope != "off") for u, ti, t in batch))
+                res = await asyncio.gather(*(finish(t, ti, u, q["llm"] != "off") for u, ti, t in batch))
                 for (u, ti, _), t in zip(batch, res):
                     if t:
-                        fh.write(json.dumps({"text": t, "source": "web", "title": ti, "url": u}, ensure_ascii=False) + "\n")
+                        rec = {"text": t, "source": "web", "title": ti, "url": u}
+                        fh.write(json.dumps(rec, ensure_ascii=False) + "\n")
+                        docs.append(rec)
                         n, c = n + 1, c + len(t)
                 batch.clear()
             for i, (url, title, text) in enumerate(pages):
@@ -360,29 +734,25 @@ async def prepare(design: dict, out: Path, job, use_model: bool = True, include_
                 if rules:
                     text = bp.strip(urlsplit(url).netloc, text)
                 batch.append((url, title, text))
-                if len(batch) >= (LLM_CONC * 2 if cleaner else 50):
+                if len(batch) >= (LLM_CONC * 2 if q["llm"] != "off" else 50):
                     await flush()
                     el = time.time() - t0
                     _emit(job, stage="web", done=i + 1, total=len(pages), docs=n, chars=c,
-                          eta_s=int(el / (i + 1) * (len(pages) - i - 1)), llm=cleaner and cleaner.stats)
+                          eta_s=int(el / (i + 1) * (len(pages) - i - 1)), llm=model and model.stats)
             await flush()
-        _emit(job, stage="web", done=len(pages), total=len(pages), docs=n, chars=c, llm=cleaner and cleaner.stats)
-        man["sources"]["web"] = {"docs": n, "chars": c, "pages": len(pages), "sites": [s["url"] for s in sites]}
-        man["files"].append("data/web.jsonl")
-    if cleaner:
-        man["llm"] = cleaner.stats
+        _emit(job, stage="web", done=len(pages), total=len(pages), docs=n, chars=c, llm=model and model.stats)
+        man["sources"]["web"] = {"docs": n, "chars": c, "pages": len(pages), "sites": [s["url"] for s in src["urls"]]}
+        man["files"]["text"].append("text/web.jsonl")
 
     # ---- 3. Hugging Face datasets (streamed in the training environment)
-    hfl = hf_list(data)
-    if hfl and include_hf:
+    if src["hf_list"]:
         if not train.env_python().exists():
             raise RuntimeError("Hugging Face datasets need the training environment (Flintbox LoRA › Training › Install)")
-        have = sum(v.get("chars", 0) for v in man["sources"].values())
-        budget = max(5_000_000, int((target_tokens or 50_000_000) * 4.2) - have)
-        job.phase(f"downloading Hugging Face data (~{textclean.est_tokens(budget) / 1e6:.0f}M tokens)")
-        spec = {"datasets": hfl, "chars": budget, "out": str(out / "data" / "hf.jsonl"),
-                "progress": str(out / "hf_progress.json"), "quality": q}
-        (out / "hf_spec.json").write_text(json.dumps(spec, ensure_ascii=False), encoding="utf-8")
+        budget = int(src["hf_tokens"] * 4.2)
+        job.phase(f"downloading Hugging Face data (~{src['hf_tokens'] / 1e6:.0f}M tokens)")
+        hspec = {"datasets": src["hf_list"], "chars": budget, "out": str(out / "text" / "hf.jsonl"),
+                 "progress": str(out / "hf_progress.json"), "quality": q}
+        (out / "hf_spec.json").write_text(json.dumps(hspec, ensure_ascii=False), encoding="utf-8")
         (out / "hf_progress.json").unlink(missing_ok=True)
         with open(job.log, "ab") as fh:
             job.proc = await asyncio.create_subprocess_exec(str(train.env_python()), str(HF_SCRIPT), str(out / "hf_spec.json"),
@@ -405,45 +775,135 @@ async def prepare(design: dict, out: Path, job, use_model: bool = True, include_
             raise RuntimeError("Downloading the Hugging Face data failed – see the log")
         p = json.loads((out / "hf_progress.json").read_text(encoding="utf-8"))
         for k, v in (p.get("dropped") or {}).items():
-            man["dropped"][k] = man["dropped"].get(k, 0) + v
-        man["sources"]["hf"] = {"docs": p["docs"], "chars": p["chars"], "by": p.get("by"), "datasets": hfl}
-        man["files"].append("data/hf.jsonl")
-        man["hf_included"] = True
+            drop(k, v)
+        man["sources"]["hf"] = {"docs": p["docs"], "chars": p["chars"], "by": p.get("by"), "datasets": src["hf_list"]}
+        man["files"]["text"].append("text/hf.jsonl")
+        if f_ != "text" and not docs:  # only Hugging Face text: write the examples from (a sample of) it
+            with (out / "text" / "hf.jsonl").open(encoding="utf-8") as fh:
+                for i, line in enumerate(fh):
+                    if i >= 2000:
+                        break
+                    r = json.loads(line)
+                    docs.append({"text": r["text"], "source": "hf", "title": r.get("dataset", ""), "dataset": r.get("dataset", "")})
 
     chars = sum(v.get("chars", 0) for v in man["sources"].values())
-    man.update(complete=True, chars=chars, tokens_est=textclean.est_tokens(chars), docs=sum(v.get("docs", 0) for v in man["sources"].values()))
-    (out / MANIFEST).write_text(json.dumps(man, indent=2, ensure_ascii=False), encoding="utf-8")
+    man["counts"]["text_docs"] = sum(v.get("docs", 0) for v in man["sources"].values())
+
+    # ---- 4. chat examples (and preference pairs) written by the model from the cleaned text
+    if f_ != "text":
+        if not docs:
+            raise RuntimeError("No text was left after cleaning – nothing to write examples from")
+        pieces = [(d, p) for d in docs for p in _pieces(d["text"], QA_PIECE) if len(p) >= 200]
+        pieces = _sample(pieces, ch["max_pieces"])
+        job.phase(f"writing examples from {len(pieces)} pieces of text")
+        (out / "chat").mkdir(exist_ok=True)
+        if f_ == "preference":
+            (out / "preference").mkdir(exist_ok=True)
+        files = {"train": (out / "chat" / "train.jsonl").open("w", encoding="utf-8"),
+                 "eval": (out / "chat" / "eval.jsonl").open("w", encoding="utf-8")}
+        pref = ({"train": (out / "preference" / "train.jsonl").open("w", encoding="utf-8"),
+                 "eval": (out / "preference" / "eval.jsonl").open("w", encoding="utf-8")} if f_ == "preference" else {})
+        cnt = {"chat_train": 0, "chat_eval": 0, "pref_train": 0, "pref_eval": 0, "pieces": len(pieces)}
+        seen: set[bytes] = set()
+        sysm = [{"role": "system", "content": ch["system"]}] if ch["system"] else []
+        t0 = time.time()
+
+        async def one(d: dict, piece: str):
+            where = d.get("url") or d.get("path") or d.get("dataset") or ""
+            got = await model.pairs(d.get("title", ""), where, piece, ch["pairs"], ch["style"])
+            if not got:
+                drop("no examples (model)")
+            ok = []
+            for p in got[:ch["pairs"] + 1]:
+                why = check_pair(p["q"], p["a"], piece)
+                if not why:
+                    k = textclean._key(p["q"])
+                    if k in seen:
+                        why = "duplicate question"
+                    seen.add(k)
+                if why:
+                    drop(f"example: {why}")
+                    continue
+                rej = ""
+                if f_ == "preference":
+                    rej = (await model.rejected(p["q"])).strip()
+                    if len(rej) < 20 or similar(rej, p["a"]) > 0.6:
+                        drop("pair: rejected answer too close or empty")
+                        rej = ""
+                ok.append((p, rej))
+            return d, where, ok
+
+        def write(d, where, ok):
+            meta = {"source": d["source"], "title": d.get("title", ""),
+                    **({"url": d["url"]} if d.get("url") else {}), **({"path": d["path"]} if d.get("path") else {}),
+                    **({"dataset": d["dataset"]} if d.get("dataset") else {})}
+            for p, rej in ok:
+                side = "eval" if is_eval(p["q"], ch["eval_share"]) else "train"
+                user = [{"role": "user", "content": p["q"]}]
+                files[side].write(json.dumps({"messages": sysm + user + [{"role": "assistant", "content": p["a"]}],
+                                              "meta": meta}, ensure_ascii=False) + "\n")
+                cnt[f"chat_{side}"] += 1
+                if rej:
+                    pref[side].write(json.dumps({"prompt": sysm + user, "chosen": [{"role": "assistant", "content": p["a"]}],
+                                                 "rejected": [{"role": "assistant", "content": rej}], "meta": meta},
+                                                ensure_ascii=False) + "\n")
+                    cnt[f"pref_{side}"] += 1
+        try:
+            step = LLM_CONC * 2
+            for i in range(0, len(pieces), step):
+                if stopped():
+                    return man
+                for d, where, ok in await asyncio.gather(*(one(d, p) for d, p in pieces[i:i + step])):
+                    write(d, where, ok)
+                done = min(len(pieces), i + step)
+                el = time.time() - t0
+                _emit(job, stage="examples", done=done, total=len(pieces), examples=cnt["chat_train"] + cnt["chat_eval"],
+                      pairs=cnt["pref_train"] + cnt["pref_eval"], eta_s=int(el / done * (len(pieces) - done)), llm=model.stats)
+        finally:
+            for fh in [*files.values(), *pref.values()]:
+                fh.close()
+        if stopped():
+            return man
+        man["counts"].update(cnt)
+        man["files"]["chat"] = {"train": "chat/train.jsonl", "eval": "chat/eval.jsonl"}
+        if f_ == "preference":
+            man["files"]["preference"] = {"train": "preference/train.jsonl", "eval": "preference/eval.jsonl"}
+        if not cnt["chat_train"] + cnt["chat_eval"]:
+            raise RuntimeError("The model wrote no usable examples – see the log and the removed counts")
+    if model:
+        man["llm"] = model.stats
+
+    man.update(complete=True, chars=chars, tokens_est=textclean.est_tokens(chars), docs=man["counts"]["text_docs"])
+    _write_json(out / MANIFEST, man)
+    register(out, man)
+    c = man["counts"]
     _log(job, f"prepared {man['docs']:,} documents, {chars:,} characters (~{man['tokens_est']:,} tokens) in {out}")
+    if f_ != "text":
+        _log(job, f"chat examples: {c['chat_train']:,} train, {c['chat_eval']:,} eval"
+             + (f"; preference pairs: {c['pref_train']:,} train, {c['pref_eval']:,} eval" if f_ == "preference" else ""))
     if man["dropped"]:
         _log(job, "removed: " + ", ".join(f"{k} {v:,}" for k, v in sorted(man["dropped"].items())))
     return man
 
 
-def start(design: dict) -> train.Job:
-    """Prepare the data of a design as a job (the language model may run: nothing trains at the same time)."""
-    from . import builder
-    if builder.building():
-        raise RuntimeError("A model is training – prepare the data before or after the build")
-    data = design.get("data") or {}
-    if not (data.get("files") or data.get("rag") or urls(data) or hf_list(data)):
-        raise RuntimeError("Add some training text first")
-    out = folder(design)
+def start(spec: dict) -> train.Job:
+    """Prepare a spec as a job."""
+    spec = validate(spec)
+    if not has_sources(spec):
+        raise RuntimeError("Add a source first: a web site, files, a knowledge base or a Hugging Face dataset")
+    out = folder(spec)
+    if out.exists() and any(out.iterdir()) and not (out / MANIFEST).exists() and not (out / "cache" / "llm").exists():
+        raise RuntimeError(f"{out} is not empty and is not a Data Prep folder – choose an empty or new folder")
     for j in train.JOBS_LIVE.values():
         if j.kind == "dataprep" and j.status == "running":
-            raise RuntimeError("Data is already being prepared")
-    target = int((design.get("train") or {}).get("tokens") or 0)
-    if not target:
-        try:
-            target = builder.advise(builder.validate(design), builder.hardware()["detected"])["current"]["tokens"]
-        except Exception:  # noqa: BLE001
-            target = 50_000_000
-    job = train.Job("dataprep", {"name": design.get("name", ""), "base_model": "data", "out_dir": str(out),
-                                 "target_tokens": target})
+            raise RuntimeError("Data is already being prepared – wait for it or stop it")
+    job = train.Job("dataprep", {"name": spec["name"], "base_model": TYPES[spec["type"]]["label"], "out_dir": str(out),
+                                 "type": spec["type"]})
     train.JOBS_LIVE[job.id] = job
 
     async def run():
         try:
-            await prepare(design, out, job, use_model=True, include_hf=True, target_tokens=target)
+            await prepare(spec, out, job)
             if job.status == "running":
                 job.status = "done"
         except Exception as e:  # noqa: BLE001
@@ -458,12 +918,6 @@ def start(design: dict) -> train.Job:
     return job
 
 
-def read_docs(folder_: Path):
-    """The prepared documents (for the app side; build_script has its own reader)."""
-    for f in sorted((folder_ / "data").glob("*.jsonl")):
-        with f.open(encoding="utf-8") as fh:
-            for line in fh:
-                try:
-                    yield json.loads(line)["text"]
-                except Exception:  # noqa: BLE001
-                    continue
+def jobs() -> list[dict]:
+    return [j for j in train.list_jobs() if j["kind"] == "dataprep"]
+

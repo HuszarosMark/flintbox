@@ -1,9 +1,10 @@
-"""The four Flintbox programs share one code base and one data folder (~/.flintbox); each shows its own part of the UI.
+"""The five Flintbox programs share one code base and one data folder (~/.flintbox); each shows its own part of the UI.
 
   Flintbox       – agent chat, extensions, model hub, connections
   Flintbox RAG   – knowledge bases: sources, indexing, search, research chat (reasoning + web)
   Flintbox LoRA  – LoRA fine-tuning: base model picker (hub), datasets, training, Ollama export
   Flintbox LLM Builder – design and train small models (inherit / distill / from scratch), size advisor, GGUF for Ollama
+  Flintbox Data Prep – web sites, files and datasets -> a training data folder (clean text, chat examples, preference pairs)
 """
 from __future__ import annotations
 
@@ -21,6 +22,8 @@ APPS = {
              "settings": ["models", "secrets"]},
     "builder": {"name": "Flintbox LLM Builder", "exe": "Flintbox LLM Builder.exe", "port": 7890, "views": ["builder", "mymodels", "inspect"],
                 "settings": ["models", "secrets"]},
+    "dataprep": {"name": "Flintbox Data Prep", "exe": "Flintbox Data Prep.exe", "port": 7900, "views": ["dataprep"],
+                 "settings": ["models", "secrets"]},
 }
 
 APP = os.environ.get("FLINTBOX_APP", "core")

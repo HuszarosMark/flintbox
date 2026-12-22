@@ -8,7 +8,7 @@
 **A desktop suite for getting the most out of open-weight language models on your own hardware:
 run them, connect them to tools and knowledge, adapt them, build new small ones, and look inside them.**
 
-Flintbox is one code base that ships as four Windows programs. They share one data folder, one model registry and one
+Flintbox is one code base that ships as five Windows programs. They share one data folder, one model registry and one
 training environment, so a model or knowledge base produced in one program can be used in the others at once.
 
 | Program | Role in the model lifecycle | Guide |
@@ -16,12 +16,13 @@ training environment, so a model or knowledge base produced in one program can b
 | **Flintbox** | *Use.* An agent for local models: tool calling, MCP plugins, skills, subagents, permissions, memory. | [docs/flintbox.md](docs/flintbox.md) |
 | **Flintbox RAG** | *Ground.* Knowledge bases from files and whole websites, hybrid keyword + vector search, a research chat with citations. | [docs/rag.md](docs/rag.md) |
 | **Flintbox LoRA** | *Adapt.* LoRA / QLoRA fine-tuning, dataset generation, a test bench, model insight, GGUF export. | [docs/lora.md](docs/lora.md) |
+| **Flintbox Data Prep** | *Prepare.* Training data from web sites, documents and datasets, cleaned by your local model into clean text, chat examples or preference pairs. | [docs/data-prep.md](docs/data-prep.md) |
 | **Flintbox LLM Builder** | *Build.* New small models: inherit layers of a teacher, distill into a new shape, or train from scratch. | [docs/llm-builder.md](docs/llm-builder.md) |
 
 Flintbox's agent is also available **in VS Code**, as a chat panel that works in the open folder
 ([docs/vscode.md](docs/vscode.md)).
 
-Shared by all four: the **Flintbox engine** (llama.cpp runtime, [docs/engine.md](docs/engine.md)), **My models**, the
+Shared by all five: the **Flintbox engine** (llama.cpp runtime, [docs/engine.md](docs/engine.md)), **My models**, the
 **Model inspector** and the **Hugging Face browser**.
 
 ```mermaid
@@ -30,7 +31,10 @@ flowchart LR
     RUN --> USE[Use<br/>Flintbox agent]
     KB[Ground<br/>Flintbox RAG] --> USE
     KB -->|datasets| ADAPT[Adapt<br/>Flintbox LoRA]
-    KB -->|training text| BUILD[Build<br/>LLM Builder]
+    WEB[Web sites · documents] --> PREP[Prepare<br/>Data Prep]
+    KB --> PREP
+    PREP -->|chat examples| ADAPT
+    PREP -->|training text| BUILD[Build<br/>LLM Builder]
     ADAPT -->|GGUF + adapter| RUN
     BUILD -->|GGUF| RUN
     ADAPT & BUILD --> INSPECT[Inspect<br/>insight · inspector]
@@ -84,7 +88,7 @@ optional: if it is present, the Flintbox engine prefers its CUDA build of `llama
 
 | Setup type | Programs | Downloaded during setup |
 |---|---|---|
-| **Everything** (default) | Flintbox, Flintbox RAG, Flintbox LoRA, Flintbox LLM Builder | **+ ~6 GB**: the training environment |
+| **Everything** (default) | Flintbox, Flintbox RAG, Flintbox LoRA, Flintbox LLM Builder, Flintbox Data Prep | **+ ~6 GB**: the training environment |
 | **Flintbox and Flintbox RAG only** | Flintbox, Flintbox RAG | nothing |
 | **Custom** | your choice | + ~6 GB only if *Training environment* is ticked |
 
@@ -130,7 +134,8 @@ settings. You choose whether it may change files only in the open folder or anyw
 3. **Add knowledge.** Flintbox RAG › *New knowledge base*, add folders or a website, choose an embedding model
    (`bge-m3` for multilingual text) and index. Attach the knowledge base to any Flintbox chat from the Context tab.
 4. **Adapt a model.** Flintbox LoRA › *Quick training*: pick a base model sized for your GPU, a dataset and a goal.
-5. **Build a model.** Flintbox LLM Builder: choose a start mode, check the size advisor, add data, press *Build*.
+5. **Build a model.** Flintbox Data Prep: add web sites or documents, choose *New model*, prepare. Then Flintbox LLM
+   Builder: choose a start mode, check the size advisor, choose the Data Prep folder, press *Build*.
 
 ## Documentation
 
@@ -149,7 +154,8 @@ Reference guides:
 | [Flintbox RAG](docs/rag.md) | Sources, extraction, chunking, crawler, embeddings, hybrid search, research chat, database schema |
 | [Flintbox LoRA](docs/lora.md) | Training environment, datasets, parameters, outputs, My models, test bench, insight |
 | [Flintbox engine](docs/engine.md) | llama.cpp discovery, deployment modes, launch flags, GGUF export |
-| [Flintbox LLM Builder](docs/llm-builder.md) | Start modes, architectures, size advisor, data and quality, speed optimizer, output, model inspector |
+| [Flintbox Data Prep](docs/data-prep.md) | Sources, training types, cleaning, example writing and its checks, the output folder format |
+| [Flintbox LLM Builder](docs/llm-builder.md) | Start modes, architectures, size advisor, training data, speed optimizer, output, model inspector |
 | [VS Code](docs/vscode.md) | The VS Code extension: install, settings, file access, how it works |
 | [Release builds](docs/signing.md) | Building releases on GitHub Actions, and the prepared (not yet active) code signing |
 | [Configuration](docs/configuration.md) | `config.json` reference, environment variables, files on disk |
@@ -168,8 +174,9 @@ uv run flintbox-desktop                       # Flintbox in a desktop window
 uv run flintbox-rag                           # Flintbox RAG
 uv run flintbox-lora                          # Flintbox LoRA
 uv run flintbox-builder                       # Flintbox LLM Builder
-uv run flintbox --app rag --port 7870         # any program in browser mode: core | rag | lora | builder
-powershell -File packaging\build.ps1      # PyInstaller (4 exes, one shared runtime) + bundled tools + Inno Setup → build\installer
+uv run flintbox-dataprep                      # Flintbox Data Prep
+uv run flintbox --app rag --port 7870         # any program in browser mode: core | rag | lora | builder | dataprep
+powershell -File packaging\build.ps1      # PyInstaller (5 exes, one shared runtime) + bundled tools + Inno Setup → build\installer
 uv run python packaging/vsix.py           # VS Code extension only → build\installer\flintbox-<version>.vsix
 ```
 
@@ -186,7 +193,7 @@ flintbox/
   llm.py            OpenAI-compatible streaming client, Hermes/Qwen tool-call parser, reasoning channel
   server.py         FastAPI REST + WebSocket API (one server per program)
   desktop.py        desktop shell (pywebview / WebView2); the server runs in the same process; --headless mode
-  apps.py           the four programs and how they launch each other
+  apps.py           the five programs and how they launch each other
   bundled.py        tools shipped with the installer (uv, git, node, rg, llama.cpp, converters)
   config.py         configuration, data paths, secret expansion
   store.py          SQLite: sessions, messages, FTS5 search, checkpoints
@@ -202,7 +209,7 @@ flintbox/
   insight.py        model insight from file headers, LoRA ΔW, vector space
   builder.py        LLM Builder: hardware, size advisor, GPU check, jobs, export, design assistant
   build_script.py   LLM Builder training                               (runs in the training env)
-  dataprep.py       LLM Builder data preparation and the prepared data folder
+  dataprep.py       Data Prep: sources, cleaning, example writing, the output folder format
   textclean.py      rule-based text quality, shared by the app and the training env
   hf_export.py      weighted Hugging Face dataset mixing               (runs in the training env)
   probe.py          model inspector host     (probe_script.py runs in the training env, on the CPU)
@@ -219,7 +226,7 @@ packaging/          PyInstaller spec, Inno Setup script, vendor.ps1 (bundled too
 ## Versioning
 
 Flintbox follows `MAJOR.MINOR.PATCH`. Minor versions add capabilities. Patch versions only fix defects, and their changes
-are folded into the next release's notes. Every release ships one installer that contains all four programs. See
+are folded into the next release's notes. Every release ships one installer that contains all five programs. See
 [CHANGELOG.md](CHANGELOG.md).
 
 ## Privacy

@@ -29,14 +29,6 @@ def test_skill_front_matter():
     assert hermes.parse_frontmatter("---\nname: s\n---\nbody") == ({"name": "s"}, "body")
 
 
-def test_dataprep_signature_ignores_order_and_target():
-    from flintbox import dataprep
-    a = dataprep.signature({"files": ["b.txt", "a.txt"], "tokens": 1000})
-    b = dataprep.signature({"files": ["a.txt", "b.txt"], "tokens": 9999})
-    c = dataprep.signature({"files": ["a.txt"]})
-    assert a == b and a != c and len(a) == 16
-
-
 def test_engine_slug():
     from flintbox import engine
     assert engine._slug("Qwen3 4B (Q4_K_M)") == "qwen3-4b-q4_k_m"

@@ -10,7 +10,8 @@ with screenshots and worked examples. The guides below are the reference: how ea
 | [Flintbox RAG](rag.md) | Sources and extraction, website crawler, chunking, embeddings, hybrid search, research chat, database schema and queries |
 | [Flintbox LoRA](lora.md) | Training environment, datasets, quick training, parameters, outputs, My models, test bench, insight |
 | [Flintbox engine](engine.md) | llama-server discovery, deployment modes, launch flags, GGUF export, Ollama |
-| [Flintbox LLM Builder](llm-builder.md) | Start modes, architectures, size advisor, training data and quality, speed optimizer, output, model inspector |
+| [Flintbox Data Prep](data-prep.md) | Sources, training types, cleaning, example writing and its checks, the output folder format |
+| [Flintbox LLM Builder](llm-builder.md) | Start modes, architectures, size advisor, training data, speed optimizer, output, model inspector |
 | [VS Code](vscode.md) | The VS Code extension: headless server, session settings, security model, building and developing |
 | [Configuration](configuration.md) | `config.json` reference and files on disk |
 | [Troubleshooting](troubleshooting.md) | Symptoms, causes and fixes |

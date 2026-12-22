@@ -61,6 +61,7 @@ Datasets are JSONL files in `~/.flintbox/train/datasets/`, shared with the LLM B
 | Your conversations | Select Flintbox sessions; tool calls and tool results are kept, so the model learns your tool workflow |
 | JSONL import | `messages` (OpenAI chat format), ShareGPT (`conversations` with `from` / `value`), Alpaca (`instruction`, `input`, `output`); converted to `messages` |
 | From a knowledge base | The active model writes question–answer pairs from the chunks of a Flintbox RAG knowledge base (default: 2 pairs per chunk, up to 60 chunks) |
+| From Flintbox Data Prep | Checked chat examples from web sites, files and knowledge bases: *Add to Flintbox LoRA datasets* in Data Prep ([data-prep.md](data-prep.md)) |
 | Hugging Face | Any chat dataset, by repo id |
 
 Every record ends up as `{"messages": [...]}`, optionally with `tools`. An optional system prompt can be put in front

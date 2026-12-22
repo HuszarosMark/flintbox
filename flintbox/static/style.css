@@ -391,6 +391,9 @@ svg.sv { width: 100%; height: 80px; background: var(--bg); border: 1px solid var
 html[data-app="builder"] #newSession, html[data-app="builder"] .side-search,
 html[data-app="builder"] .side-label, html[data-app="builder"] #sessions { display: none; }
 html[data-app="builder"] .side-apps { margin-top: auto; }
+html[data-app="dataprep"] #newSession, html[data-app="dataprep"] .side-search,
+html[data-app="dataprep"] .side-label, html[data-app="dataprep"] #sessions { display: none; }
+html[data-app="dataprep"] .side-apps { margin-top: auto; }
 .bld-grid { display: grid; grid-template-columns: minmax(0, 1fr) 330px; gap: 20px; align-items: start; }
 .bld-side { position: sticky; top: 14px; }
 @media (max-width: 1150px) { .bld-grid { grid-template-columns: 1fr; } .bld-side { position: static; } }
@@ -453,3 +456,11 @@ html[data-app="builder"] .side-apps { margin-top: auto; }
 .insp-hist i { width: 6px; background: #34b264; border-radius: 1px 1px 0 0; }
 .insp-help { margin-top: 12px; font-size: 13px; color: var(--text2); }
 .insp-help summary { cursor: pointer; color: var(--text); }
+
+/* Flintbox Data Prep */
+.dp-types { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+@media (max-width: 1250px) { .dp-types { grid-template-columns: repeat(2, 1fr); } }
+.dp-prompt { margin-top: 6px; font-size: 12.5px; }
+.dp-prompt summary { cursor: pointer; color: var(--text2); }
+.dp-prompt pre { white-space: pre-wrap; font-family: var(--mono); font-size: 11px; background: var(--code); border: 1px solid var(--line); border-radius: 8px; padding: 8px; max-height: 240px; overflow: auto; color: var(--text2); }
+.dp-ex { border: 1px solid var(--line); border-radius: 9px; padding: 8px 10px; margin-bottom: 6px; font-size: 12.5px; display: grid; gap: 4px; max-height: 260px; overflow: auto; }

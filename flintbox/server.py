@@ -1196,8 +1196,10 @@ async def open_folder(body: dict = Body(...)):
     """Open a trained model's folder in the file manager (only folders of training runs)."""
     p = Path(body.get("path") or "")
     allowed = {str(Path(m["folder"]).resolve()) for m in await asyncio.to_thread(train.my_models)}
+    from . import dataprep
+    allowed |= {str(Path(f["dir"]).resolve()) for f in await asyncio.to_thread(dataprep.list_folders)}
     if not p.is_dir() or str(p.resolve()) not in allowed:
-        raise HTTPException(400, "Not a model folder")
+        raise HTTPException(400, "Not a model or data folder")
     if os.name == "nt":
         os.startfile(str(p))  # noqa: S606
     else:
@@ -1212,7 +1214,7 @@ from . import builder  # noqa: E402
 @app.get("/api/builder/meta")
 async def builder_meta():
     hw = await asyncio.to_thread(builder.hardware)
-    return {"archs": builder.ARCHS, "teachers": builder.TEACHERS, "hf_presets": builder.HF_PRESETS, "hardware": hw,
+    return {"archs": builder.ARCHS, "teachers": builder.TEACHERS, "hardware": hw,
             "default": builder.default_design(), "datasets": await asyncio.to_thread(train.list_datasets),
             "collections": [{"id": c["id"], "name": c["name"]} for c in await asyncio.to_thread(rag.list_collections)],
             "env": await train.env_status(), "output_root": train.output_root()}
@@ -1263,21 +1265,6 @@ async def builder_build(body: dict = Body(...)):
         raise HTTPException(400, str(e))
 
 
-@app.post("/api/builder/prep")
-async def builder_prep(body: dict = Body(...)):
-    from . import dataprep
-    try:
-        return {"id": dataprep.start(body.get("design") or {}).id}
-    except Exception as e:  # noqa: BLE001
-        raise HTTPException(400, str(e))
-
-
-@app.post("/api/builder/prep/status")
-async def builder_prep_status(body: dict = Body(...)):
-    from . import dataprep
-    return await asyncio.to_thread(dataprep.status, body.get("design") or {})
-
-
 @app.get("/api/builder/jobs")
 async def builder_jobs():
     return [j for j in await asyncio.to_thread(train.list_jobs) if j["kind"] == "build"]
@@ -1290,3 +1277,98 @@ async def builder_assist(body: dict = Body(...)):
                                              body.get("provider") or "", body.get("model") or "")}
     except Exception as e:  # noqa: BLE001
         raise HTTPException(400, str(e))
+
+
+# ---------------- Flintbox Data Prep: sources -> cleaned text, chat examples or preference pairs in a folder ----------------
+from . import dataprep  # noqa: E402
+
+
+def _bad(e: Exception):
+    return HTTPException(400, str(e))
+
+
+@app.get("/api/dataprep/meta")
+async def dataprep_meta():
+    cfg = config.load()
+    return {"types": dataprep.TRAINING_TYPES, "formats": dataprep.FORMATS, "suits": dataprep.SUITS,
+            "styles": list(dataprep.STYLES), "hf_presets": dataprep.HF_PRESETS, "prompts": dataprep.PROMPTS,
+            "default": dataprep.default_spec(), "default_root": str(dataprep.HOME / "folders"),
+            "model": cfg["active"], "env": await train.env_status(),
+            "collections": [{"id": c["id"], "name": c["name"]} for c in await asyncio.to_thread(rag.list_collections)]}
+
+
+@app.get("/api/dataprep/projects")
+async def dataprep_projects():
+    return await asyncio.to_thread(dataprep.list_projects)
+
+
+@app.post("/api/dataprep/projects")
+async def dataprep_project_save(body: dict = Body(...)):
+    try:
+        return await asyncio.to_thread(dataprep.save_project, body)
+    except Exception as e:  # noqa: BLE001
+        raise _bad(e)
+
+
+@app.delete("/api/dataprep/projects/{pid}")
+async def dataprep_project_delete(pid: str):
+    await asyncio.to_thread(dataprep.delete_project, pid)
+    return {"ok": True}
+
+
+@app.post("/api/dataprep/status")
+async def dataprep_status(body: dict = Body(...)):
+    try:
+        return await asyncio.to_thread(dataprep.status, body)
+    except Exception as e:  # noqa: BLE001
+        raise _bad(e)
+
+
+@app.post("/api/dataprep/start")
+async def dataprep_start(body: dict = Body(...)):
+    try:
+        return {"id": dataprep.start(body).id}
+    except Exception as e:  # noqa: BLE001
+        raise _bad(e)
+
+
+@app.post("/api/dataprep/check-model")
+async def dataprep_check_model():
+    try:
+        return {"model": await dataprep.check_model()}
+    except Exception as e:  # noqa: BLE001
+        raise _bad(e)
+
+
+@app.get("/api/dataprep/jobs")
+async def dataprep_jobs():
+    return await asyncio.to_thread(dataprep.jobs)
+
+
+@app.get("/api/dataprep/folders")
+async def dataprep_folders(suits: str = ""):
+    return await asyncio.to_thread(dataprep.list_folders, suits)
+
+
+@app.post("/api/dataprep/inspect")
+async def dataprep_inspect(body: dict = Body(...)):
+    try:
+        return await asyncio.to_thread(dataprep.inspect, body.get("dir") or "", body.get("suits") or "")
+    except Exception as e:  # noqa: BLE001
+        raise _bad(e)
+
+
+@app.post("/api/dataprep/preview")
+async def dataprep_preview(body: dict = Body(...)):
+    try:
+        return await asyncio.to_thread(dataprep.preview, body.get("dir") or "", int(body.get("n") or 3))
+    except Exception as e:  # noqa: BLE001
+        raise _bad(e)
+
+
+@app.post("/api/dataprep/to-lora")
+async def dataprep_to_lora(body: dict = Body(...)):
+    try:
+        return await asyncio.to_thread(dataprep.to_lora, body.get("dir") or "", body.get("name") or "")
+    except Exception as e:  # noqa: BLE001
+        raise _bad(e)

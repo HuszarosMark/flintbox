@@ -60,7 +60,7 @@ async function waitReady(url, ms) {
 
 function findExe() {
   const base = userSetting("installPath") || path.join(process.env.LOCALAPPDATA || "", "Programs", "Flintbox");
-  for (const n of ["Flintbox.exe", "Flintbox LoRA.exe", "Flintbox LLM Builder.exe", "Flintbox RAG.exe"]) {
+  for (const n of ["Flintbox.exe", "Flintbox LoRA.exe", "Flintbox LLM Builder.exe", "Flintbox RAG.exe", "Flintbox Data Prep.exe"]) {
     const p = path.join(base, n);
     if (fs.existsSync(p)) return p;
   }
