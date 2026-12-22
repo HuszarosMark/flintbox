@@ -2,7 +2,7 @@
 
 Flintbox RAG turns files, folders and websites into **knowledge bases** that any Flintbox model can search, and adds a
 **research chat** that answers from them with citations. Knowledge bases are shared: a Flintbox chat can attach any of
-them (right panel › Context), and Flintbox LoRA and the LLM Builder can use them as training data.
+them (right panel › Context), and Flintbox Data Prep can turn them into training data.
 
 - [Pipeline](#pipeline)
 - [Sources](#sources)
@@ -222,7 +222,7 @@ WHERE chunks_fts MATCH 'keyword' ORDER BY rank LIMIT 10;
 SELECT length(vec) / 4 AS dims FROM chunks WHERE vec IS NOT NULL LIMIT 1;
 ```
 
-The vector space itself can be viewed in Flintbox LoRA › Insight › *Vector space*. It shows a 2-D PCA projection of
+The vector space itself can be viewed in Flintbox Model Builder › Insight › *Vector space*. It shows a 2-D PCA projection of
 the chunks, where a question lands, and its nearest excerpts.
 
 ## Choosing an embedding model

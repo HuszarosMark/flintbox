@@ -21,9 +21,8 @@ dependencies = [
 flintbox = "flintbox.__main__:main"
 flintbox-desktop = "flintbox.desktop:main"
 flintbox-rag = "flintbox.desktop:main_rag"
-flintbox-lora = "flintbox.desktop:main_lora"
-flintbox-builder = "flintbox.desktop:main_builder"
 flintbox-dataprep = "flintbox.desktop:main_dataprep"
+flintbox-modelbuilder = "flintbox.desktop:main_modelbuilder"
 
 [build-system]
 requires = ["hatchling"]

@@ -8,6 +8,9 @@ Commands
   weights   {"name": tensor name, "expert": 0}             -> a down-sampled |weight| map of one matrix
   run       {"text": ...}                                  -> tokens; FFN activations and attention are kept
   layer     {"layer": i}                                   -> neurons (tokens x neurons) and attention (heads x T x T)
+  lens      {}                                             -> the prediction at every layer ("logit lens"): for each
+                                                              layer and token the most likely next token, its
+                                                              probability and that of the final answer
 
 Hugging Face models (safetensors) support everything. GGUF files (Ollama, llama.cpp) are read with gguf-py and
 support only the weights view: running them needs the original model.
@@ -244,7 +247,11 @@ def hf_run(text: str) -> dict:
     M["acts"].clear()
     M["attn"].clear()
     with torch.no_grad():
-        logits = model(input_ids=ids, use_cache=False).logits[0].float()
+        o = model(input_ids=ids, use_cache=False, output_hidden_states=True)
+        logits = o.logits[0].float()
+    hs = o.hidden_states or ()
+    M["hidden"] = [h[0].float() for h in hs[1:]]  # after every decoder layer (the last one is already normalised)
+    M["final_top"] = logits.argmax(-1)
     pieces = [tok.decode([t]) for t in ids[0].tolist()]
     probs = torch.softmax(logits, -1)
     nxt = []
@@ -270,6 +277,54 @@ def hf_layer(i: int) -> dict:
     return res
 
 
+def final_norm(model):
+    for path in ("model.norm", "model.language_model.norm", "transformer.ln_f", "model.decoder.final_layer_norm",
+                 "gpt_neox.final_layer_norm", "model.final_layernorm"):
+        o = model
+        try:
+            for p in path.split("."):
+                o = getattr(o, p)
+            return o
+        except AttributeError:
+            continue
+    return None
+
+
+def hf_lens() -> dict:
+    """Logit lens: the last hidden state of every layer read out with the model's own final norm and output head – what
+    the model would predict if it stopped at that layer. Layer by layer, so the vocabulary-sized logits of only one
+    layer are in memory at a time."""
+    import torch  # noqa: PLC0415
+    if not M.get("hidden"):
+        raise RuntimeError("Run a text first")
+    model, tok = M["model"], M["tok"]
+    norm, head = final_norm(model), model.get_output_embeddings()
+    if head is None:
+        raise RuntimeError("This model has no output head to read the layers with")
+    fin = M["final_top"]
+    L = len(M["hidden"])
+    top_ids, top_p, fin_p = [], [], []
+    with torch.no_grad():
+        for li, h in enumerate(M["hidden"]):
+            x = h.to(head.weight.dtype)
+            if li < L - 1 and norm is not None:
+                x = norm(x)
+            lg = head(x.to(head.weight.dtype)).float()
+            cap = getattr(getattr(model.config, "text_config", model.config), "final_logit_softcapping", None)
+            if cap:
+                lg = torch.tanh(lg / cap) * cap
+            pr = torch.softmax(lg, -1)
+            p, ix = pr.max(-1)
+            top_ids.append(ix.tolist())
+            top_p.append([int(round(float(v) * 255)) for v in p])
+            fin_p.append([int(round(float(pr[t, fin[t]]) * 255)) for t in range(pr.shape[0])])
+            del lg, pr
+    vocab = sorted({i for row in top_ids for i in row} | set(fin.tolist()))
+    words = {i: tok.decode([i]) for i in vocab}
+    return {"tokens": M["tokens"], "layers": L, "top": [[words[i] for i in row] for row in top_ids], "top_p": top_p,
+            "final_p": fin_p, "final": [words[int(i)] for i in fin.tolist()]}
+
+
 def handle(msg: dict):
     c = msg.get("cmd")
     if c == "load":
@@ -284,6 +339,8 @@ def handle(msg: dict):
         return hf_run(msg["text"])
     if c == "layer":
         return hf_layer(int(msg["layer"]))
+    if c == "lens":
+        return hf_lens()
     raise RuntimeError(f"Unknown command {c}")
 
 

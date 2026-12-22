@@ -14,10 +14,7 @@
     <pe-file path="Flintbox RAG.exe" product-name="Flintbox" product-version="${version}">
       <authenticode-sign />
     </pe-file>
-    <pe-file path="Flintbox LoRA.exe" product-name="Flintbox" product-version="${version}">
-      <authenticode-sign />
-    </pe-file>
-    <pe-file path="Flintbox LLM Builder.exe" product-name="Flintbox" product-version="${version}">
+    <pe-file path="Flintbox Model Builder.exe" product-name="Flintbox" product-version="${version}">
       <authenticode-sign />
     </pe-file>
     <pe-file path="Flintbox Data Prep.exe" product-name="Flintbox" product-version="${version}">

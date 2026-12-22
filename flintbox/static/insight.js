@@ -1,4 +1,4 @@
-// Flintbox LoRA – Insight: recognises a model (Hugging Face repo, GGUF, Ollama, local folder or a training) and shows its
+// Flintbox Model Builder – Insight: recognises a model (Hugging Face repo, GGUF, Ollama, local folder or a training) and shows its
 // layer stack, quantization, memory needs, what a LoRA training changed, and a knowledge base's vector space.
 window.Insight = (() => {
   const I = { rep: null, tab: "layers", colorBy: "comp", sys: null, layer: null, cell: null, ctx: 8192, kvq: "f16", cmp: null, cmpData: null, vec: null };

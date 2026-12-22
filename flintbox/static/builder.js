@@ -1,4 +1,4 @@
-// Flintbox LLM Builder: design a small model, size it for the hardware, train it with knowledge from a teacher model,
+// Flintbox Model Builder › New model (formerly Flintbox LLM Builder): design a small model, size it for the hardware, train it with knowledge from a teacher model,
 // export it as an Ollama-compatible GGUF. A design assistant (Flintbox's own model) helps choose; it pauses while training.
 window.Builder = (() => {
   const B = { meta: null, d: null, hwSel: "detected", hwCustom: { vram_gb: 8, tflops: 30 }, adv: null, jobs: [], sel: null, chat: [], timer: null, busyChat: false };
@@ -26,7 +26,7 @@ window.Builder = (() => {
     const r = root();
     if (!r.dataset.init) {
       r.dataset.init = 1;
-      r.innerHTML = `<h1>LLM Builder</h1><p class="lead">Build your own small language model: choose how it starts, how big it is and what it learns from. Knowledge comes from an existing small model (the teacher); the result is one GGUF file that runs in Ollama and llama.cpp.</p>
+      r.innerHTML = `<h1>New model</h1><p class="lead">Build your own small language model: choose how it starts, how big it is and what it learns from. Knowledge comes from an existing small model (the teacher); the result is one GGUF file that runs in Ollama and llama.cpp.</p>
         <div class="bld-grid"><div class="bld-main">
           <div class="card" id="bHw"><span class="muted">Checking the hardware…</span></div>
           <h2>1 · How it starts</h2><div id="bStart"></div>
@@ -46,6 +46,8 @@ window.Builder = (() => {
       drawAll();
       drawChat();
     }
+    const st = localStorage.getItem("flintbox.builder.start");  // chosen on the Start page
+    if (st && START[st]) { localStorage.removeItem("flintbox.builder.start"); if (B.d.start !== st) setStart(st); }
     await drawJobs();
     if (!B.timer) B.timer = setInterval(tick, 3000);
   }
@@ -70,12 +72,12 @@ window.Builder = (() => {
         <span class="faint">Plan for</span><select class="inp" id="bHwSel" style="width:auto">
           <option value="detected">This PC (detected)</option>${m.hardware.catalog.map(c => `<option ${B.hwSel === c.name ? "selected" : ""}>${esc(c.name)}</option>`).join("")}<option value="custom" ${B.hwSel === "custom" ? "selected" : ""}>Custom…</option></select></div>
       <div class="row" id="bHwCustom" style="gap:10px;margin-top:8px;${B.hwSel === "custom" ? "" : "display:none"}"><span class="faint">VRAM (GB)</span><input class="inp" id="bHwV" type="number" min="1" step="1" style="width:90px" value="${B.hwCustom.vram_gb}"><span class="faint">bf16 TFLOPS</span><input class="inp" id="bHwT" type="number" min="1" step="1" style="width:90px" value="${B.hwCustom.tflops}"></div>
-      <div class="row" style="gap:8px;margin-top:8px"><span class="badge ${ready ? "ok" : "warn"}">${ready ? "training environment ready" : e.installed ? "training environment not confirmed" : "training environment missing"}</span>${ready ? `<span class="faint">PyTorch ${esc(e.torch)} ${e.cuda ? "· CUDA" : "· CPU only"}</span>` : e.installed ? `<span class="faint" title="${esc(e.error || "")}">It is installed, but the check did not finish${e.error ? ": " + esc(String(e.error).split("\n").filter(Boolean).pop() || "").slice(0, 160) : ""}. Builds still run; reopen this view to check again, or repair it in Flintbox LoRA › Training.</span>` : '<button class="btn sm pri" id="bEnv">Install training environment (~6 GB download)</button><span class="faint">PyTorch with CUDA and the training libraries – disk space, not GPU memory; shared with Flintbox LoRA</span>'}</div>`;
+      <div class="row" style="gap:8px;margin-top:8px"><span class="badge ${ready ? "ok" : "warn"}">${ready ? "training environment ready" : e.installed ? "training environment not confirmed" : "training environment missing"}</span>${ready ? `<span class="faint">PyTorch ${esc(e.torch)} ${e.cuda ? "· CUDA" : "· CPU only"}</span>` : e.installed ? `<span class="faint" title="${esc(e.error || "")}">It is installed, but the check did not finish${e.error ? ": " + esc(String(e.error).split("\n").filter(Boolean).pop() || "").slice(0, 160) : ""}. Builds still run; reopen this view to check again, or repair it in Adapt a model › Training environment.</span>` : '<button class="btn sm pri" id="bEnv">Install training environment (~6 GB download)</button><span class="faint">PyTorch with CUDA and the training libraries – disk space, not GPU memory. Training in WSL (Linux) is set up in Adapt a model › Training environment.</span>'}</div>`;
     $("#bHwSel").value = B.hwSel;
     $("#bHwSel").onchange = e2 => { B.hwSel = e2.target.value; $("#bHwCustom").style.display = B.hwSel === "custom" ? "" : "none"; refreshAdvice(); };
     $("#bHwV").oninput = e2 => { B.hwCustom.vram_gb = +e2.target.value; refreshAdvice(); };
     $("#bHwT").oninput = e2 => { B.hwCustom.tflops = +e2.target.value; refreshAdvice(); };
-    $("#bEnv")?.addEventListener("click", async () => { try { const j = await api("/api/train/env/install", { method: "POST", body: { variant: "cuda" } }); toast("Installing – progress on Flintbox LoRA › Training", 5000); B.sel = j.id; } catch (er) { toast(er.message, 6000); } });
+    $("#bEnv")?.addEventListener("click", async () => { try { const j = await api("/api/train/env/install", { method: "POST", body: { variant: "cuda" } }); toast("Installing – progress on Adapt a model › Runs", 5000); B.sel = j.id; } catch (er) { toast(er.message, 6000); } });
   }
 
   // ---------------- start mode, architecture, teacher ----------------
@@ -156,7 +158,7 @@ window.Builder = (() => {
           <button class="btn sm" id="bFolderPick">${icon("folder", 13)} Choose folder</button><button class="btn sm ghost" id="bDataPrep">${icon("layers", 13)} Open Flintbox Data Prep</button></div>
         <div class="faint" style="margin-top:4px" id="bFolderInfo">${cur ? (cur.error ? `<span class="badge err">cannot use it</span> ${esc(cur.error)}` : `<span class="mono" style="font-size:12px;word-break:break-all">${esc(cur.dir)}</span><br>${cur.docs.toLocaleString()} documents · ~${num(cur.tokens_est)} tokens${cur.model ? ` · cleaned with ${esc(cur.model)}` : ""}`) : folders.length ? "Choose the folder the model learns from." : "No prepared folder yet: collect and clean the training text in Flintbox Data Prep first."}</div></div>
       <h4 style="margin:14px 0 6px">Chat fine-tuning (optional, after the text phase)</h4>
-      <div class="grid2"><div class="field"><label>Dataset <span class="faint">(the same JSONL datasets as Flintbox LoRA)</span></label><select class="inp" id="bSft"><option value="">none</option>${B.meta.datasets.map(s => `<option value="${esc(s.name)}" ${x.sft_dataset === s.name ? "selected" : ""}>${esc(s.name)} · ${s.examples} examples</option>`).join("")}</select></div></div>
+      <div class="grid2"><div class="field"><label>Dataset <span class="faint">(datasets kept from Flintbox LoRA)</span></label><select class="inp" id="bSft"><option value="">none</option>${B.meta.datasets.map(s => `<option value="${esc(s.name)}" ${x.sft_dataset === s.name ? "selected" : ""}>${esc(s.name)} · ${s.examples} examples</option>`).join("")}</select></div></div>
       <h4 style="margin:14px 0 6px">Teacher-written data <span class="faint">(sequence-level distillation – before training, the teacher writes texts that join the data)</span></h4>
       <div class="grid2"><div class="field"><label>Documents written by the teacher</label><input class="inp" id="bTDocs" type="number" min="0" step="100" value="${x.teacher_docs || 0}" ${hasTeacher ? "" : "disabled"}><div class="faint">explanations of topics from your text; 0 = off</div></div>
         <div class="field"><label>Teacher answers per question</label><input class="inp" id="bTAns" type="number" min="0" max="4" value="${x.teacher_answers || 0}" ${hasTeacher && x.sft_dataset ? "" : "disabled"}><div class="faint">extra answers to the fine-tuning questions</div></div></div>

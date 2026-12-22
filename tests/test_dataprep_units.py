@@ -184,12 +184,6 @@ def test_preparing_again_in_another_format_removes_the_old_examples(run, tmp_pat
     assert not (out / "chat" / "train.jsonl").exists()
 
 
-def test_to_lora_needs_chat_examples(run, tmp_path):
-    out, _ = _text_folder(run, tmp_path)
-    with pytest.raises(RuntimeError, match="no chat examples"):
-        dataprep.to_lora(str(out))
-
-
 def test_preview_shortens_long_texts_and_stays_in_the_folder(run, tmp_path):
     out, _ = _text_folder(run, tmp_path)
     m = json.loads((out / dataprep.MANIFEST).read_text(encoding="utf-8"))

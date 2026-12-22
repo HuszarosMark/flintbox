@@ -2,7 +2,8 @@
 
 The user chooses
   sources        web sites (crawled completely, like Flintbox RAG does), files and folders, Flintbox RAG knowledge bases,
-                 any number of Hugging Face datasets (mixed by weight)
+                 any number of Hugging Face datasets (mixed by weight), and Flintbox conversations (chat examples as
+                 they are: the agent's real answers and tool calls)
   training type  what the data is for (QLoRA, LoRA, DoRA, full fine-tuning, continued pretraining, a new model,
                  preference tuning) – it decides the output format: plain text, chat examples or preference pairs
   folder         where everything is written
@@ -21,7 +22,7 @@ The folder (format "flintbox-data", version 2 – see docs/data-prep.md):
   preference/train.jsonl  preference/eval.jsonl        {"prompt": [...], "chosen": [...], "rejected": [...], "meta"}
   raw/web.jsonl             the crawled pages before cleaning
   cache/llm/                the model's answers
-Flintbox Model Builder (and the LLM Builder until then) reads these folders; nothing here needs the GPU.
+Flintbox Model Builder reads these folders; nothing here needs the GPU.
 """
 from __future__ import annotations
 
@@ -60,7 +61,7 @@ TRAINING_TYPES = [
     {"id": "continued", "label": "Continued pretraining", "format": "text",
      "desc": "An existing model reads your domain text to learn its facts and words. Clean running text."},
     {"id": "pretrain", "label": "New model", "format": "text",
-     "desc": "From scratch, inherited layers or distillation in the Model Builder. Clean running text."},
+     "desc": "From scratch, inherited layers or distillation in Flintbox Model Builder. Clean running text."},
     {"id": "dpo", "label": "Preference tuning (DPO / ORPO)", "format": "preference",
      "desc": "Pairs of a better and a worse answer: grounded in your text vs. written without it. Also writes the chat examples."},
 ]
@@ -120,7 +121,8 @@ NO_THINK = {"chat_template_kwargs": {"enable_thinking": False}}
 # ------------------------------------------------------------------ the spec (what to prepare)
 def default_spec() -> dict:
     return {"name": "my-data", "type": "qlora", "out_dir": "",
-            "sources": {"urls": [], "files": [], "rag": [], "hf_list": [], "hf_tokens": 20_000_000},
+            "sources": {"urls": [], "files": [], "rag": [], "hf_list": [], "hf_tokens": 20_000_000, "sessions": [],
+                        "session_tools": True},
             "quality": {"rules": True, "dedupe": True, "min_chars": 200, "llm": "web"},
             "chat": {"pairs": 3, "style": "balanced", "system": "", "eval_share": 0.05, "max_pieces": 0}}
 
@@ -181,6 +183,8 @@ def validate(spec: dict) -> dict:
     src["urls"], src["hf_list"] = urls(src.get("urls")), hf_list(src.get("hf_list"))
     src["files"] = [str(p) for p in src.get("files") or [] if str(p).strip()]
     src["rag"] = [str(c) for c in src.get("rag") or [] if str(c).strip()]
+    src["sessions"] = [str(x) for x in src.get("sessions") or [] if re.fullmatch(r"[\w-]{1,64}", str(x))]
+    src["session_tools"] = bool(src.get("session_tools", True))
     try:
         src["hf_tokens"] = max(1_000_000, int(src.get("hf_tokens") or base["sources"]["hf_tokens"]))
     except (TypeError, ValueError):
@@ -209,7 +213,7 @@ def fmt(spec: dict) -> str:
 def signature(spec: dict) -> str:
     """What decides the folder's content: sources, cleaning, format and example settings (not the folder or the name)."""
     s = validate(spec)
-    sig = {"sources": {k: sorted(v) if k in ("files", "rag") else v for k, v in s["sources"].items()},
+    sig = {"sources": {k: sorted(v) if k in ("files", "rag", "sessions") else v for k, v in s["sources"].items()},
            "quality": s["quality"], "format": fmt(s), "chat": s["chat"] if fmt(s) != "text" else None}
     return hashlib.sha1(json.dumps(sig, sort_keys=True).encode()).hexdigest()[:16]
 
@@ -225,7 +229,7 @@ def folder(spec: dict) -> Path:
 
 def has_sources(spec: dict) -> bool:
     s = spec["sources"]
-    return bool(s["files"] or s["rag"] or s["urls"] or s["hf_list"])
+    return bool(s["files"] or s["rag"] or s["urls"] or s["hf_list"] or s["sessions"])
 
 
 # ------------------------------------------------------------------ saved projects and finished folders
@@ -352,26 +356,6 @@ def preview(d: str, n: int = 3) -> dict:
                 r["text"] = r["text"][:1500] + " …"
         out[rel] = rows
     return out
-
-
-def to_lora(d: str, name: str = "") -> dict:
-    """Copy a folder's chat examples into Flintbox LoRA's datasets (the LoRA program reads datasets by name)."""
-    p = Path(d).expanduser()
-    m = read_manifest(p)
-    if not m.get("complete") or "train" not in (m.get("files") or {}).get("chat", {}):
-        raise RuntimeError("This folder has no chat examples")
-    train._dirs()
-    dest = train.DATASETS / f"{train._safe(name or m.get('name') or p.name)}.jsonl"
-    n = 0
-    with (p / m["files"]["chat"]["train"]).open(encoding="utf-8") as src, dest.open("w", encoding="utf-8") as out:
-        for line in src:
-            try:
-                r = json.loads(line)
-            except json.JSONDecodeError:
-                continue
-            out.write(json.dumps({"messages": r["messages"]}, ensure_ascii=False) + "\n")
-            n += 1
-    return {"name": dest.stem, "examples": n}
 
 
 # ------------------------------------------------------------------ checks on what the model writes
@@ -637,7 +621,8 @@ async def prepare(spec: dict, out: Path, job, llm=None) -> dict:
            "files": {"text": []}}
     dd = textclean.Dedupe() if q["dedupe"] else None
     model = None
-    if q["llm"] != "off" or f_ != "text":
+    text_sources = bool(src["files"] or src["rag"] or src["urls"] or src["hf_list"])
+    if text_sources and (q["llm"] != "off" or f_ != "text"):
         model = _Model(out / "cache" / "llm", job, llm)
         job.phase("checking the language model")
         await check_model(model.llm)
@@ -779,7 +764,7 @@ async def prepare(spec: dict, out: Path, job, llm=None) -> dict:
     # ---- 3. Hugging Face datasets (streamed in the training environment)
     if src["hf_list"]:
         if not train.env_python().exists():
-            raise RuntimeError("Hugging Face datasets need the training environment (Flintbox LoRA › Training › Install)")
+            raise RuntimeError("Hugging Face datasets need the training environment (Flintbox Model Builder › Adapt a model › Training environment)")
         budget = int(src["hf_tokens"] * 4.2)
         job.phase(f"downloading Hugging Face data (~{src['hf_tokens'] / 1e6:.0f}M tokens)")
         hspec = {"datasets": src["hf_list"], "chars": budget, "out": str(out / "text" / "hf.jsonl"),
@@ -822,8 +807,18 @@ async def prepare(spec: dict, out: Path, job, llm=None) -> dict:
     man["counts"]["text_docs"] = sum(v.get("docs", 0) for v in man["sources"].values())
 
     # ---- 4. chat examples (and preference pairs) written by the model from the cleaned text
+    conv = []  # Flintbox conversations: chat examples as they are (one per request), nothing for the model to write
+    for sid in src["sessions"]:
+        try:
+            conv += [(sid, ex) for ex in train._session_examples(sid, src["session_tools"], True)]
+        except Exception as e:  # noqa: BLE001 – a deleted conversation
+            _log(job, f"conversation {sid}: {e}")
+    if src["sessions"]:
+        man["sources"]["conversations"] = {"docs": len(conv), "chars": 0, "sessions": len(src["sessions"])}
+        if f_ == "text":
+            _log(job, "conversations become chat examples – a text folder does not use them")
     if f_ != "text":
-        if not docs:
+        if not docs and not conv:
             raise RuntimeError("No text was left after cleaning – nothing to write examples from")
         pieces = [(d, p) for d in docs for p in _pieces(d["text"], QA_PIECE) if len(p) >= 200]
         pieces = _sample(pieces, ch["max_pieces"])
@@ -899,6 +894,15 @@ async def prepare(spec: dict, out: Path, job, llm=None) -> dict:
                 fh.close()
         if stopped():
             return man
+        with (out / "chat" / "train.jsonl").open("a", encoding="utf-8") as ft, (out / "chat" / "eval.jsonl").open("a", encoding="utf-8") as fe:
+            for sid, ex in conv:
+                key = json.dumps(ex["messages"][:2], ensure_ascii=False)
+                side = "eval" if is_eval(key, ch["eval_share"]) else "train"
+                msgs = ex["messages"] if ex["messages"][0].get("role") == "system" or not sysm else sysm + ex["messages"]
+                (fe if side == "eval" else ft).write(json.dumps({"messages": msgs, **({"tools": ex["tools"]} if ex.get("tools") else {}),
+                                                                "meta": {"source": "conversation", "session": sid}}, ensure_ascii=False) + "\n")
+                cnt[f"chat_{side}"] += 1
+        cnt["conversations"] = len(conv)
         man["counts"].update(cnt)
         man["files"]["chat"] = {"train": "chat/train.jsonl", "eval": "chat/eval.jsonl"}
         if f_ == "preference":

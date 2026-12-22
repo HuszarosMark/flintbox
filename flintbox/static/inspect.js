@@ -1,7 +1,8 @@
 // Model inspector: look inside a language model. Live neuron activations for a sentence (tokens x neurons),
-// attention patterns per head, and weight maps of every matrix. The model runs in a CPU worker (probe_script.py).
+// the prediction flow ("logit lens": what the model would say after every layer), attention patterns per head, and
+// weight maps of every matrix. The model runs in a CPU worker (probe_script.py).
 window.Inspect = (() => {
-  const I = { src: null, info: null, layer: 0, tab: "live", run: null, lay: {}, mat: null, expert: 0, nview: "top", neuron: null, head: null, text: "", busy: false };
+  const I = { src: null, info: null, layer: 0, tab: "live", run: null, lay: {}, mat: null, expert: 0, nview: "top", neuron: null, head: null, text: "", busy: false, lens: null, tok: null, play: null };
   const root = () => $("#insp");
   const num = n => n >= 1e9 ? (n / 1e9).toFixed(1) + "B" : n >= 1e6 ? (n / 1e6).toFixed(1) + "M" : n >= 1e3 ? (n / 1e3).toFixed(0) + "K" : String(n);
   const tokTxt = t => t.replace(/\n/g, "⏎").replace(/ /g, "·") || "∅";
@@ -84,7 +85,7 @@ window.Inspect = (() => {
     const box = $("#ipSrc");
     box.innerHTML = `<div class="faint">Looking for models…</div>`;
     const s = await api("/api/probe/sources").catch(e => ({ items: [], err: e.message }));
-    if (s.env === false) { box.innerHTML = `<div class="note">The inspector uses the training environment. Install it first (LLM Builder → Hardware, or Flintbox LoRA → Training).</div>`; return; }
+    if (s.env === false) { box.innerHTML = `<div class="note">The inspector uses the training environment. Install it first (Model Builder › Adapt a model › Training environment).</div>`; return; }
     const groups = {};
     s.items.forEach((x, k) => (groups[x.group] = groups[x.group] || []).push([k, x]));
     const cur = I.src?.path || s.opened?.path || "";
@@ -100,7 +101,8 @@ window.Inspect = (() => {
   }
 
   async function open(path, label) {
-    I.src = { path, label }; I.info = null; I.run = null; I.lay = {}; I.mat = null; I.neuron = null; I.head = null;
+    stopPlay();
+    I.src = { path, label }; I.info = null; I.run = null; I.lay = {}; I.mat = null; I.neuron = null; I.head = null; I.lens = null; I.tok = null;
     $("#ipModel").innerHTML = `<div class="card" style="margin-top:14px"><div class="row" style="gap:8px"><span class="spin"></span>Loading ${esc(label || path)} into the inspector… (a big model can take a minute)</div></div>`;
     try {
       I.info = await api("/api/probe/open", { method: "POST", body: { path, label } });
@@ -115,31 +117,51 @@ window.Inspect = (() => {
     const types = [...new Set(f.layers.map(l => l.type))];
     $("#ipModel").innerHTML = `<div class="card" style="margin-top:14px">
         <div class="row" style="gap:10px;flex-wrap:wrap"><b>${esc(I.src?.label || f.name)}</b><span class="badge">${esc(f.arch)}</span><span class="faint">${num(f.params)} parameters · ${f.n_layers} layers${f.hidden ? ` · hidden ${f.hidden}` : ""}${f.vocab ? ` · vocabulary ${num(f.vocab)}` : ""}</span><span class="spacer"></span>${f.live ? '<span class="badge ok">live view</span>' : '<span class="badge warn">weights only</span>'}</div>
-        <div class="faint" style="margin:10px 0 6px">The layers, from input (left) to output (right). ${I.run ? "Colour = how strongly the layer's neurons reacted to your text." : "Click one to look at it."}</div>
+        <div class="row" style="gap:8px;margin:10px 0 6px;flex-wrap:wrap"><span class="faint grow">The layers, from input (left) to output (right); the height of a bar is its number of parameters. ${I.run ? "Colour = how strongly the layer's neurons reacted to your text." : "Click one to look at it."}</span>
+          ${I.run && f.live ? `<button class="btn sm ${I.play ? "pri" : ""}" id="ipPlay">${I.play ? icon("stop", 13) + " Stop" : icon("play", 13) + " Step through the layers"}</button>` : ""}</div>
         <div class="insp-layers" id="ipLayers"></div>
         <div class="insp-legend">${types.map(t => `<span><i class="lt-${t.startsWith("attention") ? "a" : t.startsWith("linear") ? "l" : "o"}"></i>${esc(t)}</span>`).join("")}</div>
       </div>
-      <div class="tabs insp-tabs" id="ipTabs">${[["live", "Live view"], ["attn", "Attention"], ["weights", "Weights"]].map(([k, n]) => `<button data-t="${k}" class="${I.tab === k ? "on" : ""}" ${!f.live && k !== "weights" ? "disabled title='Needs the original model (Hugging Face format)'" : ""}>${n}</button>`).join("")}</div>
+      <div class="tabs insp-tabs" id="ipTabs">${[["live", "Live view"], ["lens", "Prediction flow"], ["attn", "Attention"], ["weights", "Weights"]].map(([k, n]) => `<button data-t="${k}" class="${I.tab === k ? "on" : ""}" ${!f.live && k !== "weights" ? "disabled title='Needs the original model (Hugging Face format)'" : ""}>${n}</button>`).join("")}</div>
       <div id="ipBody"></div>`;
     drawLayers();
     $("#ipTabs").querySelectorAll("button").forEach(b => b.onclick = () => { if (b.disabled) return; I.tab = b.dataset.t; drawModel(); });
+    $("#ipPlay")?.addEventListener("click", () => { if (I.play) stopPlay(); else startPlay(); drawModel(); });
     drawBody();
   }
 
+  // parameters of one layer, from the shapes of its matrices (for the anatomy bars)
+  const layerParams = l => l.matrices.reduce((a, m) => a + m.shape.reduce((x, y) => x * y, 1), 0);
   function drawLayers() {
     const f = I.info, box = $("#ipLayers");
     const st = I.run?.layer_strength || [], mx = Math.max(1e-9, ...st);
+    const ps = f.layers.map(layerParams), pmax = Math.max(1, ...ps);
     box.innerHTML = f.layers.map(l => {
       const k = l.type.startsWith("attention") ? "a" : l.type.startsWith("linear") ? "l" : "o";
-      const heat = st.length ? `style="background:${rgb(ramp(st[l.i] / mx))}"` : "";
-      return `<button class="insp-layer lt-${k} ${l.i === I.layer ? "on" : ""}" data-i="${l.i}" ${heat} title="Layer ${l.i}: ${esc(l.type)}${l.ffn ? " · " + esc(l.ffn) : ""}${l.neurons ? ` · ${l.neurons} FFN neurons` : ""}${l.heads ? ` · ${l.heads} heads` : ""}">${l.i}</button>`;
+      const h = Math.round(16 + 34 * Math.sqrt(ps[l.i] / pmax));
+      const heat = st.length ? `background:${rgb(ramp(st[l.i] / mx))};` : "";
+      return `<button class="insp-layer lt-${k} ${l.i === I.layer ? "on" : ""}" data-i="${l.i}" style="height:${h}px;${heat}" title="Layer ${l.i}: ${esc(l.type)}${l.ffn ? " · " + esc(l.ffn) : ""}${l.neurons ? ` · ${l.neurons} FFN neurons` : ""}${l.heads ? ` · ${l.heads} heads` : ""} · ${num(ps[l.i])} parameters${st.length ? ` · activity ${(st[l.i] / mx * 100).toFixed(0)}%` : ""}">${l.i}</button>`;
     }).join("");
-    box.querySelectorAll("button").forEach(b => b.onclick = () => { I.layer = +b.dataset.i; I.mat = null; I.neuron = null; I.head = null; drawLayers(); drawBody(); });
+    box.querySelectorAll("button").forEach(b => b.onclick = () => { stopPlay(); I.layer = +b.dataset.i; I.mat = null; I.neuron = null; I.head = null; drawLayers(); drawBody(); });
   }
+
+  // ---------- step through the layers (live view / attention) ----------
+  function startPlay() {
+    if (I.tab !== "live" && I.tab !== "attn") I.tab = "live";
+    const step = async () => {
+      if (!I.play) return;
+      await layerData().catch(() => null);
+      drawLayers(); drawBody();
+      I.play = setTimeout(() => { I.layer = (I.layer + 1) % I.info.n_layers; if (I.layer === 0) { stopPlay(); drawModel(); } else step(); }, 1500);
+    };
+    I.layer = 0; I.play = 1; step();
+  }
+  function stopPlay() { if (I.play) clearTimeout(I.play); I.play = null; }
 
   function drawBody() {
     const b = $("#ipBody");
     if (I.tab === "weights") return drawWeights(b);
+    if (I.tab === "lens") return drawLens(b);
     if (I.tab === "attn") return drawAttn(b);
     drawLive(b);
   }
@@ -158,17 +180,19 @@ window.Inspect = (() => {
   async function doRun() {
     if (I.busy || !I.text.trim()) return;
     I.busy = true; drawBody();
-    try { I.run = await api("/api/probe/run", { method: "POST", body: { text: I.text } }); I.lay = {}; I.neuron = null; I.head = null; }
+    stopPlay();
+    try { I.run = await api("/api/probe/run", { method: "POST", body: { text: I.text } }); I.lay = {}; I.neuron = null; I.head = null; I.lens = null; I.tok = null; }
     catch (e) { toast(e.message, 5000); }
-    I.busy = false; drawLayers(); drawBody();
+    I.busy = false; drawModel();
   }
 
   function drawTokens() {
     const r = I.run;
-    $("#ipToks").innerHTML = `<div class="faint" style="margin-bottom:4px">The text cut into tokens (${r.tokens.length}${r.truncated ? ", the first 96" : ""}). Hover a token to see what the model expected to come next.</div>
-      <div class="insp-toks">${r.tokens.map((t, k) => `<span class="insp-tok" data-k="${k}">${esc(tokTxt(t))}</span>`).join("")}</div>`;
+    $("#ipToks").innerHTML = `<div class="faint" style="margin-bottom:4px">The text cut into tokens (${r.tokens.length}${r.truncated ? ", the first 96" : ""}). Hover a token to see what the model expected to come next; click it to follow it in every view.</div>
+      <div class="insp-toks">${r.tokens.map((t, k) => `<span class="insp-tok ${I.tok === k ? "on" : ""}" data-k="${k}">${esc(tokTxt(t))}</span>`).join("")}</div>`;
     $("#ipToks").querySelectorAll(".insp-tok").forEach(s => {
       const k = +s.dataset.k, nx = r.next[k];
+      s.onclick = () => { I.tok = I.tok === k ? null : k; drawBody(); };
       s.onmousemove = e => tip(e, `<b>after “${esc(tokTxt(r.tokens[k]))}”</b> the model expected:<br>${nx.map(([w, p]) => `<span class="mono">${esc(tokTxt(w))}</span> ${(p * 100).toFixed(1)}%`).join("<br>")}${k + 1 < r.tokens.length ? `<br><span class="faint">actually came: <span class="mono">${esc(tokTxt(r.tokens[k + 1]))}</span></span>` : ""}`);
       s.onmouseleave = e => tip(e, null);
     });
@@ -206,6 +230,7 @@ window.Inspect = (() => {
       cols.forEach((j, c) => { x.fillStyle = rgb(ramp(Math.abs(val(t, j)))); x.fillRect(lab + c * cw, top + t * ch, cw - (cw > 2 ? 1 : 0), ch - 1); });
     }
     if (I.neuron != null && cols.includes(I.neuron)) { const c = cols.indexOf(I.neuron); x.strokeStyle = "#fff"; x.lineWidth = 1; x.strokeRect(lab + c * cw - .5, .5, cw, top + T * ch); }
+    if (I.tok != null && I.tok < T) { x.strokeStyle = getComputedStyle(document.documentElement).getPropertyValue("--accent").trim() || "#4c8"; x.lineWidth = 2; x.strokeRect(1, top + I.tok * ch, lab + cols.length * cw, ch - 1); }
     out.innerHTML = `<div class="card" style="margin-top:12px">
         <div class="row" style="gap:10px;flex-wrap:wrap"><b>Layer ${I.layer} · FFN neurons</b><span class="faint">${N} neurons · rows = your tokens, columns = neurons</span><span class="spacer"></span>
           <div class="seg"><button class="${I.nview === "top" ? "on" : ""}" data-v="top">128 most active</button><button class="${I.nview === "all" ? "on" : ""}" data-v="all">all ${N}</button></div></div>
@@ -230,6 +255,49 @@ window.Inspect = (() => {
       $("#ipNeuron").innerHTML = `<div class="insp-neuron"><b>Neuron #${I.neuron}</b> <span class="faint">in layer ${I.layer} – its reaction to each token, strongest first (negative = suppressed)</span>
         ${rows.slice(0, 12).map(([t, v]) => `<div class="row" style="gap:8px"><span class="mono" style="width:120px;overflow:hidden">${esc(tokTxt(t))}</span><span class="insp-bar"><i style="width:${Math.abs(v) / m * 100}%;background:${rgb(ramp(Math.abs(v) / m))}"></i></span><span class="mono faint">${v.toFixed(3)}</span></div>`).join("")}
         <div class="faint" style="margin-top:6px">Try other sentences: if this neuron always lights up on the same kind of token, you have found what it detects.</div></div>`;
+    }
+  }
+
+  // ---------- prediction flow (logit lens) ----------
+  async function drawLens(b) {
+    runBox(b, "Every layer passes a hidden state up to the next one. Reading each of them with the model's own output head shows what the model would answer if it stopped there – watch the right word appear and grow surer layer by layer.");
+    if (!I.run) return;
+    const out = $("#ipOut");
+    if (!I.lens) {
+      out.innerHTML = `<div class="card" style="margin-top:12px"><div class="row" style="gap:8px"><span class="spin"></span>Reading every layer with the output head… (a few seconds on the CPU)</div></div>`;
+      try { I.lens = await api("/api/probe/lens"); } catch (e) { out.innerHTML = `<div class="errbox" style="margin-top:12px">${esc(e.message)}</div>`; return; }
+      if (I.tab !== "lens") return;
+    }
+    const z = I.lens, L = z.layers, T = z.tokens.length;
+    const short = w => { const t = tokTxt(w); return t.length > 9 ? t.slice(0, 8) + "…" : t; };
+    const cell = (l, t) => { const fp = z.final_p[l][t] / 255, tp = z.top_p[l][t] / 255, same = z.top[l][t] === z.final[t];
+      const bg = rgb(ramp(fp)), fg = fp > 0.45 ? "#111" : "var(--text)";
+      return `<td class="${same ? "same" : ""} ${I.tok === t ? "sel" : ""}" data-l="${l}" data-t="${t}" style="background:${bg};color:${fg}">${esc(short(z.top[l][t]))}<i style="width:${Math.round(tp * 100)}%"></i></td>`; };
+    const rows = [];
+    for (let l = L - 1; l >= 0; l--) rows.push(`<tr class="lr" data-l="${l}"><th>${l}</th>${Array.from({ length: T }, (_, t) => cell(l, t)).join("")}</tr>`);
+    out.innerHTML = `<div class="card" style="margin-top:12px">
+        <div class="row" style="gap:10px;flex-wrap:wrap"><b>Prediction flow</b><span class="faint">columns = your tokens · rows = layers (output on top) · each cell: the next token the model would predict there</span><span class="spacer"></span><button class="btn sm" id="ipLensPlay">${icon("play", 13)} Play from the bottom</button></div>
+        <div class="insp-scroll insp-lens-wrap"><table class="insp-lens"><thead><tr><th></th>${z.tokens.map((w, t) => `<th class="${I.tok === t ? "sel" : ""}" data-t="${t}" title="${esc(tokTxt(w))}">${esc(short(w))}</th>`).join("")}</tr></thead>
+          <tbody>${rows.join("")}</tbody><tfoot><tr><th>final</th>${z.final.map((w, t) => `<td class="${I.tok === t ? "sel" : ""}">${esc(short(w))}</td>`).join("")}</tr></tfoot></table></div>
+        <div class="insp-key"><span>colour = how likely the final answer is at that layer: unlikely</span><i style="background:linear-gradient(90deg,${[0, .12, .4, .68, 1].map(t => rgb(ramp(t))).join(",")})"></i><span>certain</span><span style="margin-left:14px">underline = confidence in the cell's own word · bold = already the final answer</span></div>
+        <div id="ipLensTok"></div>
+        <details class="insp-help"><summary>How to read this</summary>This is the “logit lens”. The bottom rows (early layers) usually predict something generic or just repeat the input; somewhere in the middle the right kind of word appears, and the top layers settle on the final answer and grow sure of it. The layer where a column turns bright is where the model “made up its mind” about that token. Click a column to see that token's curve.</details></div>`;
+    const tb = out.querySelector(".insp-lens");
+    tb.onmousemove = e => { const td = e.target.closest("td[data-l]"); if (!td) return tip(e, null); const l = +td.dataset.l, t = +td.dataset.t;
+      tip(e, `<b>layer ${l}</b>, after <span class="mono">${esc(tokTxt(z.tokens[t]))}</span><br>predicts <span class="mono">${esc(tokTxt(z.top[l][t]))}</span> ${(z.top_p[l][t] / 2.55).toFixed(1)}%<br>final answer <span class="mono">${esc(tokTxt(z.final[t]))}</span>: ${(z.final_p[l][t] / 2.55).toFixed(1)}%`); };
+    tb.onmouseleave = e => tip(e, null);
+    tb.onclick = e => { const c = e.target.closest("[data-t]"); if (c) { I.tok = I.tok === +c.dataset.t ? null : +c.dataset.t; drawLens(b); drawTokens(); } };
+    $("#ipLensPlay").onclick = () => { const trs = [...tb.querySelectorAll("tbody tr")].reverse(); trs.forEach(r => r.classList.add("hide")); trs.forEach((r, k) => setTimeout(() => r.classList.remove("hide"), 90 * k)); };
+    if (I.tok != null && I.tok < T) {
+      const t = I.tok, W = 520, H = 130, P = 26, ys = z.final_p.map(r => r[t] / 255);
+      const X = l => P + l / Math.max(1, L - 1) * (W - 2 * P), Y = v => H - P - v * (H - 2 * P);
+      const firstTop = z.top.findIndex((r, l) => r[t] === z.final[t] && z.top.slice(l).every(rr => rr[t] === z.final[t]));
+      $("#ipLensTok").innerHTML = `<div class="insp-neuron"><b>After <span class="mono">${esc(tokTxt(z.tokens[t]))}</span> the model answers <span class="mono">${esc(tokTxt(z.final[t]))}</span></b>
+        <span class="faint">${firstTop >= 0 ? `It settles on it from layer ${firstTop} on${firstTop > L * 0.6 ? " – late, so it is a hard or knowledge-heavy choice" : ""}.` : "It changes its mind until the very end."}</span>
+        <svg viewBox="0 0 ${W} ${H}" class="insp-curve"><line x1="${P}" x2="${W - P}" y1="${H - P}" y2="${H - P}" stroke="var(--line)"/>${firstTop >= 0 ? `<line x1="${X(firstTop)}" x2="${X(firstTop)}" y1="8" y2="${H - P}" stroke="var(--line2)" stroke-dasharray="3 3"/>` : ""}
+          <path d="${ys.map((v, l) => `${l ? "L" : "M"}${X(l).toFixed(1)},${Y(v).toFixed(1)}`).join("")}" fill="none" stroke="var(--accent)" stroke-width="2"/>
+          ${ys.map((v, l) => `<circle cx="${X(l).toFixed(1)}" cy="${Y(v).toFixed(1)}" r="2.5" fill="${rgb(ramp(v))}"><title>layer ${l}: ${(v * 100).toFixed(1)}%</title></circle>`).join("")}
+          <text x="${P}" y="12">100%</text><text x="${P}" y="${H - 8}">layer 0</text><text x="${W - P}" y="${H - 8}" text-anchor="end">layer ${L - 1}</text></svg></div>`;
     }
   }
 

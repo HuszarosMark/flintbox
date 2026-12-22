@@ -121,7 +121,7 @@ window.Hub = (() => {
       ${m.gated ? `<div class="note" style="margin-top:10px">Gated model: accept the terms on the Hugging Face page and add an HF token (Settings › Keys & web).</div>` : ""}
       ${quants.length ? `<div class="sec"><h4>Quantizations</h4><div class="qtable" id="hQt"></div>
         <div class="faint" style="margin-top:6px">The download button (↓) saves it to the Flintbox folder, then use “Run with llama.cpp” – Flintbox's own engine (GPU, MoE offload, KV quantization). ${o.running ? "Ollama button: downloads into Ollama." : ""}</div></div>` : ""}
-      ${!quants.length && m.format === "safetensors" ? `<div class="sec"><h4>Usage</h4><div class="faint">Original weights: for LoRA training (Training tab) or vLLM. To run locally, look for a GGUF version: <a href="#" id="hFindGguf">Find GGUF</a></div></div>` : ""}
+      ${!quants.length && m.format === "safetensors" ? `<div class="sec"><h4>Usage</h4><div class="faint">Original weights: for training in Flintbox Model Builder (Adapt a model) or vLLM. To run locally, look for a GGUF version: <a href="#" id="hFindGguf">Find GGUF</a></div></div>` : ""}
       <div class="readme md" id="hReadme"></div>`;
     const qt = d.querySelector("#hQt");
     if (qt) {

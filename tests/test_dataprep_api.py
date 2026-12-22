@@ -1,11 +1,10 @@
 """Flintbox Data Prep – the program's HTTP API, as its page and the Builder use it (no model, no network)."""
-import json
 import time
 
 import pytest
 from fastapi.testclient import TestClient
 
-from flintbox import apps, dataprep, train
+from flintbox import apps
 from flintbox.server import app
 
 TEXT = ("Wind turbines convert the kinetic energy of moving air into electricity through a rotor and a generator. "
@@ -85,7 +84,6 @@ def test_bad_requests_are_400(client, tmp_path):
     assert client.post("/api/dataprep/status", json={"type": "bogus"}).status_code == 400
     assert client.post("/api/dataprep/inspect", json={"dir": str(tmp_path)}).status_code == 400
     assert client.post("/api/dataprep/preview", json={"dir": str(tmp_path)}).status_code == 400
-    assert client.post("/api/dataprep/to-lora", json={"dir": str(tmp_path)}).status_code == 400
 
 
 def test_a_whole_run_through_the_api(client, src, tmp_path):
@@ -118,20 +116,30 @@ def test_open_folder_allows_data_prep_folders_only(client, src, tmp_path, monkey
     assert client.post("/api/open-folder", json={"path": str(tmp_path)}).status_code == 400
 
 
-def test_to_lora_through_the_api(client, tmp_path):
-    out = tmp_path / "chat-folder"
-    (out / "chat").mkdir(parents=True)
-    rows = [{"messages": [{"role": "user", "content": f"Q{i}?"}, {"role": "assistant", "content": f"A{i}."}],
-             "meta": {"source": "web"}} for i in range(3)]
-    (out / "chat" / "train.jsonl").write_text("\n".join(json.dumps(r) for r in rows) + "\n", encoding="utf-8")
-    (out / dataprep.MANIFEST).write_text(json.dumps({
-        "format": dataprep.FORMAT, "version": dataprep.VERSION, "complete": True, "name": "chatty",
-        "files": {"text": [], "chat": {"train": "chat/train.jsonl", "eval": "chat/eval.jsonl"}}}), encoding="utf-8")
-    r = client.post("/api/dataprep/to-lora", json={"dir": str(out), "name": "api lora set"}).json()
-    assert r == {"name": "api-lora-set", "examples": 3}
-    assert any(d["name"] == "api-lora-set" and d["examples"] == 3 for d in train.list_datasets())
-
-
 def test_the_builder_no_longer_prepares_data(client):
     assert client.post("/api/builder/prep", json={}).status_code in (404, 405)
     assert "hf_presets" not in client.get("/api/builder/meta").json()
+
+
+def test_adapt_start_reaches_the_training(client, tmp_path, monkeypatch):
+    """The request validates the data, then starts the job on the server's event loop (not in a thread)."""
+    import asyncio
+
+    from flintbox import train
+    seen = {}
+
+    def fake_start(cfg):
+        asyncio.get_running_loop()  # raises "no running event loop" when called from a worker thread
+        seen.update(cfg)
+        return type("J", (), {"id": "job-1"})()
+    monkeypatch.setattr(train, "start_train", fake_start)
+    folder = tmp_path / "chat"
+    (folder / "chat").mkdir(parents=True)
+    (folder / "chat" / "train.jsonl").write_text('{"messages": [{"role": "user", "content": "Hi?"}, {"role": "assistant", "content": "Hello."}]}\n', encoding="utf-8")
+    import json as _j
+    from flintbox import dataprep as _d
+    (folder / _d.MANIFEST).write_text(_j.dumps({"format": _d.FORMAT, "version": 2, "complete": True, "data_format": "chat",
+                                                "suits": _d.SUITS["chat"], "files": {"text": [], "chat": {"train": "chat/train.jsonl", "eval": "chat/eval.jsonl"}}}), encoding="utf-8")
+    r = client.post("/api/adapt/start", json={"method": "qlora", "base_model": "x/y", "data_dir": str(folder)})
+    assert r.status_code == 200 and r.json() == {"id": "job-1"} and seen["load_in_4bit"] is True and seen["test_prompt"] == "Hi?"
+    assert client.post("/api/adapt/start", json={"method": "qlora"}).status_code == 400

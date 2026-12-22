@@ -195,7 +195,7 @@ def _matches_quant(q: str, want: str) -> bool:
 
 async def search(q: str = "", sort: str = "trending", task: str = "text-generation", pmin: float = 0,
                  pmax: float = 0, fmt: str = "", quant: str = "", max_gb: float = 0, author: str = "",
-                 limit: int = 30) -> list[dict]:
+                 limit: int = 30, license: str = "") -> list[dict]:
     params = [("sort", SORTS.get(sort, "trendingScore")), ("direction", "-1"), ("limit", "100")]
     for e in ("downloads", "likes", "trendingScore", "lastModified", "createdAt", "pipeline_tag", "tags",
               "safetensors", "gated", "library_name"):
@@ -206,6 +206,8 @@ async def search(q: str = "", sort: str = "trending", task: str = "text-generati
         params.append(("pipeline_tag", task))
     if author:
         params.append(("author", author))
+    if license:
+        params.append(("filter", f"license:{license}"))
     if fmt == "gguf":
         params.append(("filter", "gguf"))
     elif fmt in ("mlx", "awq", "gptq", "onnx"):

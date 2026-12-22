@@ -1,292 +1,307 @@
-// Training view: LoRA / QLoRA fine-tuning of open-weight models.
+// Flintbox Model Builder › Adapt a model: QLoRA / LoRA / DoRA / full fine-tuning / continued pretraining / DPO / ORPO on
+// an existing open-weight model, with data from Flintbox Data Prep. Where it runs: the Windows or the WSL (Linux)
+// training environment. A training assistant (Flintbox's own model, fixed instructions) helps choose.
 window.Train = (() => {
-  const T = { env: null, datasets: [], jobs: [], sel: null, timer: null };
-  const PRESETS = ["Qwen/Qwen3-0.6B", "Qwen/Qwen3-1.7B", "Qwen/Qwen3-4B-Instruct-2507", "meta-llama/Llama-3.2-3B-Instruct", "google/gemma-3-1b-it", "microsoft/Phi-4-mini-instruct"];
+  const T = { meta: null, be: null, f: null, filt: null, models: [], folders: [], jobs: [], sel: null, timer: null, chat: [], busyChat: false, gpuUsers: [] };
   const root = () => $("#trainRoot");
   const GGUF_Q = ["Q4_K_M", "Q5_K_M", "Q6_K", "Q8_0", "F16"];
-  // "Save to": empty = the default folder (My models › Folder for new models)
-  const folderRow = (p, v) => `<div class="row" style="gap:6px"><span class="mono grow" id="${p}Root" style="font-size:12px;word-break:break-all">${esc(v || S.cfg.train?.output_dir || "default (~/.flintbox/train/jobs)")}</span><button class="btn sm" id="${p}RootPick">${icon("folder", 13)} Choose</button></div>`;
-  function bindFolder(p, set) {
-    $(`#${p}RootPick`).onclick = async () => {
-      const cur = $(`#${p}Root`).textContent;
-      const path = await window.MyModels.pickFolder(cur.startsWith("default") ? "" : cur);
-      if (!path) return;
-      set(path); $(`#${p}Root`).textContent = path;
-      if (!S.cfg.train?.output_dir && confirm(`Use ${path} as the default folder for new models too?`)) await window.MyModels.setRoot(path);
-    };
+  const SINCE = [[0, "any time"], [3, "last 3 months"], [6, "last 6 months"], [12, "last year"], [24, "last 2 years"]];
+  const SORTS = [["downloads", "most downloaded"], ["trending", "trending"], ["new", "newest"], ["likes", "most liked"]];
+  const num = n => n >= 1e9 ? (n / 1e9).toFixed(1) + "B" : n >= 1e6 ? (n / 1e6).toFixed(1) + "M" : n >= 1e3 ? (n / 1e3).toFixed(0) + "K" : String(n);
+  const clone = o => JSON.parse(JSON.stringify(o));
+  const M = id => T.meta.methods.find(m => m.id === id) || T.meta.methods[0];
+
+  // the same estimate as adapt.vram_gb (GB of VRAM for one training run)
+  const BITS4 = ["qlora", "continued", "dpo", "orpo"];  // methods whose default is a 4-bit base model (adapt.METHODS)
+  function vramGb(method, pB, four, seq = 2048) {
+    const q = four == null ? BITS4.includes(method) : !!four;
+    let act = 0.6 + 0.35 * seq / 1024 * Math.max(0.5, Math.sqrt(pB));
+    const w = method === "full" ? pB * 6.2 : pB * (q ? 0.62 : 2.05) + 0.25;
+    if (method === "dpo" || method === "orpo") act *= 2;
+    return Math.round((w + act + 0.7) * 10) / 10;
   }
+  const paramsOf = (id, known) => { if (known) return +known; const m = String(id).match(/(?<![\d.])(\d+(?:\.\d+)?)\s*([bBmM])(?![a-zA-Z])/); return m ? parseFloat(m[1]) / (/m/i.test(m[2]) ? 1000 : 1) : null; };
+  const vram = () => T.meta?.gpu?.vram_gb || 0;
+  const fitBadge = gb => { const v = vram(); if (!v) return `<span class="badge warn">~${gb} GB · CPU only</span>`; return gb <= Math.min(v * 0.92, v - 0.6) ? `<span class="badge ok">~${gb} GB</span>` : gb <= v ? `<span class="badge warn">~${gb} GB · tight</span>` : `<span class="badge err">~${gb} GB · too big</span>`; };
+  const four = () => T.f.method === "qlora" ? true : T.f.method === "full" ? false : !!T.f.load_in_4bit;
 
   async function render() {
     const r = root();
     if (!r.dataset.init) {
       r.dataset.init = 1;
-      r.innerHTML = `<h1>Training</h1><p class="lead">LoRA / QLoRA fine-tuning of open-weight models on your own machine – even from your own Flintbox conversations, so the local model follows your working style and tool use better.</p>
-        <div class="card" id="tEnv"><span class="muted">Checking the environment…</span></div>
-        <h2>Quick LoRA – for small models</h2><div class="card" id="tQuick"><span class="muted">Loading…</span></div>
-        <h2>Datasets</h2><div id="tDs"></div><div id="tDsTasks"></div>
-        <details id="tAdv"><summary class="h2like">Advanced training (all parameters)</summary><div class="card" id="tForm"><span class="muted">Loading…</span></div></details>
-        <h2>Runs</h2><div id="tJobs"></div><div id="tJob" style="margin-top:12px"></div>`;
+      r.innerHTML = `<h1>Adapt a model</h1><p class="lead">Teach an existing open-weight model your domain, your style or your preferences. Choose the method, the base model and a folder prepared in Flintbox Data Prep; the result is a LoRA adapter and a standalone GGUF for llama.cpp and Ollama.</p>
+        <div class="bld-grid"><div class="bld-main">
+          <div class="card" id="tEnv"><span class="muted">Checking the training environment…</span></div>
+          <h2>1 · Method</h2><div id="tMethod"></div>
+          <h2>2 · Base model</h2><div class="card" id="tBase"></div>
+          <h2>3 · Training data</h2><div class="card" id="tData"></div>
+          <h2>4 · Settings</h2><div class="card" id="tSet"></div>
+          <h2>5 · Output</h2><div class="card" id="tOut"></div>
+          <div class="card bld-go" id="tGo"></div>
+          <h2>Runs</h2><div id="tJobs"></div><div id="tJob" style="margin-top:12px"></div>
+        </div><aside class="bld-side"><div class="card" id="tChat"></div></aside></div>`;
+      T.meta = await api("/api/adapt/meta");
+      const saved = JSON.parse(localStorage.getItem("flintbox.adapt.form") || "null");
+      T.f = { ...clone(T.meta.defaults[saved?.method || "qlora"]), ...(saved || {}) };
+      T.filt = { q: "", pmin: 0, pmax: 0, since: 0, family: "", license: "", sort: "downloads", chat: true, fits: true, ...(JSON.parse(localStorage.getItem("flintbox.adapt.filter") || "null") || {}) };
+      const pend = localStorage.getItem("flintbox.adapt.pending");
+      if (pend) { localStorage.removeItem("flintbox.adapt.pending"); if (pend !== T.f.method) T.f = { ...clone(T.meta.defaults[pend]), name: T.f.name, base_model: T.f.base_model, params_b: T.f.params_b, gguf_quant: T.f.gguf_quant, output_root: T.f.output_root }; }
+      drawAll();
+      drawEnv();
+      searchModels();
     }
-    await Promise.all([drawEnv(), drawDatasets(), drawJobs()]);
-    drawForm(); drawQuick(); drawDsTasks();
+    await drawJobs();
     if (!T.timer) T.timer = setInterval(tick, 2500);
   }
   async function tick() {
     if (S.view !== "training") return;
-    if (T.dsBusy) await drawDsTasks();
     const running = T.jobs.some(j => j.status === "running");
     if (!running && !(T.sel && T.selRunning)) return;
     await drawJobs();
     if (T.sel) await drawJob(T.sel, true);
-    if (!T.jobs.some(j => j.status === "running")) drawEnv(true);
+    if (!T.jobs.some(j => j.status === "running")) drawEnv();
   }
+  function persist() { localStorage.setItem("flintbox.adapt.form", JSON.stringify(T.f)); localStorage.setItem("flintbox.adapt.filter", JSON.stringify(T.filt)); }
+  function drawAll() { drawMethod(); drawBase(); drawData(); drawSet(); drawOut(); drawGo(); drawChat(); }
 
-  // ---------------- environment ----------------
-  async function drawEnv(force) {
-    T.env = await api(`/api/train/env${force ? "?force=true" : ""}`);
-    const e = T.env, gpu = e.gpu || {};
-    const ready = e.installed && e.torch && e.transformers && e.peft;
+  // ---------------- training environment: Windows or WSL ----------------
+  async function drawEnv(deep) {
     const box = $("#tEnv");
-    box.innerHTML = `<div class="row"><b>Training environment</b><span class="badge ${ready ? "ok" : ""}">${ready ? "ready" : e.installed ? "incomplete" : "not installed"}</span><span class="spacer"></span><button class="ibtn" id="envRe" title="Check again">${icon("refresh", 15)}</button></div>
-      <div class="kv" style="margin-top:10px"><span>GPU</span><span>${gpu.name ? `${esc(gpu.name)} · ${gpu.vram_gb} GB VRAM` : "no NVIDIA GPU found"}</span>
-      ${e.installed ? `<span>PyTorch</span><span>${esc(e.torch || "–")} ${e.cuda ? "· CUDA active" : "· CPU only"}</span><span>4-bit (QLoRA)</span><span>${e.bitsandbytes ? "available" : "not available"}</span>` : ""}
-      <span>Location</span><span class="mono" style="font-size:12px">${esc(e.path)}</span></div>
-      ${e.error ? `<div class="errbox" style="margin-top:8px">${esc(e.error)}</div>` : ""}
-      <div class="btns"><button class="btn ${ready ? "" : "pri"}" id="envCuda">${e.installed ? "Reinstall" : "Install"} – NVIDIA GPU (~6 GB download)</button><button class="btn ghost" id="envCpu">CPU only (~1 GB)</button>
-      <span class="faint">The size is the download and disk space of the environment (PyTorch and the training libraries), not GPU memory. It goes into its own folder and does not affect Flintbox itself; the Flintbox installer can set it up for you.</span></div>`;
-    $("#envRe").onclick = () => drawEnv(true);
-    const inst = async v => { try { const j = await api("/api/train/env/install", { method: "POST", body: { variant: v } }); T.sel = j.id; await drawJobs(); drawJob(j.id); toast("Installation started – see the log below"); } catch (err) { toast(err.message, 5000); } };
-    $("#envCuda").onclick = () => inst("cuda"); $("#envCpu").onclick = () => inst("cpu");
+    if (deep) box.querySelector("#envWslCheck")?.setAttribute("disabled", "");
+    T.be = await api(`/api/train/backend${deep ? "?deep=true" : ""}`).catch(e => ({ error: e.message }));
+    const b = T.be, w = b.windows || {}, l = b.wsl || {};
+    if (b.error) { box.innerHTML = `<div class="errbox">${esc(b.error)}</div>`; return; }
+    const winReady = w.installed && w.torch && w.transformers && w.peft;
+    const wslReady = l.installed && l.torch;
+    const cur = b.backend;
+    box.innerHTML = `<div class="row" style="gap:10px;flex-wrap:wrap"><b>Training environment</b>
+        <div class="seg" id="envSeg"><button data-b="windows" class="${cur === "windows" ? "on" : ""}">Windows</button><button data-b="wsl" class="${cur === "wsl" ? "on" : ""}" ${l.available ? "" : "disabled title='WSL is not available on this PC'"}>WSL (Linux)</button></div>
+        <span class="spacer"></span><span class="faint">${w.gpu?.name ? `${esc(w.gpu.name)} · ${w.gpu.vram_gb} GB VRAM` : "no NVIDIA GPU found"}</span></div>
+      ${cur === "windows" ? `<div class="row" style="gap:8px;margin-top:10px;flex-wrap:wrap"><span class="badge ${winReady ? "ok" : w.installed ? "warn" : "err"}">${winReady ? "ready" : w.installed ? "incomplete" : "not installed"}</span>
+          ${w.installed ? `<span class="faint">PyTorch ${esc(w.torch || "–")} ${w.cuda ? "· CUDA" : "· CPU only"} · 4-bit ${w.bitsandbytes ? "available" : "not available"} · <span class="mono">${esc(w.path || "")}</span></span>` : ""}</div>
+        ${w.error ? `<div class="faint" style="margin-top:4px">${esc(String(w.error).slice(-200))}</div>` : ""}
+        <div class="btns" style="margin-top:8px"><button class="btn sm ${winReady ? "" : "pri"}" id="envCuda">${w.installed ? "Reinstall" : "Install"} – NVIDIA GPU (~6 GB)</button><button class="btn sm ghost" id="envCpu">CPU only (~1 GB)</button><button class="ibtn" id="envRe" title="Check again">${icon("refresh", 14)}</button></div>`
+      : `<div class="row" style="gap:8px;margin-top:10px;flex-wrap:wrap">${l.distros?.length ? `<span class="faint">Distribution</span><select class="inp" id="envDistro" style="width:auto">${l.distros.map(d => `<option ${d === l.distro ? "selected" : ""}>${esc(d)}</option>`).join("")}</select>
+          ${"installed" in l ? `<span class="badge ${wslReady ? "ok" : "err"}">${wslReady ? "ready" : "not set up"}</span>${wslReady ? `<span class="faint">PyTorch ${esc(l.torch)} ${l.cuda ? `· CUDA · ${esc(l.gpu || "")}` : "· no GPU seen"} · Liger kernels ${l.liger_kernel ? "on" : "off"} · <span class="mono">${esc(l.path || "")}</span></span>` : ""}` : `<span class="faint">not checked yet</span>`}
+          <button class="btn sm" id="envWslCheck">${icon("refresh", 13)} Check</button>` : `<span class="badge err">no Linux distribution</span>`}</div>
+        ${l.error ? `<div class="errbox" style="margin-top:6px">${esc(l.error)}</div>` : ""}
+        ${l.distros?.length ? `<div class="btns" style="margin-top:8px"><button class="btn sm ${wslReady ? "" : "pri"}" id="envWsl">${wslReady ? "Reinstall" : "Set up"} in WSL – NVIDIA GPU (~6 GB)</button><span class="faint">uv, Python 3.12, PyTorch (CUDA), the training libraries, Liger kernels and flash-linear-attention – inside the Linux home, nothing changes in Windows.</span></div>`
+        : `<div class="note" style="margin-top:8px">Install a Linux distribution once, in an administrator PowerShell, then restart Windows: <span class="mono">wsl --install -d Ubuntu-24.04</span>. The NVIDIA driver of Windows serves the GPU inside WSL – nothing else is needed.</div>`}`}
+      <details class="insp-help" style="margin-top:8px"><summary>Windows or WSL?</summary>Both train the same way and write to the same folders. In <b>WSL</b> (Linux on Windows) PyTorch's Triton compiler, the Liger kernels (fused RMSNorm, SwiGLU and cross-entropy – less VRAM, often 10–20% faster), flash-linear-attention and bitsandbytes all work natively, and a run that does not fit the VRAM fails clearly instead of slowing down 5–10× in Windows' shared GPU memory. Windows needs no setup. The inspector and the test bench always use the Windows environment.</details>`;
+    box.querySelectorAll("#envSeg button").forEach(x => x.onclick = async () => { if (x.disabled) return; try { await api("/api/train/backend", { method: "POST", body: { backend: x.dataset.b, distro: l.distro || "" } }); drawEnv(x.dataset.b === "wsl"); } catch (e) { toast(e.message, 6000); } });
+    const inst = async body => { try { const j = await api("/api/train/env/install", { method: "POST", body }); T.sel = j.id; await drawJobs(); drawJob(j.id); toast("Installation started – see the log below"); } catch (err) { toast(err.message, 6000); } };
+    $("#envCuda")?.addEventListener("click", () => inst({ variant: "cuda" }));
+    $("#envCpu")?.addEventListener("click", () => inst({ variant: "cpu" }));
+    $("#envRe")?.addEventListener("click", () => api("/api/train/env?force=true").then(() => drawEnv()));
+    $("#envWsl")?.addEventListener("click", () => inst({ variant: "cuda", backend: "wsl", distro: $("#envDistro")?.value || "" }));
+    $("#envWslCheck")?.addEventListener("click", () => drawEnv(true));
+    $("#envDistro")?.addEventListener("change", async e => { await api("/api/train/backend", { method: "POST", body: { backend: "wsl", distro: e.target.value } }); drawEnv(true); });
   }
 
-  // ---------------- datasets ----------------
-  async function drawDatasets() {
-    T.datasets = await api("/api/train/datasets");
-    const box = $("#tDs");
-    box.innerHTML = `<div class="list" id="dsList"></div><div class="btns"><button class="btn" id="dsSess" data-ic="message">Create from conversations</button><button class="btn" id="dsKb" data-ic="book">Generate from a knowledge base</button><button class="btn" id="dsImp" data-ic="download">Import (JSONL / JSON)</button></div>`;
-    hydrateIcons(box);
-    const list = $("#dsList");
-    if (!T.datasets.length) list.append(el("div", "li", '<span class="muted">No dataset yet. The easiest start: pick a few conversations that went well.</span>'));
-    for (const d of T.datasets) {
-      const li = el("div", "li", `<div class="ico">${icon("layers", 15)}</div><div class="grow"><div class="nm">${esc(d.name)}</div><div class="faint">${d.examples} examples · ${(d.size / 1024).toFixed(1)} KB</div></div>`);
-      const pv = el("button", "btn sm", "Preview");
-      pv.onclick = async () => { const rows = await api(`/api/train/datasets/${encodeURIComponent(d.name)}`); modal(`<h2>${esc(d.name)}</h2><p class="lead">The first ${rows.length} examples</p>${rows.map(r => `<pre class="logbox" style="max-height:300px">${esc(JSON.stringify(r, null, 2))}</pre>`).join("")}`); };
-      const del = el("button", "ibtn", icon("trash", 15)); del.title = "Delete";
-      del.onclick = async () => { if (!confirm(`Delete ${d.name}?`)) return; await api(`/api/train/datasets/${encodeURIComponent(d.name)}`, { method: "DELETE" }); drawDatasets(); drawForm(); };
-      li.append(pv, del); list.append(li);
-    }
-    $("#dsSess").onclick = fromSessions;
-    $("#dsImp").onclick = importDs;
-    $("#dsKb").onclick = fromKb;
+  // ---------------- 1 · method ----------------
+  function drawMethod() {
+    const f = T.f;
+    $("#tMethod").innerHTML = `<div class="mb-methods">${T.meta.methods.map(m => `<button class="card bld-mode ${m.top ? "mb-top" : ""} ${f.method === m.id ? "on" : ""}" data-m="${m.id}"><b>${esc(m.label)}${m.top ? ' <span class="badge acc">most used</span>' : ""}</b><span class="faint">${esc(m.desc)}</span><span class="mb-tag">${{ chat: "chat examples", text: "clean text", preference: "preference pairs" }[m.data]}${m.adapter ? " · adapter" : " · all weights"}</span></button>`).join("")}</div>
+      <div class="faint" style="margin-top:8px">Want a brand-new small model instead? <a href="#" id="tToBuild">New model</a> – inherit layers, distill or train from scratch.</div>`;
+    $("#tMethod").querySelectorAll("[data-m]").forEach(b => b.onclick = () => setMethod(b.dataset.m));
+    $("#tToBuild").onclick = e => { e.preventDefault(); showView("builder"); };
   }
-  async function fromKb(preselect) {
-    const cs = await api("/api/rag/collections");
-    if (!cs.length) { toast("Create a knowledge base first (in Flintbox RAG)", 4000); return; }
-    const act = S.cfg.active;
-    const { body, close } = modal(`<h2>Dataset from a knowledge base</h2><p class="lead">The active model (<span class="mono">${esc(act.model || act.provider)}</span>) writes question–answer pairs from excerpts of your documents. The small model learns the material and the style from them.</p>
-      <div class="field"><label>Knowledge base</label><select class="inp" id="kbC">${cs.map(c => `<option value="${esc(c.id)}" ${preselect === c.id ? "selected" : ""}>${esc(c.name)} · ${c.n_chunks} chunks</option>`).join("")}</select></div>
-      <div class="grid2"><div class="field"><label>Chunks to process (max.)</label><input class="inp" id="kbN" type="number" value="40"></div>
-      <div class="field"><label>Question–answer pairs per chunk</label><input class="inp" id="kbP" type="number" value="3"></div></div>
-      <div class="field"><label>Name</label><input class="inp" id="kbName" value="knowledge-${new Date().toISOString().slice(0, 10)}"></div>
-      <div class="field"><label>System message for the examples (optional)</label><input class="inp" id="kbSys" placeholder="e.g. You are the company's internal assistant."></div>
-      <div class="faint" style="margin-bottom:10px">About 10–40 s per chunk, depending on the local model's speed. It runs in the background.</div>
-      <button class="btn pri" id="kbGo">Start generating</button>`, null, true);
-    body.querySelector("#kbGo").onclick = async () => {
-      try {
-        await api("/api/train/datasets/from-collection", { method: "POST", body: { collection: body.querySelector("#kbC").value, max_chunks: +body.querySelector("#kbN").value, per_chunk: +body.querySelector("#kbP").value, name: body.querySelector("#kbName").value, system: body.querySelector("#kbSys").value } });
-        close(); toast("Generation started"); drawDsTasks();
-      } catch (e) { toast(e.message, 5000); }
-    };
-  }
-  async function drawDsTasks() {
-    const box = $("#tDsTasks"); if (!box) return;
-    const ts = (await api("/api/tasks?kind=dataset").catch(() => [])).filter(t => t.status === "running" || Date.now() / 1000 - (t.ended || 0) < 600);
-    const wasBusy = T.dsBusy; T.dsBusy = ts.some(t => t.status === "running");
-    box.innerHTML = ts.map(t => `<div class="card" style="margin-top:8px"><div class="row"><span class="dot ${t.status}"></span><b class="grow">${esc(t.title)}</b><span class="faint">${t.status === "running" ? `${t.done}/${t.total} chunks · ${esc(t.detail)}` : t.status === "done" ? `done · ${t.result.examples} examples` : esc(t.error || t.status)}</span>${t.status === "running" ? `<button class="btn sm ghost" data-stop="${t.id}">Stop</button>` : ""}</div>${t.status === "running" ? `<div class="bar"><i style="width:${t.total ? t.done / t.total * 100 : 3}%"></i></div>` : ""}</div>`).join("");
-    box.querySelectorAll("[data-stop]").forEach(b => b.onclick = () => api(`/api/tasks/${b.dataset.stop}/stop`, { method: "POST" }).then(drawDsTasks));
-    if (wasBusy && !T.dsBusy) { await drawDatasets(); drawForm(); drawQuick(); }
-    if (T.dsBusy && !T.timer) T.timer = setInterval(tick, 2500);
+  function setMethod(id) {
+    const keep = { name: T.f.name, base_model: T.f.base_model, params_b: T.f.params_b, data_dir: M(id).data === M(T.f.method).data ? T.f.data_dir : "", gguf_quant: T.f.gguf_quant, output_root: T.f.output_root };
+    T.f = { ...clone(T.meta.defaults[id]), ...keep };
+    persist(); drawAll(); drawModels();
   }
 
-  // ---------------- quick wizard (small models) ----------------
-  const QUICK_GOALS = { quick: ["Quick try", "a few minutes, to check"], normal: ["Normal", "2 epochs – recommended"], deep: ["Thorough", "3 epochs, bigger LoRA"] };
-  function paramsOf(id) { const m = String(id).match(/(?<![\d.])(\d+(?:\.\d+)?)\s*([bBmM])(?![a-zA-Z])/); return m ? parseFloat(m[1]) / (/m/i.test(m[2]) ? 1000 : 1) : null; }
-  async function drawQuick() {
-    const box = $("#tQuick"); if (!box) return;
-    T.q = T.q || { model: "", goal: "normal", src: "popular" };
-    const q = T.q, cuda = T.env?.installed && T.env?.torch ? !!T.env.cuda : !!T.env?.gpu?.name, vram = T.env?.gpu?.vram_gb || 0;
-    box.innerHTML = `<div class="steps3">
-      <div><div class="stp"><span class="n">1</span>Base model</div>
-        <div class="chips" id="qSrc"><button class="chip" data-v="popular">Popular</button><button class="chip" data-v="trending">Trending</button><button class="chip" data-v="new">New</button><button class="chip" data-v="own">Custom</button></div>
-        ${q.src !== "own" ? `<input class="inp" id="qFind" placeholder="Search Hugging Face (e.g. gemma, phi, llama, qwen3)" value="${esc(q.find || "")}" style="margin-top:8px;font-size:12.5px">` : ""}
-        <div id="qModels" class="mpick" style="margin-top:8px;max-height:260px"><span class="faint">Loading…</span></div>
-        <div class="faint" id="qCount" style="margin-top:4px;font-size:12px"></div></div>
-      <div><div class="stp"><span class="n">2</span>Training data</div>
-        <select class="inp" id="qDs"><option value="">– choose a dataset –</option>${T.datasets.map(d => `<option ${q.ds === d.name ? "selected" : ""} value="${esc(d.name)}">${esc(d.name)} · ${d.examples} examples</option>`).join("")}</select>
-        <div class="qlinks"><a href="#" id="qKb">${icon("book", 13)} Generate from a knowledge base</a><a href="#" id="qSess">${icon("message", 13)} From conversations</a><a href="#" id="qImp">${icon("download", 13)} Import a file</a></div></div>
-      <div><div class="stp"><span class="n">3</span>Goal</div>
-        <div class="goals" id="qGoal">${Object.entries(QUICK_GOALS).map(([k, [a, b]]) => `<button class="tile ${q.goal === k ? "on" : ""}" data-v="${k}"><b>${a}</b><span>${b}</span></button>`).join("")}</div>
-        <div class="field" style="margin-top:8px"><label>Name of the new model</label><input class="inp" id="qName" value="${esc(q.name || "flintbox-custom")}"></div>
-        <div class="field" style="margin-top:8px"><label>GGUF quantization</label><select class="inp" id="qQuant">${GGUF_Q.map(x => `<option ${x === (q.quant || "Q4_K_M") ? "selected" : ""}>${x}</option>`).join("")}</select>
-          <div class="faint" style="font-size:12px;margin-top:4px">You get the LoRA adapter and a standalone GGUF. Which engine runs it, and whether Flintbox lists it, you choose later under My models.</div></div>
-        <div class="field" style="margin-top:8px"><label>Save to</label>${folderRow("q", q.root)}</div></div></div>
-      <div class="btns" style="margin-top:14px"><button class="btn pri" id="qGo">Start training</button><span class="faint" id="qHint"></span></div>`;
-    box.querySelectorAll("#qSrc .chip").forEach(c => { c.classList.toggle("on", c.dataset.v === q.src); c.onclick = () => { q.src = c.dataset.v; drawQuick(); }; });
-    let findT; $("#qFind")?.addEventListener("input", e => { clearTimeout(findT); findT = setTimeout(() => { q.find = e.target.value.trim(); drawQuick().then(() => { const f = $("#qFind"); if (f) { f.focus(); f.setSelectionRange(f.value.length, f.value.length); } }); }, 450); });
-    box.querySelectorAll("#qGoal .tile").forEach(c => c.onclick = () => { q.goal = c.dataset.v; box.querySelectorAll("#qGoal .tile").forEach(x => x.classList.toggle("on", x === c)); hint(); });
-    $("#qDs").onchange = e => { q.ds = e.target.value; hint(); };
-    $("#qName").oninput = e => q.name = e.target.value;
-    $("#qQuant").onchange = e => q.quant = e.target.value;
-    bindFolder("q", v => q.root = v);
-    $("#qKb").onclick = e => { e.preventDefault(); fromKb(); };
-    $("#qSess").onclick = e => { e.preventDefault(); fromSessions(); };
-    $("#qImp").onclick = e => { e.preventDefault(); importDs(); };
-    const est = id => { const p = paramsOf(id); return p ? vramEstimate(p + "B", cuda && p > 1.2) : null; };
-    const fitTxt = id => { const e = est(id); if (!e) return ""; if (!cuda) return paramsOf(id) <= 1.5 ? '<span class="badge warn">CPU – slow</span>' : '<span class="badge err">too slow on CPU</span>'; return e <= vram ? `<span class="badge ok">~${e.toFixed(1)} GB</span>` : `<span class="badge err">~${e.toFixed(1)} GB – does not fit</span>`; };
-    function hint() {
-      const h = $("#qHint"), ok = T.env?.installed && T.env?.torch;
-      $("#qGo").disabled = !ok || !q.model || !q.ds;
-      h.textContent = !ok ? "Install the training environment first (above)." : !q.model ? "Choose a base model." : !q.ds ? "Choose or create a dataset." : `${q.model} · ${q.ds} · ${QUICK_GOALS[q.goal][0]}${cuda ? "" : " · runs on CPU, this can be slow"}`;
-    }
-    const mbox = $("#qModels");
-    if (q.src === "own") {
-      mbox.innerHTML = `<input class="inp mono" id="qOwn" placeholder="Hugging Face ID or local folder" value="${esc(q.model)}"><div class="faint" style="margin-top:6px">Tip: on the <a href="#" id="qHub">Models</a> page you can filter by size, and the “Train as base model” button brings the model here.</div>`;
-      $("#qOwn").oninput = e => { q.model = e.target.value.trim(); hint(); };
-      $("#qHub").onclick = e => { e.preventDefault(); showView("hub"); };
-    } else {
-      const pmax = cuda ? Math.max(1.5, Math.min(9, vram * 0.8)) : 1.6;
-      const key = `${q.src}|${q.find || ""}`;
-      T.qlist = T.qlist || {};
-      if (!T.qlist[key]) {
-        const sort = { popular: "downloads", trending: "trending", new: "new" }[q.src];
-        try { T.qlist[key] = await api(`/api/hub/search?task=text-generation&fmt=safetensors&pmax=${pmax.toFixed(1)}&sort=${sort}&limit=200&q=${encodeURIComponent(q.find || "")}`); }
-        catch (e) { mbox.innerHTML = `<div class="errbox">${esc(e.message)}</div>`; hint(); return; }
+  // ---------------- 2 · base model: search with filters ----------------
+  function drawBase() {
+    const fl = T.filt, fam = T.meta.families;
+    $("#tBase").innerHTML = `<div class="mb-filters">
+        <input class="inp grow" id="mfQ" placeholder="Search Hugging Face (qwen3, gemma, llama, phi…)" value="${esc(fl.q)}">
+        <span class="faint">size</span><input class="inp" id="mfMin" type="number" min="0" step="0.5" placeholder="min" value="${fl.pmin || ""}" style="width:70px"><span class="faint">–</span><input class="inp" id="mfMax" type="number" min="0" step="0.5" placeholder="max" value="${fl.pmax || ""}" style="width:70px"><span class="faint">B</span>
+        <select class="inp" id="mfSince" title="Released on Hugging Face">${SINCE.map(([v, l]) => `<option value="${v}" ${+fl.since === v ? "selected" : ""}>released: ${l}</option>`).join("")}</select>
+        <select class="inp" id="mfFam"><option value="">any family</option>${Object.entries(fam).map(([k, v]) => `<option value="${k}" ${fl.family === k ? "selected" : ""}>${esc(v)}</option>`).join("")}</select>
+        <select class="inp" id="mfLic"><option value="">any licence</option>${T.meta.licenses.map(l => `<option ${fl.license === l ? "selected" : ""}>${esc(l)}</option>`).join("")}</select>
+        <select class="inp" id="mfSort">${SORTS.map(([v, l]) => `<option value="${v}" ${fl.sort === v ? "selected" : ""}>${l}</option>`).join("")}</select></div>
+      <div class="row" style="gap:16px;margin:8px 0;flex-wrap:wrap"><label class="switch"><input type="checkbox" id="mfChat" ${fl.chat ? "checked" : ""}><span class="tr"></span>Chat / instruct models only</label>
+        <label class="switch"><input type="checkbox" id="mfFits" ${fl.fits ? "checked" : ""}><span class="tr"></span>Fits my GPU with this method</label><span class="faint" id="mfCount"></span></div>
+      <div class="mb-models" id="mfList"><span class="faint">Searching…</span></div>
+      <div class="row" style="gap:6px;margin-top:10px"><input class="inp mono grow" id="mfOwn" placeholder="…or a Hugging Face ID / local model folder" value="${esc(T.meta.models_own || "")}"><button class="btn sm" id="mfOwnUse">Use</button><button class="btn sm" id="mfDir">${icon("folder", 13)} Folder…</button></div>
+      <div class="mb-chosen" id="mfChosen"></div>`;
+    let t;
+    const re = (k, v, now) => { T.filt[k] = v; persist(); clearTimeout(t); t = setTimeout(searchModels, now ? 0 : 450); };
+    $("#mfQ").oninput = e => re("q", e.target.value.trim());
+    $("#mfMin").oninput = e => re("pmin", +e.target.value || 0);
+    $("#mfMax").oninput = e => re("pmax", +e.target.value || 0);
+    $("#mfSince").onchange = e => re("since", +e.target.value, true);
+    $("#mfFam").onchange = e => re("family", e.target.value, true);
+    $("#mfLic").onchange = e => re("license", e.target.value, true);
+    $("#mfSort").onchange = e => re("sort", e.target.value, true);
+    $("#mfChat").onchange = e => re("chat", e.target.checked, true);
+    $("#mfFits").onchange = e => { T.filt.fits = e.target.checked; persist(); searchModels(); };
+    const own = v => { if (!v) return; T.f.base_model = v; T.f.params_b = paramsOf(v); persist(); drawModels(); drawChosen(); drawGo(); };
+    $("#mfOwnUse").onclick = () => own($("#mfOwn").value.trim());
+    $("#mfOwn").onkeydown = e => { if (e.key === "Enter") own(e.target.value.trim()); };
+    $("#mfDir").onclick = async () => { const p = await window.MyModels.pickFolder(""); if (p) { $("#mfOwn").value = p; own(p); } };
+    drawChosen();
+  }
+  async function searchModels() {
+    const fl = T.filt, list = $("#mfList"); if (!list) return;
+    const maxFit = fl.fits && vram() ? fitMax() : 0;
+    const pmax = fl.pmax && maxFit ? Math.min(fl.pmax, maxFit) : fl.pmax || maxFit;
+    const qs = new URLSearchParams({ q: fl.q, sort: fl.sort, pmin: fl.pmin || 0, pmax: pmax ? pmax.toFixed(2) : 0, since: fl.since, family: fl.family, license: fl.license, chat: fl.chat, limit: 80 });
+    list.innerHTML = '<span class="faint">Searching…</span>';
+    const key = qs.toString(); T.lastQ = key;
+    try { const r = await api(`/api/adapt/models?${key}`); if (T.lastQ !== key) return; T.models = r; }
+    catch (e) { list.innerHTML = `<div class="errbox">${esc(e.message)}</div>`; return; }
+    $("#mfCount").textContent = `${T.models.length} models${maxFit ? ` · up to ${maxFit.toFixed(1)}B fit ${vram()} GB with ${M(T.f.method).label}` : ""}`;
+    drawModels();
+  }
+  function fitMax() {  // the largest model (B) whose estimate fits the GPU with the chosen method
+    let lo = 0.05, hi = 80;
+    for (let i = 0; i < 30; i++) { const mid = (lo + hi) / 2; if (vramGb(T.f.method, mid, four(), T.f.max_seq_len) <= Math.min(vram() * 0.92, vram() - 0.6)) lo = mid; else hi = mid; }
+    return lo;
+  }
+  function drawModels() {
+    const list = $("#mfList"); if (!list) return;
+    if (!T.models.length) { list.innerHTML = '<span class="faint">No model matches – loosen the filters, or type an ID below.</span>'; return; }
+    list.innerHTML = `<div class="mb-mrow head"><span></span><span>Model</span><span>Size</span><span>Released</span><span>Downloads</span><span>Training VRAM</span></div>` +
+      T.models.map((m, i) => { const p = paramsOf(m.id, m.params_b), gb = p ? vramGb(T.f.method, p, four(), T.f.max_seq_len) : null;
+        return `<label class="mb-mrow ${T.f.base_model === m.id ? "on" : ""}" data-i="${i}"><input type="radio" name="mfm" ${T.f.base_model === m.id ? "checked" : ""}>
+          <span class="mono" title="${esc(m.id)}">${esc(m.id)}${m.gated ? ' <span class="badge warn" title="Accept the licence on Hugging Face and add an HF token">gated</span>' : ""}</span>
+          <span>${p ? p + "B" : "?"}</span><span class="faint">${esc(m.released || "")}</span><span class="faint">${num(m.downloads || 0)}</span><span>${gb ? fitBadge(gb) : '<span class="faint">?</span>'}</span></label>`; }).join("");
+    list.querySelectorAll("[data-i]").forEach(r => r.querySelector("input").onchange = () => { const m = T.models[+r.dataset.i]; T.f.base_model = m.id; T.f.params_b = paramsOf(m.id, m.params_b); persist(); list.querySelectorAll(".mb-mrow").forEach(x => x.classList.toggle("on", x === r)); drawChosen(); drawGo(); });
+  }
+  function drawChosen() {
+    const box = $("#mfChosen"); if (!box) return;
+    const f = T.f, p = paramsOf(f.base_model, f.params_b);
+    box.innerHTML = f.base_model ? `<b>Base model:</b> <span class="mono">${esc(f.base_model)}</span>${p ? ` · ${p}B · training needs ${fitBadge(vramGb(f.method, p, four(), f.max_seq_len))} with ${esc(M(f.method).label)}${vram() ? ` (GPU: ${vram()} GB)` : ""}` : " · size unknown"}` : '<span class="faint">Choose a base model above.</span>';
+  }
+
+  // ---------------- 3 · data ----------------
+  async function drawData() {
+    const f = T.f, m = M(f.method), need = T.meta.data_type[f.method];
+    T.folders = await api(`/api/dataprep/folders?suits=${need}`).catch(() => []);
+    const cur = f.data_dir && !T.folders.some(x => x.dir === f.data_dir) ? await api("/api/dataprep/inspect", { method: "POST", body: { dir: f.data_dir, suits: need } }).catch(e => ({ dir: f.data_dir, error: e.message })) : T.folders.find(x => x.dir === f.data_dir);
+    const all = cur && !T.folders.some(x => x.dir === cur.dir) ? [cur, ...T.folders] : T.folders;
+    const fmt = { chat: "chat examples", text: "clean text", preference: "preference pairs" }[m.data];
+    const ds = T.meta.datasets || [];
+    $("#tData").innerHTML = `<div class="field"><label>Data Prep folder <span class="faint">(${esc(m.label)} learns from ${fmt})</span></label>
+        <div class="row" style="gap:6px;flex-wrap:wrap"><select class="inp grow" id="tdF"><option value="">none</option>${all.map(x => `<option value="${esc(x.dir)}" ${x.dir === f.data_dir ? "selected" : ""}>${esc(x.name || x.dir.split(/[\\/]/).pop())}${x.error ? "" : ` · ${countTxt(x, m.data)} · ${ago(x.created)}`}</option>`).join("")}</select>
+          <button class="btn sm" id="tdPick">${icon("folder", 13)} Choose folder</button><button class="btn sm ghost" id="tdPrep">${icon("layers", 13)} Open Flintbox Data Prep</button></div>
+        <div class="faint" style="margin-top:4px">${cur ? (cur.error ? `<span class="badge err">cannot use it</span> ${esc(cur.error)}` : `<span class="mono" style="font-size:12px;word-break:break-all">${esc(cur.dir)}</span><br>${countTxt(cur, m.data)}${cur.model ? ` · written by ${esc(cur.model)}` : ""}`) : T.folders.length ? "Choose the folder to learn from." : `No finished folder with ${fmt} yet: prepare one in Flintbox Data Prep (training type ${esc(m.label === "ORPO" ? "Preference tuning" : m.label)}).`}</div></div>
+      ${m.data === "chat" && ds.length ? `<details ${f.dataset ? "open" : ""}><summary class="faint">Datasets kept from Flintbox LoRA (${ds.length})</summary><div class="field" style="margin-top:6px"><select class="inp" id="tdDs"><option value="">none</option>${ds.map(d => `<option value="${esc(d.name)}" ${f.dataset === d.name ? "selected" : ""}>${esc(d.name)} · ${d.examples} examples</option>`).join("")}</select><div class="faint">Used only when no Data Prep folder is chosen.</div></div></details>` : ""}`;
+    $("#tdF").onchange = e => { f.data_dir = e.target.value; persist(); drawData(); drawGo(); };
+    $("#tdPick").onclick = async () => { const p = await window.MyModels.pickFolder(f.data_dir || ""); if (p) { f.data_dir = p; persist(); drawData(); drawGo(); } };
+    $("#tdPrep").onclick = () => launchApp("dataprep");
+    $("#tdDs")?.addEventListener("change", e => { f.dataset = e.target.value; persist(); drawGo(); });
+    drawGo();
+  }
+  function countTxt(x, kind) {
+    const c = x.counts || {};
+    if (kind === "chat") return `${((c.chat_train || 0) + (c.chat_eval || 0)).toLocaleString()} chat examples`;
+    if (kind === "preference") return `${((c.pref_train || 0) + (c.pref_eval || 0)).toLocaleString()} preference pairs`;
+    return `${(x.docs || 0).toLocaleString()} documents · ~${num(x.tokens_est || 0)} tokens`;
+  }
+
+  // ---------------- 4 · settings ----------------
+  function drawSet() {
+    const f = T.f, m = M(f.method);
+    const fld = (k, label, step = "1", hint = "") => `<div class="field"><label>${label}</label><input class="inp" data-k="${k}" type="number" step="${step}" value="${f[k] ?? ""}">${hint ? `<div class="faint">${hint}</div>` : ""}</div>`;
+    $("#tSet").innerHTML = `<div class="grid4">${fld("epochs", "Epochs", "0.5", "1–3 is usual")}${fld("learning_rate", "Learning rate", "0.00001")}${fld("max_seq_len", "Max. sequence (tokens)", "128")}${fld("max_steps", "Max. steps", "10", "0 = by epochs")}
+        ${fld("batch_size", "Batch")}${fld("grad_accum", "Gradient accumulation")}
+        ${m.adapter ? fld("lora_r", "LoRA rank (r)", "1", "8–32") + fld("lora_alpha", "LoRA alpha", "1", "usually 2 × rank") : ""}
+        ${f.method === "dpo" ? fld("beta", "DPO beta", "0.05", "how far from the base model it may move (0.1)") : ""}${f.method === "orpo" ? fld("orpo_lambda", "ORPO lambda", "0.05", "weight of the preference part (0.1)") : ""}</div>
+      <div class="row" style="flex-wrap:wrap;gap:18px;margin:2px 0 10px">
+        ${m.adapter && f.method !== "qlora" ? `<label class="switch"><input type="checkbox" id="s4" ${f.load_in_4bit ? "checked" : ""}><span class="tr"></span>4-bit base model (QLoRA-style, less VRAM)</label>` : ""}
+        ${m.adapter ? `<label class="switch" title="Scales the adapter by alpha/√r instead of alpha/r – keeps higher ranks stable"><input type="checkbox" id="sRs" ${f.use_rslora ? "checked" : ""}><span class="tr"></span>rsLoRA</label>` : ""}
+        ${m.data === "chat" ? `<label class="switch"><input type="checkbox" id="sAo" ${f.assistant_only_loss !== false ? "checked" : ""}><span class="tr"></span>Learn the answers only</label>` : ""}
+        <label class="switch"><input type="checkbox" id="sTrc" ${f.trust_remote_code ? "checked" : ""}><span class="tr"></span>trust_remote_code</label></div>
+      <div class="field"><label>Test prompt at the end <span class="faint">(empty: the first evaluation question of the data)</span></label><input class="inp" id="sTest" value="${esc(f.test_prompt || "")}"></div>`;
+    $("#tSet").querySelectorAll("[data-k]").forEach(i => i.oninput = () => { f[i.dataset.k] = +i.value; persist(); if (i.dataset.k === "max_seq_len") { drawModels(); drawChosen(); } });
+    $("#s4")?.addEventListener("change", e => { f.load_in_4bit = e.target.checked; persist(); drawModels(); drawChosen(); });
+    $("#sRs")?.addEventListener("change", e => { f.use_rslora = e.target.checked; persist(); });
+    $("#sAo")?.addEventListener("change", e => { f.assistant_only_loss = e.target.checked; persist(); });
+    $("#sTrc").onchange = e => { f.trust_remote_code = e.target.checked; persist(); };
+    $("#sTest").oninput = e => { f.test_prompt = e.target.value; persist(); };
+  }
+
+  // ---------------- 5 · output + start ----------------
+  function drawOut() {
+    const f = T.f;
+    $("#tOut").innerHTML = `<div class="grid2"><div class="field"><label>Name</label><input class="inp" id="oName" value="${esc(f.name)}"></div>
+        <div class="field"><label>GGUF quantization</label><select class="inp" id="oQ">${GGUF_Q.map(x => `<option ${x === f.gguf_quant ? "selected" : ""}>${x}</option>`).join("")}</select></div></div>
+      <div class="field"><label>Save to</label><div class="row" style="gap:6px"><span class="mono grow" id="oRoot" style="font-size:12px;word-break:break-all">${esc(f.output_root || T.meta.output_root || "default (~/.flintbox/train/jobs)")}</span><button class="btn sm" id="oPick">${icon("folder", 13)} Choose</button></div></div>
+      <label class="switch"><input type="checkbox" id="oMerged" ${f.keep_merged ? "checked" : ""}><span class="tr"></span>Also keep the merged weights (safetensors)</label>`;
+    $("#oName").oninput = e => { f.name = e.target.value; persist(); };
+    $("#oQ").onchange = e => { f.gguf_quant = e.target.value; persist(); };
+    $("#oMerged").onchange = e => { f.keep_merged = e.target.checked; persist(); };
+    $("#oPick").onclick = async () => { const p = await window.MyModels.pickFolder(f.output_root || T.meta.output_root || ""); if (p) { f.output_root = p; persist(); drawOut(); } };
+  }
+  async function drawGo() {
+    const box = $("#tGo"); if (!box) return;
+    const f = T.f, miss = !f.base_model ? "Choose a base model." : !f.data_dir && !f.dataset ? "Choose the training data." : "";
+    box.innerHTML = `<div class="row" style="gap:10px;flex-wrap:wrap"><button class="btn pri" id="tStart" ${miss ? "disabled" : ""}>${icon("play", 14)} Start ${esc(M(f.method).label)}</button><span class="faint">${miss || `${esc(f.base_model)} · ${esc(M(f.method).label)}${T.be?.backend === "wsl" ? " · in WSL" : ""}`}</span></div><div id="tGpu"></div>`;
+    $("#tStart").onclick = start;
+    const u = await api("/api/builder/gpu").catch(() => ({ users: [] }));
+    if (u.users?.length && $("#tGpu")) $("#tGpu").innerHTML = `<div class="note" style="margin-top:8px">These programs are using the GPU now: ${u.users.map(x => `${esc(x.name)} (PID ${x.pid}${x.memory && x.memory !== "N/A" ? ", " + esc(x.memory) : ""})`).join(", ")}. The training shares the GPU memory with them – close them for the most room.</div>`;
+  }
+  async function start(e) {
+    e.target.disabled = true;
+    try { const j = await api("/api/adapt/start", { method: "POST", body: T.f }); T.sel = j.id; toast("Training started"); await drawJobs(); drawJob(j.id); }
+    catch (er) { toast(er.message, 7000); e.target.disabled = false; }
+  }
+
+  // ---------------- training assistant ----------------
+  function drawChat() {
+    const c = $("#tChat"); if (!c) return;
+    c.innerHTML = `<div class="row" style="gap:8px"><b>${icon("spark", 15)} Training assistant</b><span class="spacer"></span>${T.chat.length ? '<button class="ibtn" id="tcClr" title="Clear">' + icon("trash", 14) + "</button>" : ""}</div>
+      <div class="faint" style="margin:4px 0 8px">Your Flintbox model${S.cfg?.active?.model ? ` (<span class="mono">${esc(S.cfg.active.model)}</span>)` : ""} with fixed instructions. It sees the method, the base model, the data folder, your GPU and the search results.</div>
+      <div class="bld-msgs" id="tcMsgs">${T.chat.length ? "" : '<div class="faint">Ask for example: “Which method and model for a Hungarian support assistant on my GPU?” or “Is 2 epochs enough for 400 examples?”</div>'}</div>
+      <div class="row" style="gap:6px;margin-top:8px"><textarea class="inp" id="tcIn" rows="2" placeholder="Ask the assistant…"></textarea><button class="btn pri" id="tcSend" ${T.busyChat ? "disabled" : ""}>${icon("up", 15)}</button></div>`;
+    const box = $("#tcMsgs");
+    for (const msg of T.chat) {
+      const d = el("div", "bld-msg " + msg.role);
+      if (msg.role === "user") d.textContent = msg.content;
+      else {
+        const m2 = msg.content.match(/```\s*flintbox-adapt\s*([\s\S]*?)(```|$)/);
+        let patch = m2 && m2[1].trim();
+        d.innerHTML = MD.render((m2 ? msg.content.replace(m2[0], "") : msg.content).trim());
+        if (patch) { try { patch = JSON.parse(patch); } catch { d.append(el("div", "note", "The suggested change was cut off or is not valid JSON – ask again.")); patch = null; } }
+        if (patch) {
+          const ok = ["method", "base_model", "epochs", "learning_rate", "lora_r", "lora_alpha", "use_rslora", "max_seq_len", "batch_size", "grad_accum", "max_steps", "beta", "orpo_lambda", "gguf_quant"];
+          patch = Object.fromEntries(Object.entries(patch).filter(([k]) => ok.includes(k)));
+          const pre = el("div", "faint mono", esc(JSON.stringify(patch))); pre.style.cssText = "font-size:11px;margin:6px 0;white-space:pre-wrap";
+          const b = el("button", "btn sm pri", `${icon("check", 13)} Apply`);
+          b.onclick = () => { if (patch.method && patch.method !== T.f.method && T.meta.methods.some(m => m.id === patch.method)) setMethod(patch.method); Object.assign(T.f, patch); if (patch.base_model) T.f.params_b = paramsOf(patch.base_model); persist(); drawAll(); drawModels(); toast("Applied"); };
+          d.append(pre, b);
+        }
       }
-      // chat-capable (instruct / conversational) full-precision repos – quantized and merged derivatives can't be LoRA-trained well
-      const chat = m => /instruct|-it\b|-it-|chat|thinking/i.test(m.id) || (m.tags || []).includes("conversational");
-      const all = T.qlist[key].filter(m => chat(m) && !/gguf|awq|gptq|bnb|4bit|8bit|fp8|int4|int8|mlx|exl2|onnx|internal-testing|tiny-random|\/tiny-/i.test(m.id));
-      const fits = m => { const e = est(m.id); return !cuda || e == null || e <= vram; };
-      const list = [...all.filter(fits), ...all.filter(m => !fits(m))].slice(0, 60);
-      $("#qCount").textContent = all.length ? `${all.length} trainable models up to ${pmax.toFixed(1)}B${cuda ? ` (sized for ${vram} GB VRAM, 4-bit QLoRA)` : " (CPU)"} · other models: Custom tab` : "";
-      mbox.innerHTML = list.length ? "" : '<span class="faint">No results – try another search term or the “Custom” tab.</span>';
-      for (const m of list) {
-        const l = el("label", "", `<input type="radio" name="qm" ${q.model === m.id ? "checked" : ""}><span class="grow mono" style="font-size:12.5px">${esc(m.id)}</span><span class="faint">${m.params_b ? m.params_b + "B" : ""}</span>${fitTxt(m.id)}`);
-        l.querySelector("input").onchange = () => { q.model = m.id; hint(); };
-        mbox.append(l);
-      }
-      if (q.model && !list.some(m => m.id === q.model)) { const l = el("label", "", `<input type="radio" name="qm" checked><span class="grow mono" style="font-size:12.5px">${esc(q.model)}</span>${fitTxt(q.model)}`); mbox.prepend(l); }
+      box.append(d);
     }
-    hint();
-    $("#qGo").onclick = async () => {
-      const p = paramsOf(q.model) || 1.5, g = q.goal;
-      const prev = await api(`/api/train/datasets/${encodeURIComponent(q.ds)}`).catch(() => []);
-      const firstQ = prev[0]?.messages?.find(m => m.role === "user")?.content || "";
-      const cfg = { name: q.name || "flintbox-custom", base_model: q.model, dataset: q.ds, hf_dataset: "",
-        epochs: g === "deep" ? 3 : 2, max_steps: g === "quick" ? 60 : 0, learning_rate: p < 1 ? 3e-4 : 2e-4,
-        lora_r: g === "deep" ? 32 : g === "quick" ? 8 : 16, lora_alpha: g === "deep" ? 64 : g === "quick" ? 16 : 32,
-        max_seq_len: vram >= 12 || p <= 1.5 ? 2048 : 1024, batch_size: 1, grad_accum: 8,
-        load_in_4bit: cuda && p > 1.2, assistant_only_loss: true, trust_remote_code: false,
-        gguf_quant: q.quant || "Q4_K_M", output_root: q.root || "",
-        test_prompt: String(firstQ).slice(0, 300), llama_cpp_dir: S.cfg.train?.llama_cpp_dir || "" };
-      try { const j = await api("/api/train/jobs", { method: "POST", body: cfg }); T.sel = j.id; await drawJobs(); drawJob(j.id); $("#tJob").scrollIntoView({ behavior: "smooth" }); }
-      catch (e) { toast(e.message, 6000); }
+    if (T.busyChat) box.append(el("div", "faint", "Thinking…"));
+    box.scrollTop = box.scrollHeight;
+    $("#tcClr")?.addEventListener("click", () => { T.chat = []; drawChat(); });
+    const send = async () => {
+      const t = $("#tcIn").value.trim(); if (!t || T.busyChat) return;
+      T.chat.push({ role: "user", content: t }); T.busyChat = true; drawChat();
+      try { const r = await api("/api/adapt/assist", { method: "POST", body: { messages: T.chat, form: { ...T.f, params_b: paramsOf(T.f.base_model, T.f.params_b) }, models: T.models.slice(0, 25) } }); T.chat.push({ role: "assistant", content: r.reply || "(no answer)" }); }
+      catch (e) { T.chat.push({ role: "assistant", content: `Error: ${e.message}` }); }
+      T.busyChat = false; drawChat();
     };
-  }
-  function useBase(id) {
-    T.q = { ...(T.q || { goal: "normal" }), model: id, src: "own" };
-    T.form = { ...(T.form || {}), base_model: id };
-    render().then(() => $("#tQuick")?.scrollIntoView({ behavior: "smooth" }));
-  }
-  async function fromSessions() {
-    const ss = await api("/api/sessions");
-    const { body, close } = modal(`<h2>Dataset from conversations</h2><p class="lead">Pick the conversations where the agent did good work – the model learns these answers and tool calls.</p>
-      <div class="field"><label>Name</label><input class="inp" id="dsName" value="flintbox-${new Date().toISOString().slice(0, 10)}"></div>
-      <div class="field"><label>Conversations <a href="#" id="dsAll" style="font-size:12px">all</a></label><div class="sessionpick">${ss.map(s => `<label><input type="checkbox" value="${s.id}">${esc(s.title)} <span class="faint">· ${ago(s.updated)}</span></label>`).join("") || '<span class="muted">No conversations.</span>'}</div></div>
-      <div class="field"><label class="switch"><input type="checkbox" id="dsTools" checked><span class="tr"></span>Keep tool calls (teaches the agent behaviour)</label></div>
-      <div class="field"><label class="switch"><input type="checkbox" id="dsSplit" checked><span class="tr"></span>One example per request (shorter, needs less memory)</label></div>
-      <div class="field"><label>System message for the examples (optional)</label><textarea class="inp" id="dsSys" rows="3"></textarea></div>
-      <button class="btn pri" id="dsMake">Create</button>`, null, true);
-    $("#dsAll").onclick = e => { e.preventDefault(); body.querySelectorAll(".sessionpick input").forEach(i => i.checked = true); };
-    $("#dsMake").onclick = async () => {
-      const ids = [...body.querySelectorAll(".sessionpick input:checked")].map(i => i.value);
-      if (!ids.length) return toast("Pick at least one conversation");
-      const r = await api("/api/train/datasets/from-sessions", { method: "POST", body: { name: $("#dsName").value, sessions: ids, include_tools: $("#dsTools").checked, split_turns: $("#dsSplit").checked, system: $("#dsSys").value } });
-      close(); toast(`${r.examples} examples: ${r.name}`); drawDatasets(); drawForm();
-    };
-  }
-  function importDs() {
-    const { close } = modal(`<h2>Import a dataset</h2><p class="lead">Supported: OpenAI/ChatML (<code>{"messages": [...]}</code>), ShareGPT (<code>conversations</code>), Alpaca (<code>instruction/input/output</code>), <code>prompt/completion</code>. JSONL or a JSON array.</p>
-      <div class="field"><label>Name</label><input class="inp" id="impName" value="import"></div>
-      <div class="field"><label>File</label><input type="file" id="impFile" accept=".jsonl,.json,.txt"></div>
-      <div class="field"><label>…or paste it</label><textarea class="inp mono" id="impText" rows="8"></textarea></div><button class="btn pri" id="impGo">Import</button>`, null, true);
-    $("#impFile").onchange = async e => { const f = e.target.files[0]; if (f) { $("#impText").value = await f.text(); $("#impName").value = f.name.replace(/\.\w+$/, ""); } };
-    $("#impGo").onclick = async () => {
-      try { const r = await api("/api/train/datasets/import", { method: "POST", body: { name: $("#impName").value, text: $("#impText").value } }); close(); toast(`${r.examples} examples imported${r.skipped ? `, ${r.skipped} skipped` : ""}`); drawDatasets(); drawForm(); }
-      catch (e) { toast(e.message, 6000); }
-    };
+    $("#tcSend").onclick = send;
+    $("#tcIn").onkeydown = e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); } };
   }
 
-  // ---------------- training form ----------------
-  function vramEstimate(model, quant) {
-    const m = String(model).match(/(\d+(?:\.\d+)?)\s*[bB]\b/); if (!m) return null;
-    const b = parseFloat(m[1]); return quant ? b * 0.6 + 1.8 : b * 2.1 + 2;
-  }
-  function drawForm() {
-    const box = $("#tForm"), prev = T.form || {};
-    const v = (k, d) => esc(prev[k] ?? d);
-    box.innerHTML = `<div class="grid2"><div class="field"><label>Base model (Hugging Face ID or local folder)</label><input class="inp mono" id="fBase" list="fPresets" value="${v("base_model", "Qwen/Qwen3-1.7B")}"><datalist id="fPresets">${PRESETS.map(p => `<option value="${p}">`).join("")}</datalist><div class="faint" id="fVram" style="margin-top:4px"></div></div>
-      <div class="field"><label>Run name</label><input class="inp" id="fName" value="${v("name", "flintbox-lora")}"></div></div>
-      <div class="grid2"><div class="field"><label>Dataset</label><select class="inp" id="fDs"><option value="">– choose –</option>${T.datasets.map(d => `<option ${prev.dataset === d.name ? "selected" : ""}>${esc(d.name)}</option>`).join("")}</select></div>
-      <div class="field"><label>…or a Hugging Face dataset (optional)</label><input class="inp mono" id="fHf" placeholder="e.g. mlabonne/FineTome-100k" value="${v("hf_dataset", "")}"></div></div>
-      <div class="grid4"><div class="field"><label>Epochs</label><input class="inp" id="fEp" type="number" step="0.5" value="${v("epochs", 2)}"></div>
-      <div class="field"><label>Learning rate</label><input class="inp" id="fLr" value="${v("learning_rate", "2e-4")}"></div>
-      <div class="field"><label>LoRA rank (r)</label><input class="inp" id="fR" type="number" value="${v("lora_r", 16)}"></div>
-      <div class="field"><label>LoRA alpha</label><input class="inp" id="fA" type="number" value="${v("lora_alpha", 32)}"></div>
-      <div class="field"><label>Max. sequence (tokens)</label><input class="inp" id="fLen" type="number" value="${v("max_seq_len", 2048)}"></div>
-      <div class="field"><label>Batch</label><input class="inp" id="fBs" type="number" value="${v("batch_size", 1)}"></div>
-      <div class="field"><label>Gradient accumulation</label><input class="inp" id="fGa" type="number" value="${v("grad_accum", 8)}"></div>
-      <div class="field"><label>Max. steps (0 = by epochs)</label><input class="inp" id="fMs" type="number" value="${v("max_steps", 0)}"></div></div>
-      <div class="row" style="flex-wrap:wrap;gap:18px;margin:2px 0 12px">
-        <label class="switch"><input type="checkbox" id="f4" ${prev.load_in_4bit === false ? "" : "checked"}><span class="tr"></span>4-bit QLoRA (low VRAM)</label>
-        <label class="switch"><input type="checkbox" id="fAo" ${prev.assistant_only_loss === false ? "" : "checked"}><span class="tr"></span>Train on assistant replies only</label>
-        <label class="switch"><input type="checkbox" id="fMerge" ${prev.keep_merged ? "checked" : ""}><span class="tr"></span>Also keep the merged weights (safetensors)</label>
-        <label class="switch"><input type="checkbox" id="fTrc" ${prev.trust_remote_code ? "checked" : ""}><span class="tr"></span>trust_remote_code</label></div>
-      <div class="grid2"><div class="field"><label>Test prompt at the end (optional)</label><input class="inp" id="fTest" value="${v("test_prompt", "")}"></div>
-      <div class="field"><label>llama.cpp folder – GGUF converters (optional)</label><input class="inp mono" id="fLcpp" value="${v("llama_cpp_dir", S.cfg.train?.llama_cpp_dir || "")}"></div></div>
-      <div class="grid2"><div class="field"><label>GGUF quantization</label><select class="inp" id="fQuant">${GGUF_Q.map(x => `<option ${x === (prev.gguf_quant || "Q4_K_M") ? "selected" : ""}>${x}</option>`).join("")}</select></div>
-      <div class="field"><label>Save to</label>${folderRow("f", prev.output_root)}</div></div>
-      <div class="btns"><button class="btn pri" id="fGo">Start training</button><span class="faint" id="fHint"></span></div>`;
-    const upd = () => {
-      const est = vramEstimate($("#fBase").value, $("#f4").checked), have = T.env?.gpu?.vram_gb;
-      $("#fVram").innerHTML = est ? `Estimated VRAM: ~${est.toFixed(1)} GB${have ? (est > have ? ` – <span style="color:var(--err)">more than your ${have} GB; pick a smaller model or turn on 4-bit</span>` : ` – <span style="color:var(--ok)">fits in ${have} GB</span>`) : ""}` : "";
-    };
-    ["fBase", "f4"].forEach(id => $("#" + id).addEventListener("input", upd)); $("#f4").onchange = upd; upd();
-    T.fRoot = prev.output_root || ""; bindFolder("f", v => T.fRoot = v);
-    const ready = T.env?.installed && T.env?.torch;
-    $("#fGo").disabled = !ready; $("#fHint").textContent = ready ? "" : "Install the training environment first.";
-    $("#fGo").onclick = async () => {
-      const cfg = { name: $("#fName").value, base_model: $("#fBase").value.trim(), dataset: $("#fDs").value, hf_dataset: $("#fHf").value.trim(),
-        epochs: +$("#fEp").value, learning_rate: +$("#fLr").value, lora_r: +$("#fR").value, lora_alpha: +$("#fA").value, max_seq_len: +$("#fLen").value,
-        batch_size: +$("#fBs").value, grad_accum: +$("#fGa").value, max_steps: +$("#fMs").value, load_in_4bit: $("#f4").checked,
-        assistant_only_loss: $("#fAo").checked, keep_merged: $("#fMerge").checked, trust_remote_code: $("#fTrc").checked,
-        test_prompt: $("#fTest").value.trim(), llama_cpp_dir: $("#fLcpp").value.trim(), gguf_quant: $("#fQuant").value, output_root: T.fRoot || "" };
-      T.form = cfg;
-      if (cfg.llama_cpp_dir !== (S.cfg.train?.llama_cpp_dir || "")) { S.cfg.train = { ...(S.cfg.train || {}), llama_cpp_dir: cfg.llama_cpp_dir }; saveCfg(true); }
-      try { const j = await api("/api/train/jobs", { method: "POST", body: cfg }); T.sel = j.id; await drawJobs(); drawJob(j.id); $("#tJob").scrollIntoView({ behavior: "smooth" }); }
-      catch (e) { toast(e.message, 6000); }
-    };
-  }
-
-  // ---------------- jobs ----------------
+  // ---------------- runs ----------------
   const ST = { running: "running", done: "done", failed: "failed", stopped: "stopped", interrupted: "interrupted" };
   async function drawJobs() {
-    T.jobs = (await api("/api/train/jobs")).filter(j => j.kind !== "dataprep");
-    const box = $("#tJobs");
+    T.jobs = (await api("/api/train/jobs").catch(() => [])).filter(j => j.kind === "train" || j.kind === "install");
+    const box = $("#tJobs"); if (!box) return;
     box.innerHTML = '<div class="list jobs" id="jobList"></div>';
     const list = $("#jobList");
     if (!T.jobs.length) list.append(el("div", "li", '<span class="muted">No runs yet.</span>'));
-    for (const j of T.jobs) {
-      const li = el("div", "li" + (T.sel === j.id ? " on" : ""), `<span class="dot ${j.status}"></span><div class="grow"><div class="nm">${esc(j.kind === "install" ? "Environment install" : j.name || j.id)}</div><div class="faint">${j.kind === "train" ? esc(j.base_model) + " · " : ""}${ago(j.started)}${j.last_loss != null ? ` · loss ${j.last_loss}` : ""}</div></div><span class="badge">${ST[j.status] || j.status}</span>`);
+    for (const j of T.jobs.slice(0, 15)) {
+      const li = el("div", "li" + (T.sel === j.id ? " on" : ""), `<span class="dot ${j.status}"></span><div class="grow"><div class="nm">${esc(j.kind === "install" ? j.name || "Environment install" : j.name || j.id)}</div><div class="faint">${j.kind === "train" ? esc(j.base_model) + " · " : ""}${ago(j.started)}${j.last_loss != null ? ` · loss ${j.last_loss}` : ""}</div></div><span class="badge">${ST[j.status] || j.status}</span>`);
       li.onclick = () => { T.sel = j.id; list.querySelectorAll(".li").forEach(x => x.classList.remove("on")); li.classList.add("on"); drawJob(j.id); };
       list.append(li);
     }
@@ -308,25 +323,28 @@ window.Train = (() => {
     const box = $("#tJob"), m = j.metrics;
     const last = [...m].reverse().find(x => x.event === "step"), data = m.find(x => x.event === "data"), model = m.find(x => x.event === "model"), env = m.find(x => x.event === "env");
     const phase = [...m].reverse().find(x => x.event === "phase"), sample = m.find(x => x.event === "sample");
-    const out = j.outputs || {};
+    const ev = { before: m.find(x => x.event === "eval" && x.when === "before"), after: m.find(x => x.event === "eval" && x.when === "after") };
+    const out = j.outputs || {}, meth = j.cfg.method ? M(j.cfg.method).label : "LoRA";
     const usage = [];
     if (j.kind === "train" && out.folder) {
       usage.push(`<div class="kv"><span>Folder</span><span class="mono" style="font-size:12px;word-break:break-all">${esc(out.folder)}</span>
         ${out.gguf ? `<span>Standalone GGUF</span><span class="mono" style="font-size:12px">${esc(out.gguf.split(/[\\/]/).pop())}</span>` : ""}
         ${out["adapter-lora.gguf"] ? '<span>LoRA adapter</span><span class="mono" style="font-size:12px">adapter-lora.gguf · adapter/</span>' : ""}</div>`);
       if (j.cfg.export_error && j.status !== "running") usage.push(`<div class="errbox" style="margin-top:8px">${esc(j.cfg.export_error)}</div>`);
-      if (out.adapter && j.status === "done" && hasView("mymodels")) usage.push(`<div class="btns" style="margin-top:8px"><button class="btn sm pri" id="jMy">${icon("cube", 14)} Open in My models</button><span class="faint">choose the engine and add it to Flintbox there</span></div>`);
+      if ((out.adapter || out.merged) && j.status === "done" && hasView("mymodels")) usage.push(`<div class="btns" style="margin-top:8px"><button class="btn sm pri" id="jMy">${icon("cube", 14)} Open in My models</button><span class="faint">choose the engine and add it to Flintbox there</span></div>`);
     }
-    box.innerHTML = `<div class="card"><div class="row"><span class="dot ${j.status}"></span><b>${esc(j.kind === "install" ? "Environment install" : j.cfg.name || j.id)}</b><span class="badge">${ST[j.status] || j.status}</span>${phase && j.status === "running" ? `<span class="faint">${esc(phase.phase)}</span>` : ""}<span class="spacer"></span>${j.status === "running" ? '<button class="btn sm danger" id="jStop">Stop</button>' : ""}</div>
+    const evTxt = ev.before && ev.after ? `<span>Evaluation loss</span><span>${ev.before.loss} → <b>${ev.after.loss}</b> <span class="faint">(on examples it did not learn from${ev.after.reward_acc != null ? ` · preference accuracy ${Math.round(ev.after.reward_acc * 100)}%` : ""})</span></span>` : ev.before ? `<span>Evaluation loss</span><span>${ev.before.loss} before training</span>` : "";
+    box.innerHTML = `<div class="card"><div class="row"><span class="dot ${j.status}"></span><b>${esc(j.kind === "install" ? j.cfg.name || "Environment install" : j.cfg.name || j.id)}</b><span class="badge">${ST[j.status] || j.status}</span>${j.kind === "train" ? `<span class="badge acc">${esc(meth)}</span>${j.cfg.backend === "wsl" ? '<span class="badge">WSL</span>' : ""}` : ""}${phase && j.status === "running" ? `<span class="faint">${esc(phase.phase)}</span>` : ""}<span class="spacer"></span>${j.status === "running" ? '<button class="btn sm danger" id="jStop">Stop</button>' : ""}</div>
       ${j.kind === "train" ? `<div class="kv" style="margin:12px 0">
         <span>Base model</span><span class="mono" style="font-size:12px">${esc(j.cfg.base_model)}</span>
-        ${env ? `<span>Device</span><span>${env.cuda ? esc(env.gpu) : "CPU"}${env.quant_4bit ? " · 4-bit" : ""}</span>` : ""}
-        ${data ? `<span>Data</span><span>${data.examples} examples · avg. ${data.avg_tokens} tokens</span>` : ""}
+        ${env ? `<span>Device</span><span>${env.cuda ? esc(env.gpu) : "CPU"}${env.quant_4bit ? " · 4-bit" : ""}${env.platform === "linux" ? " · Linux" : ""}</span>` : ""}
+        ${data ? `<span>Data</span><span>${data.examples} ${data.kind === "text" ? "text blocks" : data.kind === "preference" ? "preference pairs" : "examples"} · avg. ${data.avg_tokens} tokens${data.eval_examples ? ` · ${data.eval_examples} for evaluation` : ""}</span>` : ""}
         ${model ? `<span>Trained parameters</span><span>${model.trainable_params.toLocaleString()} (${model.pct}%)</span>` : ""}
-        ${last ? `<span>Progress</span><span>step ${last.step}/${last.max_steps} · loss ${last.loss}${last.vram_gb ? ` · ${last.vram_gb} GB VRAM` : ""}</span>` : ""}</div>${chart(m)}` : ""}
+        ${last ? `<span>Progress</span><span>step ${last.step}/${last.max_steps} · loss ${last.loss}${last.reward_acc != null ? ` · preference accuracy ${Math.round(last.reward_acc * 100)}% · margin ${last.margin}` : ""}${last.vram_gb ? ` · ${last.vram_gb} GB VRAM` : ""}</span>` : ""}
+        ${evTxt}</div>${chart(m)}` : ""}
       ${sample ? `<h2 style="margin:16px 0 6px">Test answer</h2><div class="faint">${esc(sample.prompt)}</div><div class="logbox" style="color:var(--text)">${esc(sample.output)}</div>` : ""}
-      ${out.adapter ? `<div class="btns" style="margin-top:14px"><button class="btn sm pri" id="jEval">${icon("check", 14)} Evaluate: what changed?</button><button class="btn sm" id="jIns">${icon("layers", 14)} Insight: which layers changed?</button></div>` : ""}
-      ${usage.length ? `<h2 style="margin:16px 0 6px">Usage</h2>${usage.join("")}` : ""}
+      ${out.adapter ? `<div class="btns" style="margin-top:14px"><button class="btn sm pri" id="jEval">${icon("check", 14)} Test bench: what changed?</button><button class="btn sm" id="jIns">${icon("layers", 14)} Insight: which layers changed?</button></div>` : ""}
+      ${usage.length ? `<h2 style="margin:16px 0 6px">Result</h2>${usage.join("")}` : ""}
       <h2 style="margin:16px 0 6px">Log</h2><div class="logbox" id="jLog">${esc(j.log)}</div></div>`;
     const lg = $("#jLog"); lg.scrollTop = lg.scrollHeight;
     $("#jMy")?.addEventListener("click", () => showView("mymodels"));
@@ -336,5 +354,13 @@ window.Train = (() => {
     if (!quiet) box.scrollIntoView({ behavior: "smooth", block: "nearest" });
   }
 
-  return { render, useBase };
+  function useBase(id) {
+    if (T.f) { T.f.base_model = id; T.f.params_b = paramsOf(id); persist(); }
+    else localStorage.setItem("flintbox.adapt.form", JSON.stringify({ ...(JSON.parse(localStorage.getItem("flintbox.adapt.form") || "{}")), base_model: id }));
+    showView("training");
+    setTimeout(() => { drawChosen(); drawModels(); drawGo(); $("#tBase")?.scrollIntoView({ behavior: "smooth" }); }, 100);
+  }
+  function setMethodFromStart(id) { if (T.f) setMethod(id); else localStorage.setItem("flintbox.adapt.pending", id); }
+
+  return { render, useBase, setMethod: setMethodFromStart, vramGb: (m, p, f, s) => vramGb(m, p, f, s), _setMeta: m => { T.meta = m; } };
 })();

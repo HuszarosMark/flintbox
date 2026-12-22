@@ -1,6 +1,6 @@
 # Architecture
 
-This document describes how the five Flintbox programs are put together, where they keep their data, which processes
+This document describes how the four Flintbox programs are put together, where they keep their data, which processes
 they start, and what crosses the network.
 
 ## Process model
@@ -9,8 +9,8 @@ Each program is the same executable code with a different *app* setting. A progr
 holds both the user interface and the API server:
 
 ```
-Flintbox LLM Builder.exe
- ├─ WebView2 window (pywebview) ───────────── http://127.0.0.1:7890 ─┐
+Flintbox Model Builder.exe
+ ├─ WebView2 window (pywebview) ───────────── http://127.0.0.1:7880 ─┐
  └─ uvicorn + FastAPI (same process) ◄──────────────────────────────┘
      ├─ background tasks (asyncio): indexing, downloads, data preparation
      ├─ child process: training / build / inspector worker  (Python in ~/.flintbox/train-env)
@@ -22,9 +22,11 @@ Flintbox LLM Builder.exe
 |---|---|---|---|---|
 | Flintbox | `core` | `Flintbox.exe` | 7860 | chat, extensions, models hub |
 | Flintbox RAG | `rag` | `Flintbox RAG.exe` | 7870 | research chat, knowledge bases |
-| Flintbox LoRA | `lora` | `Flintbox LoRA.exe` | 7880 | training, My models, test bench, insight, inspector, models hub |
-| Flintbox LLM Builder | `builder` | `Flintbox LLM Builder.exe` | 7890 | builder, My models, inspector |
 | Flintbox Data Prep | `dataprep` | `Flintbox Data Prep.exe` | 7900 | data preparation |
+| Flintbox Model Builder | `modelbuilder` | `Flintbox Model Builder.exe` | 7880 | start, adapt a model, new model, My models, test bench, insight, inspector |
+
+Flintbox LoRA (`lora`, 7880) and Flintbox LLM Builder (`builder`, 7890) were merged into Flintbox Model Builder in 0.16;
+`--app lora` and `--app builder` open it, and the installer removes the old programs and their shortcuts.
 
 - If the preferred port is taken, the program uses a free port. `FLINTBOX_PORT` overrides the port.
 - Each program allows **one instance** (a named mutex per program).
@@ -39,7 +41,7 @@ Flintbox LLM Builder.exe
 
 ## The shared data folder
 
-All five programs read and write one folder: `~/.flintbox` (`%USERPROFILE%\.flintbox`), or the folder named by `FLINTBOX_HOME`.
+All four programs read and write one folder: `~/.flintbox` (`%USERPROFILE%\.flintbox`), or the folder named by `FLINTBOX_HOME`.
 When one program saves `config.json`, the others notice the new modification time and reload it.
 
 ```
@@ -55,7 +57,7 @@ When one program saves `config.json`, the others notice the new modification tim
   rag/watch.lock, watch.json   folder watcher: which process runs it, and its state
   models/gguf/           shared base-model GGUFs for the Flintbox engine (when no training folder is set)
   train/
-    datasets/            JSONL datasets (shared by Flintbox LoRA and the LLM Builder)
+    datasets/            JSONL datasets kept from Flintbox LoRA (Model Builder can still train on them)
     jobs/<id>/           one folder per training, build or export job: job.json, log.txt, metrics.jsonl
   dataprep/
     folders/<name>/      Data Prep output folders (default location; format in data-prep.md)
@@ -66,16 +68,17 @@ When one program saves `config.json`, the others notice the new modification tim
   logs/                  program and llama-server logs
 ```
 
-Training and build results can be written to a folder you choose (Flintbox LoRA › training folder; LLM Builder ›
-output). Job metadata always stays under `train/jobs`, so *My models* finds every result.
+Training and build results can be written to a folder you choose (Model Builder › Adapt a model › Output; New model ›
+Output). Job metadata always stays under `train/jobs`, so *My models* finds every result.
 
 ## Runtimes
 
 | Runtime | Used for | Installed by |
 |---|---|---|
-| Embedded Python (PyInstaller) | The five programs | The installer |
+| Embedded Python (PyInstaller) | The four programs | The installer |
 | Bundled tools (`<install folder>/tools`) | uv/uvx, MinGit, Node.js, ripgrep, llama.cpp (Vulkan + CPU), GGUF converters | The installer; put at the front of `PATH` at start-up (llama.cpp excepted, see below) |
-| `~/.flintbox/train-env` (~6 GB) | LoRA training, LLM building, evaluation, the model inspector, Hugging Face dataset streaming | **Downloaded by the installer** when the *Training environment* component is selected (only useful with Flintbox LoRA or the LLM Builder), or later with one click in either program. Contents: Python 3.12, PyTorch (CUDA 12.8 or CPU build), transformers, peft, accelerate, datasets, bitsandbytes; flash-linear-attention and triton-windows for Qwen 3.5 models |
+| `~/.flintbox/train-env` (~6 GB) | Training and building (when Windows is the chosen backend), the test bench, the model inspector, Hugging Face dataset streaming | **Downloaded by the installer** when the *Training environment* component is selected (only useful with Flintbox Model Builder), or later with one click in it. Contents: Python 3.12, PyTorch (CUDA 12.8 or CPU build), transformers, peft, accelerate, datasets, bitsandbytes; flash-linear-attention and triton-windows for Qwen 3.5 models |
+| WSL: `~/.flintbox/train-env` in the Linux home (~6 GB) | Training, building and the GGUF export when WSL is the chosen backend (Model Builder › Adapt a model › Training environment) | *Set up in WSL* in Model Builder: uv into `~/.local/bin`, Python 3.12, PyTorch (CUDA 12.8), the training libraries, Liger kernels, flash-linear-attention. Started with `wsl.exe -d <distribution> --exec`; see [Model Builder › Training environment](model-builder.md#3--training-environment-windows-or-wsl) |
 | `llama-server` | Flintbox engine (GGUF inference) | The first that sees a GPU of: your own llama.cpp folder, `PATH`, Ollama's CUDA build, the bundled Vulkan build |
 | llama.cpp converters | GGUF export | Your own checkout in `~/.flintbox/tools/llama.cpp` if present, otherwise the bundled copy |
 | Ollama | Optional runtime and model store | You |
@@ -124,14 +127,14 @@ during one. The model inspector runs on the CPU and never competes for the GPU.
   are refused, and in YOLO commands are checked as in Auto-edit.
   Every file change is checkpointed and can be rewound.
 - Hugging Face models are loaded with `trust_remote_code` **off**. It runs a repository's own Python code, so it is
-  a per-training switch in Flintbox LoRA's advanced settings, and you turn it on yourself.
+  a per-training switch in Model Builder's settings, and you turn it on yourself.
 
 ## Environment variables
 
 | Variable | Effect |
 |---|---|
 | `FLINTBOX_HOME` | Data folder instead of `~/.flintbox` |
-| `FLINTBOX_APP` | Program for `python -m flintbox`: `core`, `rag`, `lora`, `builder`, `dataprep` |
+| `FLINTBOX_APP` | Program for `python -m flintbox`: `core`, `rag`, `dataprep`, `modelbuilder` (`lora` and `builder` open Model Builder) |
 | `FLINTBOX_PORT` | Port override for the desktop programs |
 | `FLINTBOX_GGUF_PY` | Path to a llama.cpp `gguf-py` folder, for the inspector |
 | `OLLAMA_HOST` | Ollama address (default `http://127.0.0.1:11434`) |

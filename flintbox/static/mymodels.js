@@ -1,4 +1,4 @@
-// My models (Flintbox LoRA): every finished training run is a model of its own – its files, the engines that run it,
+// My models (Flintbox Model Builder): every finished training run is a model of its own – its files, the engines that run it,
 // and whether Flintbox's model picker lists it (only when the user adds it).
 window.MyModels = (() => {
   const M = { data: null, timer: null, quant: {} };
@@ -16,7 +16,7 @@ window.MyModels = (() => {
     const r = root();
     if (!r.dataset.init) {
       r.dataset.init = 1;
-      r.innerHTML = `<h1>My models</h1><p class="lead">${APP === "builder" ? "Every finished build is a model of its own. Its files – the GGUF and the Hugging Face folder – are in its folder. Choose the engine that runs it, and add it to Flintbox's model picker only when you want to." : "Every finished training is a model of its own. Its files – a standalone GGUF and the LoRA adapter – are in its folder. Choose the engine that runs it, and add it to Flintbox's model picker only when you want to."}</p>
+      r.innerHTML = `<h1>My models</h1><p class="lead">Every finished training and build is a model of its own. Its files – a standalone GGUF, and the LoRA adapter or the Hugging Face folder – are in its folder. Choose the engine that runs it, and add it to Flintbox's model picker only when you want to.</p>
         <div class="card" id="mmRoot0"><span class="muted">Loading…</span></div><div id="mmList" style="margin-top:14px"></div>`;
     }
     await draw();
@@ -29,7 +29,7 @@ window.MyModels = (() => {
     M.busy = d.models.some(m => m.busy.length);
     const top = $("#mmRoot0");
     top.innerHTML = `<div class="row" style="gap:10px;flex-wrap:wrap"><b>Folder for new models</b><span class="mono grow" style="font-size:12.5px">${esc(d.output_root || "~/.flintbox/train/jobs (default)")}</span><button class="btn sm" id="mmPick">${icon("folder", 14)} Change</button>${d.output_root ? '<button class="btn sm ghost" id="mmReset">Use default</button>' : ""}</div>
-      <div class="faint" style="margin-top:6px">Each training gets its own subfolder here (adapter, GGUF files). Base-model GGUFs for the “base model + LoRA” engine go to its <span class="mono">base-models</span> subfolder. You can also pick a folder per training on the Training page.</div>`;
+      <div class="faint" style="margin-top:6px">Each training gets its own subfolder here (adapter, GGUF files). Base-model GGUFs for the “base model + LoRA” engine go to its <span class="mono">base-models</span> subfolder. You can also pick a folder per training on the Adapt a model page.</div>`;
     $("#mmPick").onclick = async () => { const p = await pickFolder(d.output_root); if (p) { await setRoot(p); draw(); } };
     $("#mmReset")?.addEventListener("click", async () => { await setRoot(""); draw(); });
     const list = $("#mmList"); list.innerHTML = "";
@@ -45,7 +45,7 @@ window.MyModels = (() => {
     c.innerHTML = `<div class="row" style="gap:8px"><span class="dot ${training ? "running" : "done"}"></span><b style="font-size:15px">${esc(m.name)}</b>${m.quant ? `<span class="badge">${esc(m.quant)}</span>` : ""}<span class="spacer"></span><span class="faint">${ago(m.ended || m.started)}</span></div>
       <div class="kv" style="margin:10px 0">${isBuild ? `<span>Built</span><span>${esc(START[m.design?.start] || "")}${m.design?.teacher ? ` · teacher <span class="mono" style="font-size:12px">${esc(m.design.teacher)}</span>` : ""}</span>` : `<span>Base model</span><span class="mono" style="font-size:12px">${esc(m.base_model)}</span>`}
         <span>Folder</span><span class="row" style="gap:6px"><span class="mono grow" style="font-size:12px;word-break:break-all">${esc(m.folder)}</span><button class="btn sm" data-open>${icon("folder", 13)} Open</button></span>${files}</div>
-      ${training ? `<div class="note">Still working – ${isBuild ? "building or exporting (see the LLM Builder page)" : "training or GGUF export in progress (see the Training page)"}.</div>` : ""}
+      ${training ? `<div class="note">Still working – ${isBuild ? "building or exporting (see the New model page)" : "training or GGUF export in progress (see the Adapt a model page)"}.</div>` : ""}
       ${m.export_error && !training ? `<div class="errbox" style="margin-bottom:8px">${esc(m.export_error)}</div><button class="btn sm pri" data-export>${icon("refresh", 13)} ${isBuild && !m.files.some(f => f.kind === "gguf") ? "Export GGUF" : "Retry GGUF export"}</button>` : ""}
       <h4 style="margin:14px 0 6px">Engines</h4><div class="list mmeng"></div>
       ${isBuild || !hasView("evals") ? "" : `<div class="btns" style="margin-top:10px"><button class="btn sm" data-eval>${icon("check", 13)} Evaluate</button><button class="btn sm" data-ins>${icon("layers", 13)} Insight</button></div>`}

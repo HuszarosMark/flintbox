@@ -2,7 +2,7 @@
 # Run by the installer when the "Training environment" component is selected. The package list comes from
 # train-env.json, which packaging\build.ps1 writes from flintbox/train.py (install_spec), so setup and the in-app
 # "Install" button install exactly the same thing.
-#   -Builder   also install the Qwen 3.5 kernels (flash-linear-attention, triton-windows) for Flintbox LLM Builder
+#   -Builder   also install the Qwen 3.5 kernels (flash-linear-attention, triton-windows) for Flintbox Model Builder
 # Exit code 0 = ready, 1 = failed (the programs can retry with their Install button).
 param([switch]$Builder)
 $ErrorActionPreference = "Stop"
@@ -56,7 +56,7 @@ try {
     }
     if ($Builder) {
         if (-not (PyOk "import fla")) {
-            Step "Installing the Qwen 3.5 kernels for Flintbox LLM Builder"
+            Step "Installing the Qwen 3.5 kernels for Flintbox Model Builder"
             Run $uv (@("pip", "install", "--python", $py) + @($spec.builder_extra))
         }
     }

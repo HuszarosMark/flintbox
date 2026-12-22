@@ -291,16 +291,12 @@ def main_rag():
     main("rag")
 
 
-def main_lora():
-    main("lora")
-
-
-def main_builder():
-    main("builder")
-
-
 def main_dataprep():
     main("dataprep")
+
+
+def main_modelbuilder():
+    main("modelbuilder")
 
 
 if __name__ == "__main__":

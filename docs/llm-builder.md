@@ -1,6 +1,7 @@
-# Flintbox LLM Builder
+# Flintbox Model Builder › New model
 
-Flintbox LLM Builder builds **small language models** on your own PC: you choose how the model starts, how big it is and
+*New model* in [Flintbox Model Builder](model-builder.md) (until 0.15 the separate program Flintbox LLM Builder) builds
+**small language models** on your own PC: you choose how the model starts, how big it is and
 what it learns from. The result is a single **GGUF file** that runs in **Ollama** and **llama.cpp**, and it appears in
 *My models*. From there you choose the engine, and you add it to Flintbox's model picker by hand.
 
@@ -21,7 +22,7 @@ or Qwen 3) passes it on through its layers, its output distribution or its writi
 8. [Model inspector](#8--model-inspector)
 9. [Requirements](#requirements)
 
-Related: [Flintbox engine](engine.md) (running the result) · [Flintbox LoRA](lora.md) (fine-tuning existing models) ·
+Related: [Flintbox engine](engine.md) (running the result) · [Adapt a model](model-builder.md) (fine-tuning existing models) ·
 [Flintbox RAG](rag.md) (knowledge bases as training data) · [Troubleshooting](troubleshooting.md#training-flintbox-lora-llm-builder)
 
 ## 1 · How a model starts
@@ -48,8 +49,8 @@ can run the result. Removing layers damages the model; the training afterwards h
 |---|---|---|
 | Retraining (LoRA, fine-tuning) | Only behaviour. Size and shape stay the same. | Almost entirely the original model. |
 | Plain layer removal | Smaller, but damaged. Often incoherent without further training. | The original model, broken. |
-| **Inherit (LLM Builder)** | **A new size you choose.** | Measured layer choice + distillation healing + optional chat fine-tuning. This is the idea behind NVIDIA Minitron (prune + distill). |
-| **Distill / scratch (LLM Builder)** | **Any shape.** | Soft targets or teacher-written text only. |
+| **Inherit (New model)** | **A new size you choose.** | Measured layer choice + distillation healing + optional chat fine-tuning. This is the idea behind NVIDIA Minitron (prune + distill). |
+| **Distill / scratch (New model)** | **Any shape.** | Soft targets or teacher-written text only. |
 
 ## 2 · Architectures
 
@@ -111,7 +112,7 @@ there, before the build, while the local model may still use the GPU. Choose a t
 The text files of the folder (`text/*.jsonl`) are mixed in proportion to their size. Designs saved before Data Prep
 lose their sources and cleaning settings when opened; prepare that text in Data Prep and choose the folder.
 
-Chat phase (optional): a **fine-tuning dataset** from Flintbox LoRA, in the same JSONL formats (messages, ShareGPT, Alpaca).
+Chat phase (optional): a **fine-tuning dataset** kept from Flintbox LoRA, in the same JSONL formats (messages, ShareGPT, Alpaca).
 Only the answers are trained on. The teacher can also write extra answers to its questions.
 
 ## 5 · Training
@@ -181,7 +182,7 @@ When it suggests changes, an **Apply these changes** button merges them into the
 
 ## 8 · Model inspector
 
-The **Inspector** (in the LLM Builder and in Flintbox LoRA; **Look inside** on a built model in *My models*) shows what
+The **Inspector** (in Flintbox Model Builder; **Look inside** on a built model in *My models*) shows what
 happens inside a language model. It is meant to make the workings of a model visible to anyone, not only to
 specialists.
 
@@ -196,8 +197,10 @@ A GGUF file holds quantized weights for llama.cpp, so it cannot be run in PyTorc
 map. That is how even a 35B model fits: only the matrix you look at is read (big matrices are sampled row by row).
 The live view loads the whole model into RAM, up to about 9B parameters.
 
-**The layer strip.** Every layer from input (left) to output (right). The marker below a layer shows its kind
-(attention, linear attention, other). After a run, the colour shows how strongly the layer's neurons reacted.
+**The layer strip.** Every layer from input (left) to output (right), drawn as a bar whose height is the layer's number
+of parameters (hover for the count). The marker below a layer shows its kind (attention, linear attention, other).
+After a run, the colour shows how strongly the layer's neurons reacted, and **Step through the layers** walks the live
+view (or the attention view) from the first layer to the last, 1.5 seconds each.
 
 **Live view.** Type a sentence and press *Run*.
 - The text is cut into tokens. Hover a token to see the three tokens the model expected next, and what actually came.
@@ -208,6 +211,18 @@ The live view loads the whole model into RAM, up to about 9B parameters.
 - Click a column to see that neuron's reaction to every token. If a neuron fires on the same kind of token across many
   sentences (a word ending, numbers, names…), you have found what it detects. In small models many neurons respond to
   several unrelated things (polysemantic neurons), so treat such labels as hints.
+
+**Prediction flow.** The “logit lens”: the hidden state after every layer is read with the model's own final norm and
+output head, so you see what the model would answer if it stopped there. A grid of tokens (columns) × layers (rows,
+output on top): each cell shows the token that layer would predict next; its colour is how likely the *final* answer is
+at that layer, a thin underline the confidence in the cell's own word, bold when it already is the final answer. Early
+layers often predict something generic; somewhere in the middle the right kind of word appears, and the top layers grow
+sure of it. *Play from the bottom* reveals the rows layer by layer. Click a token (here or in the token strip) to see its
+curve and the layer from which the model sticks to its answer. Reading every layer takes a few seconds on the CPU for a
+model below 1B parameters.
+
+**Token focus.** A token clicked in the token strip stays selected across the views: its row is outlined in the neuron
+heat map and its column in the prediction flow.
 
 **Attention.** For a full-attention layer, one small token × token map per head: rows are the tokens that read, columns
 the earlier tokens they read from (the future is masked, so the upper right is always empty). Each head gets a guess of
@@ -226,7 +241,7 @@ GGUF export downloads. Log: `~/.flintbox/logs/inspector.log`.
 
 ## Requirements
 
-- Flintbox's training environment, the same one Flintbox LoRA uses (`~/.flintbox/train-env`, a one-time **~6 GB download**).
+- Flintbox's training environment, the one *Adapt a model* uses (Windows `~/.flintbox/train-env` or WSL, a one-time **~6 GB download**).
   The installer downloads it when the *Training environment* component is selected; otherwise use *Install training
   environment* in the Builder. When this component is selected together with the Builder, setup also installs the
   Qwen 3.5 kernels (flash-linear-attention, triton-windows).

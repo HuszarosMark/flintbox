@@ -1,7 +1,7 @@
 # Flintbox engine
 
 The Flintbox engine runs GGUF models with llama.cpp's `llama-server`, and registers each one as an OpenAI-compatible
-model in Flintbox. It is the default runtime for models trained in Flintbox LoRA and built in the LLM Builder, and it can
+model in Flintbox. It is the default runtime for models adapted and built in Flintbox Model Builder, and it can
 run any downloaded GGUF.
 
 ## Finding llama-server
@@ -81,7 +81,7 @@ used for a brand-new architecture without waiting for a Flintbox release.
 | LoRA adapter → GGUF | `convert_lora_to_gguf.py` |
 | F16 → Q4_K_M / Q5_K_M / Q6_K | `llama-quantize` (from the same folder as `llama-server`) |
 
-Models built in the LLM Builder with the Qwen 3.5 / 3.6 architecture are converted with `--no-mtp`: the
+Models built in Model Builder › New model with the Qwen 3.5 / 3.6 architecture are converted with `--no-mtp`: the
 multi-token-prediction head is not used by llama.cpp inference.
 
 ## Ollama

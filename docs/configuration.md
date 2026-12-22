@@ -34,6 +34,8 @@ time changes. Keys you leave out take their default values.
 | `engine.llama_dir` | `""` | llama.cpp folder for the Flintbox engine; empty means automatic discovery |
 | `engines[]` | `[]` | Flintbox engine models: `id`, `name`, `gguf`, `port`, `ctx`, `kv`, `ncmoe`, `ngl`, `loras[]` (`path`, `scale`), `draft`, `extra`; each also appears as a provider with `engine` set to its id |
 | `train.output_dir` | `""` | Default output folder for trainings and builds; empty means `~/.flintbox/train/jobs` |
+| `train.backend` | `"windows"` | Where Model Builder trains: `windows` (`~/.flintbox/train-env`) or `wsl` (an environment inside WSL 2) |
+| `train.wsl_distro` | `""` | The WSL distribution for `wsl`; empty means the first one `wsl -l` lists |
 | `theme` | `dark` | `dark` or `light` |
 
 ## Example: a llama.cpp server and an MCP server
@@ -60,7 +62,8 @@ time changes. Keys you leave out take their default values.
 | `memory/USER.md`, `memory/MEMORY.md` | Markdown | Persistent memory |
 | `personas/*.md` | Markdown with YAML front matter (`name`, `description`) | Personas |
 | `skills/<name>/SKILL.md` | Markdown with YAML front matter | Skills |
-| `train/datasets/*.jsonl` | One `{"messages": [...]}` object per line | Training datasets |
+| `train/datasets/*.jsonl` | One `{"messages": [...]}` object per line | Training datasets kept from Flintbox LoRA |
+| `dataprep/projects.json`, `dataprep/folders.json` | JSON | Flintbox Data Prep: saved setups and finished folders |
 | `train/jobs/<id>/job.json` | JSON | A job's configuration, state and outputs |
 
 ## Environment variables

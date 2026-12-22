@@ -1,4 +1,4 @@
-"""Flintbox LLM Builder: design a small language model, size it for the hardware, train it (with knowledge from an existing
+"""Flintbox Model Builder › New model (formerly Flintbox LLM Builder): design a small language model, size it for the hardware, train it (with knowledge from an existing
 small model) and export it as an Ollama-compatible GGUF.
 
 Three ways to start (`design["start"]`):
@@ -386,8 +386,9 @@ def _ensure_fla(job) -> None:
 
 
 async def start_build(design: dict, force: bool = False) -> train.Job:
-    if not train.env_python().exists():
-        raise RuntimeError("Training environment not installed (Flintbox LoRA › Training)")
+    from . import trainenv
+    if not trainenv.ready():
+        raise RuntimeError("Training environment not installed (Model Builder › Adapt a model › Training environment)")
     if building():
         raise RuntimeError("A model is already being built")
     design = validate(design)
@@ -427,10 +428,15 @@ async def start_build(design: dict, force: bool = False) -> train.Job:
         full = {**design, "prepared_dir": str(pdir or ""), "prepared_docs": prep["docs"] if prep else 0,
                 "hf_prepared": True, "quality": {}, "sft_path": sft,
                 "work_dir": str(work), "model_dir": str(od / "model"), "metrics_path": str(job.dir / "metrics.jsonl")}
-        (job.dir / "config.json").write_text(json.dumps(full, indent=2), encoding="utf-8")
-        if design["arch"] == "qwen35" and design.get("device") != "cpu" and train.gpu_info().get("name"):
-            await asyncio.to_thread(_ensure_fla, job)
-        await job.run_cmds([[str(train.env_python()), str(SCRIPT), str(job.dir / "config.json")]])
+        wsl = trainenv.is_wsl()
+        (job.dir / "config.json").write_text(json.dumps(trainenv.to_backend(full, wsl), indent=2), encoding="utf-8")
+        if not wsl and design["arch"] == "qwen35" and design.get("device") != "cpu" and train.gpu_info().get("name"):
+            await asyncio.to_thread(_ensure_fla, job)  # (the WSL environment gets these kernels when it is set up)
+        if wsl:
+            job.cfg.update(backend="wsl", wsl_pidfile=f"/tmp/flintbox-{job.id}.pid")
+            job.save()
+        cmd = await asyncio.to_thread(trainenv.python_cmd, [str(SCRIPT), str(job.dir / "config.json")], job.cfg.get("wsl_pidfile", ""))
+        await job.run_cmds([cmd])
         if job.status == "done" or (od / "model" / "config.json").exists() and job.status != "stopped":
             await export(job)
 
@@ -492,16 +498,19 @@ async def export(job: train.Job):
         job.status, job.ended = "done", time.time()
         job.save()
         return
-    py, uv, conv = str(train.env_python()), shutil.which("uv"), train.converter_dir()
+    from . import trainenv
+    conv = train.converter_dir()
+    py = lambda *a: trainenv.python_cmd([str(x) for x in a])  # noqa: E731 – the training backend's python
     final, tmp16 = out / f"{name}-{quant}.gguf", out / f"{name}-F16.gguf"
     extra = ["--no-mtp"] if (job.cfg.get("design") or {}).get("arch") == "qwen35" else []
     cmds = list(setup)
-    if uv:
-        cmds.append([uv, "pip", "install", "--quiet", "--python", py, "numpy", "pyyaml", "tqdm", "sentencepiece", "protobuf"])
+    pip = trainenv.pip_cmd(["numpy", "pyyaml", "tqdm", "sentencepiece", "protobuf"])
+    if pip:
+        cmds.append(pip)
     if quant in ("F16", "Q8_0"):
-        cmds.append([py, str(conv / "convert_hf_to_gguf.py"), str(model), "--outfile", str(final), "--outtype", quant.lower(), *extra])
+        cmds.append(py(conv / "convert_hf_to_gguf.py", model, "--outfile", final, "--outtype", quant.lower(), *extra))
     else:
-        cmds.append([py, str(conv / "convert_hf_to_gguf.py"), str(model), "--outfile", str(tmp16), "--outtype", "f16", *extra])
+        cmds.append(py(conv / "convert_hf_to_gguf.py", model, "--outfile", tmp16, "--outtype", "f16", *extra))
         cmds.append([f["quantize"], str(tmp16), str(final), quant])
     job.status = "running"
     job.phase("exporting GGUF")

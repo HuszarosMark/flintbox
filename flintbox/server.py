@@ -625,8 +625,8 @@ async def slash_commands():
     return [{k: v for k, v in c.items() if k not in ("body", "path")} for c in plugins.commands().values()]
 
 
-# ---------------- LoRA training ----------------
-from . import train  # noqa: E402
+# ---------------- training (Flintbox Model Builder) ----------------
+from . import train, trainenv  # noqa: E402
 
 
 @app.get("/api/train/env")
@@ -637,7 +637,23 @@ async def train_env(force: bool = False):
 @app.post("/api/train/env/install")
 async def train_env_install(body: dict = Body(default={})):
     try:
-        return train.start_install(body.get("variant", "cuda")).info()
+        return train.start_install(body.get("variant", "cuda"), body.get("backend") or "windows", body.get("distro") or "").info()
+    except RuntimeError as e:
+        raise HTTPException(400, str(e))
+
+
+@app.get("/api/train/backend")
+async def train_backend(deep: bool = False):
+    """Where training runs (Windows or WSL), and the state of both environments. deep=true starts WSL to check it."""
+    s = trainenv.settings()
+    return {**s, "windows": await train.env_status(),
+            "wsl": await asyncio.to_thread(trainenv.wsl_status, s["distro"], deep)}
+
+
+@app.post("/api/train/backend")
+async def train_backend_set(body: dict = Body(...)):
+    try:
+        return await asyncio.to_thread(trainenv.save, body.get("backend") or "windows", body.get("distro") or "")
     except RuntimeError as e:
         raise HTTPException(400, str(e))
 
@@ -920,6 +936,14 @@ async def probe_run(body: dict = Body(...)):
 async def probe_layer(i: int):
     try:
         return await probe.layer(i)
+    except Exception as e:  # noqa: BLE001
+        _probe_err(e)
+
+
+@app.get("/api/probe/lens")
+async def probe_lens():
+    try:
+        return await probe.lens()
     except Exception as e:  # noqa: BLE001
         _probe_err(e)
 
@@ -1366,9 +1390,41 @@ async def dataprep_preview(body: dict = Body(...)):
         raise _bad(e)
 
 
-@app.post("/api/dataprep/to-lora")
-async def dataprep_to_lora(body: dict = Body(...)):
+
+
+# ---------------- Flintbox Model Builder › Adapt a model ----------------
+from . import adapt  # noqa: E402
+
+
+@app.get("/api/adapt/meta")
+async def adapt_meta():
+    return {"methods": adapt.METHODS, "defaults": {m["id"]: adapt.defaults(m["id"]) for m in adapt.METHODS},
+            "data_type": adapt.DATA_TYPE, "families": adapt.FAMILIES, "licenses": adapt.LICENSES,
+            "gpu": await asyncio.to_thread(train.gpu_info), "datasets": await asyncio.to_thread(train.list_datasets),
+            "output_root": train.output_root(), "backend": trainenv.settings()}
+
+
+@app.get("/api/adapt/models")
+async def adapt_models(q: str = "", sort: str = "downloads", pmin: float = 0, pmax: float = 0, since: int = 0,
+                       family: str = "", license: str = "", chat: bool = True, limit: int = 60):
     try:
-        return await asyncio.to_thread(dataprep.to_lora, body.get("dir") or "", body.get("name") or "")
+        return await adapt.search(q, sort, pmin, pmax, since, family, license, chat, min(limit, 100))
     except Exception as e:  # noqa: BLE001
-        raise _bad(e)
+        raise HTTPException(502, f"Hugging Face: {e}")
+
+
+@app.post("/api/adapt/start")
+async def adapt_start(body: dict = Body(...)):
+    try:
+        cfg = await asyncio.to_thread(adapt.validate, body)  # reads the data folder
+        return {"id": train.start_train(cfg).id}  # the job's task needs this event loop
+    except Exception as e:  # noqa: BLE001
+        raise HTTPException(400, str(e))
+
+
+@app.post("/api/adapt/assist")
+async def adapt_assist(body: dict = Body(...)):
+    try:
+        return {"reply": await adapt.assist(body.get("messages") or [], body.get("form") or {}, body.get("models") or [])}
+    except Exception as e:  # noqa: BLE001
+        raise HTTPException(400, str(e))

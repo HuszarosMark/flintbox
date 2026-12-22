@@ -2,7 +2,7 @@
 
 Flintbox Data Prep turns **web sites, documents, knowledge bases and Hugging Face datasets** into training data. You
 choose the sources, what the data is for (the **training type**) and a **folder**; your local language model cleans the
-text and writes it in the format that training needs. Flintbox Model Builder and Flintbox LLM Builder read the folder.
+text and writes it in the format that training needs. Flintbox Model Builder reads the folder.
 
 Nothing here trains, so the local model can use the GPU while Data Prep runs.
 
@@ -15,7 +15,7 @@ Nothing here trains, so the local model can use the GPU while Data Prep runs.
 6. [Folder format](#6--folder-format)
 7. [Using the folder](#7--using-the-folder)
 
-Related: [Flintbox RAG](rag.md) (the crawler and knowledge bases) · [Flintbox LLM Builder](llm-builder.md) ·
+Related: [Flintbox RAG](rag.md) (the crawler and knowledge bases) · [Flintbox Model Builder](model-builder.md) ·
 [Flintbox LoRA](lora.md) · [Architecture](architecture.md)
 
 ## 1 · Sources
@@ -28,6 +28,9 @@ Any combination of:
   in the log by reason. Some sites refuse automated downloads altogether (Wikipedia answers HTTP 403): use a Hugging
   Face dataset of them instead (`wikimedia/wikipedia`), or save the pages and add them as files.
 - **Files and folders:** txt, md, pdf, docx, html, source code. They are read the same way as in Flintbox RAG.
+- **Flintbox conversations** (chat and preference types): the chats you choose become chat examples as they are – the
+  agent's real answers, one example per request, with the tool calls and tool results unless you turn *Keep tool calls*
+  off. The model writes nothing for them. This is how a model learns your working style and tool use.
 - **Flintbox RAG knowledge bases:** the already extracted text of their documents and web pages.
 - **Hugging Face datasets**, streamed, mixed by **weight** (weights 3 and 1 give 75 % and 25 %), up to an **amount** in
   million tokens (about 4.2 characters per token). They need the training environment (Flintbox LoRA › Training).
@@ -44,7 +47,7 @@ The training type decides the **format** of the data.
 | **DoRA** | chat examples | Weight-decomposed LoRA, often a little better than LoRA at the same rank |
 | **Full fine-tuning** | chat examples | Every weight of a small model learns |
 | **Continued pretraining** | clean text | An existing model reads your domain text to learn its facts and words |
-| **New model** | clean text | From scratch, inherited layers or distillation in the Model Builder / LLM Builder |
+| **New model** | clean text | From scratch, inherited layers or distillation in Flintbox Model Builder |
 | **Preference tuning (DPO / ORPO)** | preference pairs | A better and a worse answer to the same question |
 
 Every folder also holds the cleaned text, so a chat folder can train *continued pretraining* and *new model* as well, and
@@ -120,12 +123,11 @@ empty, new, or a folder prepared here before – a non-empty foreign folder is r
 data files but keeps the cache.
 
 The setup (sources, type, settings, folder) can be **saved** under its name; saved setups live in
-`~/.flintbox/dataprep/projects.json`. Finished folders are remembered in `~/.flintbox/dataprep/folders.json`, which the
-Builder uses to list them.
+`~/.flintbox/dataprep/projects.json`. Finished folders are remembered in `~/.flintbox/dataprep/folders.json`, which
+Flintbox Model Builder uses to list them.
 
 After a run: the counts, what was removed and why, **Look at examples** (the first records of every file), **Open
-folder**, and for chat data **Add to Flintbox LoRA datasets** (copies `chat/train.jsonl` into
-`~/.flintbox/train/datasets/<name>.jsonl`).
+folder** and **Train with it in Flintbox Model Builder**.
 
 ## 6 · Folder format
 
@@ -176,7 +178,7 @@ The manifest, `flintbox-data.json`:
 | `data_format` | `text`, `chat` or `preference` |
 | `suits` | Every training type the folder can train |
 | `files` | `{"text": [paths], "chat": {"train", "eval"}, "preference": {"train", "eval"}}`, relative to the folder |
-| `counts` | `text_docs`, `pieces`, `chat_train`, `chat_eval`, `pref_train`, `pref_eval` |
+| `counts` | `text_docs`, `pieces`, `conversations`, `chat_train`, `chat_eval`, `pref_train`, `pref_eval` |
 | `sources` | Per source (`local`, `web`, `hf`): documents and characters kept, pages crawled, datasets |
 | `dropped` | What was removed and why, with counts |
 | `docs`, `chars`, `tokens_est` | The cleaned text in all (tokens ≈ characters / 4) |
@@ -184,13 +186,13 @@ The manifest, `flintbox-data.json`:
 | `signature` | Hash of the sources and settings; the program says “changed” when it differs |
 | `spec` | The sources and settings the folder was made with |
 
-Folders made by Flintbox 0.14 (`manifest.json`, `data/*.jsonl`) are older; the LLM Builder still reads their text, but
+Folders made by Flintbox 0.14 (`manifest.json`, `data/*.jsonl`) are older; Model Builder › New model still reads their text, but
 prepare them again in Data Prep to get the new format.
 
 ## 7 · Using the folder
 
-- **Flintbox LLM Builder** (and the coming Model Builder): step 4 › *Data Prep folder* lists the finished folders that
-  hold text; *Choose folder* opens any other.
-- **Flintbox LoRA**: *Add to Flintbox LoRA datasets* in Data Prep, then pick the dataset in Training.
+- **Flintbox Model Builder › Adapt a model**: step 3 lists the finished folders that can train the chosen method
+  (chat examples, clean text or preference pairs); *Choose folder* opens any other.
+- **Flintbox Model Builder › New model**: step 4 › *Data Prep folder* lists the folders that hold text.
 - **Other tools**: the chat and preference files load directly with Hugging Face `datasets`
   (`load_dataset("json", data_files=...)`) and TRL's SFT / DPO / ORPO trainers.

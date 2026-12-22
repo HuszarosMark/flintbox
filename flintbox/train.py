@@ -1,4 +1,5 @@
-"""LoRA fine-tuning: isolated training environment, datasets (from Flintbox sessions or imports), background jobs."""
+"""Adapting models (Flintbox Model Builder): the training environment, datasets kept from Flintbox LoRA, background jobs,
+the GGUF export and My models. The methods are in adapt.py; where the training runs (Windows or WSL) in trainenv.py."""
 from __future__ import annotations
 
 import asyncio
@@ -101,7 +102,8 @@ class Job:
                 fh.flush()
                 self.proc = await asyncio.create_subprocess_exec(*c, stdout=fh, stderr=subprocess.STDOUT,
                                                                  stdin=subprocess.DEVNULL, cwd=str(self.dir),
-                                                                 env=_child_env())
+                                                                 env=_child_env(),
+                                                                 **({"creationflags": subprocess.CREATE_NO_WINDOW} if IS_WIN else {}))
                 rc = await self.proc.wait()
                 if self.status == "stopped":
                     break
@@ -117,6 +119,12 @@ class Job:
 
     def stop(self):
         self.status = "stopped"
+        if self.cfg.get("wsl_pidfile"):  # the Linux process does not end with wsl.exe
+            from . import trainenv
+            try:
+                trainenv.stop_pid(self.cfg["wsl_pidfile"])
+            except Exception:  # noqa: BLE001
+                pass
         if self.proc and self.proc.returncode is None:
             if IS_WIN:
                 subprocess.run(["taskkill", "/T", "/F", "/PID", str(self.proc.pid)], capture_output=True)
@@ -186,7 +194,8 @@ def _child_env() -> dict:
     tok = (load().get("secrets") or {}).get("HF_TOKEN")
     if tok:
         env["HF_TOKEN"] = tok
-    return env
+    from . import trainenv
+    return trainenv.child_env(env)
 
 
 def list_jobs() -> list[dict]:
@@ -230,7 +239,16 @@ def install_spec() -> dict:
             "builder_extra": FLA_PKGS}
 
 
-def start_install(variant: str = "cuda") -> Job:
+def start_install(variant: str = "cuda", backend: str = "windows", distro: str = "") -> Job:
+    if backend == "wsl":
+        from . import trainenv
+        d = distro or trainenv.distro()
+        if not d:
+            raise RuntimeError("No WSL distribution is installed – install one first: wsl --install -d Ubuntu-24.04")
+        job = Job("install", {"variant": variant, "name": f"Environment in WSL ({d}, {variant})", "backend": "wsl"})
+        JOBS_LIVE[job.id] = job
+        job.task = asyncio.create_task(job.run_cmds(trainenv.install_cmds(variant, d)))
+        return job
     uv = shutil.which("uv")
     if not uv:
         raise RuntimeError("uv was not found. It ships with the Flintbox installer (tools\\uv) – reinstall Flintbox, or install it: winget install astral-sh.uv")
@@ -253,11 +271,14 @@ def output_root(cfg: dict | None = None) -> str:
 
 
 def start_train(cfg: dict) -> Job:
-    if not env_python().exists():
+    """Start a training run. cfg comes from adapt.validate (method, base model, a Data Prep folder or a dataset kept from
+    Flintbox LoRA, settings); older clients send a LoRA dataset name or a Hugging Face dataset."""
+    from . import trainenv
+    if not trainenv.ready():
         raise RuntimeError("Training environment not installed")
     ds = DATASETS / f"{cfg['dataset']}.jsonl" if cfg.get("dataset") else None
-    if not cfg.get("hf_dataset") and not (ds and ds.exists()):
-        raise RuntimeError("Choose a dataset")
+    if not cfg.get("hf_dataset") and not cfg.get("data_dir") and not (ds and ds.exists()):
+        raise RuntimeError("Choose the training data")
     root = output_root(cfg)
     if root:
         try:
@@ -265,9 +286,12 @@ def start_train(cfg: dict) -> Job:
         except OSError as e:
             raise RuntimeError(f"Cannot use the folder {root}: {e}") from e
     cfg = {**cfg, "gguf_quant": (cfg.get("gguf_quant") or "Q4_K_M").upper()}
+    if not cfg.get("method"):  # Flintbox LoRA clients: LoRA, 4-bit when asked
+        cfg["method"] = "qlora" if cfg.get("load_in_4bit", True) else "lora"
     for k in ("engine_export", "engine_quant", "ollama_name"):  # pre-0.8 clients: running it is chosen later now
         cfg.pop(k, None)
-    job = Job("train", cfg)
+    wsl = trainenv.is_wsl()
+    job = Job("train", {**cfg, "backend": "wsl" if wsl else "windows"})
     if root:
         slug = _safe(cfg.get("name") or "flintbox-model")
         od = Path(root).expanduser() / slug
@@ -277,14 +301,25 @@ def start_train(cfg: dict) -> Job:
         job.cfg["out_dir"] = str(od)
     if ds:  # the run keeps its own copy: a dataset regenerated later doesn't change what this run trained on
         shutil.copyfile(ds, job.dir / "dataset.jsonl")
+    if wsl:
+        job.cfg["wsl_pidfile"] = f"/tmp/flintbox-{job.id}.pid"
     job.save()
     full = {**job.cfg, "dataset_path": str(job.dir / "dataset.jsonl") if ds else "", "output_dir": str(job_out(job.id, job.cfg)),
-            "metrics_path": str(job.dir / "metrics.jsonl"), "job_dir": str(job.dir), "merge": True}
-    (job.dir / "config.json").write_text(json.dumps(full, indent=2), encoding="utf-8")
+            "metrics_path": str(job.dir / "metrics.jsonl"), "job_dir": str(job.dir), "merge": cfg["method"] != "full"}
+    (job.dir / "config.json").write_text(json.dumps(trainenv.to_backend(full, wsl), indent=2), encoding="utf-8")
     JOBS_LIVE[job.id] = job
 
     async def run():
-        await job.run_cmds([[str(env_python()), str(SCRIPT), str(job.dir / "config.json")]])
+        try:
+            cmd = await asyncio.to_thread(trainenv.python_cmd, [str(SCRIPT), str(job.dir / "config.json")],
+                                          job.cfg.get("wsl_pidfile", ""))
+        except Exception as e:  # noqa: BLE001 – WSL did not start
+            with open(job.log, "a", encoding="utf-8") as fh:
+                fh.write(f"ERROR: {e}\n")
+            job.status, job.ended = "failed", time.time()
+            job.save()
+            return
+        await job.run_cmds([cmd])
         if job.status == "done":
             await export_gguf(job)
 
@@ -304,8 +339,9 @@ def start_export_gguf(jid: str) -> Job:
         job.log, job.started, job.ended, job.proc = job.dir / "log.txt", meta["started"], meta["ended"], None
         job.status = "done"
         JOBS_LIVE[jid] = job
-    if not (job_out(jid, job.cfg) / "adapter").exists():
-        raise RuntimeError("This run has no LoRA adapter")
+    od = job_out(jid, job.cfg)
+    if not (od / "adapter").exists() and not (od / "merged").exists():
+        raise RuntimeError("This run has no trained model to export")
     job.status = "running"
     job.save()
     job.task = asyncio.create_task(export_gguf(job))
@@ -330,32 +366,41 @@ async def export_gguf(job: Job):
         job.status, job.ended = "done", time.time()
         job.save()
         return
-    py, uv, conv = str(env_python()), shutil.which("uv"), converter_dir()
+    from . import trainenv
+    conv = converter_dir()
+    py = lambda *a: trainenv.python_cmd([str(x) for x in a])  # noqa: E731 – the training backend's python
     base_txt = job.dir / "base_path.txt"
     base = job.cfg.get("base_model", "")
     merged = out / "merged"
+    adapter = out / "adapter"
     final = out / f"{name}-{quant}.gguf"
     tmp16 = out / f"{name}-F16.gguf"
     cmds = list(setup)
-    if uv:
-        cmds.append([uv, "pip", "install", "--quiet", "--python", py, "numpy", "pyyaml", "tqdm", "sentencepiece", "protobuf"])
-    cmds.append([py, "-c", "import sys,os;from huggingface_hub import snapshot_download as s;b=sys.argv[1];"
-                 "p=b if os.path.isdir(b) else s(b, allow_patterns=['*.json','*.safetensors','*.model','*.txt','*.tiktoken','*.py']);"
-                 "open(sys.argv[2],'w',encoding='utf-8').write(p)", base, str(base_txt)])
+    pip = trainenv.pip_cmd(["numpy", "pyyaml", "tqdm", "sentencepiece", "protobuf"])
+    if pip:
+        cmds.append(pip)
+    if adapter.exists():  # the adapter's GGUF needs the base model's config (local copy of the Hugging Face files)
+        cmds.append(py("-c", "import sys,os;from huggingface_hub import snapshot_download as s;b=sys.argv[1];"
+                       "p=b if os.path.isdir(b) else s(b, allow_patterns=['*.json','*.safetensors','*.model','*.txt','*.tiktoken','*.py']);"
+                       "open(sys.argv[2],'w',encoding='utf-8').write(p)", base, base_txt))
     job.status = "running"
     job.phase("exporting GGUF")
     await job.run_cmds(cmds)
     if job.status == "done":
-        steps = [[py, str(conv / "convert_lora_to_gguf.py"), str(out / "adapter"), "--base", base_txt.read_text(encoding="utf-8").strip(),
-                  "--outfile", str(out / "adapter-lora.gguf"), "--outtype", "f16"]]
+        steps = []
+        if adapter.exists():
+            bp = base_txt.read_text(encoding="utf-8").strip()
+            steps.append(py(conv / "convert_lora_to_gguf.py", adapter, "--base", bp, "--outfile", out / "adapter-lora.gguf",
+                            "--outtype", "f16"))
         if not merged.exists():
             job.cfg["export_error"] = "The merged model is missing – the training did not finish its merge step"
         else:
             if quant in ("F16", "Q8_0"):
-                steps.append([py, str(conv / "convert_hf_to_gguf.py"), str(merged), "--outfile", str(final), "--outtype", quant.lower()])
+                steps.append(py(conv / "convert_hf_to_gguf.py", merged, "--outfile", final, "--outtype", quant.lower()))
             else:
-                steps.append([py, str(conv / "convert_hf_to_gguf.py"), str(merged), "--outfile", str(tmp16), "--outtype", "f16"])
+                steps.append(py(conv / "convert_hf_to_gguf.py", merged, "--outfile", tmp16, "--outtype", "f16"))
                 steps.append([f["quantize"], str(tmp16), str(final), quant])
+        if steps:
             job.status = "running"
             await job.run_cmds(steps)
     if tmp16 != final:  # as big as the original model; with F16 output it is the result itself
@@ -364,7 +409,7 @@ async def export_gguf(job: Job):
         return
     if job.status == "done" and final.exists():
         job.cfg.update(gguf=str(final), gguf_quant=quant)
-        if not job.cfg.get("keep_merged"):
+        if not job.cfg.get("keep_merged") and adapter.exists():  # full fine-tuning: merged/ is the model itself
             shutil.rmtree(merged, ignore_errors=True)
         shutil.rmtree(out / "checkpoints", ignore_errors=True)
         job.phase("done")
@@ -687,7 +732,8 @@ def my_models() -> list[dict]:
             continue
         cfg, jid = meta["cfg"], meta["id"]
         od = job_out(jid, cfg)
-        if kind == "train" and (meta["status"] not in ("done", "running") or not (od / "adapter").exists()):
+        if kind == "train" and (meta["status"] not in ("done", "running") or
+                                not ((od / "adapter").exists() or (od / "merged" / "config.json").exists())):
             continue
         if kind == "build" and not ((od / "model" / "config.json").exists() or meta["status"] == "running"):
             continue
@@ -697,7 +743,7 @@ def my_models() -> list[dict]:
                 files.append({"kind": "gguf", "path": str(p), "size": p.stat().st_size})
         if (od / "adapter-lora.gguf").exists():
             files.append({"kind": "adapter-gguf", "path": str(od / "adapter-lora.gguf"), "size": (od / "adapter-lora.gguf").stat().st_size})
-        for sub, k in (("adapter", "adapter"), ("model", "model")):
+        for sub, k in (("adapter", "adapter"), ("model", "model"), ("merged", "model")):
             if (od / sub).is_dir():
                 files.append({"kind": k, "path": str(od / sub), "size": sum(f.stat().st_size for f in (od / sub).glob("*") if f.is_file())})
         deps = []
@@ -712,6 +758,7 @@ def my_models() -> list[dict]:
         if kind == "build" and not cfg.get("gguf") and meta["status"] in ("stopped", "failed") and not cfg.get("export_error"):
             cfg = {**cfg, "export_error": f"The build was {meta['status']} – the last saved model can still be exported"}
         out.append({"id": jid, "kind": kind, "name": cfg.get("name") or jid, "base_model": cfg.get("base_model", ""),
+                    "method": cfg.get("method") or ("build" if kind == "build" else "lora"),
                     "design": {k: design.get(k) for k in ("arch", "start", "teacher")} if design else None,
                     "started": meta["started"], "ended": meta["ended"], "status": meta["status"], "folder": str(od),
                     "quant": cfg.get("gguf_quant"), "export_error": cfg.get("export_error"), "files": files,

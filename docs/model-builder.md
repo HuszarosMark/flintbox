@@ -1,0 +1,177 @@
+# Flintbox Model Builder
+
+Flintbox Model Builder makes a language model your own, in one of two ways:
+
+- **Adapt an existing model** – retrain an open-weight model from Hugging Face (Qwen, Llama, Gemma, Phi…) on your data
+  with QLoRA, LoRA, DoRA, full fine-tuning, continued pretraining, DPO or ORPO.
+- **Build a new model** – design a small model (Qwen 3.5 hybrid, Qwen 3, Llama) and train it with the knowledge of a
+  teacher: inherit its layers, distill into a new shape, or train from scratch. See [New model](llm-builder.md).
+
+The training data always comes from **[Flintbox Data Prep](data-prep.md)**: Model Builder does no collecting or cleaning
+itself. Every result is a GGUF for llama.cpp, Ollama and the [Flintbox engine](engine.md), listed in *My models*.
+
+Model Builder replaces the earlier programs Flintbox LoRA and Flintbox LLM Builder (up to 0.15). `--app lora` and
+`--app builder` open it.
+
+**Contents:**
+1. [Start](#1--start)
+2. [Adapt a model](#2--adapt-a-model)
+3. [Training environment: Windows or WSL](#3--training-environment-windows-or-wsl)
+4. [Runs and results](#4--runs-and-results)
+5. [Training assistant](#5--training-assistant)
+6. [Model inspector](#6--model-inspector)
+7. [Sizing guide](#7--sizing-guide)
+
+Related: [New model](llm-builder.md) · [Results: My models, test bench, insight](lora.md) · [Flintbox Data Prep](data-prep.md)
+
+## 1 · Start
+
+The start page shows the two ways side by side. **QLoRA** has a card of its own – it is the usual choice – and the other
+methods are one click away. The three ways to a new model lead to the *New model* page with that start mode chosen. Below
+them: the GPU and the largest model it can adapt with QLoRA, LoRA and full fine-tuning, the training environment, the
+finished Data Prep folders and the latest results.
+
+## 2 · Adapt a model
+
+### Methods
+
+| Method | What learns | Data (Data Prep type) | Default learning rate | Notes |
+|---|---|---|---|---|
+| **QLoRA** | LoRA adapters on a 4-bit (NF4) base model | chat examples | 2e-4 | The least VRAM per model size; paged 8-bit AdamW |
+| **LoRA** | LoRA adapters on the 16-bit model | chat examples | 2e-4 | About 3× the memory of QLoRA, slightly more precise |
+| **DoRA** | Weight-decomposed LoRA (magnitude and direction apart) | chat examples | 2e-4 | Often better than LoRA at the same rank; a little slower; 4-bit optional |
+| **Full fine-tuning** | Every weight | chat examples | 2e-5 | For small models; bf16 weights, 8-bit AdamW |
+| **Continued pretraining** | LoRA adapters, on raw text | clean text | 1e-4 | Facts and vocabulary of a domain; documents are packed into blocks of the sequence length |
+| **DPO** | LoRA adapters | preference pairs | 2e-5 | Direct Preference Optimization; the reference model is the base model itself with the adapter switched off – no second copy in memory. `beta` 0.1 |
+| **ORPO** | LoRA adapters | preference pairs | 2e-5 | Odds-Ratio Preference Optimization: learns the chosen answers and prefers them in one loss, no reference model. `lambda` 0.1 |
+
+Every adapter method can use **rsLoRA** (scaling alpha/√r instead of alpha/r, which keeps higher ranks stable). LoRA,
+DoRA, continued pretraining, DPO and ORPO can load the base model in 4 bits (QLoRA style); QLoRA always does, full
+fine-tuning never.
+
+For chat methods the loss covers only the answers (*Learn the answers only*, on by default). A base model without a chat
+template is taught the ChatML template (`<|im_start|>…<|im_end|>`); it is saved with the adapter and the merged model, so
+the GGUF uses the same one.
+
+### Base model search
+
+The search lists **trainable** models: full-precision safetensors repositories of text generation. Quantized and
+exported copies (GGUF, AWQ, GPTQ, bitsandbytes, MLX, MLC, ExecuTorch, LiteRT, ONNX, OpenVINO, FP8/FP4…) are left out,
+because they cannot be trained.
+
+| Filter | Meaning |
+|---|---|
+| Search text | Any part of the repository name |
+| Size | Minimum and maximum parameters, in billions (from the safetensors header, else from the name) |
+| Released | Any time, last 3 / 6 / 12 / 24 months – the date the repository was created on Hugging Face |
+| Family | Qwen, Llama, Gemma, Phi, Mistral, SmolLM, Granite, OLMo, DeepSeek, EXAONE, LFM |
+| Licence | apache-2.0, mit, llama3.x, gemma, other |
+| Sort | Most downloaded, trending, newest, most liked |
+| Chat / instruct models only | Instruction-tuned or conversational models (on by default) |
+| Fits my GPU with this method | Caps the size at the largest model whose training estimate fits the GPU |
+
+Every row shows the size, the release date, the downloads and the **training VRAM** estimate for the chosen method and
+sequence length – green fits, yellow is tight, red does not fit. Any Hugging Face ID or a local model folder can be typed
+in as well. Gated models need `HF_TOKEN` (Settings › Keys and web) and the licence accepted on Hugging Face.
+
+The estimate (GB) is weights + optimizer + activations, with gradient checkpointing:
+weights `0.62 × B` (4-bit) or `2.05 × B` (16-bit) + 0.25 for an adapter, `6.2 × B` for full fine-tuning;
+activations `0.6 + 0.35 × seq/1024 × √B`, doubled for DPO and ORPO; plus 0.7 for the CUDA context.
+
+### Training data
+
+A finished **Data Prep folder** whose format the method needs: chat examples for QLoRA, LoRA, DoRA and full fine-tuning;
+clean text for continued pretraining; preference pairs for DPO and ORPO. The list shows only the folders that can train
+the chosen method; *Choose folder* opens any other one. Datasets kept from Flintbox LoRA (`~/.flintbox/train/datasets`)
+can still train the chat methods.
+
+The folder's **evaluation part** (`chat/eval.jsonl`, `preference/eval.jsonl`; for text every 20th document, at most 50)
+is never trained on: its loss is measured before and after training. The first evaluation question is the default test
+prompt.
+
+### Settings
+
+| Setting | Default | Notes |
+|---|---|---|
+| Epochs | 2 | or *Max. steps* > 0 |
+| Learning rate | by method | see the table above |
+| Max. sequence | 2048 (1024 for text) | longer examples are cut |
+| Batch × gradient accumulation | 1 × 8 | effective batch 8 |
+| LoRA rank / alpha / dropout | 16 / 32 / 0.05 | `target_modules`: all linear layers |
+| DPO beta / ORPO lambda | 0.1 / 0.1 | |
+| trust_remote_code | off | only for repositories you trust |
+
+Output: the name, the GGUF quantization (Q4_K_M by default), the folder, and whether to keep the merged safetensors.
+
+## 3 · Training environment: Windows or WSL
+
+Training runs in one of two environments; the card at the top of *Adapt a model* switches between them. Both write to
+the same folders, and the GGUF export runs in the chosen one.
+
+| | Windows | WSL (Linux) |
+|---|---|---|
+| Where | `~/.flintbox/train-env` | `~/.flintbox/train-env` in the Linux home of a WSL 2 distribution |
+| Setup | *Install* (or the installer's *Training environment* component), ~6 GB | *Set up in WSL*, ~6 GB; needs a distribution (`wsl --install -d Ubuntu-24.04`, once, as administrator) |
+| Kernels | bitsandbytes; flash-linear-attention with triton-windows for Qwen 3.5 | bitsandbytes, **Liger kernels** (fused RMSNorm, SwiGLU, RoPE and cross-entropy), flash-linear-attention with PyTorch's own Triton |
+| Too little VRAM | Windows may spill into shared system memory: the run continues 5–10× slower | a clear out-of-memory error |
+
+**Why WSL can be faster.** The GPU is shared with Windows through the NVIDIA driver, so nothing changes there; but on
+Linux the Triton-based kernels are first-class. The Liger kernels save a good part of the activation memory (often
+allowing a longer sequence or a bigger batch) and are usually 10–20 % faster. Results depend on the model and the GPU.
+
+**How it works.** Flintbox starts the training with `wsl.exe -d <distribution> --exec …/bin/python`. Windows paths in the
+job's config become `/mnt/<drive>/…` paths, and `HF_TOKEN`, `PYTHONUNBUFFERED`, `USE_HUB_KERNELS` and
+`CUDA_VISIBLE_DEVICES` cross over with `WSLENV`. The Linux process writes its process id to `/tmp/flintbox-<job>.pid`, so
+*Stop* ends it. The setup installs [uv](https://docs.astral.sh/uv/) into `~/.local/bin` of the Linux user (no `sudo`),
+Python 3.12, PyTorch with CUDA 12.8 and the libraries. Hugging Face models are cached inside Linux
+(`~/.cache/huggingface`), so a model used on both sides is downloaded twice.
+
+**Disk space.** The WSL distribution's disk (`ext4.vhdx`) usually lives on drive C:. The environment and the models
+downloaded inside Linux grow it; move the distribution with `wsl --export` / `wsl --import` if C: is short of space.
+
+The model inspector and the test bench always use the Windows environment (the inspector runs on the CPU).
+
+## 4 · Runs and results
+
+A run shows its method, the device (GPU or CPU, 4-bit, Linux), the data (examples, text blocks or pairs, and the
+evaluation part), the trained parameters, the live loss curve, the **evaluation loss before → after**, and for DPO / ORPO
+the **preference accuracy** (how often the chosen answer wins) and the margin. At the end it answers the test prompt.
+
+Outputs (in the run's folder):
+
+| Path | Content |
+|---|---|
+| `adapter/` | The LoRA / DoRA adapter (safetensors, peft format) – adapter methods |
+| `merged/` | The merged model (adapter methods, kept on request) or the fine-tuned model itself (full fine-tuning) |
+| `adapter-lora.gguf` | The adapter as a GGUF LoRA for llama.cpp `--lora` – adapter methods |
+| `<name>-<QUANT>.gguf` | A standalone GGUF, quantized |
+
+*My models*, the *Test bench* and *Insight* are described in [Results](lora.md).
+
+## 5 · Training assistant
+
+Your Flintbox model (Settings › Models) helps choose the method, the base model and the settings. It works with fixed
+instructions: use the program's numbers (GPU memory, the VRAM estimates of every method for the chosen model, the data
+folder's counts, the current search results), never invent figures, prefer QLoRA above ~1.5B on 6–12 GB, rules of thumb
+for rank, learning rate and epochs, and suggest only models from the search results or ones you named. A proposal comes
+as a block of settings with an *Apply* button; only the allowed fields are applied. *New model* has its own design
+assistant ([New model › Design assistant](llm-builder.md#7--design-assistant)).
+
+## 6 · Model inspector
+
+The inspector shows what happens inside a model: the live neuron activations per token, the **prediction flow**,
+attention maps per head and heat maps of every weight matrix. See
+[New model › Model inspector](llm-builder.md#8--model-inspector).
+
+## 7 · Sizing guide
+
+Approximate largest base models for one training run (batch 1, sequence 2048, gradient checkpointing):
+
+| VRAM | QLoRA | LoRA / DoRA | Full fine-tuning |
+|---|---|---|---|
+| 6 GB | ~4B | ~1.5B | ~0.6B |
+| 8 GB | ~6.5B | ~2.3B | ~0.9B |
+| 12 GB | ~11B | ~4B | ~1.4B |
+| 24 GB | ~27B | ~9B | ~3B |
+
+DPO and ORPO need somewhat more (two answers per example). Mixture-of-experts models count at their *total* size.

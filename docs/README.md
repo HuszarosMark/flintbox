@@ -8,10 +8,11 @@ with screenshots and worked examples. The guides below are the reference: how ea
 | [Architecture](architecture.md) | Processes, ports, the shared data folder, runtimes, jobs, GPU ownership, security model, environment variables |
 | [Flintbox](flintbox.md) | Model connections, the agent loop, tools, permission modes, rewind, context management, memory and skills, subagents, MCP and extensions |
 | [Flintbox RAG](rag.md) | Sources and extraction, website crawler, chunking, embeddings, hybrid search, research chat, database schema and queries |
-| [Flintbox LoRA](lora.md) | Training environment, datasets, quick training, parameters, outputs, My models, test bench, insight |
+| [Flintbox Model Builder](model-builder.md) | Start, adapting a model (QLoRA, LoRA, DoRA, full, continued pretraining, DPO, ORPO), base model search, the training environment (Windows or WSL), runs, the training assistant, sizing |
+| [Model Builder › Results](lora.md) | Output files, My models, test bench, insight |
 | [Flintbox engine](engine.md) | llama-server discovery, deployment modes, launch flags, GGUF export, Ollama |
 | [Flintbox Data Prep](data-prep.md) | Sources, training types, cleaning, example writing and its checks, the output folder format |
-| [Flintbox LLM Builder](llm-builder.md) | Start modes, architectures, size advisor, training data, speed optimizer, output, model inspector |
+| [Model Builder › New model](llm-builder.md) | Start modes, architectures, size advisor, training data, speed optimizer, output, model inspector (prediction flow) |
 | [VS Code](vscode.md) | The VS Code extension: headless server, session settings, security model, building and developing |
 | [Configuration](configuration.md) | `config.json` reference and files on disk |
 | [Troubleshooting](troubleshooting.md) | Symptoms, causes and fixes |

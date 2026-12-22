@@ -181,3 +181,7 @@ async def run(text: str) -> dict:
 
 async def layer(i: int) -> dict:
     return await W.call({"cmd": "layer", "layer": i}, timeout=120)
+
+
+async def lens() -> dict:
+    return await W.call({"cmd": "lens"}, timeout=600)

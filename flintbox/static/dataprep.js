@@ -8,7 +8,7 @@ window.DataPrep = (() => {
   const num = n => n >= 1e9 ? (n / 1e9).toFixed(2) + "B" : n >= 1e6 ? (n / 1e6).toFixed(1) + "M" : n >= 1e3 ? (n / 1e3).toFixed(0) + "K" : String(n);
   const MB = n => n >= 1e9 ? (n / 1e9).toFixed(2) + " GB" : (n / 1e6).toFixed(1) + " MB";
   const eta = s => s > 3600 ? `${(s / 3600).toFixed(1)} h` : `${Math.max(1, Math.round(s / 60))} min`;
-  const SRC = { local: "files & knowledge bases", web: "web", hf: "Hugging Face" };
+  const SRC = { local: "files & knowledge bases", web: "web", hf: "Hugging Face", conversations: "conversations" };
   const STYLE = { short: "Short answers", balanced: "Balanced", detailed: "Detailed explanations" };
   // a fetch that fails without an HTTP answer means the program's server is gone (closed, restarted)
   const errText = e => /failed to fetch|networkerror|load failed/i.test(String(e?.message || e))
@@ -37,7 +37,7 @@ window.DataPrep = (() => {
     s.sources = { ...d.sources, ...(s.sources || {}) };
     s.sources.urls = normUrls(s.sources.urls);
     s.sources.hf_list = (Array.isArray(s.sources.hf_list) ? s.sources.hf_list : []).filter(h => h && h.name).map(h => ({ name: h.name, config: h.config || "", field: h.field || "text", weight: h.weight ?? 1 }));
-    s.sources.files = s.sources.files || []; s.sources.rag = s.sources.rag || [];
+    s.sources.files = s.sources.files || []; s.sources.rag = s.sources.rag || []; s.sources.sessions = s.sources.sessions || [];
     s.quality = { ...d.quality, ...(s.quality || {}) }; s.chat = { ...d.chat, ...(s.chat || {}) };
     return s;
   }
@@ -105,7 +105,16 @@ window.DataPrep = (() => {
       <div class="field"><label>Knowledge bases (Flintbox RAG)</label><div class="chips">${m.collections.length ? m.collections.map(c => `<button class="chip ${x.rag.includes(c.id) ? "on" : ""}" data-rag="${esc(c.id)}">${icon("book", 12)} ${esc(c.name)}</button>`).join("") : '<span class="faint">none yet</span>'}</div></div>
       <div class="field"><label>Hugging Face datasets <span class="faint">(streamed, mixed by weight; needs the training environment)</span></label><div id="dpHfs"></div>
         <div class="row" style="gap:8px;margin-top:6px;flex-wrap:wrap"><button class="btn sm" id="dpHfAdd">${icon("plus", 13)} Add dataset</button><span class="faint">amount</span><input class="inp" id="dpHfTok" type="number" min="1" step="1" style="width:90px" value="${Math.round(x.hf_tokens / 1e6)}"><span class="faint">million tokens in all</span>
-          ${x.hf_list.length && !(m.env.installed) ? '<span class="badge warn">training environment missing – install it in Flintbox LoRA › Training</span>' : ""}</div></div>`;
+          ${x.hf_list.length && !(m.env.installed) ? '<span class="badge warn">training environment missing – install it in Flintbox Model Builder › Adapt a model</span>' : ""}</div></div>
+      <div class="field"><label>Flintbox conversations <span class="faint">(chat examples as they are – the agent's real answers and tool calls; for chat and preference types)</span></label>
+        <details id="dpConvBox" ${x.sessions.length ? "open" : ""}><summary class="faint">${x.sessions.length ? `${x.sessions.length} chosen` : "choose conversations…"}</summary><div class="sessionpick" id="dpConv"><span class="faint">Loading…</span></div>
+        <label class="switch" style="margin-top:6px"><input type="checkbox" id="dpConvTools" ${x.session_tools !== false ? "checked" : ""}><span class="tr"></span>Keep tool calls (teaches the agent behaviour)</label></details></div>`;
+    api("/api/sessions").then(ss => {
+      const box = $("#dpConv"); if (!box) return;
+      box.innerHTML = ss.length ? ss.map(se => `<label><input type="checkbox" value="${esc(se.id)}" ${x.sessions.includes(se.id) ? "checked" : ""}>${esc(se.title)} <span class="faint">· ${ago(se.updated)}</span></label>`).join("") : '<span class="faint">No conversations yet.</span>';
+      box.querySelectorAll("input").forEach(i => i.onchange = () => { x.sessions = [...box.querySelectorAll("input:checked")].map(e => e.value); $("#dpConvBox summary").textContent = x.sessions.length ? `${x.sessions.length} chosen` : "choose conversations…"; persist(); });
+    }).catch(() => {});
+    $("#dpConvTools").onchange = e => { x.session_tools = e.target.checked; persist(); };
     const drawUrls = () => {
       const box = $("#dpUrls");
       box.innerHTML = x.urls.length ? x.urls.map((u, i) => `<div class="row bld-src" style="gap:6px"><span class="mono grow" style="font-size:12px;word-break:break-all">${esc(u.url)}</span>
@@ -190,7 +199,7 @@ window.DataPrep = (() => {
     const s = D.s;
     const dflt = `${D.meta.default_root}\\${(s.name || "my-data").trim().replace(/[^\w\-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 60) || "my-data"}`;
     $("#dpOut").innerHTML = `<div class="row" style="gap:6px"><span class="mono grow" style="font-size:12px;word-break:break-all">${esc(s.out_dir || dflt)}</span>${s.out_dir ? `<button class="btn sm ghost" id="dpOutReset">Default</button>` : ""}<button class="btn sm" id="dpOutPick">${icon("folder", 13)} Choose</button></div>
-      <div class="faint" style="margin-top:4px">An empty or new folder (or one prepared here before). Flintbox Model Builder and LLM Builder read it from there.</div>`;
+      <div class="faint" style="margin-top:4px">An empty or new folder (or one prepared here before). Flintbox Model Builder reads it from there.</div>`;
     $("#dpOutPick").onclick = async () => { const p = await window.MyModels.pickFolder(s.out_dir || ""); if (p) { s.out_dir = p; persist(); drawOut(); } };
     $("#dpOutReset")?.addEventListener("click", () => { s.out_dir = ""; persist(); drawOut(); });
   }
@@ -263,12 +272,12 @@ window.DataPrep = (() => {
         <span>Folder</span><span class="mono" style="font-size:12px;word-break:break-all">${esc(st.dir)}</span>
         <span>For</span><span>${esc((D.meta.types.find(t => t.id === m.type) || {}).label || m.type)} · ${esc(D.meta.formats[f] || f)}</span>
         <span>Text</span><span>${m.docs.toLocaleString()} documents · ~${num(m.tokens_est)} tokens<br><span class="faint">${src}</span></span>
-        ${f !== "text" ? `<span>Chat examples</span><span>${(c.chat_train || 0).toLocaleString()} train · ${(c.chat_eval || 0).toLocaleString()} evaluation <span class="faint">(from ${(c.pieces || 0).toLocaleString()} pieces)</span></span>` : ""}
+        ${f !== "text" ? `<span>Chat examples</span><span>${(c.chat_train || 0).toLocaleString()} train · ${(c.chat_eval || 0).toLocaleString()} evaluation <span class="faint">(from ${(c.pieces || 0).toLocaleString()} pieces${c.conversations ? ` and ${c.conversations.toLocaleString()} from conversations` : ""})</span></span>` : ""}
         ${f === "preference" ? `<span>Preference pairs</span><span>${(c.pref_train || 0).toLocaleString()} train · ${(c.pref_eval || 0).toLocaleString()} evaluation</span>` : ""}
         ${m.model ? `<span>Model</span><span class="mono" style="font-size:12px">${esc(m.model)}${m.llm ? ` <span class="faint">· ${m.llm.calls} calls, ${m.llm.cached} from cache, ${Math.round(m.llm.secs / 60)} min</span>` : ""}</span>` : ""}
         ${drop ? `<span>Removed</span><span class="faint">${drop}</span>` : ""}</div>
       <div class="btns" style="margin-top:12px"><button class="btn sm" id="dpOpen">${icon("folder", 13)} Open folder</button><button class="btn sm" id="dpPrev">${icon("eye", 13)} Look at examples</button>
-        ${f !== "text" ? `<button class="btn sm" id="dpLora">${icon("activity", 13)} Add to Flintbox LoRA datasets</button>` : ""}</div>
+        <button class="btn sm" id="dpMB">${icon("build", 13)} Train with it in Flintbox Model Builder</button></div>
       <div id="dpPrevBox"></div></div>`;
     $("#dpOpen").onclick = () => api("/api/open-folder", { method: "POST", body: { path: st.dir } }).catch(er => toast(er.message, 5000));
     $("#dpPrev").onclick = async () => {
@@ -276,11 +285,7 @@ window.DataPrep = (() => {
       if (!p) return;
       $("#dpPrevBox").innerHTML = Object.entries(p).map(([file, rows]) => `<h4 style="margin:14px 0 6px" class="mono">${esc(file)}</h4>${rows.length ? rows.map(r => `<div class="dp-ex">${showRec(r)}</div>`).join("") : '<span class="faint">empty</span>'}`).join("");
     };
-    $("#dpLora")?.addEventListener("click", async () => {
-      const name = prompt("Dataset name in Flintbox LoRA:", m.name || "dataprep"); if (!name) return;
-      try { const r = await api("/api/dataprep/to-lora", { method: "POST", body: { dir: st.dir, name } }); toast(`Added “${r.name}” with ${r.examples} examples to Flintbox LoRA`, 5000); }
-      catch (er) { toast(er.message, 6000); }
-    });
+    $("#dpMB").onclick = () => launchApp("modelbuilder");
   }
   function showRec(r) {
     const msgs = ms => (ms || []).map(x => `<div><span class="badge">${esc(x.role)}</span> ${esc(x.content)}</div>`).join("");

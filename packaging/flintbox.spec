@@ -1,6 +1,5 @@
 # PyInstaller spec – build with:  uv run pyinstaller packaging/flintbox.spec --noconfirm
-# One shared runtime folder, five programs: Flintbox.exe, Flintbox RAG.exe, Flintbox LoRA.exe, Flintbox LLM Builder.exe,
-# Flintbox Data Prep.exe
+# One shared runtime folder, four programs: Flintbox.exe, Flintbox RAG.exe, Flintbox Data Prep.exe, Flintbox Model Builder.exe
 import re
 from pathlib import Path
 from PyInstaller.utils.hooks import collect_all, collect_submodules
@@ -16,7 +15,7 @@ datas = [
     (str(ROOT / "flintbox" / "probe_script.py"), "flintbox"),
     (str(ROOT / "flintbox" / "hf_export.py"), "flintbox"),
     (str(ROOT / "flintbox" / "textclean.py"), "flintbox"),
-] + [(str(PKG / ico), ".") for ico in ("flintbox.ico", "flintbox-rag.ico", "flintbox-lora.ico", "flintbox-builder.ico", "flintbox-dataprep.ico")]
+] + [(str(PKG / ico), ".") for ico in ("flintbox.ico", "flintbox-rag.ico", "flintbox-dataprep.ico", "flintbox-modelbuilder.ico")]
 binaries, hidden = [], []
 for pkg in ("webview", "ddgs", "mcp", "uvicorn", "clr_loader", "pythonnet", "lxml", "primp", "fake_useragent"):
     try:
@@ -39,7 +38,7 @@ def version_file(name: str, desc: str) -> str:
   ffi=FixedFileInfo(filevers={v}, prodvers={v}),
   kids=[StringFileInfo([StringTable('040904B0', [
     StringStruct('FileDescription', '{desc}'),
-    StringStruct('ProductName', 'Flintbox'),  # one product name for all five (code signing policy)
+    StringStruct('ProductName', 'Flintbox'),  # one product name for all four (code signing policy)
     StringStruct('InternalName', '{name}'),
     StringStruct('FileVersion', '{VERSION}'),
     StringStruct('ProductVersion', '{VERSION}'),
@@ -50,9 +49,8 @@ def version_file(name: str, desc: str) -> str:
 
 PROGRAMS = [("Flintbox", "flintbox_desktop.py", "flintbox.ico", "Flintbox – local agent harness"),
             ("Flintbox RAG", "flintbox_rag.py", "flintbox-rag.ico", "Flintbox RAG – knowledge bases for local models"),
-            ("Flintbox LoRA", "flintbox_lora.py", "flintbox-lora.ico", "Flintbox LoRA – LoRA fine-tuning for local models"),
-            ("Flintbox LLM Builder", "flintbox_builder.py", "flintbox-builder.ico", "Flintbox LLM Builder – build small language models"),
-            ("Flintbox Data Prep", "flintbox_dataprep.py", "flintbox-dataprep.ico", "Flintbox Data Prep – training data from web sites and files")]
+            ("Flintbox Data Prep", "flintbox_dataprep.py", "flintbox-dataprep.ico", "Flintbox Data Prep – training data from web sites and files"),
+            ("Flintbox Model Builder", "flintbox_modelbuilder.py", "flintbox-modelbuilder.ico", "Flintbox Model Builder – adapt or build language models")]
 exes = []
 for name, script, ico, desc in PROGRAMS:
     # same runtime + modules, only the entry script differs

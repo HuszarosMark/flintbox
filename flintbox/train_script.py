@@ -1,4 +1,9 @@
-"""Standalone LoRA / QLoRA fine-tuning script. Runs inside Flintbox's isolated training environment.
+"""Adapting a model (Flintbox Model Builder). Runs inside Flintbox's training environment (Windows or WSL).
+
+Methods (cfg "method"): qlora, lora, dora (LoRA adapters; DoRA = weight-decomposed), full (every weight), continued
+(LoRA on clean running text), dpo, orpo (preference pairs; DPO's reference is the base model with the adapter off).
+Data: a Flintbox Data Prep folder (cfg "data_dir": chat/, text/ or preference/ with train and eval parts), a JSONL
+dataset (cfg "dataset_path") or a Hugging Face dataset (cfg "hf_dataset").
 
 Usage: python train_script.py config.json
 Prints JSON lines (also appended to <output_dir>/metrics.jsonl) so the UI can chart progress.
@@ -32,13 +37,46 @@ from transformers import (AutoModelForCausalLM, AutoTokenizer, Trainer, TrainerC
 
 BASE = CFG["base_model"]
 CUDA = torch.cuda.is_available()
-QUANT = bool(CFG.get("load_in_4bit", True)) and CUDA
+METHOD = CFG.get("method") or ("qlora" if CFG.get("load_in_4bit", True) else "lora")
+FULL, PREF, TEXT = METHOD == "full", METHOD in ("dpo", "orpo"), METHOD == "continued"
+QUANT = bool(CFG.get("load_in_4bit", True)) and CUDA and not FULL
 BF16 = CUDA and torch.cuda.is_bf16_supported()
 MAXLEN = int(CFG.get("max_seq_len", 2048))
-log(event="env", cuda=CUDA, gpu=torch.cuda.get_device_name(0) if CUDA else None, quant_4bit=QUANT, bf16=BF16)
+log(event="env", cuda=CUDA, gpu=torch.cuda.get_device_name(0) if CUDA else None, quant_4bit=QUANT, bf16=BF16, method=METHOD,
+    platform=sys.platform)
 
 # ---------------------------------------------------------------- data
+DATA_DIR = Path(CFG["data_dir"]) if CFG.get("data_dir") else None
+MANIFEST = json.loads((DATA_DIR / "flintbox-data.json").read_text(encoding="utf-8")) if DATA_DIR else {}
+
+
+def jsonl(path):
+    out = []
+    if path and Path(path).is_file():
+        with open(path, encoding="utf-8") as f:
+            for line in f:
+                if line.strip():
+                    try:
+                        out.append(json.loads(line))
+                    except json.JSONDecodeError:
+                        pass
+    return out
+
+
+def prep_part(kind: str, part: str):
+    """A part (train / eval) of a Data Prep folder: chat, preference, or every text file."""
+    files = MANIFEST.get("files") or {}
+    if kind == "text":
+        return [r for rel in files.get("text") or [] for r in jsonl(DATA_DIR / rel)] if part == "train" else []
+    rel = (files.get(kind) or {}).get(part)
+    return jsonl(DATA_DIR / rel) if rel else []
+
+
 def load_records():
+    if DATA_DIR:
+        recs = prep_part("chat", "train")
+        lim = int(CFG.get("max_examples") or 0)
+        return recs[:lim] if lim else recs
     recs = []
     if CFG.get("dataset_path"):
         with open(CFG["dataset_path"], encoding="utf-8") as f:
@@ -62,6 +100,13 @@ def load_records():
 tok = AutoTokenizer.from_pretrained(BASE, trust_remote_code=bool(CFG.get("trust_remote_code")))
 if tok.pad_token is None:
     tok.pad_token = tok.eos_token
+# a base (not instruct) model may have no chat template: teach it ChatML, the most widely understood one; the template
+# is saved with the adapter and the merged model, so the GGUF and Ollama use the same one
+CHATML = ("{% for m in messages %}<|im_start|>{{ m['role'] }}\n{{ m['content'] }}<|im_end|>\n{% endfor %}"
+          "{% if add_generation_prompt %}<|im_start|>assistant\n{% endif %}")
+if not getattr(tok, "chat_template", None) and not TEXT:
+    tok.chat_template = CHATML
+    log(event="warn", message="The base model has no chat template – using ChatML (<|im_start|> … <|im_end|>)")
 
 
 def prep_messages(msgs):
@@ -131,32 +176,97 @@ def encode(rec):
     return ids, labels
 
 
+def encode_pref(rec):
+    """One preference pair: the prompt is masked, chosen and rejected answers are learned / compared."""
+    prompt = prep_messages(rec["prompt"])
+    p_ids = tok(render(prompt, None, gen=True), add_special_tokens=False)["input_ids"]
+    out = {}
+    for side in ("chosen", "rejected"):
+        ids = tok(render(prompt + prep_messages(rec[side]), None), add_special_tokens=False)["input_ids"][:MAXLEN]
+        labels = [-100] * min(len(p_ids), len(ids)) + ids[len(p_ids):]
+        out[side] = (ids, labels)
+    return out
+
+
+def text_blocks(docs, budget_tokens=0):
+    """Continued pretraining: the documents one after the other (with an end-of-text token), cut into blocks."""
+    eos = tok.eos_token_id
+    buf, blocks = [], []
+    for d in docs:
+        buf += tok(d["text"], add_special_tokens=False)["input_ids"] + ([eos] if eos is not None else [])
+        while len(buf) >= MAXLEN:
+            blocks.append(buf[:MAXLEN])
+            buf = buf[MAXLEN:]
+        if budget_tokens and len(blocks) * MAXLEN >= budget_tokens:
+            break
+    if len(buf) > 32:
+        blocks.append(buf)
+    return [{"input_ids": b, "labels": list(b)} for b in blocks]
+
+
+def build(records, kind):
+    data = []
+    for r in records:
+        try:
+            if kind == "preference":
+                e = encode_pref(r)
+                if len(e["chosen"][0]) > 4 and len(e["rejected"][0]) > 4:
+                    data.append({"c_ids": e["chosen"][0], "c_lab": e["chosen"][1], "r_ids": e["rejected"][0], "r_lab": e["rejected"][1]})
+            else:
+                ids, labels = encode(r)
+                if len(ids) > 4:
+                    data.append({"input_ids": ids, "labels": labels})
+        except Exception as e:  # skip malformed examples
+            log(event="warn", message=f"skipped example: {e}"[:300])
+    return data
+
+
 log(event="phase", phase="tokenizing")
-records = load_records()
-if not records:
-    log(event="error", message="Dataset is empty")
+eval_data = []
+if TEXT:
+    if not DATA_DIR:
+        log(event="error", message="Continued pretraining needs a Data Prep folder with text")
+        sys.exit(1)
+    docs = prep_part("text", "train")
+    n_ev = max(0, min(len(docs) // 20, 50))  # every 20th document (at most 50) is kept apart for the evaluation
+    ev_docs, tr_docs = docs[:n_ev], docs[n_ev:]
+    data = text_blocks(tr_docs, int(CFG.get("max_tokens") or 0))
+    eval_data = text_blocks(ev_docs)[:200]
+elif PREF:
+    if not DATA_DIR:
+        log(event="error", message=f"{METHOD.upper()} needs a Data Prep folder with preference pairs")
+        sys.exit(1)
+    data, eval_data = build(prep_part("preference", "train"), "preference"), build(prep_part("preference", "eval")[:200], "preference")
+else:
+    records = load_records()
+    if not records:
+        log(event="error", message="Dataset is empty")
+        sys.exit(1)
+    data = build(records, "chat")
+    eval_data = build(prep_part("chat", "eval")[:300], "chat") if DATA_DIR else []
+if not data:
+    log(event="error", message="No usable training example after tokenizing")
     sys.exit(1)
-data = []
-for r in records:
-    try:
-        ids, labels = encode(r)
-        if len(ids) > 4:
-            data.append({"input_ids": ids, "labels": labels})
-    except Exception as e:  # skip malformed examples
-        log(event="warn", message=f"skipped example: {e}"[:300])
-lens = [len(d["input_ids"]) for d in data]
-log(event="data", examples=len(data), avg_tokens=round(sum(lens) / max(1, len(lens))), max_tokens=max(lens or [0]))
+lens = [len(d.get("input_ids") or d["c_ids"]) for d in data]
+log(event="data", examples=len(data), avg_tokens=round(sum(lens) / max(1, len(lens))), max_tokens=max(lens or [0]),
+    eval_examples=len(eval_data), kind="preference" if PREF else "text" if TEXT else "chat")
 
 
 class DS(torch.utils.data.Dataset):
+    def __init__(self, rows=None):
+        self.rows = data if rows is None else rows
+
     def __len__(self):
-        return len(data)
+        return len(self.rows)
 
     def __getitem__(self, i):
-        return data[i]
+        return self.rows[i]
 
 
 def collate(batch):
+    if "c_ids" in batch[0]:  # preference pairs: the chosen answers first, then the rejected ones
+        batch = [{"input_ids": b["c_ids"], "labels": b["c_lab"]} for b in batch] + \
+                [{"input_ids": b["r_ids"], "labels": b["r_lab"]} for b in batch]
     n = max(len(b["input_ids"]) for b in batch)
     pad = tok.pad_token_id
     ids = torch.full((len(batch), n), pad, dtype=torch.long)
@@ -189,15 +299,20 @@ if QUANT:
 elif CFG.get("gradient_checkpointing", True) and CUDA:
     model.gradient_checkpointing_enable()
     model.enable_input_require_grads()
-targets = CFG.get("target_modules") or "all-linear"
-lora = LoraConfig(r=int(CFG.get("lora_r", 16)), lora_alpha=int(CFG.get("lora_alpha", 32)),
-                  lora_dropout=float(CFG.get("lora_dropout", 0.05)), bias="none", task_type="CAUSAL_LM",
-                  target_modules=targets if isinstance(targets, list) or targets == "all-linear" else
-                  [t.strip() for t in targets.split(",")])
-model = get_peft_model(model, lora)
+if not FULL:
+    targets = CFG.get("target_modules") or "all-linear"
+    lora = LoraConfig(r=int(CFG.get("lora_r", 16)), lora_alpha=int(CFG.get("lora_alpha", 32)),
+                      lora_dropout=float(CFG.get("lora_dropout", 0.05)), bias="none", task_type="CAUSAL_LM",
+                      use_dora=METHOD == "dora", use_rslora=bool(CFG.get("use_rslora")),
+                      target_modules=targets if isinstance(targets, list) or targets == "all-linear" else
+                      [t.strip() for t in targets.split(",")])
+    model = get_peft_model(model, lora)
 trainable = sum(p.numel() for p in model.parameters() if p.requires_grad)
 total = sum(p.numel() for p in model.parameters())
 log(event="model", trainable_params=trainable, total_params=total, pct=round(100 * trainable / total, 3))
+
+
+PSTATS: dict = {}  # preference statistics of the last step (reward accuracy and margin)
 
 
 class Reporter(TrainerCallback):
@@ -205,38 +320,100 @@ class Reporter(TrainerCallback):
         if logs and "loss" in logs:
             log(event="step", step=state.global_step, max_steps=state.max_steps, loss=round(logs["loss"], 4),
                 lr=logs.get("learning_rate"), epoch=round(logs.get("epoch", 0), 3),
-                vram_gb=round(torch.cuda.max_memory_allocated() / 2**30, 2) if CUDA else None)
+                vram_gb=round(torch.cuda.max_memory_allocated() / 2**30, 2) if CUDA else None,
+                **{k2: round(v, 4) for k2, v in PSTATS.items()})
 
 
+def seq_logps(m, ids, att, lab):
+    """Sum of the log-probabilities of the labelled tokens of every sequence, and their number. Row by row, so the
+    vocabulary-sized logits of a long batch are never all in memory at once."""
+    logits = m(input_ids=ids, attention_mask=att).logits
+    tot, cnt = [], []
+    for b in range(ids.shape[0]):
+        lg, tg = logits[b, :-1].float(), lab[b, 1:]
+        mask = tg != -100
+        lp = lg.gather(-1, tg.clamp(min=0).unsqueeze(-1)).squeeze(-1) - torch.logsumexp(lg, -1)
+        tot.append((lp * mask).sum())
+        cnt.append(mask.sum().clamp(min=1))
+    return torch.stack(tot), torch.stack(cnt).float()
+
+
+class PrefTrainer(Trainer):
+    """DPO (reference = the same model with the adapter switched off) and ORPO (no reference) on preference pairs."""
+
+    def compute_loss(self, model, inputs, return_outputs=False, num_items_in_batch=None):
+        import torch.nn.functional as F
+        ids, att, lab = inputs["input_ids"], inputs["attention_mask"], inputs["labels"]
+        B = ids.shape[0] // 2
+        pol, n = seq_logps(model, ids, att, lab)
+        if METHOD == "dpo":
+            with torch.no_grad(), model.disable_adapter():
+                ref, _ = seq_logps(model, ids, att, lab)
+            margin = float(CFG.get("beta", 0.1)) * ((pol[:B] - ref[:B]) - (pol[B:] - ref[B:]))
+            loss = -F.logsigmoid(margin).mean()
+        else:
+            avg = pol / n  # mean log-probability per token
+
+            def log_odds(x):
+                return x - torch.log1p(-torch.exp(x).clamp(max=1 - 1e-6))
+            margin = log_odds(avg[:B]) - log_odds(avg[B:])
+            loss = -avg[:B].mean() + float(CFG.get("orpo_lambda", 0.1)) * -F.logsigmoid(margin).mean()
+        PSTATS.update(reward_acc=float((margin > 0).float().mean()), margin=float(margin.mean()))
+        return (loss, {"loss": loss}) if return_outputs else loss
+
+
+import importlib.util  # noqa: E402
 import inspect  # noqa: E402
 import math  # noqa: E402
 
 BS, GA = int(CFG.get("batch_size", 1)), int(CFG.get("grad_accum", 8))
+_bnb = CUDA and importlib.util.find_spec("bitsandbytes") is not None
+OPTIM = "paged_adamw_8bit" if QUANT else "adamw_8bit" if FULL and _bnb else "adamw_torch"
+# Liger kernels (fused RMSNorm, SwiGLU, RoPE, cross-entropy): less memory, a little faster – Linux (WSL) environments
+LIGER = CUDA and CFG.get("liger", True) and importlib.util.find_spec("liger_kernel") is not None
 EST_STEPS = int(CFG.get("max_steps") or 0) or math.ceil(len(data) / (BS * GA)) * math.ceil(float(CFG.get("epochs", 2)))
 targs = dict(
     output_dir=str(OUT / "checkpoints"), per_device_train_batch_size=BS, gradient_accumulation_steps=GA,
     num_train_epochs=float(CFG.get("epochs", 2)), max_steps=int(CFG.get("max_steps") or -1),
     learning_rate=float(CFG.get("learning_rate", 2e-4)), lr_scheduler_type="cosine",
     warmup_steps=max(1, int(0.05 * EST_STEPS)), logging_steps=1, save_strategy="no", report_to=[],
-    bf16=BF16, fp16=CUDA and not BF16, optim="paged_adamw_8bit" if QUANT else "adamw_torch",
+    bf16=BF16, fp16=CUDA and not BF16, optim=OPTIM,
     remove_unused_columns=False, use_cpu=not CUDA, no_cuda=not CUDA, dataloader_pin_memory=CUDA,
-    seed=int(CFG.get("seed", 42)),
+    seed=int(CFG.get("seed", 42)), prediction_loss_only=True, per_device_eval_batch_size=BS,
+    use_liger_kernel=LIGER,
 )
 accepted = set(inspect.signature(TrainingArguments.__init__).parameters)
 args = TrainingArguments(**{k: v for k, v in targs.items() if k in accepted})
-log(event="phase", phase="training")
-Trainer(model=model, args=args, train_dataset=DS(), data_collator=collate, callbacks=[Reporter()]).train()
-adapter = OUT / "adapter"
-model.save_pretrained(adapter)
-tok.save_pretrained(adapter)
-log(event="saved", path=str(adapter))
+log(event="phase", phase="training", liger=LIGER, optim=OPTIM)
+trainer = (PrefTrainer if PREF else Trainer)(model=model, args=args, train_dataset=DS(), data_collator=collate,
+                                             callbacks=[Reporter()])
+if eval_data:  # before and after: how much the run improved on examples it never saw
+    log(event="phase", phase="evaluating (before)")
+    before = trainer.evaluate(eval_dataset=DS(eval_data)).get("eval_loss")
+    log(event="eval", when="before", loss=round(before, 4) if before is not None else None, **dict(PSTATS))
+trainer.train()
+if eval_data:
+    log(event="phase", phase="evaluating (after)")
+    after = trainer.evaluate(eval_dataset=DS(eval_data)).get("eval_loss")
+    log(event="eval", when="after", loss=round(after, 4) if after is not None else None, **dict(PSTATS))
+if FULL:
+    adapter = None
+    model.config.use_cache = True
+    model.save_pretrained(OUT / "merged", safe_serialization=True)
+    tok.save_pretrained(OUT / "merged")
+    log(event="saved", path=str(OUT / "merged"))
+else:
+    adapter = OUT / "adapter"
+    model.save_pretrained(adapter)
+    tok.save_pretrained(adapter)
+    log(event="saved", path=str(adapter))
 
 # ---------------------------------------------------------------- quick test generation
 if CFG.get("test_prompt"):
     model.eval()
     model.config.use_cache = True
-    prompt = tok.apply_chat_template([{"role": "user", "content": CFG["test_prompt"]}], tokenize=False,
-                                     add_generation_prompt=True)
+    prompt = CFG["test_prompt"] if TEXT or not tok.chat_template else tok.apply_chat_template(
+        [{"role": "user", "content": CFG["test_prompt"]}], tokenize=False, add_generation_prompt=True)
     enc = tok(prompt, return_tensors="pt", add_special_tokens=False).to(model.device)
     with torch.no_grad():
         gen = model.generate(**enc, max_new_tokens=int(CFG.get("test_max_tokens", 200)), do_sample=False)
@@ -245,7 +422,7 @@ if CFG.get("test_prompt"):
 
 # ---------------------------------------------------------------- merge / GGUF
 base_local = BASE if os.path.isdir(BASE) else None
-if CFG.get("merge"):  # Flintbox turns the merged weights into a standalone GGUF afterwards (train.export_gguf)
+if CFG.get("merge") and adapter is not None:  # Flintbox turns the merged weights into a standalone GGUF (train.export_gguf)
     if base_local is None:
         from huggingface_hub import snapshot_download
         base_local = snapshot_download(BASE)

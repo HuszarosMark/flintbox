@@ -1,4 +1,4 @@
-// Flintbox LoRA – Evaluation: the same questions to the base model and to trained adapters (or any connected model),
+// Flintbox Model Builder – Test bench: the same questions to the base model and to trained adapters (or any connected model),
 // with scores and a word-level diff, so a retraining shows what changed.
 window.Evals = (() => {
   const E = { sets: [], set: null, runs: [], run: null, timer: null, pendingJobs: null, cmp: null };

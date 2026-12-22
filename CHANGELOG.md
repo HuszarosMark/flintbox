@@ -3,6 +3,42 @@
 Versions follow `MAJOR.MINOR.PATCH`. Patch builds are not published as separate releases. Their changes are listed
 under the minor version they belong to, and they are included in the next published release.
 
+## Unreleased
+
+### Flintbox Model Builder (replaces Flintbox LoRA and Flintbox LLM Builder)
+- **One program to make a model your own.** A start page with two ways: *Adapt an existing model* and *Build a new
+  model* (inherit layers, distill, from scratch – the former LLM Builder). My models, the test bench, insight and the
+  model inspector are part of it. The installer removes Flintbox LoRA and Flintbox LLM Builder and their shortcuts;
+  `--app lora` and `--app builder` open Model Builder (port 7880).
+- **Methods.** QLoRA as a choice of its own (the usual one), LoRA, **DoRA**, **full fine-tuning**, **continued
+  pretraining** (LoRA on clean text), **DPO** (the base model with the adapter off is the reference – no second copy in
+  memory) and **ORPO** (no reference). **rsLoRA** for every adapter method; 4-bit loading for every adapter method.
+  The evaluation part of the data is measured before and after training; DPO and ORPO report the preference accuracy.
+  A base model without a chat template is taught ChatML.
+- **Base model search with filters**: size (min / max billions), release date (last 3 / 6 / 12 / 24 months), family,
+  licence, sort, chat models only, and *fits my GPU with this method*; every result shows the training VRAM estimate
+  for the chosen method. Quantized and exported copies (GGUF, AWQ, GPTQ, MLX, MLC, ExecuTorch, LiteRT…) are left out.
+- **Training data only from Flintbox Data Prep** – the folders that can train the chosen method are listed. Dataset
+  generation is gone from the training program; datasets kept from Flintbox LoRA still train the chat methods.
+- **Training in WSL (Linux).** The training environment can be set up inside a WSL 2 distribution (uv, Python 3.12,
+  PyTorch CUDA, Liger kernels, flash-linear-attention, bitsandbytes – no `sudo`, nothing changes in Windows) and chosen
+  for training, building and the GGUF export: usually less VRAM and faster with the Liger kernels, and no silent
+  slowdown in Windows' shared GPU memory. Paths and variables are translated; *Stop* ends the Linux process.
+- **Training assistant** with fixed instructions (your Flintbox model): it uses the program's VRAM estimates for every
+  method, the data folder's counts and the search results, and proposes settings to apply with one click.
+
+### Model inspector
+- **Prediction flow** (logit lens): what the model would answer after every layer, as a tokens × layers grid coloured by
+  the probability of the final answer, with a curve per token and the layer where the model settles; *Play from the
+  bottom* reveals it layer by layer.
+- The layer strip shows every layer as a bar sized by its parameters; *Step through the layers* walks the live view or
+  the attention view through the model; a clicked token stays highlighted across the views.
+
+### Flintbox Data Prep
+- **Flintbox conversations** as a source: chosen chats become chat examples as they are (with the tool calls, if you
+  like) – the feature of Flintbox LoRA's dataset builder, now where the data is prepared.
+- *Train with it in Flintbox Model Builder* replaces *Add to Flintbox LoRA datasets*.
+
 ## 0.15.0 — 2026-12-22
 
 ### Flintbox Data Prep (new program)

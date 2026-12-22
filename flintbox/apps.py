@@ -1,10 +1,11 @@
-"""The five Flintbox programs share one code base and one data folder (~/.flintbox); each shows its own part of the UI.
+"""The four Flintbox programs share one code base and one data folder (~/.flintbox); each shows its own part of the UI.
 
   Flintbox       – agent chat, extensions, model hub, connections
   Flintbox RAG   – knowledge bases: sources, indexing, search, research chat (reasoning + web)
-  Flintbox LoRA  – LoRA fine-tuning: base model picker (hub), datasets, training, Ollama export
-  Flintbox LLM Builder – design and train small models (inherit / distill / from scratch), size advisor, GGUF for Ollama
   Flintbox Data Prep – web sites, files and datasets -> a training data folder (clean text, chat examples, preference pairs)
+  Flintbox Model Builder – adapt an existing model (QLoRA, LoRA, DoRA, full, continued pretraining, DPO, ORPO) or build
+                   a new one (inherit / distill / from scratch); My models, test bench, insight, model inspector
+Flintbox LoRA and Flintbox LLM Builder (up to 0.15) are merged into Flintbox Model Builder; their --app names still work.
 """
 from __future__ import annotations
 
@@ -18,21 +19,22 @@ APPS = {
              "settings": ["models", "soul", "personas", "secrets", "advanced"]},
     "rag": {"name": "Flintbox RAG", "exe": "Flintbox RAG.exe", "port": 7870, "views": ["chat", "knowledge"],
             "settings": ["models", "secrets"]},
-    "lora": {"name": "Flintbox LoRA", "exe": "Flintbox LoRA.exe", "port": 7880, "views": ["training", "mymodels", "evals", "insight", "inspect", "hub"],
-             "settings": ["models", "secrets"]},
-    "builder": {"name": "Flintbox LLM Builder", "exe": "Flintbox LLM Builder.exe", "port": 7890, "views": ["builder", "mymodels", "inspect"],
-                "settings": ["models", "secrets"]},
     "dataprep": {"name": "Flintbox Data Prep", "exe": "Flintbox Data Prep.exe", "port": 7900, "views": ["dataprep"],
                  "settings": ["models", "secrets"]},
+    "modelbuilder": {"name": "Flintbox Model Builder", "exe": "Flintbox Model Builder.exe", "port": 7880,
+                     "views": ["start", "training", "builder", "mymodels", "evals", "insight", "inspect"],
+                     "settings": ["models", "engine", "secrets"]},
 }
+ALIASES = {"lora": "modelbuilder", "builder": "modelbuilder"}  # the programs Flintbox Model Builder replaced
 
-APP = os.environ.get("FLINTBOX_APP", "core")
+APP = ALIASES.get(os.environ.get("FLINTBOX_APP", "core"), os.environ.get("FLINTBOX_APP", "core"))
 if APP not in APPS:
     APP = "core"
 
 
 def set_app(app: str) -> None:
     global APP
+    app = ALIASES.get(app, app)
     APP = app if app in APPS else "core"
     os.environ["FLINTBOX_APP"] = APP
 
@@ -51,6 +53,7 @@ def exe_path(app: str) -> Path | None:
 
 def launch(app: str) -> bool:
     """Start a sibling program. Frozen: its exe; from source: python -m flintbox.desktop --app X."""
+    app = ALIASES.get(app, app)
     if app not in APPS:
         return False
     exe = exe_path(app)

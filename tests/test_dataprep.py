@@ -173,15 +173,31 @@ def test_chat_preparation_writes_checked_examples(run, docs_dir, tmp_path):
     run(dataprep.prepare(spec, out, _job(), llm=llm))
     assert llm.calls["pairs"] == before
 
-    # registered: other programs find it; it can feed Flintbox LoRA; the preview shows records
+    # registered: Flintbox Model Builder finds it; the preview shows records
     assert any(f["dir"] == str(out) for f in dataprep.list_folders("qlora"))
     assert dataprep.inspect(str(out), "pretrain")["format"] == "chat"
     with pytest.raises(RuntimeError):
         dataprep.inspect(str(out), "dpo")
     assert dataprep.preview(str(out))["chat/train.jsonl"][0]["messages"]
-    r = dataprep.to_lora(str(out), "heat-pumps-test")
-    lora = [json.loads(x) for x in (train.DATASETS / "heat-pumps-test.jsonl").read_text(encoding="utf-8").splitlines()]
-    assert r["examples"] == len(rows) == len(lora) and set(lora[0]) == {"messages"}
+
+
+def test_conversations_become_chat_examples_without_a_model(run, tmp_path, monkeypatch):
+    from flintbox import store
+    monkeypatch.setattr(dataprep, "_llm", lambda: pytest.fail("the model must not be used for conversations"))
+    s = store.create_session(str(tmp_path), "support chat")
+    for i, (role, text) in enumerate([("user", "How do I clean the outdoor unit?"), ("assistant", "Brush the fins gently once a year."),
+                                      ("user", "And the filter?"), ("assistant", "Rinse it with lukewarm water every month.")]):
+        store.add_message(s["id"], {"role": role, "content": text}, i // 2 + 1)
+    out = tmp_path / "out-conv"
+    spec = {"name": "conv", "type": "qlora", "out_dir": str(out), "sources": {"sessions": [s["id"]]},
+            "chat": {"eval_share": 0.0, "system": "You are the support assistant."}}
+    man = run(dataprep.prepare(spec, out, _job()))
+    rows = [json.loads(x) for x in (out / "chat" / "train.jsonl").read_text(encoding="utf-8").splitlines()]
+    assert man["counts"]["conversations"] == 2 and len(rows) == 2 and man["sources"]["conversations"]["sessions"] == 1
+    assert rows[0]["messages"][0] == {"role": "system", "content": "You are the support assistant."}
+    assert rows[1]["messages"][-1]["content"] == "Rinse it with lukewarm water every month."
+    assert rows[0]["meta"] == {"source": "conversation", "session": s["id"]}
+    assert dataprep.validate({"sources": {"sessions": ["../../etc", s["id"]]}})["sources"]["sessions"] == [s["id"]]
 
 
 def test_preference_preparation_writes_pairs(run, docs_dir, tmp_path):

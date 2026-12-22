@@ -8,21 +8,20 @@
 **A desktop suite for getting the most out of open-weight language models on your own hardware:
 run them, connect them to tools and knowledge, adapt them, build new small ones, and look inside them.**
 
-Flintbox is one code base that ships as five Windows programs. They share one data folder, one model registry and one
+Flintbox is one code base that ships as four Windows programs. They share one data folder, one model registry and one
 training environment, so a model or knowledge base produced in one program can be used in the others at once.
 
 | Program | Role in the model lifecycle | Guide |
 |---|---|---|
 | **Flintbox** | *Use.* An agent for local models: tool calling, MCP plugins, skills, subagents, permissions, memory. | [docs/flintbox.md](docs/flintbox.md) |
 | **Flintbox RAG** | *Ground.* Knowledge bases from files and whole websites, hybrid keyword + vector search, a research chat with citations. | [docs/rag.md](docs/rag.md) |
-| **Flintbox LoRA** | *Adapt.* LoRA / QLoRA fine-tuning, dataset generation, a test bench, model insight, GGUF export. | [docs/lora.md](docs/lora.md) |
 | **Flintbox Data Prep** | *Prepare.* Training data from web sites, documents and datasets, cleaned by your local model into clean text, chat examples or preference pairs. | [docs/data-prep.md](docs/data-prep.md) |
-| **Flintbox LLM Builder** | *Build.* New small models: inherit layers of a teacher, distill into a new shape, or train from scratch. | [docs/llm-builder.md](docs/llm-builder.md) |
+| **Flintbox Model Builder** | *Adapt and build.* Retrain an existing model (QLoRA, LoRA, DoRA, full, continued pretraining, DPO, ORPO) with a filtered model search, or build a new small one (inherit, distill, from scratch); Windows or WSL training, test bench, insight, model inspector. | [docs/model-builder.md](docs/model-builder.md) |
 
 Flintbox's agent is also available **in VS Code**, as a chat panel that works in the open folder
 ([docs/vscode.md](docs/vscode.md)).
 
-Shared by all five: the **Flintbox engine** (llama.cpp runtime, [docs/engine.md](docs/engine.md)), **My models**, the
+Shared by all four: the **Flintbox engine** (llama.cpp runtime, [docs/engine.md](docs/engine.md)), **My models**, the
 **Model inspector** and the **Hugging Face browser**.
 
 ```mermaid
@@ -30,11 +29,10 @@ flowchart LR
     HF[Hugging Face<br/>Ollama · GGUF] -->|discover, download| RUN[Run<br/>Flintbox engine · Ollama]
     RUN --> USE[Use<br/>Flintbox agent]
     KB[Ground<br/>Flintbox RAG] --> USE
-    KB -->|datasets| ADAPT[Adapt<br/>Flintbox LoRA]
     WEB[Web sites · documents] --> PREP[Prepare<br/>Data Prep]
     KB --> PREP
-    PREP -->|chat examples| ADAPT
-    PREP -->|training text| BUILD[Build<br/>LLM Builder]
+    PREP -->|chat examples · preference pairs| ADAPT[Adapt<br/>Model Builder]
+    PREP -->|training text| BUILD[Build<br/>Model Builder]
     ADAPT -->|GGUF + adapter| RUN
     BUILD -->|GGUF| RUN
     ADAPT & BUILD --> INSPECT[Inspect<br/>insight · inspector]
@@ -61,10 +59,10 @@ flowchart LR
 | Agent | 22 built-in tools (files, shell, web, knowledge, memory, skills, orchestration); native tool calls with a fallback parser for Hermes/Qwen text formats; 4 permission modes; checkpoints and rewind; automatic context compaction; parallel subagents; an independent verifier. |
 | Extensions | MCP over stdio, streamable HTTP and SSE; the Claude Desktop `mcpServers` format; import from Claude Desktop, Claude Code, Cursor, VS Code and Goose; the Claude plugin and skill marketplaces; lazy tool loading above 12 MCP tools. |
 | Knowledge | 56 file types (documents, office formats, code, subtitles); site crawler with sitemaps and robots.txt; incremental re-indexing by modification time and content hash; optional folder watching that re-indexes changed files as they change; SQLite FTS5 (BM25) fused with embedding search by reciprocal rank. |
-| Fine-tuning | QLoRA 4-bit NF4; assistant-only loss; datasets from conversations, JSONL (messages / ShareGPT / Alpaca) or generated from a knowledge base; a standalone GGUF and an adapter GGUF from every run. |
+| Fine-tuning | QLoRA (4-bit NF4), LoRA, DoRA, rsLoRA, full fine-tuning, continued pretraining, DPO and ORPO; data from Flintbox Data Prep (cleaned web sites and documents, checked chat examples, preference pairs, your conversations); evaluation loss before and after; training on Windows or in WSL with Liger kernels; a standalone GGUF and an adapter GGUF from every run. |
 | Model building | Qwen 3.5/3.6 hybrid (Gated DeltaNet + gated attention), Qwen 3 dense and Llama layouts; layer selection by block influence; logit distillation; LISA-style layer-wise training; data from files, knowledge bases, websites and weighted Hugging Face mixes; rule-based and model-based data cleaning. |
 | Evaluation | Held-out test sets; token F1, ROUGE-L, keywords, reference perplexity, optional LLM judge; win/loss against the base model across runs. |
-| Inspection | Architecture from file headers without downloading weights (safetensors, GGUF, Ollama); quantization and memory calculator; LoRA ΔW heat maps and spectra; neuron activations and attention maps; weight maps of GGUF files of any size; 2-D view of a knowledge base's vector space. |
+| Inspection | Architecture from file headers without downloading weights (safetensors, GGUF, Ollama); quantization and memory calculator; LoRA ΔW heat maps and spectra; neuron activations, the prediction flow layer by layer (logit lens) and attention maps; weight maps of GGUF files of any size; 2-D view of a knowledge base's vector space. |
 | Runtime | llama.cpp `llama-server` (bundled Vulkan build, or Ollama's / your own CUDA build) with CUDA > ROCm > Vulkan detection; standalone or base + LoRA adapter deployment; KV-cache quantization; MoE experts on the CPU; speculative decoding. |
 
 ## System requirements
@@ -73,7 +71,7 @@ flowchart LR
 |---|---|---|
 | OS | Windows 10/11 x64 with the Microsoft Edge WebView2 Runtime (part of Windows 11) | Windows 11 Pro |
 | Chat and RAG | Any machine that can reach a model server | — |
-| Training (LoRA, Builder) | NVIDIA GPU with CUDA, 6 GB VRAM; 16 GB RAM; ~8 GB free disk for the training environment | RTX 3060 Laptop 6 GB, 64 GB RAM |
+| Training (Model Builder) | NVIDIA GPU with CUDA, 6 GB VRAM; 16 GB RAM; ~8 GB free disk for the training environment | RTX 3060 Laptop 6 GB, 64 GB RAM |
 
 Nothing else has to be installed. The installer brings every tool the programs use (see below). Ollama remains
 optional: if it is present, the Flintbox engine prefers its CUDA build of `llama-server`.
@@ -88,20 +86,20 @@ optional: if it is present, the Flintbox engine prefers its CUDA build of `llama
 
 | Setup type | Programs | Downloaded during setup |
 |---|---|---|
-| **Everything** (default) | Flintbox, Flintbox RAG, Flintbox LoRA, Flintbox LLM Builder, Flintbox Data Prep | **+ ~6 GB**: the training environment |
+| **Everything** (default) | Flintbox, Flintbox RAG, Flintbox Data Prep, Flintbox Model Builder | **+ ~6 GB**: the training environment |
 | **Flintbox and Flintbox RAG only** | Flintbox, Flintbox RAG | nothing |
 | **Custom** | your choice | + ~6 GB only if *Training environment* is ticked |
 
-> **About the 6 GB.** Flintbox LoRA and Flintbox LLM Builder train with PyTorch, which is too large to ship inside an
+> **About the 6 GB.** Flintbox Model Builder trains with PyTorch, which is too large to ship inside an
 > installer. When the *Training environment* component is selected, setup downloads it **once**, after the files are
 > copied, and shows its progress in a console window:
 > - PyTorch with CUDA and the training libraries;
 > - Python 3.12, fetched by uv.
 >
 > About 6 GB, typically 5–20 minutes, into `%USERPROFILE%\.flintbox\train-env`. The component is only useful together
-> with Flintbox LoRA or Flintbox LLM Builder, and the installer says so if the selection does not match. A setup with only
-> Flintbox and Flintbox RAG downloads nothing. If the download is skipped or fails, both training programs offer it again
-> with an *Install training environment* button. On a later upgrade an existing environment is detected and nothing
+> with Flintbox Model Builder, and the installer says so if the selection does not match. A setup with only
+> Flintbox and Flintbox RAG downloads nothing. If the download is skipped or fails, Model Builder offers it again with an
+> *Install* button; it can also set up a Linux environment in WSL, which is often faster. On a later upgrade an existing environment is detected and nothing
 > is downloaded again. On a machine without an NVIDIA GPU, the CPU build of PyTorch (~1 GB) is installed instead.
 
 **Included in the installer** (`<install folder>\tools`), so nothing has to be installed separately:
@@ -133,9 +131,9 @@ settings. You choose whether it may change files only in the open folder or anyw
 2. **Chat.** Pick a working folder and a permission mode, then ask. Start in *Ask* mode: every change waits for your approval.
 3. **Add knowledge.** Flintbox RAG › *New knowledge base*, add folders or a website, choose an embedding model
    (`bge-m3` for multilingual text) and index. Attach the knowledge base to any Flintbox chat from the Context tab.
-4. **Adapt a model.** Flintbox LoRA › *Quick training*: pick a base model sized for your GPU, a dataset and a goal.
-5. **Build a model.** Flintbox Data Prep: add web sites or documents, choose *New model*, prepare. Then Flintbox LLM
-   Builder: choose a start mode, check the size advisor, choose the Data Prep folder, press *Build*.
+4. **Prepare data.** Flintbox Data Prep: add web sites or documents, choose the training type (QLoRA for most), prepare.
+5. **Adapt or build a model.** Flintbox Model Builder › *Start*: QLoRA (pick a base model that fits your GPU and the
+   Data Prep folder), or *Build a new model* (start mode, size advisor, the Data Prep folder, *Build*).
 
 ## Documentation
 
@@ -144,6 +142,7 @@ settings. You choose whether it may change files only in the open folder or anyw
 [Flintbox RAG](docs/manuals/Flintbox-RAG-User-Manual.pdf) ·
 [Flintbox LoRA](docs/manuals/Flintbox-LoRA-User-Manual.pdf) ·
 [Flintbox LLM Builder](docs/manuals/Flintbox-LLM-Builder-User-Manual.pdf)
+(the last two describe the programs up to 0.15, now Flintbox Model Builder)
 
 Reference guides:
 
@@ -152,10 +151,11 @@ Reference guides:
 | [Architecture](docs/architecture.md) | Processes, ports, the shared data folder, runtimes, jobs, security model |
 | [Flintbox](docs/flintbox.md) | Agent loop, tools, permissions, context, memory and skills, subagents, MCP and extensions |
 | [Flintbox RAG](docs/rag.md) | Sources, extraction, chunking, crawler, embeddings, hybrid search, research chat, database schema |
-| [Flintbox LoRA](docs/lora.md) | Training environment, datasets, parameters, outputs, My models, test bench, insight |
+| [Flintbox Model Builder](docs/model-builder.md) | Methods, base model search, data, settings, Windows or WSL training, runs, training assistant, sizing |
+| [Model Builder › Results](docs/lora.md) | Outputs, My models, test bench, insight |
 | [Flintbox engine](docs/engine.md) | llama.cpp discovery, deployment modes, launch flags, GGUF export |
 | [Flintbox Data Prep](docs/data-prep.md) | Sources, training types, cleaning, example writing and its checks, the output folder format |
-| [Flintbox LLM Builder](docs/llm-builder.md) | Start modes, architectures, size advisor, training data, speed optimizer, output, model inspector |
+| [Model Builder › New model](docs/llm-builder.md) | Start modes, architectures, size advisor, training data, speed optimizer, output, model inspector |
 | [VS Code](docs/vscode.md) | The VS Code extension: install, settings, file access, how it works |
 | [Release builds](docs/signing.md) | Building releases on GitHub Actions, and the prepared (not yet active) code signing |
 | [Configuration](docs/configuration.md) | `config.json` reference, environment variables, files on disk |
@@ -172,11 +172,10 @@ CLI (`gh`, used to verify the checksums of the bundled tools).
 uv sync
 uv run flintbox-desktop                       # Flintbox in a desktop window
 uv run flintbox-rag                           # Flintbox RAG
-uv run flintbox-lora                          # Flintbox LoRA
-uv run flintbox-builder                       # Flintbox LLM Builder
 uv run flintbox-dataprep                      # Flintbox Data Prep
-uv run flintbox --app rag --port 7870         # any program in browser mode: core | rag | lora | builder | dataprep
-powershell -File packaging\build.ps1      # PyInstaller (5 exes, one shared runtime) + bundled tools + Inno Setup → build\installer
+uv run flintbox-modelbuilder                  # Flintbox Model Builder
+uv run flintbox --app rag --port 7870         # any program in browser mode: core | rag | dataprep | modelbuilder
+powershell -File packaging\build.ps1      # PyInstaller (4 exes, one shared runtime) + bundled tools + Inno Setup → build\installer
 uv run python packaging/vsix.py           # VS Code extension only → build\installer\flintbox-<version>.vsix
 ```
 
@@ -193,7 +192,7 @@ flintbox/
   llm.py            OpenAI-compatible streaming client, Hermes/Qwen tool-call parser, reasoning channel
   server.py         FastAPI REST + WebSocket API (one server per program)
   desktop.py        desktop shell (pywebview / WebView2); the server runs in the same process; --headless mode
-  apps.py           the five programs and how they launch each other
+  apps.py           the four programs and how they launch each other
   bundled.py        tools shipped with the installer (uv, git, node, rg, llama.cpp, converters)
   config.py         configuration, data paths, secret expansion
   store.py          SQLite: sessions, messages, FTS5 search, checkpoints
@@ -204,11 +203,13 @@ flintbox/
   rag.py            knowledge bases: extraction, chunking, crawler, FTS5 + vector search
   hub.py            Hugging Face browser, Ollama pull, GGUF download
   engine.py         Flintbox engine: llama-server discovery and lifecycle, GGUF export
-  train.py          training environment, datasets, LoRA jobs          (train_script.py runs in the training env)
+  adapt.py          Model Builder › Adapt: methods, validation, VRAM estimate, model search, training assistant
+  train.py          training environment, training jobs, GGUF export, My models (train_script.py runs in the training env)
+  trainenv.py       where training runs: the Windows environment or WSL (commands, paths, setup)
   evals.py          test bench                                         (eval_script.py runs in the training env)
   insight.py        model insight from file headers, LoRA ΔW, vector space
-  builder.py        LLM Builder: hardware, size advisor, GPU check, jobs, export, design assistant
-  build_script.py   LLM Builder training                               (runs in the training env)
+  builder.py        Model Builder › New model: hardware, size advisor, GPU check, jobs, export, design assistant
+  build_script.py   New model training                                 (runs in the training env)
   dataprep.py       Data Prep: sources, cleaning, example writing, the output folder format
   textclean.py      rule-based text quality, shared by the app and the training env
   hf_export.py      weighted Hugging Face dataset mixing               (runs in the training env)
@@ -226,7 +227,7 @@ packaging/          PyInstaller spec, Inno Setup script, vendor.ps1 (bundled too
 ## Versioning
 
 Flintbox follows `MAJOR.MINOR.PATCH`. Minor versions add capabilities. Patch versions only fix defects, and their changes
-are folded into the next release's notes. Every release ships one installer that contains all five programs. See
+are folded into the next release's notes. Every release ships one installer that contains all four programs. See
 [CHANGELOG.md](CHANGELOG.md).
 
 ## Privacy

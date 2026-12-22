@@ -9,8 +9,9 @@ def main():
     ap.add_argument("--host", default="127.0.0.1")
     ap.add_argument("--port", type=int, default=7860)
     ap.add_argument("--no-browser", action="store_true")
-    ap.add_argument("--app", choices=["core", "rag", "lora", "builder", "dataprep"], default="core",
-                    help="core = Flintbox, rag = Flintbox RAG, lora = Flintbox LoRA, builder = Flintbox LLM Builder, dataprep = Flintbox Data Prep")
+    ap.add_argument("--app", choices=["core", "rag", "dataprep", "modelbuilder", "lora", "builder"], default="core",
+                    help="core = Flintbox, rag = Flintbox RAG, dataprep = Flintbox Data Prep, modelbuilder = Flintbox Model Builder "
+                         "(lora and builder: the programs it replaced)")
     a = ap.parse_args()
     from . import apps, bundled
 
