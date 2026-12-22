@@ -132,7 +132,9 @@ the installer set up only the WSL environment, Model Builder trains there withou
 **How it works.** Flintbox starts the training with `wsl.exe -d <distribution> --exec …/bin/python`. Windows paths in the
 job's config become `/mnt/<drive>/…` paths, and `HF_TOKEN`, `PYTHONUNBUFFERED`, `USE_HUB_KERNELS` and
 `CUDA_VISIBLE_DEVICES` cross over with `WSLENV`. The Linux process writes its process id to `/tmp/flintbox-<job>.pid`, so
-*Stop* ends it. The setup installs [uv](https://docs.astral.sh/uv/) into `~/.local/bin` of the Linux user (no `sudo`),
+*Stop* ends it. The setup installs `gcc` and the Python headers (Triton compiles a small helper with them on first use; with `apt`,
+as the distribution's `root` – in a distribution of your own without root they are skipped and the Triton kernels stay
+off), [uv](https://docs.astral.sh/uv/) into `~/.local/bin` of the Linux user (no `sudo`),
 Python 3.12, PyTorch with CUDA 12.8 and the libraries. Hugging Face models are cached inside Linux
 (`~/.cache/huggingface`), so a model used on both sides is downloaded twice.
 

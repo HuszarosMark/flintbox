@@ -24,6 +24,13 @@ from .config import IS_WIN, load
 
 WSL_ENV = ".flintbox/train-env"  # relative to the Linux home
 DISTRO_NAME, DISTRO_IMAGE = "FlintboxTrain", "Ubuntu-24.04"  # Flintbox's own distribution: nothing else is touched
+# Triton (Liger kernels, flash-linear-attention) compiles a small C helper on first use: it needs gcc and the Python
+# headers. Flintbox's own distribution runs as root, so they are installed with apt; elsewhere without sudo, the
+# training simply runs without those kernels (train_script checks for a compiler).
+BUILD_TOOLS = ('if command -v gcc >/dev/null 2>&1 && [ -e /usr/include/python3.12/Python.h ]; then echo "C compiler: ok"; '
+               'elif [ "$(id -u)" = 0 ]; then apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq '
+               'gcc libc6-dev python3.12-dev >/dev/null && echo "C compiler: installed"; '
+               'else echo "no C compiler and no root: the Triton kernels (Liger, flash-linear-attention) stay off"; fi')
 WSL_PKGS_EXTRA = ["liger-kernel", "flash-linear-attention"]  # fast kernels that need Linux Triton
 _NOWIN = {"creationflags": subprocess.CREATE_NO_WINDOW} if IS_WIN else {}
 _home: dict[str, str] = {}
@@ -197,6 +204,7 @@ def install_cmds(variant: str, d: str, builder: bool = True, location: str = "")
     def sh(script: str) -> list[str]:
         return [*pre, "sh", "-c", script]
     return first + [
+        sh(BUILD_TOOLS),
         sh("command -v curl >/dev/null 2>&1 && curl -LsSf https://astral.sh/uv/install.sh | sh "
            "|| wget -qO- https://astral.sh/uv/install.sh | sh"),
         sh(f"{uv} venv --allow-existing {env} --python {train.install_spec()['python']}"),

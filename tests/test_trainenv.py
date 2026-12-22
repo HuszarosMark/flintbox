@@ -56,9 +56,10 @@ def test_install_commands_stay_inside_the_linux_home(monkeypatch):
     cmds = trainenv.install_cmds("cuda", "Ubuntu")
     text = "\n".join(c[-1] for c in cmds)
     assert all(c[:4] == ["wsl.exe", "-d", "Ubuntu", "--exec"] for c in cmds)
-    assert "astral.sh/uv/install.sh" in cmds[0][-1] and "$HOME/.flintbox/train-env" in text
+    assert cmds[0][-1] == trainenv.BUILD_TOOLS and "apt-get install" in text and "python3.12-dev" in text  # for Triton
+    assert "astral.sh/uv/install.sh" in cmds[1][-1] and "$HOME/.flintbox/train-env" in text
     assert "download.pytorch.org/whl/cu128" in text and "liger-kernel" in text and "bitsandbytes" in text
-    assert "sudo" not in text
+    assert "sudo" not in text  # apt only runs as root (Flintbox's own distribution); elsewhere the kernels stay off
 
 
 def test_wsl_unavailable(monkeypatch):
@@ -100,7 +101,7 @@ def test_flintbox_gets_its_own_distribution_where_you_choose(monkeypatch):
                        "--no-launch", "--web-download"]
     assert all(c[:3] == ["wsl.exe", "-d", "FlintboxTrain"] for c in cmds[1:])
     monkeypatch.setattr(trainenv, "distros", lambda: ["Ubuntu", "FlintboxTrain"])
-    assert trainenv.install_cmds("cuda", "FlintboxTrain")[0][-1].startswith("command -v curl")  # already there
+    assert trainenv.install_cmds("cuda", "FlintboxTrain")[0][-1] == trainenv.BUILD_TOOLS  # already there: no --install
     with pytest.raises(RuntimeError, match="folder on a drive"):
         trainenv.create_cmd("relative/path")
 

@@ -89,6 +89,8 @@ try {
     } else { Write-Host "The distribution '$distro' is already there" }
     $wenv = "`$HOME/$($spec.wsl_env)"; $wuv = "`$HOME/.local/bin/uv"
     $wpk = @($spec.packages) + $(if ($variant -eq "cuda") { @($spec.cuda_extra) + @($spec.wsl_extra) } else { @() })
+    Step "C compiler for the Triton kernels inside Linux"
+    InWsl $distro $spec.wsl_build_tools
     Step "uv inside Linux"
     InWsl $distro "command -v curl >/dev/null 2>&1 && curl -LsSf https://astral.sh/uv/install.sh | sh || wget -qO- https://astral.sh/uv/install.sh | sh"
     Step "Python $($spec.python) and PyTorch ($variant) inside Linux - the largest part of the download"

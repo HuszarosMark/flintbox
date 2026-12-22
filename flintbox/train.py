@@ -238,7 +238,8 @@ def install_spec() -> dict:
     from . import trainenv
     return {"python": "3.12", "torch_index": TORCH_INDEX, "packages": PKGS, "cuda_extra": ["bitsandbytes>=0.45"],
             "builder_extra": FLA_PKGS, "wsl_extra": trainenv.WSL_PKGS_EXTRA, "wsl_distro": trainenv.DISTRO_NAME,
-            "wsl_image": trainenv.DISTRO_IMAGE, "wsl_env": trainenv.WSL_ENV}
+            "wsl_image": trainenv.DISTRO_IMAGE, "wsl_env": trainenv.WSL_ENV,
+            "wsl_build_tools": trainenv.BUILD_TOOLS}
 
 
 def load_cfg() -> dict:

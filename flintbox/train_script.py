@@ -370,7 +370,10 @@ BS, GA = int(CFG.get("batch_size", 1)), int(CFG.get("grad_accum", 8))
 _bnb = CUDA and importlib.util.find_spec("bitsandbytes") is not None
 OPTIM = "paged_adamw_8bit" if QUANT else "adamw_8bit" if FULL and _bnb else "adamw_torch"
 # Liger kernels (fused RMSNorm, SwiGLU, RoPE, cross-entropy): less memory, a little faster – Linux (WSL) environments
-LIGER = CUDA and CFG.get("liger", True) and importlib.util.find_spec("liger_kernel") is not None
+# (Triton compiles a small C helper on first use: without a C compiler the kernels would crash the run)
+import shutil  # noqa: E402
+LIGER = (CUDA and CFG.get("liger", True) and importlib.util.find_spec("liger_kernel") is not None
+         and (sys.platform != "linux" or bool(os.environ.get("CC") or shutil.which("gcc") or shutil.which("cc"))))
 EST_STEPS = int(CFG.get("max_steps") or 0) or math.ceil(len(data) / (BS * GA)) * math.ceil(float(CFG.get("epochs", 2)))
 targs = dict(
     output_dir=str(OUT / "checkpoints"), per_device_train_batch_size=BS, gradient_accumulation_steps=GA,
