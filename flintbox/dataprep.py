@@ -158,10 +158,10 @@ def urls(items) -> list[dict]:
         except (TypeError, ValueError):
             depth = -1
         try:
-            mx = int(u.get("max_pages") or 500)
+            mx = int(u.get("max_pages") or 0)
         except (TypeError, ValueError):
-            mx = 500
-        out.append({"url": url, "depth": depth, "max_pages": max(1, mx)})
+            mx = 0
+        out.append({"url": url, "depth": depth, "max_pages": mx if mx > 0 else 500})  # 0 / missing: the default
     return out
 
 

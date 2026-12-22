@@ -1,7 +1,7 @@
 # Builds the Flintbox installer and the VS Code extension on GitHub, and signs them through SignPath Foundation.
 #
-#   1. the four programs (PyInstaller) + bundled tools          build.ps1 -Stage exes
-#   2. sign the four programs                                    SignPath, artifact configuration "programs"
+#   1. the five programs (PyInstaller) + bundled tools          build.ps1 -Stage exes
+#   2. sign the five programs                                    SignPath, artifact configuration "programs"
 #   3. the installer (with the signed programs) + VS Code .vsix  build.ps1 -Stage package
 #   4. sign the installer                                        SignPath, artifact configuration "installer"
 #   5. upload: workflow artifact "flintbox-release"; on a v* tag also a draft GitHub release

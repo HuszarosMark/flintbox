@@ -3,7 +3,7 @@
 Versions follow `MAJOR.MINOR.PATCH`. Patch builds are not published as separate releases. Their changes are listed
 under the minor version they belong to, and they are included in the next published release.
 
-## Unreleased
+## 0.15.0 — 2026-12-22
 
 ### Flintbox Data Prep (new program)
 - **A fifth program for training data.** Choose web sites (crawled completely), files and folders, Flintbox RAG
@@ -23,6 +23,7 @@ under the minor version they belong to, and they are included in the next publis
   [docs/data-prep.md](docs/data-prep.md). Answers are cached, so a stopped run continues where it was. Saved setups,
   a look at the first examples, and *Add to Flintbox LoRA datasets*.
 - Own entry in the installer (component *Flintbox Data Prep*), Start menu shortcut, port 7900, `--app dataprep`.
+- A clear message when the page loses its program (closed or restarted) instead of “Failed to fetch”.
 
 ### Flintbox LLM Builder
 - **Training data comes from a Data Prep folder.** The sources, the cleaning settings and *Prepare data* moved to
@@ -31,10 +32,12 @@ under the minor version they belong to, and they are included in the next publis
 ### Documentation and quality
 - **User manuals.** Illustrated PDF manuals for Flintbox, Flintbox RAG, Flintbox LoRA and Flintbox LLM Builder in
   `docs/manuals`, generated from Markdown and screenshots of the programs running on synthetic demo data
-  (`scripts/manuals`).
+  (`scripts/manuals`). Flintbox Data Prep has no PDF manual yet (see [docs/data-prep.md](docs/data-prep.md)), and the
+  LLM Builder manual still shows the earlier training-data step.
 - **Tests.** A pytest suite for the server, the agent tools, RAG, the folder watcher, training, evaluation and the
   Builder helpers, node:test tests for the Markdown renderer and the VS Code extension, and a *Tests* workflow that
-  runs them with ruff on every push.
+  runs them with ruff on every push. Flintbox Data Prep has its own unit, API and page tests (`tests/test_dataprep*.py`,
+  `tests/js/dataprep.test.js`).
 - Contributing guide, issue and pull request templates, Dependabot for the workflows, `.gitattributes`.
 - Removed the code that took over data and settings from versions before 0.14.0. To upgrade from one of those,
   install 0.14.0 first.

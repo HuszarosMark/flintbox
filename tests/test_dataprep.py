@@ -251,24 +251,3 @@ def test_build_script_reads_the_text_folder(run, docs_dir, tmp_path):
     exec(fn, ns)  # noqa: S102 – only this reader; the script itself needs torch
     assert len(list(ns["prepared_docs"]())) == 3
 
-
-# ---------------------------------------------------------------- the API of the Data Prep program
-def test_api_meta_status_and_errors(tmp_path):
-    from fastapi.testclient import TestClient
-
-    from flintbox.server import app
-    c = TestClient(app, base_url="http://127.0.0.1")
-    meta = c.get("/api/dataprep/meta").json()
-    assert meta["types"][0]["id"] == "qlora" and set(meta["prompts"]) == {"clean", "examples", "rejected", "judge"}
-    st = c.post("/api/dataprep/status", json={"name": "x", "out_dir": str(tmp_path / "new")}).json()
-    assert st["ready"] is False and st["dir"].endswith("new")
-    assert c.post("/api/dataprep/start", json={"name": "x"}).status_code == 400  # no sources
-    assert c.post("/api/dataprep/inspect", json={"dir": str(tmp_path)}).status_code == 400
-    assert isinstance(c.get("/api/dataprep/folders").json(), list)
-
-
-def test_the_program_is_registered():
-    from flintbox import apps
-    a = apps.APPS["dataprep"]
-    assert a["name"] == "Flintbox Data Prep" and a["views"] == ["dataprep"]
-    assert len({x["port"] for x in apps.APPS.values()}) == len(apps.APPS)

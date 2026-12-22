@@ -10,6 +10,10 @@ window.DataPrep = (() => {
   const eta = s => s > 3600 ? `${(s / 3600).toFixed(1)} h` : `${Math.max(1, Math.round(s / 60))} min`;
   const SRC = { local: "files & knowledge bases", web: "web", hf: "Hugging Face" };
   const STYLE = { short: "Short answers", balanced: "Balanced", detailed: "Detailed explanations" };
+  // a fetch that fails without an HTTP answer means the program's server is gone (closed, restarted)
+  const errText = e => /failed to fetch|networkerror|load failed/i.test(String(e?.message || e))
+    ? "Flintbox Data Prep does not answer – the program was closed or restarted. Open it again; a run that was going on stopped and continues from the cache when you prepare again."
+    : String(e?.message || e);
   const fmtOf = s => (D.meta.types.find(t => t.id === s.type) || {}).format || "text";
 
   // web sites: objects {url, depth, max_pages}; plain strings and other key names are accepted too
@@ -88,7 +92,7 @@ window.DataPrep = (() => {
       D.s.id = p.id; persist();
       D.projects = await api("/api/dataprep/projects");
       drawProj(); if (say) toast("Saved");
-    } catch (e) { toast(e.message, 6000); }
+    } catch (e) { toast(errText(e), 6000); }
   }
 
   // ---------------- sources ----------------
@@ -204,7 +208,7 @@ window.DataPrep = (() => {
     $("#dpCheck").onclick = async e => {
       e.target.disabled = true; $("#dpCheckRes").textContent = "Asking…";
       try { const r = await api("/api/dataprep/check-model", { method: "POST" }); $("#dpCheckRes").innerHTML = `<span class="badge ok">answers</span> ${esc(r.model)}`; }
-      catch (er) { $("#dpCheckRes").innerHTML = `<span class="badge err">no answer</span> ${esc(er.message)}`; }
+      catch (er) { $("#dpCheckRes").innerHTML = `<span class="badge err">no answer</span> ${esc(errText(er))}`; }
       e.target.disabled = false;
     };
   }
@@ -214,7 +218,7 @@ window.DataPrep = (() => {
     const box = $("#dpGo"); if (!box) return;
     let st;
     try { st = await api("/api/dataprep/status", { method: "POST", body: D.s }); }
-    catch (e) { box.innerHTML = `<div class="errbox">${esc(e.message)}</div>`; return; }
+    catch (e) { box.innerHTML = `<div class="errbox">${esc(errText(e))}</div>`; return; }
     const wasRunning = D.st?.running;
     D.st = st;
     const m = st.manifest;
@@ -244,7 +248,7 @@ window.DataPrep = (() => {
       await save(false);
       const j = await api("/api/dataprep/start", { method: "POST", body: D.s });
       D.sel = j.id; toast("Preparing the data"); await drawStatus(); await drawJobs(); drawJob(j.id, true);
-    } catch (er) { toast(er.message, 7000); e.target.disabled = false; }
+    } catch (er) { toast(errText(er), 7000); e.target.disabled = false; }
   }
 
   // ---------------- the result ----------------
@@ -307,5 +311,5 @@ window.DataPrep = (() => {
     if (!quiet) $("#dpJob").scrollIntoView({ behavior: "smooth", block: "nearest" });
   }
 
-  return { render, normUrls };
+  return { render, normUrls, normSpec: s => normSpec(s), errText, _setMeta: m => { D.meta = m; } };
 })();
