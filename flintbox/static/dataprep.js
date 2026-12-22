@@ -56,7 +56,7 @@ window.DataPrep = (() => {
           <div class="card bld-go" id="dpGo"></div>
           <div id="dpRes"></div>
           <h2>Runs</h2><div id="dpJobs"></div><div id="dpJob" style="margin-top:12px"></div>
-        </div><aside class="bld-side"><div class="card" id="dpModel"></div></aside></div>`;
+        </div><aside class="bld-side"><div class="card" id="dpChat"></div><div class="card" id="dpModel" style="margin-top:12px"></div></aside></div>`;
       D.meta = await api("/api/dataprep/meta");
       const saved = localStorage.getItem("flintbox.dataprep.spec");
       D.s = normSpec(saved ? JSON.parse(saved) : null);
@@ -72,7 +72,21 @@ window.DataPrep = (() => {
   }
   let stT = null;
   function persist() { localStorage.setItem("flintbox.dataprep.spec", JSON.stringify(D.s)); clearTimeout(stT); stT = setTimeout(drawStatus, 500); }
-  function drawAll() { drawProj(); drawSrc(); drawType(); drawQual(); drawOut(); drawModel(); drawStatus(); }
+  function drawAll() { drawProj(); drawSrc(); drawType(); drawQual(); drawOut(); drawModel(); drawStatus(); drawChat(); }
+
+  // ---------------- data assistant (assistant.js: finds and checks sources on the web, reviews, sets options) ----------------
+  function drawChat() {
+    const c = $("#dpChat"); if (!c || D.asst) return;
+    D.asst = window.Assistant.mount(c, {
+      kind: "dataprep", title: "Data assistant",
+      intro: "Your local model with fixed instructions and web access. It finds and checks sources, adds them to the setup, reviews what you found and the prepared result, and looks at images. The preparation itself starts only with your button.",
+      examples: ["Find good Hungarian sources about heat pumps and solar panels and add them.", "Review the sources I added – are they good training data?", "Look at the result: is it enough for QLoRA, and what is missing?"],
+      getState: () => D.s,
+      snapshot: () => clone(D.s),
+      restore: s => { D.s = normSpec(s); persist(); drawAll(); },
+      apply: patch => { D.s = normSpec(window.Assistant.merge(clone(D.s), patch)); persist(); drawAll(); },
+    });
+  }
 
   // ---------------- projects ----------------
   function drawProj() {

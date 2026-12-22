@@ -10,7 +10,7 @@ Nothing here trains, so the local model can use the GPU while Data Prep runs.
 1. [Sources](#1--sources)
 2. [Training type](#2--training-type)
 3. [Cleaning and examples](#3--cleaning-and-examples)
-4. [The local model and its instructions](#4--the-local-model-and-its-instructions)
+4. [The local model and its instructions](#4--the-local-model-and-its-instructions) · [Data assistant](#data-assistant)
 5. [Output folder](#5--output-folder)
 6. [Folder format](#6--folder-format)
 7. [Using the folder](#7--using-the-folder)
@@ -115,6 +115,24 @@ Thinking is switched off (`chat_template_kwargs.enable_thinking = false`) and th
 0.3 for examples, 0 for checking). Two requests run at a time. Every answer is cached in the folder (`cache/llm/`), keyed by the model,
 the instruction and the input: a stopped or repeated preparation continues where it was, and changing a setting only
 asks the model about what changed.
+
+### Data assistant
+
+The chat at the top of the right side: the same local model, with web access and image understanding. Ask it to
+
+- **find sources** – “find good Hungarian pages about heat pumps and add them”: it searches the web, checks the
+  promising pages with `check_site` (reachable?, robots.txt, language, how much real content, how many pages lie below
+  the address, a sample of the clean text) and adds the good ones with `add_sources` (depth and page limit included);
+- **review** what you added – it reads the pages and says what is useful, what is marketing or noise, what refuses
+  automated downloads (and suggests a Hugging Face dataset instead, for Wikipedia for example), and removes bad sources
+  with `remove_source`;
+- **review the result** after a preparation – `get_result` gives it the counts, what was removed and why, and sample
+  examples: is it enough for QLoRA, is it clean, what is missing;
+- **set the options** – training type, cleaning, questions per piece, answer style, system message (`set_options`);
+- **look at images** – attach or paste a screenshot (of a site, a table, an error) and ask about it.
+
+It never starts the preparation: *Prepare the data* is your button. It mentions when a site's terms may not allow
+reuse for training. How the assistants work: [Model Builder › Training assistant](model-builder.md#5--training-assistant).
 
 ## 5 · Output folder
 

@@ -1,7 +1,7 @@
 // Flintbox Model Builder › New model (formerly Flintbox LLM Builder): design a small model, size it for the hardware, train it with knowledge from a teacher model,
 // export it as an Ollama-compatible GGUF. A design assistant (Flintbox's own model) helps choose; it pauses while training.
 window.Builder = (() => {
-  const B = { meta: null, d: null, hwSel: "detected", hwCustom: { vram_gb: 8, tflops: 30 }, adv: null, jobs: [], sel: null, chat: [], timer: null, busyChat: false };
+  const B = { meta: null, d: null, hwSel: "detected", hwCustom: { vram_gb: 8, tflops: 30 }, adv: null, jobs: [], sel: null, timer: null, asst: null };
   const root = () => $("#bldRoot");
   const QUANTS = ["Q8_0", "F16", "Q6_K", "Q5_K_M", "Q4_K_M"];
   const START = {
@@ -57,7 +57,6 @@ window.Builder = (() => {
     if (!running && !B.selRunning) return;
     await drawJobs();
     if (B.sel) await drawJob(B.sel, true);
-    if (!B.jobs.some(j => j.status === "running")) drawChat();
   }
   function persist() { localStorage.setItem("flintbox.builder.design", JSON.stringify(B.d)); }
 
@@ -215,7 +214,7 @@ window.Builder = (() => {
       const j = await r.json().catch(() => ({}));
       if (r.status === 409) { gpuDialog(j.detail?.users || []); return; }
       if (!r.ok) throw new Error(typeof j.detail === "string" ? j.detail : r.statusText);
-      B.sel = j.id; toast("Build started"); await drawJobs(); drawJob(j.id); drawChat();
+      B.sel = j.id; toast("Build started"); await drawJobs(); drawJob(j.id);
     } catch (e) { toast(e.message, 7000); } finally { btn.disabled = false; }
   }
   function gpuDialog(users) {
@@ -286,50 +285,22 @@ window.Builder = (() => {
       <h2 style="margin:16px 0 6px">Log</h2><div class="logbox" id="bLog">${esc(j.log)}</div></div>`;
     const lg = $("#bLog"); lg.scrollTop = lg.scrollHeight;
     $("#bMy")?.addEventListener("click", () => showView("mymodels"));
-    $("#bStop")?.addEventListener("click", async () => { if (!confirm("Stop this build? The last saved model (every 20 minutes) can still be exported.")) return; await api(`/api/train/jobs/${id}/stop`, { method: "POST" }); drawJob(id); drawJobs(); drawChat(); });
+    $("#bStop")?.addEventListener("click", async () => { if (!confirm("Stop this build? The last saved model (every 20 minutes) can still be exported.")) return; await api(`/api/train/jobs/${id}/stop`, { method: "POST" }); drawJob(id); drawJobs(); });
     if (!quiet) $("#bJob").scrollIntoView({ behavior: "smooth", block: "nearest" });
   }
 
-  // ---------------- design assistant ----------------
+  // ---------------- design assistant (assistant.js: web, images, changes the design) ----------------
   function drawChat() {
-    const c = $("#bChat"); if (!c) return;
-    const training = B.jobs.some(j => j.status === "running");
-    const model = S.cfg?.active?.model || "";
-    c.innerHTML = `<div class="row" style="gap:8px"><b>${icon("spark", 15)} Design assistant</b><span class="spacer"></span>${B.chat.length ? '<button class="ibtn" id="bcClr" title="Clear">' + icon("trash", 14) + "</button>" : ""}</div>
-      <div class="faint" style="margin:4px 0 8px">Uses your Flintbox model${model ? ` (<span class="mono">${esc(model)}</span>)` : ""}. It sees the design and the advisor's numbers.</div>
-      <div class="bld-msgs" id="bcMsgs">${B.chat.length ? "" : '<div class="faint">Ask for example: “What is the best model I can train in one night?” or “I want a Hungarian story-writer – which start mode?”</div>'}</div>
-      ${training ? '<div class="note">Paused while a model is training – the GPU belongs to the training now.</div>' : ""}
-      <div class="row" style="gap:6px;margin-top:8px"><textarea class="inp" id="bcIn" rows="2" placeholder="Ask the assistant…" ${training ? "disabled" : ""}></textarea><button class="btn pri" id="bcSend" ${training || B.busyChat ? "disabled" : ""}>${icon("up", 15)}</button></div>`;
-    const box = $("#bcMsgs");
-    for (const msg of B.chat) {
-      const d = el("div", "bld-msg " + msg.role);
-      if (msg.role === "user") d.textContent = msg.content;
-      else {
-        const m2 = msg.content.match(/```\s*flintbox-design\s*([\s\S]*?)(```|$)/);
-        let patch = m2 && m2[1].trim();
-        d.innerHTML = MD.render((m2 ? msg.content.replace(m2[0], "") : msg.content).trim());
-        if (patch) { try { JSON.parse(patch); } catch { d.append(el("div", "note", "The suggested change was cut off or is not valid JSON – ask again.")); patch = null; } }
-        if (patch) {
-          const b = el("button", "btn sm pri", `${icon("check", 13)} Apply these changes`);
-          b.onclick = () => { try { merge(B.d, JSON.parse(patch)); persist(); drawAll(); toast("Applied to the design"); } catch (e) { toast("The suggestion is not valid JSON", 5000); } };
-          const pre = el("div", "faint mono", esc(patch.trim())); pre.style.cssText = "font-size:11px;margin:6px 0;white-space:pre-wrap";
-          d.append(pre, b);
-        }
-      }
-      box.append(d);
-    }
-    if (B.busyChat) box.append(el("div", "faint", "Thinking…"));
-    box.scrollTop = box.scrollHeight;
-    $("#bcClr")?.addEventListener("click", () => { B.chat = []; drawChat(); });
-    const send = async () => {
-      const t = $("#bcIn").value.trim(); if (!t || B.busyChat) return;
-      B.chat.push({ role: "user", content: t }); B.busyChat = true; drawChat();
-      try { const r = await api("/api/builder/assist", { method: "POST", body: { messages: B.chat, design: { ...B.d, hw: hw() } } }); B.chat.push({ role: "assistant", content: r.reply || "(no answer)" }); }
-      catch (e) { B.chat.push({ role: "assistant", content: `Error: ${e.message}` }); }
-      B.busyChat = false; drawChat();
-    };
-    $("#bcSend").onclick = send;
-    $("#bcIn").onkeydown = e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); } };
+    const c = $("#bChat"); if (!c || B.asst) return;
+    B.asst = window.Assistant.mount(c, {
+      kind: "design", title: "Design assistant",
+      intro: "Your Flintbox model with fixed instructions. It sees the design and the size advisor's numbers, changes the design (every change can be undone), reads the web and looks at images. It pauses while a model trains.",
+      examples: ["What is the best model I can train in one night?", "I want a Hungarian story-writer – which start mode and size?"],
+      getState: () => ({ ...B.d, hw: hw() }),
+      snapshot: () => clone(B.d),
+      restore: d => { B.d = d; persist(); drawAll(); },
+      apply: patch => { merge(B.d, patch); persist(); drawAll(); },
+    });
   }
 
   return { render };

@@ -33,8 +33,19 @@ under the minor version they belong to, and they are included in the next publis
 - **Installer:** *Training environment – Windows* and *Training environment – WSL* are separate components, with a
   page for the WSL distribution's folder. With both installed, Model Builder lets you choose which one trains; with
   only WSL, it trains there.
-- **Training assistant** with fixed instructions (your Flintbox model): it uses the program's VRAM estimates for every
-  method, the data folder's counts and the search results, and proposes settings to apply with one click.
+- **Training assistant** with fixed instructions (your Flintbox model) – see *Assistants* below.
+
+### Assistants with web access, images and the page's settings
+- **Data Prep has a data assistant**: it searches the web for sources, checks them (reachable, robots.txt, language,
+  amount of real content, pages below the address), adds the good ones, reviews what you added and the prepared result,
+  sets the options, and looks at images you attach or paste. The preparation still starts only with your button.
+- **Model Builder's assistants** (*Adapt a model*, *New model*) read and change the settings themselves: method, base
+  model (searched with the filters – official releases that fit the GPU by default), data folder, training settings;
+  the design, its size and a time budget (“what fits in one night?”) worked out by the program.
+- All three use your Flintbox model with fixed instructions and tools, show each step while they work, list every
+  change with **Undo**, read only public web addresses (never this PC or the LAN), and treat web pages as data.
+- The base model search has an **Official releases only** filter, and leaves out vision-language, audio, embedding,
+  reranker and encoder-decoder models.
 
 ### Model inspector
 - **Prediction flow** (logit lens): what the model would answer after every layer, as a tokens × layers grid coloured by

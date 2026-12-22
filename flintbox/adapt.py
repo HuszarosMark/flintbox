@@ -1,5 +1,5 @@
 """Flintbox Model Builder – adapting an existing model: the methods, their settings, the memory estimate, the model
-search filters and the training assistant (Flintbox's own model with fixed instructions).
+search filters. The training assistant is in assistant.py.
 
 Methods (train_script.py runs them):
   qlora      LoRA adapters on a 4-bit (NF4) base model – the least VRAM per model size
@@ -14,7 +14,6 @@ The training data is always a folder made by Flintbox Data Prep (or a dataset ke
 """
 from __future__ import annotations
 
-import asyncio
 import json
 import re
 from datetime import datetime, timedelta, timezone
@@ -44,6 +43,14 @@ DATA_TYPE = {"qlora": "qlora", "lora": "lora", "dora": "dora", "full": "full", "
 
 FAMILIES = {"qwen": "Qwen", "llama": "Llama", "gemma": "Gemma", "phi": "Phi", "mistral": "Mistral", "smollm": "SmolLM",
             "granite": "Granite", "olmo": "OLMo", "deepseek": "DeepSeek", "exaone": "EXAONE", "lfm": "LFM"}
+# the organisations that publish the original models of each family (fine-tunes and re-uploads of others are many)
+OFFICIAL = {"Qwen", "meta-llama", "google", "microsoft", "mistralai", "HuggingFaceTB", "ibm-granite", "allenai",
+            "deepseek-ai", "LGAI-EXAONE", "LiquidAI", "nvidia", "openai", "tiiuae", "CohereLabs", "swiss-ai", "utter-project"}
+FAMILY_ORG = {"qwen": "Qwen", "llama": "meta-llama", "gemma": "google", "phi": "microsoft", "mistral": "mistralai",
+              "smollm": "HuggingFaceTB", "granite": "ibm-granite", "olmo": "allenai", "deepseek": "deepseek-ai",
+              "exaone": "LGAI-EXAONE", "lfm": "LiquidAI"}
+# not plain text models: vision-language, audio, embeddings, rerankers, safety classifiers
+NOT_TEXT = re.compile(r"-vl\b|-vl-|vision|omni|audio|speech|tts|asr|embed|rerank|guard|reward|-prm\b|t5gemma|\bt5\b|-t5-|encoder", re.I)
 LICENSES = ["apache-2.0", "mit", "llama3.1", "llama3.2", "llama3.3", "gemma", "other"]
 
 
@@ -179,15 +186,22 @@ def family_of(m: dict) -> str:
 
 
 async def search(q: str = "", sort: str = "downloads", pmin: float = 0, pmax: float = 0, since_months: int = 0,
-                 family: str = "", license: str = "", chat: bool = True, limit: int = 60) -> list[dict]:
+                 family: str = "", license: str = "", chat: bool = True, limit: int = 60, official: bool = False) -> list[dict]:
     """Trainable base models (full-precision safetensors repos) with filters: size, release date, family, licence."""
     from . import hub
-    rows = await hub.search(q or (FAMILIES.get(family, "") if family else ""), sort, "text-generation", pmin, pmax,
-                            "safetensors", "", 0, "", 200, license=license)
+    if not family and q:  # "qwen3 instruct" names the family
+        family = next((k for k in FAMILIES if k in q.lower()), "")
+    author = FAMILY_ORG.get(family, "") if official and family else ""
+    if author:  # the publisher's own repositories: the newest are not buried under re-uploads
+        q = re.sub(rf"(?i)\b{re.escape(family)}\w*", "", q).strip() if q.lower().startswith(family) else q
+    rows = await hub.search(q or ("" if author else FAMILIES.get(family, "") if family else ""), sort, "text-generation", pmin, pmax,
+                            "safetensors", "", 0, author, 200, license=license)
     since = _since(since_months) if since_months else ""
     out = []
     for m in rows:
-        if QUANTIZED.search(m["id"]) or (chat and not is_chat(m)):
+        if QUANTIZED.search(m["id"]) or NOT_TEXT.search(m["id"]) or (chat and not is_chat(m)):
+            continue
+        if official and m["id"].split("/")[0] not in OFFICIAL:
             continue
         if since and (m.get("created") or "")[:10] < since:
             continue
@@ -196,53 +210,3 @@ async def search(q: str = "", sort: str = "downloads", pmin: float = 0, pmax: fl
             continue
         out.append({**m, "family": fam, "released": (m.get("created") or "")[:10], "chat": is_chat(m)})
     return out[:limit]
-
-
-# ------------------------------------------------------------------ the training assistant
-ASSIST_SYSTEM = """You are the training assistant of Flintbox Model Builder, a program that adapts open-weight language models on a home PC
-(LoRA / QLoRA / DoRA / full fine-tuning / continued pretraining / DPO / ORPO) and exports them as GGUF for llama.cpp and Ollama.
-Help the user choose the method, the base model and the settings that fit their goal, data and GPU. Be concrete and honest
-about limits. Answer in the user's language, in under 220 words.
-
-Rules you always follow:
-- Use the numbers in the CONTEXT JSON (GPU memory, the program's VRAM estimates, the data folder's counts); do not invent
-  other figures. If the estimate is above the GPU memory, say so and propose a smaller model, QLoRA, a shorter sequence
-  or fewer LoRA layers.
-- QLoRA is the default for models above ~1.5B on 6-12 GB. Full fine-tuning only for small models. DPO and ORPO need a
-  folder with preference pairs; DPO works best after a chat fine-tuning, ORPO does both at once.
-- Rules of thumb: LoRA rank 8-32 (alpha = 2 x rank), learning rate 1e-4 to 2e-4 for LoRA, about 2e-5 for full and for
-  DPO; 1-3 epochs; with fewer than ~300 examples prefer 3 epochs and a small rank; more epochs on small data overfit.
-- Only suggest base models from the CONTEXT search results or ones the user named.
-- The training data comes from Flintbox Data Prep; you cannot change it here.
-
-When you propose settings, add ONE fenced block exactly like this, with only the fields you change:
-```flintbox-adapt
-{"method": "qlora", "base_model": "Qwen/Qwen3-4B-Instruct-2507", "lora_r": 16, "epochs": 2}
-```
-Allowed fields: method, base_model, epochs, learning_rate, lora_r, lora_alpha, use_rslora, max_seq_len, batch_size,
-grad_accum, max_steps, beta, orpo_lambda, gguf_quant."""
-
-
-async def assist(messages: list[dict], form: dict, models: list[dict] | None = None) -> str:
-    from .config import get_provider, load
-    from .llm import LLM
-    cfg = load()
-    llm = LLM(get_provider(cfg, cfg["active"]["provider"]), cfg["active"]["model"], timeout=300)
-    gpu = await asyncio.to_thread(train.gpu_info)
-    ctx: dict = {"form": {k: form.get(k) for k in defaults() if k in form}, "gpu": gpu, "methods": [m["id"] for m in METHODS]}
-    p = params_of(form.get("base_model", ""), form.get("params_b"))
-    if p:
-        ctx["vram_estimate_gb"] = {m["id"]: vram_gb(m["id"], p, None, int(form.get("max_seq_len") or 2048)) for m in METHODS}
-        ctx["base_params_b"] = p
-    if form.get("data_dir"):
-        try:
-            s = dataprep.inspect(form["data_dir"])
-            ctx["data"] = {k: s[k] for k in ("format", "suits", "counts", "docs", "tokens_est")}
-        except Exception as e:  # noqa: BLE001
-            ctx["data"] = {"error": str(e)}
-    if models:
-        ctx["search_results"] = [{k: x.get(k) for k in ("id", "params_b", "released", "family")} for x in models[:25]]
-    msgs = [{"role": "system", "content": ASSIST_SYSTEM + "\n\nCONTEXT:\n" + json.dumps(ctx, ensure_ascii=False)[:12000]}]
-    msgs += [{"role": x["role"], "content": str(x["content"])[:6000]} for x in messages[-12:] if x.get("role") in ("user", "assistant")]
-    r = await llm.complete(msgs, temperature=0.3, max_tokens=3000, extra={"chat_template_kwargs": {"enable_thinking": False}})
-    return re.sub(r"(?s)<think>.*?</think>", "", r["content"] or "").strip()

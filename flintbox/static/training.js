@@ -2,7 +2,7 @@
 // an existing open-weight model, with data from Flintbox Data Prep. Where it runs: the Windows or the WSL (Linux)
 // training environment. A training assistant (Flintbox's own model, fixed instructions) helps choose.
 window.Train = (() => {
-  const T = { meta: null, be: null, f: null, filt: null, models: [], folders: [], jobs: [], sel: null, timer: null, chat: [], busyChat: false, gpuUsers: [] };
+  const T = { meta: null, be: null, f: null, filt: null, models: [], folders: [], jobs: [], sel: null, timer: null, asst: null, gpuUsers: [] };
   const root = () => $("#trainRoot");
   const GGUF_Q = ["Q4_K_M", "Q5_K_M", "Q6_K", "Q8_0", "F16"];
   const SINCE = [[0, "any time"], [3, "last 3 months"], [6, "last 6 months"], [12, "last year"], [24, "last 2 years"]];
@@ -46,7 +46,7 @@ window.Train = (() => {
       T.meta = await api("/api/adapt/meta");
       const saved = JSON.parse(localStorage.getItem("flintbox.adapt.form") || "null");
       T.f = { ...clone(T.meta.defaults[saved?.method || "qlora"]), ...(saved || {}) };
-      T.filt = { q: "", pmin: 0, pmax: 0, since: 0, family: "", license: "", sort: "downloads", chat: true, fits: true, ...(JSON.parse(localStorage.getItem("flintbox.adapt.filter") || "null") || {}) };
+      T.filt = { q: "", pmin: 0, pmax: 0, since: 0, family: "", license: "", sort: "downloads", chat: true, fits: true, official: true, ...(JSON.parse(localStorage.getItem("flintbox.adapt.filter") || "null") || {}) };
       const pend = localStorage.getItem("flintbox.adapt.pending");
       if (pend) { localStorage.removeItem("flintbox.adapt.pending"); if (pend !== T.f.method) T.f = { ...clone(T.meta.defaults[pend]), name: T.f.name, base_model: T.f.base_model, params_b: T.f.params_b, gguf_quant: T.f.gguf_quant, output_root: T.f.output_root }; }
       drawAll();
@@ -133,7 +133,8 @@ window.Train = (() => {
         <select class="inp" id="mfLic"><option value="">any licence</option>${T.meta.licenses.map(l => `<option ${fl.license === l ? "selected" : ""}>${esc(l)}</option>`).join("")}</select>
         <select class="inp" id="mfSort">${SORTS.map(([v, l]) => `<option value="${v}" ${fl.sort === v ? "selected" : ""}>${l}</option>`).join("")}</select></div>
       <div class="row" style="gap:16px;margin:8px 0;flex-wrap:wrap"><label class="switch"><input type="checkbox" id="mfChat" ${fl.chat ? "checked" : ""}><span class="tr"></span>Chat / instruct models only</label>
-        <label class="switch"><input type="checkbox" id="mfFits" ${fl.fits ? "checked" : ""}><span class="tr"></span>Fits my GPU with this method</label><span class="faint" id="mfCount"></span></div>
+        <label class="switch"><input type="checkbox" id="mfFits" ${fl.fits ? "checked" : ""}><span class="tr"></span>Fits my GPU with this method</label>
+        <label class="switch" title="Only the original publishers (Qwen, meta-llama, google, microsoft, mistralai, HuggingFaceTB, ibm-granite…) – not the many re-uploads and fine-tunes of others"><input type="checkbox" id="mfOff" ${fl.official ? "checked" : ""}><span class="tr"></span>Official releases only</label><span class="faint" id="mfCount"></span></div>
       <div class="mb-models" id="mfList"><span class="faint">Searching…</span></div>
       <div class="row" style="gap:6px;margin-top:10px"><input class="inp mono grow" id="mfOwn" placeholder="…or a Hugging Face ID / local model folder" value="${esc(T.meta.models_own || "")}"><button class="btn sm" id="mfOwnUse">Use</button><button class="btn sm" id="mfDir">${icon("folder", 13)} Folder…</button></div>
       <div class="mb-chosen" id="mfChosen"></div>`;
@@ -148,6 +149,7 @@ window.Train = (() => {
     $("#mfSort").onchange = e => re("sort", e.target.value, true);
     $("#mfChat").onchange = e => re("chat", e.target.checked, true);
     $("#mfFits").onchange = e => { T.filt.fits = e.target.checked; persist(); searchModels(); };
+    $("#mfOff").onchange = e => re("official", e.target.checked, true);
     const own = v => { if (!v) return; T.f.base_model = v; T.f.params_b = paramsOf(v); persist(); drawModels(); drawChosen(); drawGo(); };
     $("#mfOwnUse").onclick = () => own($("#mfOwn").value.trim());
     $("#mfOwn").onkeydown = e => { if (e.key === "Enter") own(e.target.value.trim()); };
@@ -158,7 +160,7 @@ window.Train = (() => {
     const fl = T.filt, list = $("#mfList"); if (!list) return;
     const maxFit = fl.fits && vram() ? fitMax() : 0;
     const pmax = fl.pmax && maxFit ? Math.min(fl.pmax, maxFit) : fl.pmax || maxFit;
-    const qs = new URLSearchParams({ q: fl.q, sort: fl.sort, pmin: fl.pmin || 0, pmax: pmax ? pmax.toFixed(2) : 0, since: fl.since, family: fl.family, license: fl.license, chat: fl.chat, limit: 80 });
+    const qs = new URLSearchParams({ q: fl.q, sort: fl.sort, pmin: fl.pmin || 0, pmax: pmax ? pmax.toFixed(2) : 0, since: fl.since, family: fl.family, license: fl.license, chat: fl.chat, official: !!fl.official, limit: 80 });
     list.innerHTML = '<span class="faint">Searching…</span>';
     const key = qs.toString(); T.lastQ = key;
     try { const r = await api(`/api/adapt/models?${key}`); if (T.lastQ !== key) return; T.models = r; }
@@ -265,45 +267,23 @@ window.Train = (() => {
     catch (er) { toast(er.message, 7000); e.target.disabled = false; }
   }
 
-  // ---------------- training assistant ----------------
+  // ---------------- training assistant (assistant.js: web, images, changes the settings) ----------------
   function drawChat() {
-    const c = $("#tChat"); if (!c) return;
-    c.innerHTML = `<div class="row" style="gap:8px"><b>${icon("spark", 15)} Training assistant</b><span class="spacer"></span>${T.chat.length ? '<button class="ibtn" id="tcClr" title="Clear">' + icon("trash", 14) + "</button>" : ""}</div>
-      <div class="faint" style="margin:4px 0 8px">Your Flintbox model${S.cfg?.active?.model ? ` (<span class="mono">${esc(S.cfg.active.model)}</span>)` : ""} with fixed instructions. It sees the method, the base model, the data folder, your GPU and the search results.</div>
-      <div class="bld-msgs" id="tcMsgs">${T.chat.length ? "" : '<div class="faint">Ask for example: “Which method and model for a Hungarian support assistant on my GPU?” or “Is 2 epochs enough for 400 examples?”</div>'}</div>
-      <div class="row" style="gap:6px;margin-top:8px"><textarea class="inp" id="tcIn" rows="2" placeholder="Ask the assistant…"></textarea><button class="btn pri" id="tcSend" ${T.busyChat ? "disabled" : ""}>${icon("up", 15)}</button></div>`;
-    const box = $("#tcMsgs");
-    for (const msg of T.chat) {
-      const d = el("div", "bld-msg " + msg.role);
-      if (msg.role === "user") d.textContent = msg.content;
-      else {
-        const m2 = msg.content.match(/```\s*flintbox-adapt\s*([\s\S]*?)(```|$)/);
-        let patch = m2 && m2[1].trim();
-        d.innerHTML = MD.render((m2 ? msg.content.replace(m2[0], "") : msg.content).trim());
-        if (patch) { try { patch = JSON.parse(patch); } catch { d.append(el("div", "note", "The suggested change was cut off or is not valid JSON – ask again.")); patch = null; } }
-        if (patch) {
-          const ok = ["method", "base_model", "epochs", "learning_rate", "lora_r", "lora_alpha", "use_rslora", "max_seq_len", "batch_size", "grad_accum", "max_steps", "beta", "orpo_lambda", "gguf_quant"];
-          patch = Object.fromEntries(Object.entries(patch).filter(([k]) => ok.includes(k)));
-          const pre = el("div", "faint mono", esc(JSON.stringify(patch))); pre.style.cssText = "font-size:11px;margin:6px 0;white-space:pre-wrap";
-          const b = el("button", "btn sm pri", `${icon("check", 13)} Apply`);
-          b.onclick = () => { if (patch.method && patch.method !== T.f.method && T.meta.methods.some(m => m.id === patch.method)) setMethod(patch.method); Object.assign(T.f, patch); if (patch.base_model) T.f.params_b = paramsOf(patch.base_model); persist(); drawAll(); drawModels(); toast("Applied"); };
-          d.append(pre, b);
-        }
-      }
-      box.append(d);
-    }
-    if (T.busyChat) box.append(el("div", "faint", "Thinking…"));
-    box.scrollTop = box.scrollHeight;
-    $("#tcClr")?.addEventListener("click", () => { T.chat = []; drawChat(); });
-    const send = async () => {
-      const t = $("#tcIn").value.trim(); if (!t || T.busyChat) return;
-      T.chat.push({ role: "user", content: t }); T.busyChat = true; drawChat();
-      try { const r = await api("/api/adapt/assist", { method: "POST", body: { messages: T.chat, form: { ...T.f, params_b: paramsOf(T.f.base_model, T.f.params_b) }, models: T.models.slice(0, 25) } }); T.chat.push({ role: "assistant", content: r.reply || "(no answer)" }); }
-      catch (e) { T.chat.push({ role: "assistant", content: `Error: ${e.message}` }); }
-      T.busyChat = false; drawChat();
-    };
-    $("#tcSend").onclick = send;
-    $("#tcIn").onkeydown = e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); } };
+    const c = $("#tChat"); if (!c || T.asst) return;
+    T.asst = window.Assistant.mount(c, {
+      kind: "adapt", title: "Training assistant",
+      intro: "Your Flintbox model with fixed instructions. It reads and changes the settings on this page (every change can be undone), searches base models with the filters, reads the web and looks at images.",
+      examples: ["Which method and base model fit my GPU for a Hungarian support assistant?", "Set up QLoRA for the newest Qwen around 4B and my napelem data.", "Is 2 epochs enough for 400 examples?"],
+      getState: () => ({ ...T.f, params_b: paramsOf(T.f.base_model, T.f.params_b) }),
+      snapshot: () => clone(T.f),
+      restore: f => { T.f = f; persist(); drawAll(); drawModels(); },
+      apply: patch => {
+        if (patch.method && patch.method !== T.f.method && T.meta.methods.some(m => m.id === patch.method)) setMethod(patch.method);
+        Object.assign(T.f, patch);
+        if (patch.base_model) T.f.params_b = paramsOf(patch.base_model, patch.params_b);
+        persist(); drawAll(); drawModels();
+      },
+    });
   }
 
   // ---------------- runs ----------------

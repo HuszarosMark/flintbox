@@ -174,11 +174,12 @@ The design assistant also pauses while a build runs.
 
 ## 7 · Design assistant
 
-The assistant panel uses **the model set in Flintbox**, for example your local open-weight model. It sees the current design,
-the hardware and the size advisor's numbers. It never recalculates these numbers itself; the program does that, so even
-a small local model stays accurate.
-
-When it suggests changes, an **Apply these changes** button merges them into the design.
+The chat on the right of *New model* uses **the model set in Flintbox**, for example your local open-weight model. Its
+tools: `get_design` and `set_design` (start mode, architecture, teacher, sizes, training settings, the Data Prep folder –
+every change is checked by the program and can be undone), and `size_advice`, the size advisor's own numbers. Given a
+time limit (“what can I train in one night?”), `size_advice` works out which sizes finish in time and how many tokens
+each reaches, so the answer does not depend on the model's arithmetic. It can also read the web and look at images, and
+it pauses while a model trains. How the assistants work: [Model Builder › Training assistant](model-builder.md#5--training-assistant).
 
 ## 8 · Model inspector
 

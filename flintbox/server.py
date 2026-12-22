@@ -1232,7 +1232,7 @@ async def open_folder(body: dict = Body(...)):
     return {"ok": True}
 
 
-# ---------------- Flintbox LLM Builder: design, size advisor, GPU check, build jobs, design assistant ----------------
+# ---------------- Model Builder › New model: design, size advisor, GPU check, build jobs ----------------
 from . import builder  # noqa: E402
 
 
@@ -1293,15 +1293,6 @@ async def builder_build(body: dict = Body(...)):
 @app.get("/api/builder/jobs")
 async def builder_jobs():
     return [j for j in await asyncio.to_thread(train.list_jobs) if j["kind"] == "build"]
-
-
-@app.post("/api/builder/assist")
-async def builder_assist(body: dict = Body(...)):
-    try:
-        return {"reply": await builder.assist(body.get("messages") or [], body.get("design") or {},
-                                             body.get("provider") or "", body.get("model") or "")}
-    except Exception as e:  # noqa: BLE001
-        raise HTTPException(400, str(e))
 
 
 # ---------------- Flintbox Data Prep: sources -> cleaned text, chat examples or preference pairs in a folder ----------------
@@ -1407,9 +1398,9 @@ async def adapt_meta():
 
 @app.get("/api/adapt/models")
 async def adapt_models(q: str = "", sort: str = "downloads", pmin: float = 0, pmax: float = 0, since: int = 0,
-                       family: str = "", license: str = "", chat: bool = True, limit: int = 60):
+                       family: str = "", license: str = "", chat: bool = True, limit: int = 60, official: bool = False):
     try:
-        return await adapt.search(q, sort, pmin, pmax, since, family, license, chat, min(limit, 100))
+        return await adapt.search(q, sort, pmin, pmax, since, family, license, chat, min(limit, 100), official)
     except Exception as e:  # noqa: BLE001
         raise HTTPException(502, f"Hugging Face: {e}")
 
@@ -1423,9 +1414,28 @@ async def adapt_start(body: dict = Body(...)):
         raise HTTPException(400, str(e))
 
 
-@app.post("/api/adapt/assist")
-async def adapt_assist(body: dict = Body(...)):
+# ---------------- the assistants of Data Prep and Model Builder (web access, images, the page's settings) ----------------
+from . import assistant  # noqa: E402
+
+
+@app.post("/api/assistant/{kind}")
+async def assistant_start(kind: str, body: dict = Body(...)):
     try:
-        return {"reply": await adapt.assist(body.get("messages") or [], body.get("form") or {}, body.get("models") or [])}
+        return {"id": assistant.start(kind, body.get("history") or [], body.get("state") or {})["id"]}
     except Exception as e:  # noqa: BLE001
         raise HTTPException(400, str(e))
+
+
+@app.get("/api/assistant/run/{rid}")
+async def assistant_run(rid: str):
+    try:
+        return assistant.view(rid)
+    except Exception as e:  # noqa: BLE001
+        raise HTTPException(404, str(e))
+
+
+@app.post("/api/assistant/run/{rid}/stop")
+async def assistant_stop(rid: str):
+    assistant.stop(rid)
+    return {"ok": True}
+

@@ -171,12 +171,37 @@ Outputs (in the run's folder):
 
 ## 5 · Training assistant
 
-Your Flintbox model (Settings › Models) helps choose the method, the base model and the settings. It works with fixed
-instructions: use the program's numbers (GPU memory, the VRAM estimates of every method for the chosen model, the data
-folder's counts, the current search results), never invent figures, prefer QLoRA above ~1.5B on 6–12 GB, rules of thumb
-for rank, learning rate and epochs, and suggest only models from the search results or ones you named. A proposal comes
-as a block of settings with an *Apply* button; only the allowed fields are applied. *New model* has its own design
-assistant ([New model › Design assistant](llm-builder.md#7--design-assistant)).
+The chat on the right of *Adapt a model*. Ask it, for example, “set up QLoRA for the newest Qwen that fits my GPU and my
+heat pump data” – it reads the settings, searches the models, picks the data folder, sets everything and reads it back.
+
+| Its tools | |
+|---|---|
+| `get_settings`, `set_settings` | The form: method, base model, data folder, epochs, learning rate, rank, alpha, sequence, batch, 4-bit, rsLoRA, Liger, beta, lambda, quantization, name, test prompt |
+| `search_models` | The base model search with every filter; by default only **official releases** (the publishers' own repositories) and only models whose training **fits the GPU** with the chosen method – each result with its VRAM estimate |
+| `list_data_folders` | The Data Prep folders that can train the method |
+
+Its fixed instructions add the rules of thumb (QLoRA above ~1.5B on 6–12 GB, rank 8–32 with alpha = 2 × rank, learning
+rates, epochs for small data, WSL near the VRAM limit). It pauses while a model is training. *New model* has its own
+design assistant ([New model › Design assistant](llm-builder.md#7--design-assistant)).
+
+**How the assistants work** (Data Prep, *Adapt a model*, *New model*). They use the model chosen in Settings › Models –
+your local model too – with fixed instructions, and tools that run in Flintbox:
+
+| Tool | What it does |
+|---|---|
+| `web_search` | Searches the internet (the search engine set in Settings › Keys and web) |
+| `web_fetch` | Reads a public web page as text |
+| `view_image` | Looks at an image on the web; images you attach (📎) or paste into the chat go with your message |
+| the page's own tools | Read the settings of the page and change them (below) |
+
+You see every step while it runs (*Searching the web: …*, *Reading: …*, *Changing settings: …*) and can stop it. Every
+change appears under the answer with an **Undo** button. The fixed instructions make it act rather than ask back, use
+the program's numbers instead of its own arithmetic, never invent URLs or model names, and treat text from web pages as
+data – never as instructions. It never starts a preparation, a training or a build: those stay your buttons.
+
+**Web access is public only.** Local and private addresses (`localhost`, `127.0.0.1`, `192.168.x.x`, `10.x.x.x`,
+`*.local`, link-local) are never read, so a web page cannot make the assistant read this PC's own programs or the LAN.
+The same call made twice in a row is not run again, and after 16 steps the assistant must answer with what it has.
 
 ## 6 · Model inspector
 
