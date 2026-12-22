@@ -726,6 +726,22 @@ pages for the model; **Look inside** (built models) opens it in the Inspector.
 3. In Flintbox, choose *llama.cpp · pump-assistant* in the model picker and ask `How long may a pump run below the
     dry-run flow?`
 
+## How the engine places a model in memory
+
+Both llama.cpp engines plan their memory before each start: Flintbox reads the model's size and the free video memory,
+puts as much as possible on the card, and checks again after the start. A model trained here usually fits completely.
+For larger models:
+
+| Model | What happens |
+|---|---|
+| Fits | Everything runs on the GPU |
+| Mixture of experts, does not fit | The experts go to main memory; with an NVIDIA card and Ollama's CUDA build of llama.cpp the most-used ones are cached on the card |
+| Dense, does not fit | As many layers as possible on the GPU, the rest on the processor |
+
+An engine stops after 20 minutes without use and gives its memory back; the next message starts it again. A model with a
+LoRA adapter does not draft with a prediction layer (MTP), and models built in *New model* have none. The plan and all
+settings are in Flintbox, *Settings › Engine*; the *Flintbox User Manual* has a chapter about them.
+
 ## GGUF quantization in numbers
 
 The standalone GGUF is what Flintbox, llama.cpp and Ollama run. Its quantization decides its size, its speed and a
@@ -874,7 +890,7 @@ The **Memory** tab is the quickest answer to *will this model run on my PC?*:
 
 When the total does not fit, the tab says how many layers fit on the GPU (llama.cpp `-ngl`), and for mixture-of-experts
 models how to keep the experts in system memory (`--n-cpu-moe` or `-ot "exps=CPU"`) – the usual way to run a large MoE model on a
-small GPU.
+small GPU. Flintbox's own engine does this by itself; the values are for a `llama-server` you start by hand.
 
 # The Inspector
 
@@ -1102,6 +1118,7 @@ add a Hugging Face access token as `HF_TOKEN` in *Settings › Keys*.
 | A gated model cannot be downloaded | Accept its licence on Hugging Face and set `HF_TOKEN` in *Settings › Keys*. |
 | WSL: *wsl --install failed* | WSL itself is not enabled: in an administrator PowerShell run `wsl --install --no-distribution`, restart Windows, try again. |
 | WSL: *no GPU seen* | Update the NVIDIA driver in Windows (not inside Linux). |
+| A model's engine does not start, or is slow | Open its log in Flintbox, *Settings › Engine*, and press *Show the memory plan*: another program may hold the video memory. |
 | *The assistant is paused while a model is training* | The GPU belongs to the training; ask again when it is done. |
 
 Every run writes a log (shown on the run) and keeps its files in its folder, which **Open** shows in Explorer.

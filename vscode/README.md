@@ -6,7 +6,7 @@ The extension is the VS Code side of [Flintbox](https://github.com/HuszarosMark/
 
 ## Requirements
 
-- **Windows** and the **Flintbox app, 0.13.0 or later**. Download `Flintbox-Setup-<version>.exe` from the [latest release](https://github.com/HuszarosMark/flintbox/releases/latest) and run it; it needs no administrator rights. If Flintbox is missing, the panel shows these steps with a *Download Flintbox* button.
+- **Windows** and the **Flintbox app, 0.17.0 or later**. Download `Flintbox-Setup-<version>.exe` from the [latest release](https://github.com/HuszarosMark/flintbox/releases/latest) and run it; it needs no administrator rights. If Flintbox is missing, the panel shows these steps with a *Download Flintbox* button.
 - The default install folder is `%LOCALAPPDATA%\Programs\Flintbox`. If yours is elsewhere, use *Flintbox is installed elsewhere…* in the panel, or set `flintbox.installPath`.
 - A model set up in Flintbox (*Settings › Providers*, or the built-in Flintbox engine): llama.cpp, Ollama, LM Studio, vLLM or any OpenAI-compatible server, also on another PC in your network.
 - To read images, a vision model. For a Flintbox engine model this means a GGUF with its `mmproj` projector loaded. A text-only model cannot read images.
@@ -43,7 +43,7 @@ The model, permission mode, file access and web switch are also in the panel's t
 | Setting | Default | |
 |---|---|---|
 | `flintbox.fileAccess` | `workspace` | `workspace`: files are created and changed only inside the working folder. `machine`: anywhere on this computer. |
-| `flintbox.permissionMode` | `ask` | `plan` (read only), `ask` (every change and command asks), `auto_edit` (changes and commands that stay inside the folder run; others ask), `yolo` (nothing asks). |
+| `flintbox.permissionMode` | `ask` | `plan` (read only), `ask` (every change and command asks), `auto_edit` (changes and commands that stay inside the folder run; others ask), `yolo` (asks only when the guard does). |
 | `flintbox.webAccess` | `true` | Web search and reading web pages. Off: the web tools are not offered to the model at all. |
 | `flintbox.includeEditorContext` | `true` | Send the open file and selection with each message. |
 | `flintbox.saveBeforeSend` | `true` | Save the open folder's unsaved files before each message. Off: Flintbox does not see unsaved edits, and saving an editor after Flintbox changed the file overwrites Flintbox's change. |
@@ -57,7 +57,8 @@ The server enforces the file-access setting, not the panel:
 
 - A file write or edit outside the folder is refused before it runs. It is not offered for approval.
 - **Commands are checked, not sandboxed.** In *Auto-edit*, and in YOLO with `workspace`, a command runs without asking if it stays in the folder: it names no path outside it (absolute, `..`, `~`, `$env:`/`%VAR%`) and is not risky (recursive delete, package install or removal, download, `git push`/`reset --hard`/`clean`, stopping processes, registry, system or environment settings, administrator rights). Other commands ask, and the card says why. The check reads the command text; it cannot see what a script it starts will do. Use *Ask* mode to approve every command.
-- Reading is not limited: Flintbox may read files outside the folder (for example a library's source) in every mode.
+- Reading is not limited, except files with passwords or keys (`.env`, SSH keys, cloud credentials…), which always ask: Flintbox may read files outside the folder (for example a library's source) in every mode.
+- **Prompt-injection guard.** After the chat has read a web page or an MCP result, commands, writes to files that run code, MCP tools that change things, saving memory and unknown web addresses ask first, also in YOLO. See the [security guide](https://github.com/HuszarosMark/flintbox/blob/main/docs/security.md).
 - **A folder cannot change these settings.** Permission mode, file access, web access and the server settings are read from your user settings only, so a repository's `.vscode/settings.json` cannot loosen them or run a program. The extension stays off in untrusted (Restricted Mode) workspaces.
 
 `machine` mode with `yolo` gives the model free rein over your account. Use it only with a model and a task you trust.
@@ -76,7 +77,7 @@ The server enforces the file-access setting, not the panel:
 
 ## How it works
 
-When the panel first opens, the extension runs `Flintbox.exe --headless --port <free port> --parent-pid <VS Code>`. The server listens only on `127.0.0.1` and exits when VS Code closes. The chat uses the same HTTP and WebSocket API as the Flintbox app, and its chats are stored with Flintbox's other chats (in `~/.flintbox/flintbox.db`), so a VS Code chat can also be opened in the Flintbox app.
+When the panel first opens, the extension runs `Flintbox.exe --headless --port <free port> --parent-pid <VS Code>`. The server listens only on `127.0.0.1`, accepts only requests with a random access token that the extension gives it at every start, and exits when VS Code closes. With `flintbox.serverUrl`, the token of the running Flintbox is read from `~/.flintbox/.api-token`. The chat uses the same HTTP and WebSocket API as the Flintbox app, and its chats are stored with Flintbox's other chats (in `~/.flintbox/flintbox.db`), so a VS Code chat can also be opened in the Flintbox app.
 
 The server accepts browser requests only from VS Code webviews (`vscode-webview://`) and from Flintbox's own pages, so other web pages cannot drive it.
 

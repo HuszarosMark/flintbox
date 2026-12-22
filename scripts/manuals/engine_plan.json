@@ -1,0 +1,31 @@
+{
+ "ctx": 16384,
+ "kv": "f16",
+ "ngl": "all",
+ "ncmoe": 40,
+ "moe_cache_mib": 1495,
+ "mtp": true,
+ "mode": "moe",
+ "gpu_name": "NVIDIA GeForce RTX 3060 Laptop GPU",
+ "free_mib": 5756,
+ "notes": [
+  "Drafts with the model's own multi-token-prediction layer.",
+  "The experts stay in RAM; the card caches the most used ones and the CPU computes most of the others."
+ ],
+ "reserve_mib": 512,
+ "budget_mib": 5244,
+ "need_full_mib": 19237,
+ "gpu": {
+  "weights_mib": 2884,
+  "kv_mib": 400,
+  "compute_mib": 464,
+  "total_mib": 3748
+ },
+ "ram": {
+  "weights_mib": 15664,
+  "kv_mib": 0,
+  "total_mib": 15664
+ },
+ "cache_ram_mib": 2560,
+ "moe_cpu_share": 0.8
+}

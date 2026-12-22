@@ -3,7 +3,10 @@
 Versions follow `MAJOR.MINOR.PATCH`. Patch builds are not published as separate releases. Their changes are listed
 under the minor version they belong to, and they are included in the next published release.
 
-## Unreleased
+## 0.17.0 – 2026-12-23
+
+**Update the Flintbox app and the VS Code extension together:** the app's server now needs an access token, which
+extension 0.16 and older does not send.
 
 ### Engine: memory planner
 - **Automatic memory** (the default for engine models): before each start Flintbox reads the model's GGUF header and
@@ -12,9 +15,16 @@ under the minor version they belong to, and they are included in the next publis
   first (`--n-cpu-moe`), and left-over VRAM caches them (`--moe-cache-mib`, when llama-server has it); dense models
   offload whole layers. The KV cache goes to q8_0 only when that is what makes the model fit; the context is lowered
   only when even RAM cannot hold it. Ideas from PolyStrata's engine.
-- The expert cache is used only when it holds at least 1.4 times the experts one token needs: measured on a 6 GB card,
-  a smaller one made a 35B MoE model 10-27 % slower than none. Multi-token-prediction layers, which llama-server does
-  not load, are left out of the plan, and the key cache of sparse-attention indexers is counted.
+- **Faster MoE models on small NVIDIA cards.** With a CUDA llama-server (Ollama's build), all experts stay in RAM, the
+  free VRAM caches the most-used ones of every layer, and the CPU computes most of the others in place
+  (`--moe-cache-cpu-share`) instead of copying them to the card. Models with a multi-token-prediction layer also draft
+  with it (`--spec-type draft-mtp`). Measured on an RTX 3060 Laptop (6 GB) with Qwen4-35B-A3B at about 3 bits: 25-26
+  tokens per second before, 37-42 now with 16k of context, 29-32 with 65k. The other backends keep the plain split:
+  on the Vulkan build the cache was slower (8 instead of 11 tokens per second). Both can be switched off in *Settings ›
+  Engine* (`engine.moe_cache`, `engine.mtp`); a server that does not start with drafting is started without it.
+- A llama-server that has the cache but cannot leave misses to the CPU gets it only when it holds at least 1.4 times
+  the experts one token needs: a smaller one made the same model 10-27 % slower than none. The key cache of
+  sparse-attention indexers is counted.
 - CUDA's free-memory figure on Windows can be far off (4.6 GB "free" on a 6 GB laptop card where another server held
   5.1 GB): the planner uses the driver's figure and keeps a reserve (512 MiB with a display, 256 without), so a start
   no longer spills into slow system memory.
@@ -51,6 +61,8 @@ under the minor version they belong to, and they are included in the next publis
 - New guide: [docs/security.md](docs/security.md), with a checklist for company use.
 
 ### Fixed
+- **VS Code:** the chat panel stayed blank after *Restart the Flintbox server*, *Try again* or choosing the install
+  folder. It loads again now, with the chat.
 - **Data Prep:** a preparation without the language model that was stopped early could not be started again in the same
   folder (*not empty and is not a Data Prep folder*). The folder is now marked as a Data Prep folder from the start,
   as unfinished until it completes.
@@ -68,7 +80,11 @@ under the minor version they belong to, and they are included in the next publis
   templates and an error message.
 - The screenshot pipeline (`scripts/manuals`) covers Data Prep and Model Builder: a prepared demo folder, scripted
   assistant answers, and a fixed training environment in place of the local one.
-- The four manuals are much longer and more detailed (Flintbox 37, RAG 30, Data Prep 42, Model Builder 59 pages): how
+- The Flintbox manual has new chapters on the engine (which models run, automatic memory, the expert cache and
+  drafting, measured speeds) and on security (the guard with an example, the access token, keys, the audit log, the
+  company policy), and on the VS Code extension. The engine guide lists the supported models and compares the engine
+  with PolyStrata.
+- The four manuals are much longer and more detailed (Flintbox 49, RAG 30, Data Prep 42, Model Builder 61 pages): how
   a preparation, a search and a training work inside, worked examples from start to finish, the VRAM estimate and the
   LoRA parameter count calculated step by step, method and settings guides, every tool, score and file, and FAQs.
 - Screenshots never show the models of the machine that takes them: Ollama models that are not part of the demo get

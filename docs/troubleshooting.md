@@ -21,6 +21,23 @@ which is also shown in the job view. Start there.
 | Long pauses with many MCP servers | All tool schemas in the prompt | Keep lazy tool loading on (`deferred_tools_threshold`); disable MCP servers you do not need |
 | Subagents queue up and run one by one | The server has a single slot | Expected with `-np 1`; set parallel subagents to 1, or start llama.cpp with more slots |
 
+## Flintbox engine
+
+| Symptom | Cause | Fix |
+|---|---|---|
+| A MoE model is slower than expected on an NVIDIA card | The bundled Vulkan build runs it, without the expert cache | *Settings › Engine* shows the runtime. Install Ollama (its CUDA build is then used by itself), or set the folder of a CUDA llama.cpp build |
+| The first answers are slower than later ones | The expert cache fills while the model works | Normal; measure from the second answer on |
+| The model gets slower with a longer context | A larger KV cache leaves less VRAM for layers or experts | Lower the model's context to what you need; *Show the memory plan* shows the difference |
+| Speed drops sharply when another program starts | The card is overfull and Windows uses shared memory | Close the program, or raise *VRAM to keep free* and restart the model |
+| `unknown model architecture` in the log | This llama.cpp build is older than the model | Update Ollama, or set the folder of a newer llama.cpp build |
+
+## VS Code extension
+
+| Symptom | Cause | Fix |
+|---|---|---|
+| The panel cannot connect after an update of Flintbox | An extension older than 0.17 sends no access token | Update the extension to the version of the app |
+| The panel stays blank after a restart of the server | Defect of extension 0.16 and older | Update the extension |
+
 ## Flintbox RAG
 
 | Symptom | Cause | Fix |

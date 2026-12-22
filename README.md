@@ -63,7 +63,7 @@ flowchart LR
 | Model building | Qwen 3.5/3.6 hybrid (Gated DeltaNet + gated attention), Qwen 3 dense and Llama layouts; layer selection by block influence; logit distillation; LISA-style layer-wise training; data from files, knowledge bases, websites and weighted Hugging Face mixes; rule-based and model-based data cleaning. |
 | Evaluation | Held-out test sets; token F1, ROUGE-L, keywords, reference perplexity, optional LLM judge; win/loss against the base model across runs. |
 | Inspection | Architecture from file headers without downloading weights (safetensors, GGUF, Ollama); quantization and memory calculator; LoRA ΔW heat maps and spectra; neuron activations, the prediction flow layer by layer (logit lens) and attention maps; weight maps of GGUF files of any size; 2-D view of a knowledge base's vector space. |
-| Runtime | llama.cpp `llama-server` (bundled Vulkan build, or Ollama's / your own CUDA build) with CUDA > ROCm > Vulkan detection; standalone or base + LoRA adapter deployment; KV-cache quantization; MoE experts on the CPU; speculative decoding. |
+| Runtime | llama.cpp `llama-server` (bundled Vulkan build, or Ollama's / your own CUDA build) with CUDA > ROCm > Vulkan detection; standalone or base + LoRA adapter deployment; KV-cache quantization; automatic VRAM/RAM plan; MoE experts on the CPU with a hot-expert cache on the GPU (CUDA); speculative decoding, also with the model's own MTP layer. |
 
 ## System requirements
 
@@ -280,4 +280,5 @@ Flintbox's memory, skills and session-search tools follow the design of [Hermes 
 (Nous Research). Plugins and skills use the format of Claude Code plugin marketplaces, so existing marketplaces can
 be installed as they are. Model running and conversion rely on [llama.cpp](https://github.com/ggml-org/llama.cpp). The engine's memory planner
 follows ideas from [PolyStrata](https://github.com/simplexai-labs/PolyStrata) (reading the card's real free VRAM,
-keeping per-token parts on the GPU and moving MoE experts first, an expert cache, sizing caches to the free RAM).
+keeping per-token parts on the GPU and moving MoE experts first, an expert cache whose misses the CPU computes, drafting
+with the model's own prediction layer, sizing caches to the free RAM).

@@ -683,6 +683,11 @@ Data Prep makes it easy to collect text. What you may do with it is up to you an
   repeat what it learned. Leave out sources with personal data, or remove it before you prepare.
 - **Everything stays local.** Data Prep sends your text only to the model you configured. If that model is a cloud
   service, the text goes there; with a local model, nothing leaves your computer except the web pages you download.
+- **Keys and access.** Keys are encrypted for your Windows account, and other programs cannot use Data Prep's local
+  address without its access token. The *Flintbox User Manual*, chapter *Security and privacy*, explains this and the
+  rules a company can set.
+- **Check what you train on.** Websites can contain sentences meant to steer AI models. Look at the examples before you
+  train: a model learns them like any other text.
 
 # The folder format
 

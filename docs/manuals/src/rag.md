@@ -420,6 +420,11 @@ chosen here; the embedding model per knowledge base.]]
 - With a local chat model and a local embedding model, nothing leaves your computer except the websites you choose to
   index and, with *Web* on, the web searches.
 - With a cloud model, the passages found for each question are sent to that service with the question.
+- **Text from outside is treated as data.** A document or website can contain sentences meant to steer AI models. The
+  guard marks such text, shows warning signs, and asks before risky actions. Keys never leave in a web request.
+- **Keys** are encrypted for your Windows account, other programs cannot use the program's local address without its
+  access token, and an audit log records what was done. The *Flintbox User Manual*, chapter *Security and privacy*,
+  explains all of it, including rules for companies.
 
 # Frequently asked questions
 

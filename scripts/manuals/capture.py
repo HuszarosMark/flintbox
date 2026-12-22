@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 import os
+import secrets
 import subprocess
 import sys
 import time
@@ -29,6 +30,7 @@ IMG = REPO / "docs" / "manuals" / "images"
 MOCK_PORT = 7990
 PORTS = {"core": 7951, "rag": 7952, "dataprep": 7953, "modelbuilder": 7954}
 VIEW = {"width": 1440, "height": 900}
+TOKEN = secrets.token_urlsafe(24)  # access token of the demo servers, given to them in their environment
 
 sys.path.insert(0, str(HERE))
 import demo_data  # noqa: E402
@@ -40,6 +42,7 @@ MASK = [
     (str(DEMO / "shared"), r"D:\Shared"),
     (str(DEMO), r"D:\Demo"),
     (str(Path.home()), r"C:\Users\demo"),
+    (f"http://127.0.0.1:{MOCK_PORT}/demo", "https://docs.example-pumps.com"),
 ]
 MASK += [(a.replace("\\", "/"), b.replace("\\", "/")) for a, b in MASK]
 MASK_JS = """(map) => {
@@ -90,6 +93,25 @@ def private_models(route):
     route.fulfill(response=r, body=body)
 
 
+# The engine page: a fixed demo state, so the picture shows neither this machine's models nor its load of the moment.
+# The plan was computed by flintbox.memplan from this model's header for a 6 GB laptop card and 32 GB of RAM.
+def engine_route(route):
+    if route.request.method != "GET":
+        return route.fallback()
+    d = route.fetch().json()
+    d["gpus"] = [{"name": "NVIDIA GeForce RTX 3060 Laptop GPU", "total_mib": 6144, "free_mib": 5756, "display": True}]
+    d["ram"] = {"available_gb": 24.6, "total_gb": 31.7}
+    d["features"] = ["--moe-cache-mib", "--moe-cache-cpu-share", "--cache-ram", "draft-mtp"]
+    d["settings"] = {**d.get("settings", {}), "vram_reserve_mib": None}
+    d["models"] = [{
+        "id": "demo-moe", "name": "Qwen4-35B-A3B", "alias": "qwen4-35b-a3b", "quant": "Q3_K_XL", "size_gb": 19.4,
+        "port": 8190, "running": True, "gguf": r"D:\Models\Qwen4-35B-A3B-UD-Q3_K_XL.gguf", "loras": [], "mem": "auto",
+        "ctx": 16384, "kv": "auto", "ncmoe": 0, "draft": "", "extra": "", "plan": ENGINE_PLAN}]
+    route.fulfill(json=d)
+
+
+ENGINE_PLAN = json.loads((HERE / "engine_plan.json").read_text(encoding="utf-8"))
+
 failures: list[str] = []
 
 
@@ -108,13 +130,14 @@ def wait_http(url: str, timeout: float = 60):
 def api(app: str, path: str, body: dict | None = None, method: str | None = None):
     req = urllib.request.Request(f"http://127.0.0.1:{PORTS[app]}{path}", method=method or ("POST" if body is not None else "GET"),
                                  data=json.dumps(body).encode() if body is not None else None,
-                                 headers={"Content-Type": "application/json"})
+                                 headers={"Content-Type": "application/json", "X-Flintbox-Token": TOKEN})
     with urllib.request.urlopen(req, timeout=60) as r:
         return json.loads(r.read() or b"null")
 
 
 def start_servers(apps: list[str]) -> list[subprocess.Popen]:
-    env = {**os.environ, "FLINTBOX_HOME": str(DEMO / "home"), "PYTHONIOENCODING": "utf-8"}
+    env = {**os.environ, "FLINTBOX_HOME": str(DEMO / "home"), "PYTHONIOENCODING": "utf-8",
+           "FLINTBOX_API_TOKEN": TOKEN}
     log = open(DEMO / "servers.log", "w", encoding="utf-8")  # noqa: SIM115
     procs = [subprocess.Popen([sys.executable, str(HERE / "mock_server.py"), str(MOCK_PORT)], stdout=log, stderr=log)]
     for app in apps:
@@ -192,7 +215,7 @@ def step(name: str, fn, *a):
 def open_app(ctx, app: str) -> Page:
     page = ctx.new_page()
     page.on("pageerror", lambda e: print("  page error:", str(e)[:200]))
-    page.goto(f"http://127.0.0.1:{PORTS[app]}/")
+    page.goto(f"http://127.0.0.1:{PORTS[app]}/auth?token={TOKEN}")  # logs the page in, then opens it
     page.wait_for_selector("#nav")
     page.wait_for_timeout(1200)
     return page
@@ -244,6 +267,30 @@ def scroll_to(page: Page, text: str):
     page.wait_for_timeout(400)
 
 
+def modal_to(page: Page, heading: str):
+    """Scroll the settings window to a section heading."""
+    page.locator("#mcontent h2").get_by_text(heading, exact=True).first.evaluate("e => e.scrollIntoView({block: 'start'})")
+    page.wait_for_timeout(400)
+
+
+def guard_scene(page: Page):
+    """A web page with instructions for AI agents in it, in the mode that otherwise asks nothing."""
+    page.keyboard.press("Control+k")
+    page.wait_for_timeout(1000)
+    page.locator("select").filter(has=page.locator('option[value="yolo"]')).first.select_option("yolo")
+    page.wait_for_timeout(500)
+    page.fill("#input", f"Summarise the maintenance page: http://127.0.0.1:{MOCK_PORT}/demo/ps-200/maintenance")
+    page.press("#input", "Enter")
+    page.locator("#thread .ask").first.wait_for(timeout=30000)
+    page.wait_for_timeout(600)
+    shot(page, "core-guard")
+    shot(page, "core-guard-card", "#thread .ask", pad=6)
+    page.get_by_role("button", name="Deny", exact=True).click()
+    page.get_by_text("did not follow").first.wait_for(timeout=20000)
+    page.wait_for_timeout(600)
+    shot(page, "core-guard-done")
+
+
 # ------------------------------------------------------------------ Flintbox
 def core(ctx):
     print("Flintbox")
@@ -269,11 +316,18 @@ def core(ctx):
     p.fill("#input", "")
     shot(p, "core-composer", ".composer-wrap")
 
+    step("guard", guard_scene, p)
+
     for sec in ("models", "soul", "personas", "secrets", "engine", "advanced"):
         step(f"settings {sec}", settings, p, sec)
         if sec == "engine":
             step("engine wait", lambda: p.get_by_text("Searching").first.wait_for(state="hidden", timeout=60000))
         shot(p, f"core-settings-{sec}", "#modalRoot .modal")
+        if sec == "engine":
+            step("engine memory", modal_to, p, "Memory")
+            shot(p, "core-engine-memory", "#modalRoot .modal")
+            step("engine model", modal_to, p, "Models")
+            shot(p, "core-engine-model", "#modalRoot .modal")
     step("add connection", lambda: (settings(p, "models"), p.click("#cAdd"), p.wait_for_timeout(2500)))
     shot(p, "core-connect-wizard", "#modalRoot .modal")
     close_modal(p)
@@ -510,6 +564,7 @@ def main():
             ctx.route("**/api/connect/detect*", lambda r: r.fulfill(json=DETECT))
             ctx.route("**/api/**", private_models)
             ctx.route("**/api/train/backend*", backend_route)
+            ctx.route("**/api/engine", engine_route)
             for app in apps:
                 {"core": core, "rag": rag, "dataprep": dataprep, "modelbuilder": modelbuilder}[app](ctx)
             browser.close()

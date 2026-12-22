@@ -92,7 +92,7 @@ The approval card says why it asks (*Flintbox guard: …*). It has no *Always* b
 that one action. Ordinary writes in the working folder, reading files and searching keep working as before; every
 file change can be undone with rewind.
 
-**Levels** (`security.injection_guard`, *Settings*): `strict` (default) gates in every mode including YOLO;
+**Levels** (`security.injection_guard` in `config.json`): `strict` (default) gates in every mode including YOLO;
 `standard` gates in *Ask* and *Auto-edit* but not YOLO; `off` switches the guard off entirely (no cleaning, marking,
 signals, gates or secret filter). An organization policy can set the lowest level allowed.
 

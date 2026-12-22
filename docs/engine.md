@@ -4,6 +4,39 @@ The Flintbox engine runs GGUF models with llama.cpp's `llama-server`, and regist
 model in Flintbox. It is the default runtime for models adapted and built in Flintbox Model Builder, and it can
 run any downloaded GGUF.
 
+- [Which models run](#which-models-run)
+- [Finding llama-server](#finding-llama-server)
+- [Deployment modes](#deployment-modes)
+- [Launch](#launch)
+- [Memory](#memory)
+- [Measured speeds](#measured-speeds)
+- [Compared with PolyStrata](#compared-with-polystrata)
+- [GGUF export](#gguf-export)
+
+## Which models run
+
+The engine runs **GGUF files of every architecture that the llama-server it found supports**. Flintbox adds no list of
+its own: a newer llama.cpp (set its folder in *Settings › Engine*) brings its new architectures with it.
+
+| | Supported |
+|---|---|
+| Families | Among many others Llama, Qwen, Mistral, Gemma, Phi, GLM, DeepSeek, gpt-oss, Granite, LFM, MiniMax, Kimi, Falcon, Command R, ERNIE and Hunyuan, in the versions the llama.cpp build knows |
+| Kinds | Dense and Mixture-of-Experts models; hybrid models with linear-attention or state-space layers |
+| Files | One GGUF or a sharded one (choose the first shard); any quantization llama.cpp reads |
+| Additions | LoRA adapters in GGUF format with adjustable strength; a draft model with the same tokenizer |
+| Not directly | Safetensors models: convert them first (Model Builder does it for its results), or serve them with another server (vLLM…) and connect to that |
+| Images | The engine page has no field for a vision projector (`mmproj`). Give it in the model's *Extra flags* (`--mmproj <file>`), or use another server for image input |
+
+For the agent, choose a model with native tool calling and a chat template in the GGUF.
+
+What the engine does *for* a model depends on the hardware:
+
+| Hardware | Automatic memory plan | Expert cache and MTP drafting |
+|---|---|---|
+| NVIDIA with a CUDA llama-server (comes with Ollama) | yes | yes: the cache for MoE models that do not fit, drafting when the GGUF has a prediction layer and the cache is in use |
+| NVIDIA with the bundled Vulkan build | yes | no (slower there) |
+| AMD, Intel | llama.cpp's own `--fit` | no |
+
 ## Finding llama-server
 
 Flintbox looks for `llama-server` in this order, and uses the first one that can see a GPU:
@@ -50,8 +83,9 @@ llama-server -m <model.gguf> --host 127.0.0.1 --port <port> -np 1 --jinja -fa au
              [--lora <adapter.gguf> | --lora-scaled <adapter.gguf>:<scale>]
              [-md <draft.gguf>]
              [extra arguments]
-flintbox plan: MoE split: experts of 38 layers in RAM · context 32768 · KV f16 · GPU 5121 MiB (weights 3716, KV 704,
-               work 701) of 5244 MiB budget · RAM 14832 MiB · prompt cache 3328 MiB
+flintbox plan: MoE split: experts of 40 layers in RAM · context 16384 · KV f16 · GPU 3748 MiB (weights 2884, KV 400,
+               work 464) of 5244 MiB budget · RAM 15664 MiB · expert cache 1495 MiB · drafting (MTP) ·
+               prompt cache 2560 MiB
 ```
 
 | Setting | Flag | Default | Notes |
@@ -89,11 +123,17 @@ llama-server's switches (`flintbox/memplan.py`):
 | Plan | When | What goes where |
 |---|---|---|
 | All on the GPU | the whole model, KV cache and work buffers fit | `-ngl 999`; KV in f16, or q8_0 if only that fits |
-| MoE split | a Mixture-of-Experts model that does not fit | Everything needed for every token (attention, routers, shared experts, norms, head, KV cache) on the GPU; the experts of the first *n* layers in RAM, computed by the CPU (`--n-cpu-moe n`, smallest *n* that fits) |
-| Expert cache | MoE split, llama-server has `--moe-cache-mib`, and the VRAM left over holds at least 1.4 times the experts one token uses | The rest of the card caches the experts kept in RAM, so the most-used ones run on the GPU. A smaller cache would only swap experts and slow the answers down, so it is left out |
+| Expert cache | a Mixture-of-Experts model that does not fit, on a CUDA llama-server with `--moe-cache-mib` and `--moe-cache-cpu-share`, with VRAM for at least 0.4 times the experts one token uses, but for less than half of all experts | Everything needed for every token on the GPU; **all** experts in RAM; the rest of the card caches the most-used experts of every layer. The CPU computes about 80 % of the experts that are not in the cache in place, because copying them to the card would take longer |
+| + drafting | the expert cache is used, the GGUF has a multi-token-prediction (MTP) layer, and the cache still holds one token's experts next to it | The model's own MTP layer guesses one token ahead and the model checks it in the same step (`--spec-type draft-mtp --spec-draft-n-max 1`). A guess is kept only when the model itself agrees, so the quality does not change, only the speed |
+| MoE split | any other Mixture-of-Experts model that does not fit | Everything needed for every token (attention, routers, shared experts, norms, head, KV cache) on the GPU; the experts of the first *n* layers in RAM, computed by the CPU (`--n-cpu-moe n`, smallest *n* that fits) |
 | Layers | a dense model that does not fit | The last layers (and their KV cache) on the GPU, the rest on the CPU (`-ngl k`) |
 | CPU | not even one layer fits | `-ngl 0 --device none`; the context is halved until its KV cache fits in RAM |
 
+   A llama-server that has the cache but not `--moe-cache-cpu-share` gets it next to the MoE split, and only when the
+   VRAM left over holds at least 1.4 times the experts one token uses: a smaller one only swaps experts and slows the
+   answers down. The cache and drafting can be switched off in *Settings › Engine* (`engine.moe_cache`, `engine.mtp`).
+   Drafting is also left out when the model has a draft model, a LoRA adapter or its own `--spec-type` flag, and
+   a server that does not start with it is started once more without it.
 4. **Size the prompt cache.** llama-server keeps earlier prompts in RAM so a follow-up does not re-read the whole
    conversation (`--cache-ram`). Its default is 8 GiB; Flintbox gives it half of what is free after the model and
    `engine.ram_keep_gib` (4 GB) for your own programs, at most 8 GiB, nothing below 1 GB spare.
@@ -113,6 +153,56 @@ GGUF whose header cannot be read, llama.cpp's own `--fit` decides, as before.
 No Sysmem Fallback* for `llama-server.exe`. A start that overfills the card then fails (and Flintbox retries with
 more room) instead of silently running slowly.
 
+## Measured speeds
+
+An RTX 3060 Laptop (6 GB VRAM) with an i7-11800H, Qwen4-35B-A3B at about 3 bits (UD-Q3_K_XL: 15 GB of experts), 16k of
+context, llama.cpp from Ollama's CUDA build. One machine and one model: take the ratios, not the numbers.
+
+| Setup | Tokens per second |
+|---|---|
+| The experts of 2 layers on the GPU, the rest on the CPU (Flintbox's earlier plan) | 25-26 |
+| All experts on the CPU, no cache | 22 |
+| Cache of 250 / 600 / 1000 / 1500 MiB, CPU computes 80 % of the misses | 30 / 31 / 35 / 38 |
+| Cache of 1500 MiB, CPU computes all misses | 27 |
+| Drafting (MTP) without the cache: 1 / 2 / 3 tokens ahead | 24 / 22 / 20 |
+| **Cache of 1000 MiB and drafting one token ahead** | **40-42** |
+| llama.cpp's own `--moe-cache-fit` | 33 |
+| Bundled Vulkan build: MoE split / with the cache | 11 / 8 |
+
+Started by Flintbox itself with the finished planner: 37-42 tokens per second with 16k of context, and 29-32 with 65k,
+where the larger KV cache leaves less room for experts and none for drafting.
+
+Drafting alone does not pay here: checking a guessed token needs other experts, and those are computed by the slow
+part of the machine. The cache makes that check cheap enough.
+
+## Compared with PolyStrata
+
+[PolyStrata](https://github.com/simplexai-labs/PolyStrata) is an inference engine written for MoE models larger than
+the graphics card. Flintbox takes over **ideas** from it, no code, and applies them through llama-server's switches:
+
+| Idea | In Flintbox |
+|---|---|
+| Trust the driver's free VRAM, keep a reserve | `nvidia-smi`, 512 / 256 MiB |
+| Read the model's header and place parts by how often they are used | Per-token parts on the GPU first, experts first to RAM |
+| Keep the hottest experts of all layers in the VRAM left over, compute misses on the CPU | `--moe-cache-mib`, `--moe-cache-cpu-share` |
+| Draft with the model's own MTP layer | `--spec-type draft-mtp`, one token ahead |
+| Size caches to the free RAM; give memory back | `--cache-ram`; idle stop and eviction |
+
+What it does beyond that is part of its own engine, and llama-server has no switch for it: the CPU's share of the
+experts overlaps with the GPU's next layer; the least important experts of a token can be skipped when they are not in
+VRAM (a small approximation); the cache starts from a saved profile of the experts in use. This makes checking a
+drafted token much cheaper, so it can draft several tokens ahead. For a model on its list, on a small NVIDIA card, it
+is therefore still the faster choice.
+
+| | Flintbox engine | PolyStrata |
+|---|---|---|
+| Models | every architecture llama.cpp supports | its own list of models |
+| Hardware | NVIDIA, AMD, Intel, CPU | see its documentation |
+| LoRA adapters, GGUFs from Model Builder | yes | - |
+| Speed of a large MoE model on a small NVIDIA card | faster than plain llama.cpp | faster still |
+
+The two work together: run PolyStrata's server and add it in *Settings › Models* like any OpenAI-compatible server.
+
 ## GGUF export
 
 Training and build results are converted with llama.cpp's Python converters, which run in the training environment.
@@ -126,8 +216,8 @@ used for a brand-new architecture without waiting for a Flintbox release.
 | LoRA adapter → GGUF | `convert_lora_to_gguf.py` |
 | F16 → Q4_K_M / Q5_K_M / Q6_K | `llama-quantize` (from the same folder as `llama-server`) |
 
-Models built in Model Builder › New model with the Qwen 3.5 / 3.6 architecture are converted with `--no-mtp`: the
-multi-token-prediction head is not used by llama.cpp inference.
+Models built in Model Builder › New model with the Qwen 3.5 / 3.6 architecture are converted with `--no-mtp`,
+so they do not draft with a multi-token-prediction layer.
 
 ## Ollama
 

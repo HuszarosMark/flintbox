@@ -36,7 +36,8 @@ time changes. Keys you leave out take their default values.
 | `engine.ram_keep_gib` | 4 | RAM the memory plan leaves for your own programs |
 | `engine.idle_unload_min` | 20 | Stop an engine model after this many idle minutes (0 = never) |
 | `engine.evict` | true | Stop idle Flintbox engine models when a new one needs their VRAM |
-| `engine.moe_cache` | true | Use left-over VRAM as a cache for MoE experts kept in RAM (when llama-server has `--moe-cache-mib`) |
+| `engine.moe_cache` | true | Use left-over VRAM as a cache for MoE experts kept in RAM (CUDA llama-server with `--moe-cache-mib`) |
+| `engine.mtp` | true | Draft with the model's own multi-token-prediction layer when it has one and the expert cache is in use (CUDA) |
 | `engines[]` | `[]` | Flintbox engine models: `id`, `name`, `gguf`, `port`, `key` (API key, encrypted on disk), `mem` (`auto` / `manual`), `ctx`, `kv` (`auto`, `f16`, `q8_0`, `q4_0`), `ncmoe`, `ngl`, `idle_min`, `loras[]` (`path`, `scale`), `draft`, `extra`; each also appears as a provider with `engine` set to its id |
 | `security.injection_guard` | `strict` | Prompt-injection guard: `strict` (guarded actions ask in every mode), `standard` (not in YOLO), `off`. See [Security](security.md) |
 | `security.require_token` | true | The local API needs the access token |
