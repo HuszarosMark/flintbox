@@ -3,7 +3,7 @@
 Versions follow `MAJOR.MINOR.PATCH`. Patch builds are not published as separate releases. Their changes are listed
 under the minor version they belong to, and they are included in the next published release.
 
-## Unreleased
+## 0.16.0 — 2026-12-22
 
 ### Flintbox Model Builder (replaces Flintbox LoRA and Flintbox LLM Builder)
 - **One program to make a model your own.** A start page with two ways: *Adapt an existing model* and *Build a new
@@ -58,6 +58,13 @@ under the minor version they belong to, and they are included in the next publis
 - **Flintbox conversations** as a source: chosen chats become chat examples as they are (with the tool calls, if you
   like) – the feature of Flintbox LoRA's dataset builder, now where the data is prepared.
 - *Train with it in Flintbox Model Builder* replaces *Add to Flintbox LoRA datasets*.
+
+### Also
+- Upgrading: the installer replaces Flintbox LoRA and Flintbox LLM Builder with Flintbox Model Builder. Trained models,
+  datasets and data folders stay; the design and form last used in those two windows are not carried over.
+- The PDF manuals of Flintbox LoRA and Flintbox LLM Builder describe the programs up to 0.15; Flintbox Data Prep and
+  Flintbox Model Builder are described in [docs/data-prep.md](docs/data-prep.md) and
+  [docs/model-builder.md](docs/model-builder.md).
 
 ## 0.15.0 — 2026-12-22
 
