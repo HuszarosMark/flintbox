@@ -199,10 +199,57 @@ def test_status_hides_the_key_and_shows_the_plan(fake, run):
     assert "key" not in st and st["plan"]["mode"] == "moe"
 
 
-def test_prediction_layers_count_only_when_the_user_drafts_with_them(fake, monkeypatch):
-    _state, m = fake
-    prof = {**mp.profile(""), "mtp": 700 * MiB}
+@pytest.fixture
+def moe_mtp(fake, monkeypatch):
+    """The fake model with expert counts and a prediction layer, and a CUDA server that can cache and draft."""
+    state, m = fake
+    prof = {**mp.profile(""), "n_experts": 256, "experts_used": 8, "mtp": 450 * MiB}
+    found = {**engine.find(), "flags": ["--moe-cache-mib", "--moe-cache-cpu-share", "--cache-ram", "--fit", "draft-mtp"]}
     monkeypatch.setattr(mp, "profile", lambda p: prof)
+    monkeypatch.setattr(engine, "find", lambda force=False: found)
+    monkeypatch.setattr(engine, "NO_MTP", set())
+    return state, m, found
+
+
+def test_drafting_and_the_expert_cache_are_planned_with_cuda(moe_mtp):
+    _state, m, _found = moe_mtp
+    p = engine.make_plan(m)
+    assert p["mtp"] and p["moe_cache_mib"] > 0 and p["moe_cpu_share"] == mp.MOE_CPU_SHARE
+
+
+def test_no_expert_cache_or_drafting_with_the_vulkan_build(moe_mtp):
+    """Measured slower than none there."""
+    _state, m, found = moe_mtp
+    found["devices"] = ["Vulkan0: Fake"]
+    p = engine.make_plan(m)
+    assert not p["mtp"] and p["moe_cache_mib"] == 0
+
+
+@pytest.mark.parametrize("own", [{"draft": "d.gguf"}, {"loras": [{"path": "x.gguf", "scale": 1}]},
+                                 {"extra": "--spec-type draft-mtp"}])
+def test_the_users_own_draft_or_adapter_turns_planned_drafting_off(moe_mtp, own):
+    _state, m, _found = moe_mtp
+    assert not engine.make_plan({**m, **own})["mtp"]
+
+
+def test_prediction_layers_need_room_when_the_user_drafts_with_them(moe_mtp):
+    _state, m, _found = moe_mtp
     base = engine.make_plan(m)
-    drafting = engine.make_plan({**m, "extra": "--spec-type draft-mtp"})
-    assert drafting["reserve_mib"] == base["reserve_mib"] + 700
+    assert engine.make_plan({**m, "extra": "--spec-type draft-mtp"})["reserve_mib"] == base["reserve_mib"] + 450
+
+
+def test_a_server_that_cannot_draft_with_the_model_starts_without(moe_mtp, monkeypatch, tmp_path):
+    state, m, _found = moe_mtp
+    real = engine._start
+
+    def start(m, plan):
+        if plan and plan["mtp"]:
+            state["starts"].append({"plan": plan})
+            (tmp_path / f"engine-{m['id']}.log").write_text("error: unsupported draft type")
+            p = FakeProc(alive=False)
+            engine.PROCS[m["id"]] = p
+            return p
+        return real(m, plan)
+    monkeypatch.setattr(engine, "_start", start)
+    r = asyncio.run(engine.ensure(m["id"]))
+    assert r["running"] and [s["plan"]["mtp"] for s in state["starts"]] == [True, False]

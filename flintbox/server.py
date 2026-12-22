@@ -923,7 +923,7 @@ async def engine_info(refresh: bool = False):
                                                if k in ENGINE_DEFAULTS}}}
 
 
-ENGINE_DEFAULTS = {"vram_reserve_mib": None, "ram_keep_gib": 4, "idle_unload_min": 20, "evict": True, "moe_cache": True}
+ENGINE_DEFAULTS = {"vram_reserve_mib": None, "ram_keep_gib": 4, "idle_unload_min": 20, "evict": True, "moe_cache": True, "mtp": True}
 
 
 @app.put("/api/engine/settings")
@@ -936,7 +936,7 @@ async def engine_settings(body: dict = Body(...)):
         if k in body:
             v = body[k]
             ec[k] = None if v in (None, "") else max(0.0, float(v))
-    for k in ("evict", "moe_cache"):
+    for k in ("evict", "moe_cache", "mtp"):
         if k in body:
             ec[k] = bool(body[k])
     config.save(cfg)

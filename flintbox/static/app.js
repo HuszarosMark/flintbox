@@ -545,6 +545,7 @@ function planText(p) {
   const where = { gpu: "Everything on the GPU", moe: `MoE split: the experts of ${p.ncmoe} layers stay in RAM`, partial: `${p.ngl} layers on the GPU, the rest on the CPU`, cpu: "CPU only" }[p.mode] || p.mode;
   let t = `${where} · context ${p.ctx} · KV ${p.kv} · GPU ${g.total_mib || 0} MiB of ${p.budget_mib || 0} MiB usable · RAM ${r.total_mib || 0} MiB`;
   if (p.moe_cache_mib) t += ` · expert cache ${p.moe_cache_mib} MiB`;
+  if (p.mtp) t += " · drafting (MTP)";
   if (p.cache_ram_mib != null) t += ` · prompt cache ${p.cache_ram_mib} MiB`;
   return t + ((p.notes || []).length ? " — " + p.notes.join(" ") : "");
 }
@@ -602,7 +603,8 @@ const SET = {
           <div class="field"><label>RAM to leave for your programs (GB)</label><input class="inp" id="mKeep" type="number" min="0" step="0.5" value="${st.ram_keep_gib ?? 4}"></div>
           <div class="field"><label>Stop a model after this many idle minutes (0 = never)</label><input class="inp" id="mIdle" type="number" min="0" step="1" value="${st.idle_unload_min ?? 20}"></div>
           <div class="field"><label class="row" style="gap:6px"><input type="checkbox" id="mEvict" ${st.evict !== false ? "checked" : ""}> Stop idle Flintbox models when a new one needs their VRAM</label>
-            <label class="row" style="gap:6px"><input type="checkbox" id="mCache" ${st.moe_cache !== false ? "checked" : ""}> Use spare VRAM as a cache for MoE experts kept in RAM</label></div></div>
+            <label class="row" style="gap:6px"><input type="checkbox" id="mCache" ${st.moe_cache !== false ? "checked" : ""}> Use spare VRAM as a cache for MoE experts kept in RAM (CUDA)</label>
+            <label class="row" style="gap:6px"><input type="checkbox" id="mMtp" ${st.mtp !== false ? "checked" : ""}> Draft with the model's own prediction layer (MTP) when it has one</label></div></div>
         <button class="btn sm pri" id="mSave">Save</button></div>`;
     c.innerHTML = `<h2>Engine (llama.cpp)</h2><p class="lead">Flintbox's own runtime: GGUF models and LoRA adapters with llama.cpp's <code>llama-server</code>. Starts on first use and stops with the program. Models appear in the model picker as “llama.cpp · …”.</p>
       <div class="box">${f.server ? `<div class="kv"><span>Runtime</span><span class="mono" style="font-size:12px">${esc(f.server)}</span><span>Source</span><span>${esc(f.source)}${f.version ? ` · ${esc(f.version)}` : ""}</span>
@@ -615,7 +617,7 @@ const SET = {
     $("#eDirS").onclick = async () => { S.cfg.engine = { ...(S.cfg.engine || {}), llama_dir: $("#eDir").value.trim() }; await api("/api/engine/settings", { method: "PUT", body: { llama_dir: S.cfg.engine.llama_dir } }); S.cfg = await api("/api/config"); SET.engine(c); };
     $("#eAdd").onclick = async () => { try { await api("/api/engine/models", { method: "POST", body: { gguf: $("#eGp").value.trim() || $("#eG").value } }); S.cfg = await api("/api/config"); renderModels(); SET.engine(c); } catch (e) { toast(e.message, 6000); } };
     $("#mSave").onclick = async () => {
-      try { await api("/api/engine/settings", { method: "PUT", body: { vram_reserve_mib: $("#mRes").value, ram_keep_gib: $("#mKeep").value, idle_unload_min: $("#mIdle").value, evict: $("#mEvict").checked, moe_cache: $("#mCache").checked } }); toast("Saved"); } catch (e) { toast(e.message, 6000); }
+      try { await api("/api/engine/settings", { method: "PUT", body: { vram_reserve_mib: $("#mRes").value, ram_keep_gib: $("#mKeep").value, idle_unload_min: $("#mIdle").value, evict: $("#mEvict").checked, moe_cache: $("#mCache").checked, mtp: $("#mMtp").checked } }); toast("Saved"); } catch (e) { toast(e.message, 6000); }
     };
     const list = $("#eList");
     if (!d.models.length) list.innerHTML = '<p class="faint">None yet. One is created after a LoRA training (“Run with llama.cpp”) or from a downloaded GGUF.</p>';

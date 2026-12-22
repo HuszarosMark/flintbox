@@ -11,8 +11,11 @@ The ideas follow PolyStrata's engine (github.com/simplexai-labs/PolyStrata), car
   layers that really have attention keys and values; sliding-window layers hold just their window).
 - Things needed for every token stay on the GPU (attention, routers, shared experts, norms, output head, KV cache);
   MoE experts are what moves to the CPU when the card is too small, starting with the first layers
-  (llama-server --n-cpu-moe). What VRAM is left becomes a cache for the experts kept in RAM (--moe-cache-mib), the
-  part of PolyStrata's design llama.cpp now has. Dense models offload whole layers instead.
+  (llama-server --n-cpu-moe). Dense models offload whole layers instead.
+- With a CUDA llama-server that has an expert cache (--moe-cache-mib, --moe-cache-cpu-share) the VRAM left over holds
+  the experts asked for most often, from all layers, instead of a few whole layers, and the CPU computes most of the
+  misses in place: the heart of PolyStrata's design. When the model has a multi-token-prediction layer and the cache
+  stays big enough beside it, that layer guesses the next token and the model checks it in the same pass.
 - The KV cache is quantized (q8_0) only when that is what lets the model fit, and the context is lowered only when
   even RAM cannot hold it.
 - RAM is a budget too: the prompt cache (--cache-ram) gets what is left after the model and a reserve for the user's
@@ -44,6 +47,13 @@ LAZY_MIN = 4 * GiB  # llama-server reads per-layer embedding tables this big fro
 # an expert cache smaller than this many times the experts one token uses swaps them all the time and is slower than
 # no cache (measured: 0.5x -10..-27 %, 1.15x even, 1.45x +5..9 %)
 MOE_CACHE_MIN = 1.4
+# with the CPU computing most misses in place even a small cache pays. Measured on an RTX 3060 Laptop (6 GB) with
+# Qwen4-35B-A3B, tokens/s: 2 whole layers on the card 26; cache of 250 / 600 / 1000 / 1500 MiB 30 / 32 / 35 / 38;
+# 1000 MiB with share 0.5 / 0.8 / 1.0 and drafting 34 / 40 / 29. Drafting without a cache is slower than none (24).
+MOE_CPU_SHARE = 0.8
+MOE_SHARED_MIN = 0.4  # smallest cache, in experts one token uses
+MTP_MIN = 1.0  # smallest cache beside the prediction layer, same unit
+MTP_WORK_MIB = 160  # the drafting context's own buffers
 RECURRENT_MIB = 96  # state of linear-attention / SSM layers and other small buffers
 
 _prof_cache: dict = {}
@@ -227,10 +237,12 @@ def kv_bytes(prof: dict, ctx: int, kv: str, layers_frac: float = 1.0) -> int:
     return int((prof["kv_full"] * ctx + prof["kv_swa"] * swa_ctx) * per * layers_frac)
 
 
-def compute_bytes(prof: dict, ubatch: int = 512, head_on_gpu: bool = True) -> int:
+def compute_bytes(prof: dict, ubatch: int = 512, head_on_gpu: bool = True, recent: bool = False) -> int:
     """llama.cpp's GPU work buffer while it reads a prompt (flash attention on): activations of one micro-batch plus,
-    with the head on the GPU, its logits."""
+    with the head on the GPU, its logits. A `recent` llama.cpp keeps room for the logits of the last token only."""
     act = ubatch * max(prof["n_embd"], 1) * 4 * 14
+    if recent:
+        return 208 * MiB + act
     logits = ubatch * prof["vocab"] * 4 if head_on_gpu else 0
     return 160 * MiB + act + logits
 
@@ -238,9 +250,10 @@ def compute_bytes(prof: dict, ubatch: int = 512, head_on_gpu: bool = True) -> in
 # ------------------------------------------------------------------ the plan
 def plan(prof: dict, ctx: int, *, gpu: dict | None, ram_avail: int, kv: str = "auto", reserve_mib: int | None = None,
          ram_keep_gib: float = 4.0, own_mib: int = 0, moe_cache: bool = False, cache_ram: bool = False,
-         ubatch: int = 512) -> dict:
+         ubatch: int = 512, moe_share: bool = False, mtp: bool = False) -> dict:
     """Pick llama-server switches so the model fits. `gpu` is one card from gpus() (None: CPU only); `own_mib` is
-    VRAM this model already holds (a restart gives it back)."""
+    VRAM this model already holds (a restart gives it back). `moe_share`: a CUDA llama-server whose expert cache leaves
+    misses to the CPU; `mtp`: it can draft with the model's own prediction layer."""
     notes: list[str] = []
     ctx = int(ctx or 8192)
     if prof["ctx_train"] and ctx > prof["ctx_train"]:
@@ -252,7 +265,7 @@ def plan(prof: dict, ctx: int, *, gpu: dict | None, ram_avail: int, kv: str = "a
     head = prof["output"] + prof["other"]
     rec = RECURRENT_MIB * MiB if prof["recurrent"] else 0
     ple_ram = 0 if prof["ple"] >= LAZY_MIN else prof["ple"]  # big PLE tables are read from disk on demand
-    out = {"ctx": ctx, "kv": kvs[0], "ngl": "all", "ncmoe": 0, "moe_cache_mib": 0, "mode": "cpu",
+    out = {"ctx": ctx, "kv": kvs[0], "ngl": "all", "ncmoe": 0, "moe_cache_mib": 0, "mtp": False, "mode": "cpu",
            "gpu_name": gpu["name"] if gpu else "", "free_mib": gpu["free_mib"] if gpu else 0, "notes": notes}
     if gpu:
         if reserve_mib is None:
@@ -296,7 +309,32 @@ def plan(prof: dict, ctx: int, *, gpu: dict | None, ram_avail: int, kv: str = "a
                 if kvt != kvs[0]:
                     notes.append(f"KV cache in {kvt}: with f16 the model would not fit on the card.")
                 return finish(kvt, "all", 0, total_w + head + rec, kvb, cb, prof["embd"] + ple_ram, 0, "gpu")
-        if prof["moe"]:  # 2) MoE: dense parts and KV on the card, experts of the first layers in RAM
+        if prof["moe"] and moe_cache and moe_share and prof.get("experts_used") and prof["n_experts"]:
+            # 2a) MoE with an expert cache: the most-used experts of all layers on the card. When most experts fit
+            # anyway, whole layers (2b) stay the choice: they need no swapping at all.
+            per_token = sum(experts) * prof["experts_used"] / prof["n_experts"]
+            for kvt in kvs:
+                kvb = kv_bytes(prof, ctx, kvt)
+                cb = compute_bytes(prof, ubatch, True, recent=True)
+                w = sum(dense) + head + rec
+                room = budget - (w + kvb + cb)
+                if room >= 0.5 * sum(experts):
+                    break
+                if room < MOE_SHARED_MIN * per_token:
+                    continue
+                draft = prof.get("mtp", 0) + kvb // max(prof["attn_layers"], 1) + MTP_WORK_MIB * MiB
+                use_mtp = bool(mtp and prof.get("mtp") and room - draft >= MTP_MIN * per_token)
+                if use_mtp:
+                    w, cb, room = w + prof["mtp"], cb + draft - prof["mtp"], room - draft
+                    notes.append("Drafts with the model's own multi-token-prediction layer.")
+                if kvt != kvs[0]:
+                    notes.append(f"KV cache in {kvt} to leave more room for experts.")
+                notes.append("The experts stay in RAM; the card caches the most used ones and the CPU computes most of "
+                             "the others.")
+                r = finish(kvt, "all", n, w, kvb, cb, sum(experts) + prof["embd"] + ple_ram, 0, "moe")
+                r.update(moe_cache_mib=int(room // MiB), moe_cpu_share=MOE_CPU_SHARE, mtp=use_mtp)
+                return r
+        if prof["moe"]:  # 2b) MoE: dense parts and KV on the card, experts of the first layers in RAM
             for kvt in kvs:
                 kvb = kv_bytes(prof, ctx, kvt)
                 cb = compute_bytes(prof, ubatch, True)
@@ -359,6 +397,10 @@ def args(p: dict, flags: set[str]) -> list[str]:
         a += ["--n-cpu-moe", str(p["ncmoe"])]
     if p.get("moe_cache_mib") and "--moe-cache-mib" in flags:
         a += ["--moe-cache-mib", str(p["moe_cache_mib"])]
+        if p.get("moe_cpu_share"):
+            a += ["--moe-cache-cpu-share", str(p["moe_cpu_share"])]
+    if p.get("mtp"):
+        a += ["--spec-type", "draft-mtp", "--spec-draft-n-max", "1"]
     if "cache_ram_mib" in p and "--cache-ram" in flags:
         a += ["--cache-ram", str(p["cache_ram_mib"])]
     if "--fit" in flags:
@@ -375,6 +417,8 @@ def describe(p: dict) -> str:
          f"{p.get('budget_mib', 0)} MiB budget · RAM {r.get('total_mib', 0)} MiB")
     if p.get("moe_cache_mib"):
         s += f" · expert cache {p['moe_cache_mib']} MiB"
+    if p.get("mtp"):
+        s += " · drafting (MTP)"
     if "cache_ram_mib" in p:
         s += f" · prompt cache {p['cache_ram_mib']} MiB"
     return s

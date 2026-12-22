@@ -51,6 +51,7 @@ PROCS: dict[str, subprocess.Popen] = {}
 _locks: dict[str, asyncio.Lock] = {}
 LAST_USED: dict[str, float] = {}  # engine id -> last request (for idle unload and for choosing what to evict)
 PLANS: dict[str, dict] = {}  # engine id -> the memory plan of the running process
+NO_MTP: set[str] = set()  # engine ids whose llama-server did not start with drafting: planned without it
 MIN_FREE_MIB = 192  # less free VRAM than this after a start: Windows starts paging VRAM to RAM (very slow)
 
 
@@ -109,7 +110,8 @@ def _flags(server: Path, env: dict) -> list[str]:
     try:
         r = subprocess.run([str(server), "--help"], capture_output=True, text=True, timeout=30, env=env,
                            creationflags=subprocess.CREATE_NO_WINDOW if IS_WIN else 0)
-        return sorted(set(re.findall(r"(--[a-z][a-z0-9\-]+)", r.stdout + r.stderr)))
+        out = r.stdout + r.stderr
+        return sorted(set(re.findall(r"(--[a-z][a-z0-9\-]+)", out)) | ({"draft-mtp"} if "draft-mtp" in out else set()))
     except Exception:  # noqa: BLE001
         return []
 
@@ -314,12 +316,18 @@ def make_plan(m: dict, extra_reserve: int = 0, own_mib: int = 0) -> dict | None:
     draft_bytes = Path(m["draft"]).stat().st_size if m.get("draft") and Path(m["draft"]).exists() else 0
     if gpu and (lora_bytes or draft_bytes):  # adapters and a draft model sit on the card too
         reserve += int((lora_bytes + draft_bytes * 1.3) / memplan.MiB)
-    if gpu and prof.get("mtp") and "mtp" in str(m.get("extra") or "").lower():
+    extra = str(m.get("extra") or "").lower()
+    # measured with CUDA only: with the Vulkan build the expert cache is slower than none
+    cuda = any(str(d).startswith("CUDA") for d in f.get("devices") or [])
+    cache = cuda and "--moe-cache-mib" in fl and bool(ec.get("moe_cache", True)) and "--moe-cache" not in extra
+    own_draft = bool(m.get("draft") or m.get("loras") or "--spec-type" in extra)
+    if gpu and prof.get("mtp") and "mtp" in extra:
         reserve += prof["mtp"] // memplan.MiB  # the user drafts with the model's own prediction layers
     p = memplan.plan(prof, int(m.get("ctx") or 8192), gpu=gpu, ram_avail=memplan.ram()["available"],
                      kv=m.get("kv") or "auto", reserve_mib=reserve, ram_keep_gib=float(ec.get("ram_keep_gib", 4)),
-                     own_mib=own_mib, moe_cache="--moe-cache-mib" in fl and ec.get("moe_cache", True),
-                     cache_ram="--cache-ram" in fl)
+                     own_mib=own_mib, moe_cache=cache, cache_ram="--cache-ram" in fl,
+                     moe_share="--moe-cache-cpu-share" in fl,
+                     mtp="draft-mtp" in fl and ec.get("mtp", True) and not own_draft and m["id"] not in NO_MTP)
     p["model"] = {k: prof[k] for k in ("arch", "n_layer", "moe", "n_experts", "ctx_train", "file_bytes")}
     return p
 
@@ -432,7 +440,8 @@ async def ensure(eid: str, timeout: float = 240) -> dict:
         auto = auto_mem(m)
         extra, last_err = 0, ""
         attempts = [("plan", 0), ("plan", 1024), ("fit", 0)] if auto else [("fit", 0)]
-        for kind, add in attempts:
+        while attempts:
+            kind, add = attempts.pop(0)
             plan = None
             if kind == "plan":
                 plan = await asyncio.to_thread(make_plan, m, extra + add)
@@ -449,6 +458,11 @@ async def ensure(eid: str, timeout: float = 240) -> dict:
                 r = await _wait_up(m, p, timeout, plan)
             except RuntimeError as e:
                 last_err = str(e)
+                if plan and plan.get("mtp") and p.poll() is not None and not OOM_RE.search(_log_tail(eid, 6000)):
+                    _note(eid, "llama-server could not draft with this model's prediction layer: starting without it")
+                    NO_MTP.add(eid)
+                    attempts.insert(0, (kind, add))
+                    continue
                 if OOM_RE.search(_log_tail(eid, 6000)) and kind != "fit":
                     extra += 1024
                     continue

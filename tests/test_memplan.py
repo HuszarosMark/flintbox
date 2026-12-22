@@ -79,6 +79,37 @@ def test_an_expert_cache_too_small_for_one_token_is_left_out():
     assert mp.plan(prof, 8192, gpu=card(6000), ram_avail=64 * GiB, moe_cache=True)["moe_cache_mib"] == 0
 
 
+def shared(free, mtp_mib=0, drafting=True, **kw):
+    prof = profile(n=40, dense_mib=50, expert_mib=400, n_experts=256, experts_used=8, mtp=mtp_mib * MiB, **kw)
+    return prof, mp.plan(prof, 16384, gpu=card(free), ram_avail=64 * GiB, moe_cache=True, moe_share=True, mtp=drafting)
+
+
+def test_the_expert_cache_replaces_whole_layers_when_the_cpu_takes_the_misses():
+    _prof, p = shared(6000)
+    assert p["mode"] == "moe" and p["ncmoe"] == 40 and p["moe_cache_mib"] > 400 and not p["mtp"]
+    assert p["gpu"]["total_mib"] + p["moe_cache_mib"] <= p["budget_mib"]
+    a = mp.args(p, {"--moe-cache-mib", "--moe-cache-cpu-share"})
+    assert a[a.index("--moe-cache-cpu-share") + 1] == "0.8" and "--spec-type" not in a
+
+
+def test_the_prediction_layer_drafts_only_beside_a_big_enough_cache():
+    _prof, roomy = shared(7000, mtp_mib=450)
+    assert roomy["mtp"] and roomy["moe_cache_mib"] >= 40 * 400 * 8 / 256
+    assert roomy["gpu"]["total_mib"] + roomy["moe_cache_mib"] <= roomy["budget_mib"]
+    a = mp.args(roomy, {"--moe-cache-mib"})
+    assert a[a.index("--spec-type") + 1] == "draft-mtp" and "drafting" in mp.describe(roomy)
+    _prof, off = shared(7000, mtp_mib=450, drafting=False)
+    assert not off["mtp"] and off["moe_cache_mib"] > roomy["moe_cache_mib"]
+    free = roomy["gpu"]["total_mib"] + roomy["reserve_mib"] + 300  # less than one token's experts left for the cache
+    _prof, tight = shared(free, mtp_mib=450)
+    assert not tight["mtp"] and tight["moe_cache_mib"] > 0
+
+
+def test_a_card_that_holds_most_experts_keeps_whole_layers():
+    _prof, p = shared(14000, mtp_mib=450)
+    assert p["mode"] == "moe" and 0 < p["ncmoe"] < 40 and not p["mtp"]
+
+
 def test_a_dense_model_too_big_for_the_card_offloads_the_last_layers():
     p = mp.plan(profile(n=32, dense_mib=400), 8192, gpu=card(6000), ram_avail=64 * GiB)
     assert p["mode"] == "partial" and 0 < p["ngl"] < 32
