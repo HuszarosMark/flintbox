@@ -403,7 +403,6 @@
       return;
     }
     if (m.type === "fatal") { log.innerHTML = `<div class="bubble errbox"><div class="head">Flintbox could not start</div><div class="what">${esc(m.text)}</div><div class="row"><button id="retry">Try again</button></div></div>`; $("#retry").onclick = () => tell("restart"); return; }
-    if (m.type === "reload") { location.reload(); return; }
     if (m.type === "init") {
       S.url = m.url; S.token = m.token || ""; S.workspace = m.workspace; S.settings = m.settings;
       $("#mode").value = m.settings.permissionMode; $("#scope").value = m.settings.fileAccess;

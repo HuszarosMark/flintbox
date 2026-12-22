@@ -273,6 +273,16 @@ class ChatView {
     view = wv;
     const media = vscode.Uri.joinPath(this.ctx.extensionUri, "media");
     wv.webview.options = { enableScripts: true, localResourceRoots: [media] };
+    wv.webview.onDidReceiveMessage(m => this.onMessage(m));
+    this.load();
+  }
+
+  // Sets the page (again). After a server restart the page must start over; location.reload() inside a VS Code webview
+  // leaves it empty, so the extension sets the HTML anew (the nonce makes it different each time).
+  load() {
+    const wv = view;
+    if (!wv) return;
+    const media = vscode.Uri.joinPath(this.ctx.extensionUri, "media");
     const u = f => wv.webview.asWebviewUri(vscode.Uri.joinPath(media, f));
     const nonce = [...Array(24)].map(() => Math.random().toString(36)[2]).join("");
     const csp = [`default-src 'none'`, `img-src ${wv.webview.cspSource} data: blob:`,
@@ -285,7 +295,6 @@ class ChatView {
 <body><div id="app"></div>
 <script nonce="${nonce}" src="${u("md.js")}"></script>
 <script nonce="${nonce}" src="${u("chat.js")}"></script></body></html>`;
-    wv.webview.onDidReceiveMessage(m => this.onMessage(m));
   }
 
   post(m) { if (view) view.webview.postMessage(m); }
@@ -316,9 +325,9 @@ class ChatView {
         }
         case "setting": if (PANEL_SETTINGS.has(m.key)) await cfg().update(m.key, m.value, vscode.ConfigurationTarget.Global); break;
         case "toast": (m.error ? vscode.window.showErrorMessage : vscode.window.showInformationMessage)("Flintbox: " + m.text); break;
-        case "restart": stopServer(); this.post({ type: "reload" }); break;
+        case "restart": stopServer(); this.load(); break;
         case "download": await vscode.env.openExternal(vscode.Uri.parse(DOWNLOAD_URL)); break;
-        case "pickInstall": if (await pickInstallFolder()) { stopServer(); this.post({ type: "reload" }); } break;
+        case "pickInstall": if (await pickInstallFolder()) { stopServer(); this.load(); } break;
       }
     } catch (e) {
       if (m.type === "ready") this.post({ type: "fatal", text: e.message, notInstalled: e.code === "NOT_INSTALLED",
@@ -347,7 +356,7 @@ function activate(ctx) {
       await vscode.commands.executeCommand("flintbox.chat.focus");
       chat.post({ type: "insertProblems" });
     }),
-    vscode.commands.registerCommand("flintbox.restartServer", () => { stopServer(); chat.post({ type: "reload" }); }),
+    vscode.commands.registerCommand("flintbox.restartServer", () => { stopServer(); chat.load(); }),
     vscode.commands.registerCommand("flintbox.showLog", () => log.show()),
     vscode.commands.registerCommand("flintbox.downloadApp", () => vscode.env.openExternal(vscode.Uri.parse(DOWNLOAD_URL))),
     { dispose: stopServer },
