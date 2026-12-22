@@ -210,6 +210,20 @@ QA = [
     ("What is tested monthly?", "The dry-run and over-pressure alarms, with the test buttons.", ["dry-run", "over-pressure"]),
     ("Why must the dry-run protection never be bypassed?", "Without water the mechanical seal is destroyed within minutes.", ["seal"]),
 ]
+# A few pages of a fictional controller manual: the web source of the demo Data Prep folder
+WEB_PAGES = [
+    ("https://docs.example-plc.com/manual/alarms", "Alarms – PC-200 pump controller",
+     "The PC-200 raises the dry-run alarm when the measured flow stays below the dry-run threshold for longer than the "
+     "configured delay. The default delay is 10 seconds. The alarm stops the pump and lights the red LED on the front "
+     "panel. It must be acknowledged with the reset button before the pump can start again."),
+    ("https://docs.example-plc.com/manual/restarts", "Restart limits – PC-200 pump controller",
+     "To protect the motor, the PC-200 counts the starts of every pump. When a pump has been started three times in "
+     "one hour, further starts are blocked until the hour has passed. The counter is shown on the status page."),
+    ("https://docs.example-plc.com/manual/modbus", "Modbus registers – PC-200 pump controller",
+     "The run hours of pump 1 are in holding register 40110, those of pump 2 in 40112. Both are 32-bit values in "
+     "hours. The current flow is in input register 30020 in tenths of m3/h."),
+]
+
 SYSTEM = "You are the maintenance assistant of the North reservoir pumping station. Answer briefly and exactly."
 
 
@@ -283,6 +297,15 @@ def seed_training(home: Path):
     _sparse(out / "adapter-lora.gguf", 35_100_000)
     _sparse(gguf, 1_107_000_000)
 
+    prep_folder = seed_dataprep(home, jid, t0)
+    cfg.update(method="qlora", data_dir=str(prep_folder), data_format="chat", dataset="", use_rslora=False)
+    (jd / "job.json").write_text(json.dumps({"id": jid, "kind": "train", "cfg": cfg, "status": "done",
+                                             "started": t0, "ended": t0 + 1260}, indent=2), encoding="utf-8")
+    ev[2] = {"event": "data", "examples": 44, "avg_tokens": 96, "max_tokens": 141, "eval_examples": 4, "kind": "chat"}
+    ev.insert(5, {"event": "eval", "when": "before", "loss": 2.412})
+    ev.insert(-4, {"event": "eval", "when": "after", "loss": 0.618})
+    _metrics(jd, ev)
+
     items = [{"prompt": q, "reference": a, "keywords": k} for q, a, k in QA[:6]]
     evals.save_set("pump-station-check", items, source="written by hand")
     base_answers = ["It should not run dry for long; check the manual.", "You can restart it when the alarm clears.",
@@ -335,6 +358,79 @@ def seed_training(home: Path):
                                                 encoding="utf-8")
     _sparse(bout / "model" / "model.safetensors", 840_000_000)
     _sparse(bgguf, 446_000_000)
+
+
+def seed_dataprep(home: Path, train_job: str, t0: float) -> Path:
+    """A finished Flintbox Data Prep folder (QLoRA: cleaned text and chat examples), its saved setup and its run."""
+    from flintbox import dataprep, train
+    work = home.parent / "work"
+    kb = home.parent / "shared" / "Pump station handbook"
+    out = work / "training-data" / "pump-station-qa"
+    for sub in ("text", "chat", "raw"):
+        (out / sub).mkdir(parents=True, exist_ok=True)
+    spec = {"name": "Pump station QA", "type": "qlora", "out_dir": str(out),
+            "sources": {"files": [str(kb)], "urls": [{"url": "https://docs.example-plc.com/manual/", "depth": -1,
+                                                       "max_pages": 200}]},
+            "quality": {"rules": True, "dedupe": True, "min_chars": 200, "llm": "all"},
+            "chat": {"pairs": 3, "style": "balanced", "system": SYSTEM, "eval_share": 0.1, "max_pieces": 0}}
+    spec = dataprep.save_project(spec)
+    local = [{"text": t, "source": "local", "title": n.rsplit(".", 1)[0], "path": str(kb / n)} for n, t in HANDBOOK.items()]
+    web = [{"text": t, "source": "web", "title": ti, "url": u} for u, ti, t in WEB_PAGES]
+    for name, rows in (("text/local.jsonl", local), ("text/web.jsonl", web)):
+        (out / name).write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows), encoding="utf-8")
+    (out / "raw" / "web.jsonl").write_text("".join(json.dumps({"url": r["url"], "title": r["title"], "text": r["text"]})
+                                                   + "\n" for r in web), encoding="utf-8")
+    # the examples: every question four ways (as a model writes several questions per piece), two kept for evaluation
+    variants = ["{q}", "Quick question: {q}", "{q} Please answer briefly.", "For the North reservoir station: {q}"]
+    train_rows, eval_rows = [], []
+    for i, (q, a, _) in enumerate(QA):
+        for k, v in enumerate(variants):
+            row = {"messages": [{"role": "system", "content": SYSTEM}, {"role": "user", "content": v.format(q=q)},
+                                {"role": "assistant", "content": a}],
+                   "meta": {"source": "local", "title": list(HANDBOOK)[i % len(HANDBOOK)].rsplit(".", 1)[0]}}
+            (eval_rows if k == 3 and i % 3 == 0 else train_rows).append(row)
+    for name, rows in (("chat/train.jsonl", train_rows), ("chat/eval.jsonl", eval_rows)):
+        (out / name).write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows), encoding="utf-8")
+    chars_l, chars_w = sum(len(r["text"]) for r in local), sum(len(r["text"]) for r in web)
+    man = {"format": dataprep.FORMAT, "version": dataprep.VERSION, "name": spec["name"], "created": t0 - 3600,
+           "complete": True, "training_type": "qlora", "data_format": "chat", "suits": dataprep.SUITS["chat"],
+           "signature": dataprep.signature(spec), "spec": {k: spec[k] for k in ("sources", "quality", "chat")},
+           "sources": {"local": {"docs": len(local), "chars": chars_l, "read": len(local)},
+                       "web": {"docs": len(web), "chars": chars_w, "pages": 5, "sites": ["https://docs.example-plc.com/manual/"]}},
+           "dropped": {"menu-like": 1, "short": 1, "example: not in the source": 3, "example: refers to the excerpt": 2,
+                       "duplicate question": 2},
+           "counts": {"text_docs": len(local) + len(web), "chat_train": len(train_rows), "chat_eval": len(eval_rows),
+                      "pref_train": 0, "pref_eval": 0, "pieces": 11, "conversations": 0},
+           "files": {"text": ["text/local.jsonl", "text/web.jsonl"], "chat": {"train": "chat/train.jsonl", "eval": "chat/eval.jsonl"}},
+           "model": "qwen3-8b-instruct",
+           "llm": {"pieces": 9, "cached": 0, "none": 0, "fallback": 0, "chars_in": chars_l + chars_w, "chars_out": chars_l + chars_w,
+                   "secs": 412.0, "calls": 27, "errors": 0},
+           "chars": chars_l + chars_w, "tokens_est": (chars_l + chars_w) // 4, "docs": len(local) + len(web)}
+    (out / dataprep.MANIFEST).write_text(json.dumps(man, indent=2, ensure_ascii=False), encoding="utf-8")
+    dataprep.register(out, man)
+
+    did = "c9d8e7f6a5"
+    jd = train.JOBS / did
+    jd.mkdir(parents=True)
+    (jd / "job.json").write_text(json.dumps({"id": did, "kind": "dataprep", "status": "done", "started": t0 - 4100,
+                                             "ended": t0 - 3600, "cfg": {"name": spec["name"], "base_model": "QLoRA",
+                                                                         "out_dir": str(out), "type": "qlora"}}, indent=2),
+                                 encoding="utf-8")
+    _metrics(jd, [{"event": "phase", "phase": "checking the language model"},
+                  {"event": "phase", "phase": "cleaning 6 local documents"},
+                  {"event": "prep", "stage": "local", "done": 6, "total": 6, "docs": 6, "chars": chars_l},
+                  {"event": "phase", "phase": "crawling https://docs.example-plc.com/manual/"},
+                  {"event": "phase", "phase": "writing examples from 11 pieces of text"},
+                  {"event": "prep", "stage": "examples", "done": 11, "total": 11, "examples": len(QA) * 4, "pairs": 0}])
+    (jd / "log.txt").write_text(
+        "language model: qwen3-8b-instruct – cleaning all text – writing chat examples (question and answer)\n"
+        "crawling https://docs.example-plc.com/manual/ (depth unlimited, at most 200 pages)\n"
+        "https://docs.example-plc.com/manual/: 5 pages\n"
+        f"prepared {len(local) + len(web)} documents, {chars_l + chars_w:,} characters in {out}\n"
+        f"chat examples: {len(train_rows)} train, {len(eval_rows)} eval\n"
+        "removed: duplicate question 2, example: not in the source 3, example: refers to the excerpt 2, menu-like 1, short 1\n",
+        encoding="utf-8")
+    return out
 
 
 def _remove(root: Path):

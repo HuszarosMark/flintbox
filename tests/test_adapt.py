@@ -89,7 +89,7 @@ def test_search_filters(run, monkeypatch):
     seen = {}
 
     async def fake(q, sort, task, pmin, pmax, fmt, quant, max_gb, author, limit, license=""):
-        seen.update(q=q, license=license, fmt=fmt)
+        seen.update(q=q, license=license, fmt=fmt, author=author)
         return [dict(r) for r in rows]
     monkeypatch.setattr(hub, "search", fake)
     ids = [m["id"] for m in run(adapt.search())]
@@ -100,6 +100,11 @@ def test_search_filters(run, monkeypatch):
     assert [m["id"] for m in got] == ["google/gemma-3-1b-it"] and got[0]["released"] == "2026-11-01"
     run(adapt.search(license="apache-2.0"))
     assert seen["license"] == "apache-2.0" and seen["fmt"] == "safetensors"
+    # with "official releases only" the family's publisher is searched; a generation in the query is kept
+    run(adapt.search("qwen3", official=True))
+    assert seen["q"] == "qwen3" and seen["author"] == "Qwen"
+    run(adapt.search("qwen instruct", official=True))
+    assert seen["q"] == "instruct" and seen["author"] == "Qwen"
 
 
 def test_the_old_programs_open_the_model_builder():

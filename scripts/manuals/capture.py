@@ -5,7 +5,7 @@ drives them with Playwright in a headless Microsoft Edge and saves PNGs to docs/
 the real ~/.flintbox: the programs run with FLINTBOX_HOME pointing at build/manual-demo/home.
 
     uv run --with playwright python scripts/manuals/capture.py            # all programs
-    uv run --with playwright python scripts/manuals/capture.py rag lora   # only some
+    uv run --with playwright python scripts/manuals/capture.py dataprep modelbuilder   # only some
 
 Needs Microsoft Edge (part of Windows); Playwright does not download a browser for this.
 """
@@ -27,7 +27,7 @@ REPO = HERE.parents[1]
 DEMO = REPO / "build" / "manual-demo"
 IMG = REPO / "docs" / "manuals" / "images"
 MOCK_PORT = 7990
-PORTS = {"core": 7951, "rag": 7952, "lora": 7953, "builder": 7954}
+PORTS = {"core": 7951, "rag": 7952, "dataprep": 7953, "modelbuilder": 7954}
 VIEW = {"width": 1440, "height": 900}
 
 sys.path.insert(0, str(HERE))
@@ -111,7 +111,7 @@ def start_servers(apps: list[str]) -> list[subprocess.Popen]:
 
 def seed_knowledge(apps: list[str]):
     """Two knowledge bases, indexed through the running program like a user would."""
-    app = next(a for a in ("rag", "core", "lora", "builder") if a in apps)
+    app = next(a for a in ("rag", "core", "dataprep", "modelbuilder") if a in apps)
     kb = DEMO / "shared" / "Pump station handbook"
     api(app, "/api/rag/collections", {"name": "Pump station handbook", "embed_provider": "local", "embed_model": "bge-m3",
                                       "description": "Operation and maintenance of the North reservoir pumping station",
@@ -299,76 +299,143 @@ def rag(ctx):
     p.close()
 
 
-# ------------------------------------------------------------------ Flintbox LoRA
-def lora(ctx):
-    print("Flintbox LoRA")
-    p = open_app(ctx, "lora")
-    p.wait_for_timeout(4000)  # the training environment check runs the environment's Python once
-    shot(p, "lora-training")
-    shot(p, "lora-env", "#tEnv")
-    step("quick", lambda: (p.locator("#qDs").select_option("pump-station-qa"), p.wait_for_timeout(500)))
-    step("quick model", lambda: (p.locator("#qModels label").filter(has_text="Qwen/Qwen3-1.7B").first.click(),
-                                 p.wait_for_timeout(500)))
-    step("quick name", lambda: p.fill("#qName", "pump-assistant"))
-    shot(p, "lora-quick", "#tQuick")
-    step("adv", lambda: (p.locator("#tAdv summary").first.click(), p.wait_for_timeout(600)))
-    shot(p, "lora-advanced", "#tAdv") if p.locator("#tAdv").count() else None
-    shot(p, "lora-datasets", "#tDs") if p.locator("#tDs").count() else None
-    step("job", lambda: (p.locator("#tJobs").get_by_text("pump-assistant").first.click(), p.wait_for_timeout(1500)))
-    shot(p, "lora-jobs", "#tJobs")
-    shot(p, "lora-job", "#tJob")
-    step("kb dataset", lambda: (scroll_to(p, "Quick LoRA"), p.get_by_text("Generate from a knowledge base").first.click(),
-                                p.wait_for_timeout(1000)))
-    shot(p, "lora-from-kb", "#modalRoot .modal")
-    close_modal(p)
+# ------------------------------------------------------------------ Flintbox Data Prep
+def pick_saved(page: Page, sel: str):
+    """Choose the first saved entry of a <select> (index 0 is the placeholder)."""
+    page.locator(sel).select_option(index=1)
+    page.wait_for_timeout(1500)
+
+
+def assistant(page: Page, box: str, text: str, until: str, timeout: int = 40000):
+    page.fill(f"{box} [data-in]", text)
+    page.click(f"{box} [data-send]")
+    # the answer bubble (not the live one, and not the example questions above the chat)
+    page.locator(f"{box} .bld-msg.assistant:not(.as-live)").filter(has_text=until).first.wait_for(timeout=timeout)
+    page.wait_for_timeout(4500)  # the toast about the changes fades
+    # the whole conversation in the picture, not just the bottom of the scrolled chat
+    page.evaluate(f"document.querySelectorAll('{box} .as-msgs').forEach(e => e.style.maxHeight = '620px')")
+    page.wait_for_timeout(300)
+
+
+def dataprep(ctx):
+    print("Flintbox Data Prep")
+    p = open_app(ctx, "dataprep")
+    p.wait_for_timeout(2500)
+    step("open saved", pick_saved, p, "#dpPick")
+    shot(p, "dp-top")
+    shot(p, "dp-project", "#dpProj")
+    shot(p, "dp-sources", "#dpSrc")
+    shot(p, "dp-types", "#dpType")
+    shot(p, "dp-quality", "#dpQual")
+    shot(p, "dp-output", "#dpOut")
+    shot(p, "dp-go", "#dpGo")
+    step("prompt", lambda: (p.locator("#dpModel details").first.locator("summary").click(), p.wait_for_timeout(400)))
+    shot(p, "dp-model", "#dpModel")
+    step("preview", lambda: (p.click("#dpPrev"), p.wait_for_timeout(1500)))
+    shot(p, "dp-result", "#dpRes")
+    step("job", lambda: (p.locator("#dpJobList").get_by_text("Pump station QA").first.click(), p.wait_for_timeout(1200)))
+    shot(p, "dp-job", "#dpJob")
+    step("assistant", assistant, p, "#dpChat", "Review the sources I added – are they good training data?",
+         "Is it enough for QLoRA")
+    shot(p, "dp-assistant", "#dpChat")
+    # changes that are not saved: preference type and a Hugging Face dataset
+    step("preference", lambda: (p.click('#dpType [data-t="dpo"]'), p.wait_for_timeout(800)))
+    shot(p, "dp-quality-pref", "#dpQual")
+    step("hf", lambda: (p.click("#dpHfAdd"), p.wait_for_timeout(800)))
+    shot(p, "dp-sources-hf", "#dpSrc")
+    p.close()
+
+
+# ------------------------------------------------------------------ Flintbox Model Builder
+# The training environment as the page sees it: fixed demo values (the real check would show this PC's WSL
+# distributions and paths). POST switches the backend in this copy only.
+BACKEND = {"backend": "windows",
+           "windows": {"installed": True, "torch": "2.9.1+cu128", "cuda": True, "transformers": True, "peft": True,
+                       "bitsandbytes": True, "datasets": True, "path": r"C:\Users\demo\.flintbox\train-env",
+                       "gpu": {"name": "NVIDIA GeForce RTX 3060 Laptop GPU", "vram_gb": 6.0}},
+           "wsl": {"available": True, "distros": ["FlintboxTrain"], "distro": "FlintboxTrain", "own": "FlintboxTrain",
+                   "location": r"D:\Flintbox\WSL", "installed": True, "torch": "2.9.1+cu128", "cuda": True,
+                   "gpu": "NVIDIA GeForce RTX 3060 Laptop GPU", "transformers": True, "peft": True, "bitsandbytes": True,
+                   "liger_kernel": True, "fla": True, "path": "FlintboxTrain: ~/.flintbox/train-env"}}
+
+
+def backend_route(route):
+    if route.request.method == "POST":
+        BACKEND["backend"] = (route.request.post_data_json or {}).get("backend", "windows")
+        return route.fulfill(json={"backend": BACKEND["backend"], "distro": "FlintboxTrain"})
+    route.fulfill(json=BACKEND)
+
+
+def modelbuilder(ctx):
+    print("Flintbox Model Builder")
+    p = open_app(ctx, "modelbuilder")
+    p.wait_for_timeout(3000)
+    shot(p, "mb-start")
+
+    step("adapt", nav, p, "training", 3000)
+    step("search", lambda: (p.fill("#mfQ", "qwen3"), p.wait_for_timeout(600),
+                            p.locator("#mfList .mb-mrow:not(.head)").first.wait_for(timeout=40000), p.wait_for_timeout(1500)))
+    step("base", lambda: (p.locator("#mfList label.mb-mrow").filter(has_text="Qwen/Qwen3-1.7B").first.click(),
+                          p.wait_for_timeout(600)))
+    step("data", lambda: (p.locator("#tdF").select_option(index=1), p.wait_for_timeout(1200)))
+    step("name", lambda: p.fill("#oName", "pump-assistant-2"))
+    step("top", lambda: (p.locator("#trainRoot h1").evaluate("e => e.scrollIntoView({block: 'start'})"),
+                         p.wait_for_timeout(400)))
+    shot(p, "mb-adapt-top")
+    shot(p, "mb-env", "#tEnv")
+    shot(p, "mb-methods", "#tMethod")
+    shot(p, "mb-base", "#tBase")
+    shot(p, "mb-data", "#tData")
+    shot(p, "mb-settings", "#tSet")
+    shot(p, "mb-output", "#tOut")
+    shot(p, "mb-go", "#tGo")
+    step("wsl", lambda: (p.click('#envSeg button[data-b="wsl"]'), p.wait_for_timeout(2500)))
+    shot(p, "mb-env-wsl", "#tEnv")
+    shot(p, "mb-settings-wsl", "#tSet")
+    step("windows", lambda: (p.click('#envSeg button[data-b="windows"]'), p.wait_for_timeout(2000)))
+    step("job", lambda: (p.locator("#jobList").get_by_text("pump-assistant").first.click(), p.wait_for_timeout(1500)))
+    shot(p, "mb-job", "#tJob")
+    step("dpo", lambda: (p.click('#tMethod [data-m="dpo"]'), p.wait_for_timeout(1200)))
+    shot(p, "mb-settings-dpo", "#tSet")
+    shot(p, "mb-data-dpo", "#tData")
+    step("back to qlora", lambda: (p.click('#tMethod [data-m="qlora"]'), p.wait_for_timeout(1200)))
+    step("assistant", assistant, p, "#tChat", "Set up QLoRA for Qwen3-1.7B with my pump station data.",
+         "Changed on the page")
+    shot(p, "mb-assistant", "#tChat")
+
+    step("new model", nav, p, "builder", 3500)
+    step("folder", lambda: (p.locator("#bFolder").select_option(index=1), p.wait_for_timeout(1200)))
+    shot(p, "mb-new-top")
+    shot(p, "mb-new-hardware", "#bHw")
+    for name, text in (("mb-new-start", "1 · How it starts"), ("mb-new-advisor", "2 · Size advisor"),
+                       ("mb-new-architecture", "3 · Architecture"), ("mb-new-data", "4 · Training data"),
+                       ("mb-new-training", "5 · Training"), ("mb-new-output", "6 · Output")):
+        step(name, scroll_to, p, text)
+        shot(p, name)
+    step("build", lambda: (p.locator("#bJobList").get_by_text("pump-mini").first.click(), p.wait_for_timeout(1500)))
+    shot(p, "mb-new-job", "#bJob")
+    step("design assistant", assistant, p, "#bChat", "What is the best model I can train in one night?", "second night")
+    shot(p, "mb-new-assistant", "#bChat")
+
     step("mymodels", nav, p, "mymodels", 2500)
-    shot(p, "lora-mymodels")
+    shot(p, "mb-mymodels")
     step("evals", nav, p, "evals", 2000)
-    shot(p, "lora-evals")
+    shot(p, "mb-evals")
     step("eval run", scroll_to, p, "Difference from the base model")
-    shot(p, "lora-eval-run")
+    shot(p, "mb-eval-run")
     step("insight", nav, p, "insight", 2500)
-    shot(p, "lora-insight")
     step("insight model", lambda: (p.locator("#insRoot input").first.fill("Qwen/Qwen3-1.7B"),
                                    p.locator("#insRoot").get_by_role("button", name="Analyze").click(),
                                    p.wait_for_timeout(12000)))
-    shot(p, "lora-insight-model")
+    shot(p, "mb-insight-model")
     step("vector space", lambda: (p.locator("#insRoot").get_by_text("Vector space", exact=True).first.click(),
                                   p.wait_for_timeout(5000),
                                   p.get_by_placeholder("A question").fill("How do I restart after a dry-run alarm?"),
                                   p.get_by_role("button", name="Show").click(), p.wait_for_timeout(4000),
                                   scroll_to(p, "Explained by the 2D view")))
-    shot(p, "lora-vector-space")
+    shot(p, "mb-vector-space")
     step("inspect", nav, p, "inspect", 2500)
-    shot(p, "lora-inspector")
-    step("hub", hub_search, p)
-    shot(p, "lora-hub")
-    p.close()
-
-
-# ------------------------------------------------------------------ Flintbox LLM Builder
-def builder(ctx):
-    print("Flintbox LLM Builder")
-    p = open_app(ctx, "builder")
-    p.wait_for_timeout(3000)
-    shot(p, "builder-top")
-    shot(p, "builder-hardware", "#bHw")
-    for name, text in (("builder-start", "1 · How it starts"), ("builder-advisor", "2 · Size advisor"),
-                       ("builder-architecture", "3 · Architecture"), ("builder-data", "4 · Training data"),
-                       ("builder-quality", "Data quality"), ("builder-training", "5 · Training"),
-                       ("builder-output", "6 · Output")):
-        step(name, scroll_to, p, text)
-        shot(p, name)
-    step("builds", lambda: scroll_to(p, "Builds"))
-    step("open build", lambda: (p.locator("#bJobList").get_by_text("pump-mini").first.click(), p.wait_for_timeout(1500)))
-    shot(p, "builder-job", "#bJob")
-    step("assistant", lambda: (p.fill("#bcIn", "What is the best model I can train in one night?"), p.click("#bcSend"),
-                               p.get_by_text("second night").first.wait_for(timeout=20000), p.wait_for_timeout(600)))
-    shot(p, "builder-assistant", "#bChat")
-    step("mymodels", nav, p, "mymodels", 2500)
-    shot(p, "builder-mymodels")
-    step("inspect", nav, p, "inspect", 2500)
-    shot(p, "builder-inspector")
+    shot(p, "mb-inspector")
     p.close()
 
 
@@ -384,8 +451,9 @@ def main():
             ctx = browser.new_context(viewport=VIEW, device_scale_factor=1.5, color_scheme="dark", locale="en-US")
             ctx.route("**/api/connect/detect*", lambda r: r.fulfill(json=DETECT))
             ctx.route("**/api/**", private_models)
+            ctx.route("**/api/train/backend*", backend_route)
             for app in apps:
-                {"core": core, "rag": rag, "lora": lora, "builder": builder}[app](ctx)
+                {"core": core, "rag": rag, "dataprep": dataprep, "modelbuilder": modelbuilder}[app](ctx)
             browser.close()
     finally:
         for pr in procs:

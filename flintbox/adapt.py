@@ -193,7 +193,8 @@ async def search(q: str = "", sort: str = "downloads", pmin: float = 0, pmax: fl
         family = next((k for k in FAMILIES if k in q.lower()), "")
     author = FAMILY_ORG.get(family, "") if official and family else ""
     if author:  # the publisher's own repositories: the newest are not buried under re-uploads
-        q = re.sub(rf"(?i)\b{re.escape(family)}\w*", "", q).strip() if q.lower().startswith(family) else q
+        # only the bare family name goes ("qwen instruct" -> "instruct"); "qwen3" stays: it picks the generation
+        q = re.sub(rf"(?i)\b{re.escape(family)}\b", "", q).strip()
     rows = await hub.search(q or ("" if author else FAMILIES.get(family, "") if family else ""), sort, "text-generation", pmin, pmax,
                             "safetensors", "", 0, author, 200, license=license)
     since = _since(since_months) if since_months else ""

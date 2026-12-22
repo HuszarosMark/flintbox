@@ -267,3 +267,25 @@ def test_build_script_reads_the_text_folder(run, docs_dir, tmp_path):
     exec(fn, ns)  # noqa: S102 – only this reader; the script itself needs torch
     assert len(list(ns["prepared_docs"]())) == 3
 
+
+def test_a_stopped_preparation_without_a_model_can_start_again(run, docs_dir, tmp_path):
+    out = tmp_path / "out"
+    spec = _spec(docs_dir, out, "continued", quality={"llm": "off"})
+    job = _job()
+    job.status = "stopped"
+    run(dataprep.prepare(spec, out, job))
+    assert dataprep.read_manifest(out)["complete"] is False
+    assert not dataprep.status(spec)["ready"]
+    with pytest.raises(RuntimeError, match="not finished"):
+        dataprep.inspect(str(out))
+    assert run(dataprep.prepare(spec, out, _job()))["complete"]
+
+
+def test_a_text_folder_without_any_text_is_not_finished(run, tmp_path):
+    empty = tmp_path / "docs"
+    empty.mkdir()
+    (empty / "a.txt").write_text("too short", encoding="utf-8")
+    out = tmp_path / "out"
+    with pytest.raises(RuntimeError, match="No text was left"):
+        run(dataprep.prepare(_spec(empty, out, "continued", quality={"llm": "off"}), out, _job()))
+    assert dataprep.read_manifest(out)["complete"] is False

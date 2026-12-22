@@ -30,8 +30,10 @@ VERSION = tomllib.loads((REPO / "pyproject.toml").read_text(encoding="utf-8"))["
 BOOKS = {
     "flintbox": ("Flintbox", "The agent for local language models", "Flintbox-User-Manual.pdf"),
     "rag": ("Flintbox RAG", "Knowledge bases and research chat", "Flintbox-RAG-User-Manual.pdf"),
-    "lora": ("Flintbox LoRA", "Fine-tuning, testing and inspecting models", "Flintbox-LoRA-User-Manual.pdf"),
-    "builder": ("Flintbox LLM Builder", "Building small language models", "Flintbox-LLM-Builder-User-Manual.pdf"),
+    "dataprep": ("Flintbox Data Prep", "Training data from websites, documents and datasets",
+                 "Flintbox-Data-Prep-User-Manual.pdf"),
+    "modelbuilder": ("Flintbox Model Builder", "Adapting, building, testing and inspecting models",
+                     "Flintbox-Model-Builder-User-Manual.pdf"),
 }
 
 CSS = """

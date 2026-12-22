@@ -146,9 +146,8 @@ settings. You choose whether it may change files only in the open folder or anyw
 **User manuals (PDF)**, step by step with screenshots and worked examples:
 [Flintbox](docs/manuals/Flintbox-User-Manual.pdf) ·
 [Flintbox RAG](docs/manuals/Flintbox-RAG-User-Manual.pdf) ·
-[Flintbox LoRA](docs/manuals/Flintbox-LoRA-User-Manual.pdf) ·
-[Flintbox LLM Builder](docs/manuals/Flintbox-LLM-Builder-User-Manual.pdf)
-(the last two describe the programs up to 0.15, now Flintbox Model Builder)
+[Flintbox Data Prep](docs/manuals/Flintbox-Data-Prep-User-Manual.pdf) ·
+[Flintbox Model Builder](docs/manuals/Flintbox-Model-Builder-User-Manual.pdf)
 
 Reference guides:
 
@@ -158,10 +157,10 @@ Reference guides:
 | [Flintbox](docs/flintbox.md) | Agent loop, tools, permissions, context, memory and skills, subagents, MCP and extensions |
 | [Flintbox RAG](docs/rag.md) | Sources, extraction, chunking, crawler, embeddings, hybrid search, research chat, database schema |
 | [Flintbox Model Builder](docs/model-builder.md) | Methods, base model search, data, settings, Windows or WSL training, runs, training assistant, sizing |
-| [Model Builder › Results](docs/lora.md) | Outputs, My models, test bench, insight |
+| [Model Builder › Results](docs/model-builder-results.md) | Outputs, My models, test bench, insight |
 | [Flintbox engine](docs/engine.md) | llama.cpp discovery, deployment modes, launch flags, GGUF export |
 | [Flintbox Data Prep](docs/data-prep.md) | Sources, training types, cleaning, example writing and its checks, the output folder format |
-| [Model Builder › New model](docs/llm-builder.md) | Start modes, architectures, size advisor, training data, speed optimizer, output, model inspector |
+| [Model Builder › New model](docs/new-model.md) | Start modes, architectures, size advisor, training data, speed optimizer, output, model inspector |
 | [VS Code](docs/vscode.md) | The VS Code extension: install, settings, file access, how it works |
 | [Release builds](docs/signing.md) | Building releases on GitHub Actions, and the prepared (not yet active) code signing |
 | [Configuration](docs/configuration.md) | `config.json` reference, environment variables, files on disk |

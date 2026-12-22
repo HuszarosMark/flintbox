@@ -165,7 +165,7 @@ def _text_folder(run, tmp_path, name="f"):
     return out, spec
 
 
-def test_a_stopped_preparation_leaves_no_finished_manifest(run, tmp_path):
+def test_a_stopped_preparation_leaves_an_unfinished_manifest(run, tmp_path):
     src = tmp_path / "src"
     src.mkdir()
     (src / "a.txt").write_text(PARA * 10, encoding="utf-8")
@@ -173,7 +173,8 @@ def test_a_stopped_preparation_leaves_no_finished_manifest(run, tmp_path):
     job.status = "stopped"
     out = tmp_path / "stopped"
     man = run(dataprep.prepare({"type": "continued", "sources": {"files": [str(src)]}}, out, job))
-    assert not man["complete"] and not (out / dataprep.MANIFEST).exists()
+    assert not man["complete"] and dataprep.read_manifest(out)["complete"] is False
+    assert dataprep.list_folders() == [] or all(f["dir"] != str(out) for f in dataprep.list_folders())
 
 
 def test_preparing_again_in_another_format_removes_the_old_examples(run, tmp_path):

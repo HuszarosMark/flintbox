@@ -14,12 +14,13 @@ Flintbox is one of four programs that are installed together:
 |---|---|---|
 | **Flintbox** | The agent: chat with a model that can work on your files and tools | this manual |
 | **Flintbox RAG** | Knowledge bases from your documents and websites, and a research chat | *Flintbox RAG User Manual* |
-| **Flintbox LoRA** | Fine-tuning existing models on your data, testing and inspecting them | *Flintbox LoRA User Manual* |
-| **Flintbox LLM Builder** | Building new small language models | *Flintbox LLM Builder User Manual* |
+| **Flintbox Data Prep** | Turning websites, documents and datasets into training data, cleaned by your local model | *Flintbox Data Prep User Manual* |
+| **Flintbox Model Builder** | Adapting existing models to your data (QLoRA and more), building new small models, testing and inspecting them | *Flintbox Model Builder User Manual* |
 
 The four programs share one data folder (`%USERPROFILE%\.flintbox`), one list of model connections and one list of
 models. A knowledge base made in Flintbox RAG can be attached to any Flintbox conversation, and a model trained in
-Flintbox LoRA can be chosen in Flintbox's model picker.
+Flintbox Model Builder can be chosen in Flintbox's model picker. The *Programs* list at the bottom of the sidebar opens
+the other programs.
 
 !!! note "About the examples"
     The screenshots were taken with demonstration data: a small Python project called **pump-monitor** that reads
@@ -380,7 +381,7 @@ fixed engine if you prefer one.
 Flintbox can run GGUF model files itself with llama.cpp's `llama-server`. It looks for the runtime automatically
 (Ollama's CUDA build is preferred, then the Vulkan build that ships with Flintbox). Add a model with *Add a GGUF*: choose a
 downloaded GGUF or enter the path of any `.gguf` file. Engine models start when they are first used and appear in the
-model picker as *llama.cpp · …*. Models trained in Flintbox LoRA or built in the LLM Builder are added from their *My
+model picker as *llama.cpp · …*. Models trained or built in Flintbox Model Builder are added from its *My
 models* page.
 
 ## Advanced settings

@@ -6,8 +6,8 @@ Illustrated user manuals (PDF, English) for every program of the suite:
 |---|---|
 | [Flintbox User Manual](Flintbox-User-Manual.pdf) | The coding agent: chats, tools and approvals, permission modes, memory and skills, model connections, extensions |
 | [Flintbox RAG User Manual](Flintbox-RAG-User-Manual.pdf) | Knowledge bases, research chat with citations, search modes, embeddings, folder watching |
-| [Flintbox LoRA User Manual](Flintbox-LoRA-User-Manual.pdf) | Datasets, LoRA/QLoRA training, My models, the test bench, Insight, the model inspector |
-| [Flintbox LLM Builder User Manual](Flintbox-LLM-Builder-User-Manual.pdf) | Building small models: start modes, size advisor, training data, training, design assistant |
+| [Flintbox Data Prep User Manual](Flintbox-Data-Prep-User-Manual.pdf) | Sources, training types, rule and model cleaning, example writing and its checks, preference pairs, the result, the data assistant, the folder format |
+| [Flintbox Model Builder User Manual](Flintbox-Model-Builder-User-Manual.pdf) | Adapting a model (QLoRA, LoRA, DoRA, full, continued pretraining, DPO, ORPO), base model search, every setting, Windows or WSL, runs, the training assistant, New model, My models, the test bench, Insight, the Inspector |
 
 The reference documentation for developers and power users is in [`docs/`](../README.md).
 
@@ -26,19 +26,20 @@ scripts/manuals/  mock_server.py, demo_data.py, capture.py, render.py
    Playwright in Microsoft Edge:
 
    ```
-   PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 uv run --with playwright python scripts/manuals/capture.py [core rag lora builder]
+   PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 uv run --with playwright python scripts/manuals/capture.py [core rag dataprep modelbuilder]
    ```
 
 2. **PDFs** – `render.py` turns each Markdown file into HTML (cover, contents, numbered figures, page numbers) and
    prints it to PDF with Edge:
 
    ```
-   PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 uv run --with playwright --with markdown python scripts/manuals/render.py [flintbox rag lora builder]
+   PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 uv run --with playwright --with markdown python scripts/manuals/render.py [flintbox rag dataprep modelbuilder]
    ```
 
 ## Privacy
 
 Screenshots must never show real user data. The capture script therefore uses its own `FLINTBOX_HOME` with synthetic
-content only (a demo Python project, a fictional pump-station handbook, fabricated training records), answers model
-requests from the mock server, stubs the local engine detection, and rewrites file paths on screen to neutral examples
+content only (a demo Python project, a fictional pump-station handbook, a prepared Data Prep folder, fabricated
+training records), answers model requests – the assistants' too – from the mock server, stubs the local engine
+detection and the training environment check (so no local WSL distribution appears), and rewrites file paths on screen to neutral examples
 such as `C:\Users\demo`. Review new screenshots before committing them.

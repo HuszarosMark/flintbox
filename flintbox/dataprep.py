@@ -611,7 +611,6 @@ async def prepare(spec: dict, out: Path, job, llm=None) -> dict:
     out.mkdir(parents=True, exist_ok=True)
     for sub in ("text", "raw"):
         (out / sub).mkdir(exist_ok=True)
-    (out / MANIFEST).unlink(missing_ok=True)
     for old in ("chat", "preference"):  # a folder prepared before in another format
         for f in (out / old).glob("*.jsonl") if (out / old).exists() else []:
             f.unlink()
@@ -619,6 +618,7 @@ async def prepare(spec: dict, out: Path, job, llm=None) -> dict:
            "training_type": spec["type"], "data_format": f_, "suits": SUITS[f_], "signature": signature(spec),
            "spec": {k: spec[k] for k in ("sources", "quality", "chat")}, "sources": {}, "dropped": {}, "counts": {},
            "files": {"text": []}}
+    _write_json(out / MANIFEST, man)  # not complete yet: marks the folder as ours, so a stopped run can be started again
     dd = textclean.Dedupe() if q["dedupe"] else None
     model = None
     text_sources = bool(src["files"] or src["rag"] or src["urls"] or src["hf_list"])
@@ -805,6 +805,8 @@ async def prepare(spec: dict, out: Path, job, llm=None) -> dict:
 
     chars = sum(v.get("chars", 0) for v in man["sources"].values())
     man["counts"]["text_docs"] = sum(v.get("docs", 0) for v in man["sources"].values())
+    if f_ == "text" and not man["counts"]["text_docs"]:
+        raise RuntimeError("No text was left after cleaning – see the log and the sources")
 
     # ---- 4. chat examples (and preference pairs) written by the model from the cleaned text
     conv = []  # Flintbox conversations: chat examples as they are (one per request), nothing for the model to write

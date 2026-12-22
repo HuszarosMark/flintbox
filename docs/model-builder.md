@@ -5,7 +5,7 @@ Flintbox Model Builder makes a language model your own, in one of two ways:
 - **Adapt an existing model** – retrain an open-weight model from Hugging Face (Qwen, Llama, Gemma, Phi…) on your data
   with QLoRA, LoRA, DoRA, full fine-tuning, continued pretraining, DPO or ORPO.
 - **Build a new model** – design a small model (Qwen 3.5 hybrid, Qwen 3, Llama) and train it with the knowledge of a
-  teacher: inherit its layers, distill into a new shape, or train from scratch. See [New model](llm-builder.md).
+  teacher: inherit its layers, distill into a new shape, or train from scratch. See [New model](new-model.md).
 
 The training data always comes from **[Flintbox Data Prep](data-prep.md)**: Model Builder does no collecting or cleaning
 itself. Every result is a GGUF for llama.cpp, Ollama and the [Flintbox engine](engine.md), listed in *My models*.
@@ -22,7 +22,7 @@ Model Builder replaces the earlier programs Flintbox LoRA and Flintbox LLM Build
 6. [Model inspector](#6--model-inspector)
 7. [Sizing guide](#7--sizing-guide)
 
-Related: [New model](llm-builder.md) · [Results: My models, test bench, insight](lora.md) · [Flintbox Data Prep](data-prep.md)
+Related: [New model](new-model.md) · [Results: My models, test bench, insight](model-builder-results.md) · [Flintbox Data Prep](data-prep.md)
 
 ## 1 · Start
 
@@ -167,7 +167,7 @@ Outputs (in the run's folder):
 | `adapter-lora.gguf` | The adapter as a GGUF LoRA for llama.cpp `--lora` – adapter methods |
 | `<name>-<QUANT>.gguf` | A standalone GGUF, quantized |
 
-*My models*, the *Test bench* and *Insight* are described in [Results](lora.md).
+*My models*, the *Test bench* and *Insight* are described in [Results](model-builder-results.md).
 
 ## 5 · Training assistant
 
@@ -182,7 +182,7 @@ heat pump data” – it reads the settings, searches the models, picks the data
 
 Its fixed instructions add the rules of thumb (QLoRA above ~1.5B on 6–12 GB, rank 8–32 with alpha = 2 × rank, learning
 rates, epochs for small data, WSL near the VRAM limit). It pauses while a model is training. *New model* has its own
-design assistant ([New model › Design assistant](llm-builder.md#7--design-assistant)).
+design assistant ([New model › Design assistant](new-model.md#7--design-assistant)).
 
 **How the assistants work** (Data Prep, *Adapt a model*, *New model*). They use the model chosen in Settings › Models –
 your local model too – with fixed instructions, and tools that run in Flintbox:
@@ -207,7 +207,7 @@ The same call made twice in a row is not run again, and after 16 steps the assis
 
 The inspector shows what happens inside a model: the live neuron activations per token, the **prediction flow**,
 attention maps per head and heat maps of every weight matrix. See
-[New model › Model inspector](llm-builder.md#8--model-inspector).
+[New model › Model inspector](new-model.md#8--model-inspector).
 
 ## 7 · Sizing guide
 

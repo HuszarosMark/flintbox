@@ -6,7 +6,7 @@ read the few passages that matter instead of knowing everything.</p>
 
 *RAG* stands for *retrieval-augmented generation*: before the model answers, the program **retrieves** the passages of
 your documents that fit the question, and the model writes its answer **from those passages**. Compared with training
-a model on your documents (see the *Flintbox LoRA User Manual*), RAG has three advantages:
+a model on your documents (see the *Flintbox Model Builder User Manual*), RAG has three advantages:
 
 - **It is always current.** When a document changes, only that document is indexed again – in seconds, and
   automatically if you want.
@@ -14,7 +14,7 @@ a model on your documents (see the *Flintbox LoRA User Manual*), RAG has three a
 - **It needs no GPU training.** Any model that can chat can answer from a knowledge base.
 
 Flintbox RAG is one of the four Flintbox programs. The knowledge bases are shared: a Flintbox conversation can search
-them, Flintbox LoRA can generate training data from them, and the LLM Builder can learn from their text.
+them, and Flintbox Data Prep can turn them into training data for Flintbox Model Builder.
 
 !!! note "About the examples"
     The screenshots use demonstration data: a knowledge base called **Pump station handbook**, made from six short
@@ -220,11 +220,11 @@ dialog offers to download a suitable model into Ollama when none is available.
 
 ## Seeing the vector space
 
-Flintbox LoRA's *Insight* page can show a knowledge base's vectors projected onto a plane: every dot is a passage,
+Flintbox Model Builder's *Insight* page can show a knowledge base's vectors projected onto a plane: every dot is a passage,
 coloured by document. Type a question to see where it lands and which passages are nearest. It makes visible why a
 search finds what it finds.
 
-[[fig:lora-vector-space|The vector space of the *Pump station handbook* (Flintbox LoRA › Insight › *Vector space*). The
+[[fig:mb-vector-space|The vector space of the *Pump station handbook* (Flintbox Model Builder › Insight › *Vector space*). The
 ⊕ marks the question; below are the nearest passages with their cosine similarity.]]
 
 The view is a projection: hundreds or thousands of dimensions are flattened to two, so distances on the plane are only

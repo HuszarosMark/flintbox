@@ -76,7 +76,46 @@ For one night I suggest:
 The result will be fluent on your topics but not as knowledgeable as the teacher. For a stronger model, run a second night with the same data."""
 
 
-def steps(scenario: str) -> list:
+REVIEW = """I read the setup and the result of the last preparation.
+
+**Sources**
+- *Pump station handbook* (6 documents) – first-hand operating instructions, exactly on topic. Keep it.
+- *docs.example-plc.com/manual/* – the controller manual: alarms, restart limits and Modbus registers. Useful, but only 5 pages below the address carry real content.
+
+**Result** – 48 chat examples (44 train, 4 evaluation) from 11 pieces of text. The checks removed 3 answers that were not in the source and 2 that referred to “the text”, so what is left is grounded.
+
+**Is it enough for QLoRA?** For a narrow assistant like this one, yes for a first run – but it is on the small side. To make it more robust:
+1. Add the *maintenance log* or the *alarm history* as files – real questions in the operators' own words.
+2. Raise **Questions per piece** from 3 to 5: the handbook is dense, and 11 pieces can carry more examples.
+3. Keep the evaluation share at 10 %, so the test bench has questions the model did not see."""
+
+ADAPT = """Set up on the page – check it and press **Start QLoRA**:
+
+| Setting | Value | Why |
+|---|---|---|
+| Method | **QLoRA** | the base model is loaded in 4 bits, so a 1.7B model trains comfortably in your 6 GB |
+| Base model | **Qwen/Qwen3-1.7B** | an official instruct model; the estimate is ~4.5 GB of VRAM |
+| Data | **Pump station QA** | 44 chat examples for training, 4 for the evaluation |
+| Epochs | **3** | with fewer than ~300 examples one more pass helps |
+| LoRA rank / alpha | **16 / 32** | the usual pair (alpha = 2 × rank) |
+
+With 44 examples the run takes about 15–20 minutes. Afterwards, compare it with the base model on the **Test bench**."""
+
+
+def steps(scenario: str, msgs: list | None = None) -> list:
+    if scenario == "review":
+        return [("get_setup", {}), ("get_result", {}), ("text", REVIEW)]
+    if scenario == "adapt":
+        folder = ""
+        for m in msgs or []:
+            if m.get("role") == "tool":
+                f = re.search(r'"dir": "((?:[^"\\]|\\.)*)"', text_of(m.get("content")))
+                if f:
+                    folder = json.loads(f'"{f.group(1)}"')
+        return [("get_settings", {}), ("list_data_folders", {"method": "qlora"}),
+                ("set_settings", {"settings": {"method": "qlora", "base_model": "Qwen/Qwen3-1.7B", "data_dir": folder,
+                                               "epochs": 3, "lora_r": 16, "lora_alpha": 32, "name": "pump-assistant-2"}}),
+                ("text", ADAPT)]
     if scenario == "overview":
         return [("list_dir", {"path": "."}), ("read_file", {"path": "README.md"}), ("think", OVERVIEW)]
     if scenario == "validation":
@@ -117,7 +156,7 @@ def scenario_of(msgs) -> tuple[str, int]:
     last_user = max(i for i, m in enumerate(msgs) if m["role"] == "user")
     q = text_of(msgs[last_user]["content"]).lower()
     done = sum(1 for m in msgs[last_user + 1:] if m["role"] == "assistant")
-    name = ("overview" if "overview" in q else "validation" if "validation" in q else "dryrun" if "dry" in q
+    name = ("review" if "review the sources" in q else "adapt" if "set up qlora" in q else "overview" if "overview" in q else "validation" if "validation" in q else "dryrun" if "dry" in q
             else "night" if "night" in q else "other")
     return name, done
 
@@ -157,7 +196,7 @@ async def chat(req: Request):
         kind, payload = "text", RAG_ANSWER
     else:
         name, done = scenario_of(msgs)
-        plan = steps(name)
+        plan = steps(name, msgs)
         kind, payload = plan[min(done, len(plan) - 1)]
 
     def stream():

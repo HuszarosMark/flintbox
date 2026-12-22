@@ -16,7 +16,7 @@ Nothing here trains, so the local model can use the GPU while Data Prep runs.
 7. [Using the folder](#7--using-the-folder)
 
 Related: [Flintbox RAG](rag.md) (the crawler and knowledge bases) · [Flintbox Model Builder](model-builder.md) ·
-[Flintbox LoRA](lora.md) · [Architecture](architecture.md)
+[Model Builder › Results](model-builder-results.md) · [Architecture](architecture.md)
 
 ## 1 · Sources
 
@@ -33,7 +33,7 @@ Any combination of:
   off. The model writes nothing for them. This is how a model learns your working style and tool use.
 - **Flintbox RAG knowledge bases:** the already extracted text of their documents and web pages.
 - **Hugging Face datasets**, streamed, mixed by **weight** (weights 3 and 1 give 75 % and 25 %), up to an **amount** in
-  million tokens (about 4.2 characters per token). They need the training environment (Flintbox LoRA › Training).
+  million tokens (about 4.2 characters per token). They need the training environment (Flintbox Model Builder › Adapt a model › Training environment).
   Presets: FineWeb-Edu, TinyStories, Hungarian and English Wikipedia, Cosmopedia.
 
 ## 2 · Training type

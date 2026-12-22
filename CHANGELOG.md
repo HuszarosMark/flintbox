@@ -3,6 +3,27 @@
 Versions follow `MAJOR.MINOR.PATCH`. Patch builds are not published as separate releases. Their changes are listed
 under the minor version they belong to, and they are included in the next published release.
 
+## Unreleased
+
+### Fixed
+- **Data Prep:** a preparation without the language model that was stopped early could not be started again in the same
+  folder (*not empty and is not a Data Prep folder*). The folder is now marked as a Data Prep folder from the start,
+  as unfinished until it completes.
+- **Data Prep:** a clean-text folder in which every document was removed was reported as finished with no text; it
+  now stops with *No text was left after cleaning*.
+- **Model Builder:** with *Official releases only*, a search such as `qwen3` dropped the generation and listed every
+  Qwen model (Qwen2.5 too). Only the bare family name is removed from the query now.
+
+### Documentation
+- New, detailed user manuals: **Flintbox Data Prep** and **Flintbox Model Builder** (they replace the Flintbox LoRA
+  and Flintbox LLM Builder manuals); every option is explained with its default and its effect. The Flintbox and
+  Flintbox RAG manuals are updated for the four-program suite; all screenshots are new.
+- Reference guides renamed to match the program: `docs/model-builder-results.md` (was `lora.md`) and
+  `docs/new-model.md` (was `llm-builder.md`); outdated program names fixed in the guides, CONTRIBUTING, the issue
+  templates and an error message.
+- The screenshot pipeline (`scripts/manuals`) covers Data Prep and Model Builder: a prepared demo folder, scripted
+  assistant answers, and a fixed training environment in place of the local one.
+
 ## 0.16.0 — 2026-12-22
 
 ### Flintbox Model Builder (replaces Flintbox LoRA and Flintbox LLM Builder)

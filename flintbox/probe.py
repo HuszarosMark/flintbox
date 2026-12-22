@@ -32,7 +32,7 @@ class Worker:
     async def _start(self):
         py = train.env_python()
         if not py.exists():
-            raise RuntimeError("The inspector needs the training environment – install it in Flintbox LoRA or the LLM Builder.")
+            raise RuntimeError("The inspector needs the training environment – install it in Flintbox Model Builder › Adapt a model › Training environment.")
         env = train._child_env()
         conv = train.converter_dir() / "gguf-py"
         if conv.exists():
