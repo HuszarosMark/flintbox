@@ -15,6 +15,8 @@ under the minor version they belong to, and they are included in the next publis
   memory) and **ORPO** (no reference). **rsLoRA** for every adapter method; 4-bit loading for every adapter method.
   The evaluation part of the data is measured before and after training; DPO and ORPO report the preference accuracy.
   A base model without a chat template is taught ChatML.
+  The VRAM estimate is calibrated on measured runs; DPO and ORPO compute their scores only for the answer tokens, in
+  chunks (half the time and 0.6 GB less memory than a plain implementation).
 - **Base model search with filters**: size (min / max billions), release date (last 3 / 6 / 12 / 24 months), family,
   licence, sort, chat models only, and *fits my GPU with this method*; every result shows the training VRAM estimate
   for the chosen method. Quantized and exported copies (GGUF, AWQ, GPTQ, MLX, MLC, ExecuTorch, LiteRT…) are left out.
@@ -22,8 +24,10 @@ under the minor version they belong to, and they are included in the next publis
   generation is gone from the training program; datasets kept from Flintbox LoRA still train the chat methods.
 - **Training in WSL (Linux).** The training environment can be set up inside a WSL 2 distribution (uv, Python 3.12,
   PyTorch CUDA, Liger kernels, flash-linear-attention, bitsandbytes – no `sudo`, nothing changes in Windows) and chosen
-  for training, building and the GGUF export: usually less VRAM and faster with the Liger kernels, and no silent
-  slowdown in Windows' shared GPU memory. Paths and variables are translated; *Stop* ends the Linux process.
+  for training, building and the GGUF export. Near the VRAM limit it is many times faster: Windows silently spills
+  into shared system memory (measured with Qwen3-4B QLoRA on a 6 GB RTX 3060: 35.8 s per step on Windows, 1.03 s in
+  WSL), and *Adapt a model* warns about it. Optional Liger kernels save 16–19 % VRAM (slower; off by default).
+  Paths and variables are translated; *Stop* ends the Linux process.
   The WSL environment lives in **Flintbox's own Ubuntu 24.04 distribution (`FlintboxTrain`)**, stored in a folder you
   choose (by default on the roomiest non-system drive); your other distributions are not touched.
 - **Installer:** *Training environment – Windows* and *Training environment – WSL* are separate components, with a

@@ -64,7 +64,11 @@ def test_vram_estimate_orders_the_methods():
     assert q < lo < full
     assert adapt.vram_gb("dpo", p) > q  # two answers per example
     assert adapt.vram_gb("qlora", p, seq=4096) > q
-    assert 4.5 < q < 6.5  # a 4B model with QLoRA fits a 6-8 GB GPU
+    # measured on an RTX 3060 Laptop, QLoRA, sequence 1024: Qwen3-4B 5.7 GB, Qwen3-0.6B 2.6 GB (peak + CUDA context)
+    assert abs(adapt.vram_gb("qlora", 4.02, seq=1024) - 5.7) < 0.4 and abs(adapt.vram_gb("qlora", 0.6, seq=1024) - 2.6) < 0.4
+    assert adapt.vram_gb("qlora", p, liger=True) < q  # the Liger kernels keep fewer activations
+    assert abs(adapt.vram_gb("dpo", 0.6, seq=1024) - 4.8) < 0.4  # measured: 4.3 GB peak + CUDA context
+    assert abs(adapt.vram_gb("continued", 0.6, seq=1024) - 5.4) < 0.4  # measured: 4.9 GB peak (full-length blocks)
 
 
 def test_params_from_names():

@@ -15,6 +15,8 @@ import sys
 import time
 from pathlib import Path
 
+sys.stdout.reconfigure(encoding="utf-8", errors="replace")  # model output may hold any character (Windows: cp1252)
+sys.stderr.reconfigure(encoding="utf-8", errors="replace")
 CFG = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
 OUT = Path(CFG["output_dir"])
 OUT.mkdir(parents=True, exist_ok=True)
@@ -330,12 +332,22 @@ def seq_logps(m, ids, att, lab):
     logits = m(input_ids=ids, attention_mask=att).logits
     tot, cnt = [], []
     for b in range(ids.shape[0]):
-        lg, tg = logits[b, :-1].float(), lab[b, 1:]
+        tg = lab[b, 1:]
         mask = tg != -100
-        lp = lg.gather(-1, tg.clamp(min=0).unsqueeze(-1)).squeeze(-1) - torch.logsumexp(lg, -1)
-        tot.append((lp * mask).sum())
-        cnt.append(mask.sum().clamp(min=1))
-    return torch.stack(tot), torch.stack(cnt).float()
+        n = int(mask.sum())
+        cnt.append(mask.sum().clamp(min=1).float())
+        if not n:
+            tot.append(logits.new_zeros((), dtype=torch.float32))
+            continue
+        # only the answer's positions count: a float copy of just those rows, in chunks (the vocabulary is huge)
+        pos = mask.nonzero(as_tuple=True)[0]
+        parts = []
+        for k in range(0, len(pos), 256):
+            ix = pos[k:k + 256]
+            lg = logits[b, ix].float()
+            parts.append((lg.gather(-1, tg[ix].unsqueeze(-1)).squeeze(-1) - torch.logsumexp(lg, -1)).sum())
+        tot.append(torch.stack(parts).sum())
+    return torch.stack(tot), torch.stack(cnt)
 
 
 class PrefTrainer(Trainer):
@@ -372,7 +384,7 @@ OPTIM = "paged_adamw_8bit" if QUANT else "adamw_8bit" if FULL and _bnb else "ada
 # Liger kernels (fused RMSNorm, SwiGLU, RoPE, cross-entropy): less memory, a little faster – Linux (WSL) environments
 # (Triton compiles a small C helper on first use: without a C compiler the kernels would crash the run)
 import shutil  # noqa: E402
-LIGER = (CUDA and CFG.get("liger", True) and importlib.util.find_spec("liger_kernel") is not None
+LIGER = (CUDA and CFG.get("liger", False) and importlib.util.find_spec("liger_kernel") is not None
          and (sys.platform != "linux" or bool(os.environ.get("CC") or shutil.which("gcc") or shutil.which("cc"))))
 EST_STEPS = int(CFG.get("max_steps") or 0) or math.ceil(len(data) / (BS * GA)) * math.ceil(float(CFG.get("epochs", 2)))
 targs = dict(

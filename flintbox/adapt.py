@@ -52,7 +52,7 @@ def defaults(method: str = "qlora") -> dict:
     return {"name": "flintbox-model", "method": m["id"], "base_model": "", "data_dir": "", "dataset": "",
             "epochs": 2, "max_steps": 0, "learning_rate": m["lr"], "lora_r": 16, "lora_alpha": 32, "lora_dropout": 0.05,
             "use_rslora": False, "load_in_4bit": m["bits"] == 4, "max_seq_len": 2048 if m["data"] != "text" else 1024,
-            "batch_size": 1, "grad_accum": 8, "assistant_only_loss": True, "beta": 0.1, "orpo_lambda": 0.1,
+            "batch_size": 1, "grad_accum": 8, "assistant_only_loss": True, "beta": 0.1, "orpo_lambda": 0.1, "liger": False,
             "gguf_quant": "Q4_K_M", "output_root": "", "keep_merged": False, "trust_remote_code": False, "test_prompt": ""}
 
 
@@ -64,19 +64,28 @@ def params_of(model_id: str, known: float | None = None) -> float | None:
     return float(m.group(1)) / (1000 if m.group(2).lower() == "m" else 1) if m else None
 
 
-def vram_gb(method: str, params_b: float, load_in_4bit: bool | None = None, seq: int = 2048) -> float:
-    """Rough peak VRAM of one training run (GB): weights + optimizer + activations (gradient checkpointing on).
-    The same formula is in static/training.js."""
+def vram_gb(method: str, params_b: float, load_in_4bit: bool | None = None, seq: int = 2048, liger: bool = False) -> float:
+    """Rough peak VRAM of one training run (GB): weights + optimizer + activations (gradient checkpointing on) + the
+    CUDA context. Calibrated on an RTX 3060 Laptop (6 GB): QLoRA, sequence 1024, batch 2 – Qwen3-0.6B 2.6 GB,
+    Qwen3-4B 5.7 GB; the Liger kernels saved ~16 %. The same formula is in static/training.js."""
     m = BY_ID.get(method) or BY_ID["qlora"]
     four = m["bits"] == 4 if load_in_4bit is None else bool(load_in_4bit)
-    act = 0.6 + 0.35 * seq / 1024 * max(0.5, params_b ** 0.5)
+    act = 0.6 + 0.5 * seq / 1024 * max(0.5, params_b ** 0.5)
     if method == "full":
         w = params_b * 6.2  # bf16 weights + bf16 grads + 8-bit Adam (+ fp32 master copies of small tensors)
     else:
-        w = params_b * (0.62 if four else 2.05) + 0.25
+        w = params_b * (0.75 if four else 2.05) + 0.25  # 4-bit: the embedding and the norms stay 16-bit
     if method in ("dpo", "orpo"):
-        act *= 2  # chosen and rejected answers go through the model together
-    return round(w + act + 0.7, 1)
+        # chosen and rejected answers go through the model together, and their vocabulary-sized logits are kept for
+        # the preference loss (measured: Qwen3-0.6B, sequence 1024, batch 2 -> 4.3 GB peak)
+        act = act * 2 + 1.4 * seq / 1024
+    if method == "continued":
+        # every block is a full sequence and every token is learned: the scores over the vocabulary for all of them
+        # (measured: Qwen3-0.6B QLoRA, sequence 1024, batch 2 -> 4.9 GB peak; chat examples are mostly much shorter)
+        act += 2.8 * seq / 1024
+    if liger:
+        act *= 0.6  # fused cross-entropy and SwiGLU keep far fewer activations
+    return round(w + act + 0.7 + 1e-9, 1)  # (the tiny offset rounds a tie up, as Math.round does in the JS copy)
 
 
 def validate(cfg: dict) -> dict:
@@ -102,6 +111,7 @@ def validate(cfg: dict) -> dict:
         out[k] = int(v) if k in ("lora_r", "lora_alpha", "max_seq_len", "batch_size", "grad_accum", "max_steps") else v
     out["load_in_4bit"] = False if method == "full" else (True if method == "qlora" else bool(out.get("load_in_4bit")))
     out["use_rslora"] = bool(out.get("use_rslora")) and m["adapter"]
+    out["liger"] = bool(out.get("liger"))
     out["use_dora"] = method == "dora"
     data_dir, ds = str(out.get("data_dir") or "").strip(), str(out.get("dataset") or "").strip()
     out["data_dir"], out["dataset"] = data_dir, ds

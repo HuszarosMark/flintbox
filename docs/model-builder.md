@@ -75,8 +75,10 @@ sequence length – green fits, yellow is tight, red does not fit. Any Hugging F
 in as well. Gated models need `HF_TOKEN` (Settings › Keys and web) and the licence accepted on Hugging Face.
 
 The estimate (GB) is weights + optimizer + activations, with gradient checkpointing:
-weights `0.62 × B` (4-bit) or `2.05 × B` (16-bit) + 0.25 for an adapter, `6.2 × B` for full fine-tuning;
-activations `0.6 + 0.35 × seq/1024 × √B`, doubled for DPO and ORPO; plus 0.7 for the CUDA context.
+weights `0.75 × B` (4-bit – the embedding stays 16-bit) or `2.05 × B` (16-bit) + 0.25 for an adapter, `6.2 × B` for full fine-tuning;
+activations `0.6 + 0.5 × seq/1024 × √B` – doubled plus `1.4 × seq/1024` for DPO and ORPO, plus `2.8 × seq/1024`
+for continued pretraining (full-length blocks), × 0.6 with the Liger kernels; plus 0.7 for the CUDA context. It is
+calibrated on measured runs (see the sizing guide) for chat examples of typical length; much longer examples need more.
 
 ### Training data
 
@@ -112,12 +114,19 @@ the same folders, and the GGUF export runs in the chosen one.
 |---|---|---|
 | Where | `~/.flintbox/train-env` | `~/.flintbox/train-env` in **FlintboxTrain**, Flintbox's own Ubuntu 24.04 distribution, stored where you choose |
 | Setup | *Install* here, or the installer's *Training environment – Windows* component, ~6 GB | *Install Ubuntu and set up* here, or the installer's *Training environment – WSL* component (it asks where to store the distribution), ~7 GB; needs WSL 2 itself |
-| Kernels | bitsandbytes; flash-linear-attention with triton-windows for Qwen 3.5 | bitsandbytes, **Liger kernels** (fused RMSNorm, SwiGLU, RoPE and cross-entropy), flash-linear-attention with PyTorch's own Triton |
+| Kernels | bitsandbytes; flash-linear-attention with triton-windows for Qwen 3.5 | bitsandbytes, flash-linear-attention with PyTorch's own Triton, and the optional **Liger kernels** (fused RMSNorm, SwiGLU, RoPE and cross-entropy) |
 | Too little VRAM | Windows may spill into shared system memory: the run continues 5–10× slower | a clear out-of-memory error |
 
-**Why WSL can be faster.** The GPU is shared with Windows through the NVIDIA driver, so nothing changes there; but on
-Linux the Triton-based kernels are first-class. The Liger kernels save a good part of the activation memory (often
-allowing a longer sequence or a bigger batch) and are usually 10–20 % faster. Results depend on the model and the GPU.
+**Why WSL can be faster.** The GPU is shared with Windows through the NVIDIA driver, so nothing changes there. When a
+run is close to the VRAM limit, Windows silently moves part of the GPU memory into shared system memory and the
+training becomes many times slower (35.8 instead of 1.0 seconds per step in the measurement below); in WSL it runs at
+full speed. With room to spare both are about as fast. *Adapt a model* warns on Windows when a run needs more than
+80 % of the VRAM. (On Windows the NVIDIA Control Panel setting *CUDA – Sysmem Fallback Policy: Prefer No Sysmem
+Fallback* turns the spilling off – the run then stops with an out-of-memory error instead.)
+
+**Liger kernels** (WSL only, off by default, *Save VRAM with the Liger kernels* in the settings): fused Triton kernels
+that keep fewer activations – 16–19 % less VRAM in the measurements – but slower on an RTX 30-series GPU (1.6–2.5×).
+Turn them on only when a model does not fit otherwise; the VRAM estimate takes them into account.
 
 **Flintbox's own distribution.** The setup installs Ubuntu 24.04 as a separate WSL distribution named `FlintboxTrain`
 (`wsl --install Ubuntu-24.04 --name FlintboxTrain --location <folder> --no-launch`), so your own distributions are never
@@ -177,13 +186,29 @@ attention maps per head and heat maps of every weight matrix. See
 
 ## 7 · Sizing guide
 
-Approximate largest base models for one training run (batch 1, sequence 2048, gradient checkpointing):
+Approximate largest base models for one training run (batch 1–2, gradient checkpointing), from the estimate above,
+calibrated on an RTX 3060 Laptop (6 GB):
 
-| VRAM | QLoRA | LoRA / DoRA | Full fine-tuning |
+| VRAM | QLoRA, sequence 1024 | QLoRA, 2048 | LoRA / DoRA, 1024 | Full fine-tuning, 1024 | DPO / ORPO (4-bit), 1024 |
+|---|---|---|---|---|---|
+| 6 GB | ~4B | ~3B | ~1.6B | ~0.6B | ~1.1B |
+| 8 GB | ~6B | ~5B | ~2.4B | ~0.9B | ~2.8B |
+| 12 GB | ~10B | ~8.5B | ~4B | ~1.5B | ~6.5B |
+| 24 GB | ~24B | ~21B | ~9B | ~3B | ~19B |
+
+DPO and ORPO need more: two answers per example, and the vocabulary-sized scores of the answers for the preference
+loss. Mixture-of-experts models count at their *total* size.
+
+### Measured: Windows or WSL
+
+RTX 3060 Laptop 6 GB, the same data (chat examples written by Flintbox Data Prep), batch 2, sequence 1024:
+
+| Run | Windows | WSL | WSL + Liger |
 |---|---|---|---|
-| 6 GB | ~4B | ~1.5B | ~0.6B |
-| 8 GB | ~6.5B | ~2.3B | ~0.9B |
-| 12 GB | ~11B | ~4B | ~1.4B |
-| 24 GB | ~27B | ~9B | ~3B |
+| Qwen3-0.6B, QLoRA | 0.60 s/step, 2.1 GB | 0.55 s/step, 2.1 GB | 1.35 s/step, 1.7 GB |
+| Qwen3-4B, QLoRA (5.2 GB of the 6 GB) | **35.8 s/step** (spills into shared system memory) | **1.03 s/step** | 1.69 s/step, 4.4 GB |
+| Qwen3-0.6B, DPO | 1.9 s/step, 4.3 GB | 1.9 s/step, 4.3 GB | – |
 
-DPO and ORPO need somewhat more (two answers per example). Mixture-of-experts models count at their *total* size.
+When the model fits with room to spare, both are about as fast. **Near the VRAM limit WSL is many times faster**,
+because Windows moves part of the GPU memory into shared system memory instead of failing. The Liger kernels save
+16–19 % of the VRAM but are slower – they are worth it only when a model would not fit otherwise.

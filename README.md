@@ -104,7 +104,8 @@ optional: if it is present, the Flintbox engine prefers its CUDA build of `llama
 >
 > **Training in WSL (Linux).** The *Training environment – WSL* component installs Flintbox's own Ubuntu 24.04 as a
 > separate WSL distribution (`FlintboxTrain`) in a folder you choose – by default on the roomiest non-system drive – and
-> the same environment inside it, with Linux-only fast kernels. Tick both components and Flintbox Model Builder lets you
+> the same environment inside it. Near the VRAM limit it trains many times faster than Windows, which spills into
+> shared system memory. Tick both components and Flintbox Model Builder lets you
 > choose which one trains.
 
 **Included in the installer** (`<install folder>\tools`), so nothing has to be installed separately:

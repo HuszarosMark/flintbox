@@ -18,9 +18,9 @@ test("both pages register themselves", () => {
 
 // expected values computed with flintbox.adapt.vram_gb (python): [method, billions, 4-bit, sequence] -> GB
 const CASES = [
-  [["qlora", 4.0, null, 2048], 5.4], [["lora", 1.7, null, 2048], 5.9], [["full", 0.6, null, 1024], 5.3],
-  [["dpo", 4.0, null, 2048], 7.4], [["orpo", 2.0, false, 4096], 10.2], [["continued", 8.0, null, 1024], 7.5],
-  [["dora", 3.0, true, 2048], 4.6],
+  [["qlora", 4.0, null, 2048], 6.6], [["lora", 1.7, null, 2048], 6.3], [["full", 0.6, null, 1024], 5.4],
+  [["dpo", 4.0, null, 2048], 12.0], [["orpo", 2.0, false, 4096], 17.5], [["dpo", 0.6, null, 1024], 4.8], [["continued", 8.0, null, 1024], 11.8], [["continued", 0.6, null, 1024], 5.2],
+  [["dora", 3.0, true, 2048], 5.5], [["qlora", 4.0, null, 2048, true], 5.5],
 ];
 for (const [args, gb] of CASES) {
   test(`VRAM estimate ${args.join(" ")} = ${gb} GB, as on the server`, () => {

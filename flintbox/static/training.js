@@ -13,17 +13,20 @@ window.Train = (() => {
 
   // the same estimate as adapt.vram_gb (GB of VRAM for one training run)
   const BITS4 = ["qlora", "continued", "dpo", "orpo"];  // methods whose default is a 4-bit base model (adapt.METHODS)
-  function vramGb(method, pB, four, seq = 2048) {
+  function vramGb(method, pB, four, seq = 2048, liger = false) {
     const q = four == null ? BITS4.includes(method) : !!four;
-    let act = 0.6 + 0.35 * seq / 1024 * Math.max(0.5, Math.sqrt(pB));
-    const w = method === "full" ? pB * 6.2 : pB * (q ? 0.62 : 2.05) + 0.25;
-    if (method === "dpo" || method === "orpo") act *= 2;
-    return Math.round((w + act + 0.7) * 10) / 10;
+    let act = 0.6 + 0.5 * seq / 1024 * Math.max(0.5, Math.sqrt(pB));
+    const w = method === "full" ? pB * 6.2 : pB * (q ? 0.75 : 2.05) + 0.25;
+    if (method === "dpo" || method === "orpo") act = act * 2 + 1.4 * seq / 1024;
+    if (method === "continued") act += 2.8 * seq / 1024;
+    if (liger) act *= 0.6;
+    return Math.round((w + act + 0.7 + 1e-9) * 10) / 10;
   }
   const paramsOf = (id, known) => { if (known) return +known; const m = String(id).match(/(?<![\d.])(\d+(?:\.\d+)?)\s*([bBmM])(?![a-zA-Z])/); return m ? parseFloat(m[1]) / (/m/i.test(m[2]) ? 1000 : 1) : null; };
   const vram = () => T.meta?.gpu?.vram_gb || 0;
   const fitBadge = gb => { const v = vram(); if (!v) return `<span class="badge warn">~${gb} GB · CPU only</span>`; return gb <= Math.min(v * 0.92, v - 0.6) ? `<span class="badge ok">~${gb} GB</span>` : gb <= v ? `<span class="badge warn">~${gb} GB · tight</span>` : `<span class="badge err">~${gb} GB · too big</span>`; };
   const four = () => T.f.method === "qlora" ? true : T.f.method === "full" ? false : !!T.f.load_in_4bit;
+  const ligerOn = () => !!T.f.liger && T.be?.backend === "wsl";
 
   async function render() {
     const r = root();
@@ -91,8 +94,8 @@ window.Train = (() => {
             <div class="row" style="gap:6px"><span class="faint">Store it in</span><input class="inp mono grow" id="envLoc" value="${esc(T.wslLoc || l.location || "")}"><button class="btn sm" id="envLocPick">${icon("folder", 13)} Choose</button></div>
             <div class="faint">Its disk grows with the environment (~6 GB) and the models trained in it – a drive with plenty of space is best.</div></div>
           <div class="btns" style="margin-top:6px"><button class="btn sm pri" id="envWslNew">Install Ubuntu and set up – NVIDIA GPU (~7 GB)</button>${l.distros?.length ? `<button class="btn sm ghost" id="envWsl">Use “${esc(l.distro)}” instead</button>` : ""}</div>`}`}
-      <details class="insp-help" style="margin-top:8px"><summary>Windows or WSL?</summary>Both train the same way and write to the same folders. In <b>WSL</b> (Linux on Windows) PyTorch's Triton compiler, the Liger kernels (fused RMSNorm, SwiGLU and cross-entropy – less VRAM, often 10–20% faster), flash-linear-attention and bitsandbytes all work natively, and a run that does not fit the VRAM fails clearly instead of slowing down 5–10× in Windows' shared GPU memory. Windows needs no setup. The inspector and the test bench always use the Windows environment.</details>`;
-    box.querySelectorAll("#envSeg button").forEach(x => x.onclick = async () => { if (x.disabled) return; try { await api("/api/train/backend", { method: "POST", body: { backend: x.dataset.b, distro: l.distro || "" } }); drawEnv(x.dataset.b === "wsl"); } catch (e) { toast(e.message, 6000); } });
+      <details class="insp-help" style="margin-top:8px"><summary>Windows or WSL?</summary>Both train the same way and write to the same folders. With room to spare in the VRAM they are about as fast. <b>Near the VRAM limit WSL is many times faster</b>: Windows silently moves part of the GPU memory into shared system memory (measured on an RTX 3060 6 GB with Qwen3-4B QLoRA: 35.8 s per step on Windows, 1.0 s in WSL). In WSL the optional Liger kernels can also save 16–19 % VRAM (slower). The inspector and the test bench always use the Windows environment.</details>`;
+    box.querySelectorAll("#envSeg button").forEach(x => x.onclick = async () => { if (x.disabled) return; try { await api("/api/train/backend", { method: "POST", body: { backend: x.dataset.b, distro: l.distro || "" } }); await drawEnv(x.dataset.b === "wsl"); drawSet(); drawModels(); drawChosen(); drawGo(); } catch (e) { toast(e.message, 6000); } });
     const inst = async body => { try { const j = await api("/api/train/env/install", { method: "POST", body }); T.sel = j.id; await drawJobs(); drawJob(j.id); toast("Installation started – see the log below"); } catch (err) { toast(err.message, 6000); } };
     $("#envCuda")?.addEventListener("click", () => inst({ variant: "cuda" }));
     $("#envCpu")?.addEventListener("click", () => inst({ variant: "cpu" }));
@@ -165,14 +168,14 @@ window.Train = (() => {
   }
   function fitMax() {  // the largest model (B) whose estimate fits the GPU with the chosen method
     let lo = 0.05, hi = 80;
-    for (let i = 0; i < 30; i++) { const mid = (lo + hi) / 2; if (vramGb(T.f.method, mid, four(), T.f.max_seq_len) <= Math.min(vram() * 0.92, vram() - 0.6)) lo = mid; else hi = mid; }
+    for (let i = 0; i < 30; i++) { const mid = (lo + hi) / 2; if (vramGb(T.f.method, mid, four(), T.f.max_seq_len, ligerOn()) <= Math.min(vram() * 0.92, vram() - 0.6)) lo = mid; else hi = mid; }
     return lo;
   }
   function drawModels() {
     const list = $("#mfList"); if (!list) return;
     if (!T.models.length) { list.innerHTML = '<span class="faint">No model matches – loosen the filters, or type an ID below.</span>'; return; }
     list.innerHTML = `<div class="mb-mrow head"><span></span><span>Model</span><span>Size</span><span>Released</span><span>Downloads</span><span>Training VRAM</span></div>` +
-      T.models.map((m, i) => { const p = paramsOf(m.id, m.params_b), gb = p ? vramGb(T.f.method, p, four(), T.f.max_seq_len) : null;
+      T.models.map((m, i) => { const p = paramsOf(m.id, m.params_b), gb = p ? vramGb(T.f.method, p, four(), T.f.max_seq_len, ligerOn()) : null;
         return `<label class="mb-mrow ${T.f.base_model === m.id ? "on" : ""}" data-i="${i}"><input type="radio" name="mfm" ${T.f.base_model === m.id ? "checked" : ""}>
           <span class="mono" title="${esc(m.id)}">${esc(m.id)}${m.gated ? ' <span class="badge warn" title="Accept the licence on Hugging Face and add an HF token">gated</span>' : ""}</span>
           <span>${p ? p + "B" : "?"}</span><span class="faint">${esc(m.released || "")}</span><span class="faint">${num(m.downloads || 0)}</span><span>${gb ? fitBadge(gb) : '<span class="faint">?</span>'}</span></label>`; }).join("");
@@ -181,7 +184,7 @@ window.Train = (() => {
   function drawChosen() {
     const box = $("#mfChosen"); if (!box) return;
     const f = T.f, p = paramsOf(f.base_model, f.params_b);
-    box.innerHTML = f.base_model ? `<b>Base model:</b> <span class="mono">${esc(f.base_model)}</span>${p ? ` · ${p}B · training needs ${fitBadge(vramGb(f.method, p, four(), f.max_seq_len))} with ${esc(M(f.method).label)}${vram() ? ` (GPU: ${vram()} GB)` : ""}` : " · size unknown"}` : '<span class="faint">Choose a base model above.</span>';
+    box.innerHTML = f.base_model ? `<b>Base model:</b> <span class="mono">${esc(f.base_model)}</span>${p ? ` · ${p}B · training needs ${fitBadge(vramGb(f.method, p, four(), f.max_seq_len, ligerOn()))} with ${esc(M(f.method).label)}${vram() ? ` (GPU: ${vram()} GB)` : ""}` : " · size unknown"}` : '<span class="faint">Choose a base model above.</span>';
   }
 
   // ---------------- 3 · data ----------------
@@ -222,13 +225,15 @@ window.Train = (() => {
         ${m.adapter && f.method !== "qlora" ? `<label class="switch"><input type="checkbox" id="s4" ${f.load_in_4bit ? "checked" : ""}><span class="tr"></span>4-bit base model (QLoRA-style, less VRAM)</label>` : ""}
         ${m.adapter ? `<label class="switch" title="Scales the adapter by alpha/√r instead of alpha/r – keeps higher ranks stable"><input type="checkbox" id="sRs" ${f.use_rslora ? "checked" : ""}><span class="tr"></span>rsLoRA</label>` : ""}
         ${m.data === "chat" ? `<label class="switch"><input type="checkbox" id="sAo" ${f.assistant_only_loss !== false ? "checked" : ""}><span class="tr"></span>Learn the answers only</label>` : ""}
-        <label class="switch"><input type="checkbox" id="sTrc" ${f.trust_remote_code ? "checked" : ""}><span class="tr"></span>trust_remote_code</label></div>
+        <label class="switch"><input type="checkbox" id="sTrc" ${f.trust_remote_code ? "checked" : ""}><span class="tr"></span>trust_remote_code</label>
+        ${T.be?.backend === "wsl" ? `<label class="switch" title="Fused Triton kernels (RMSNorm, SwiGLU, cross-entropy). Measured on an RTX 3060 6 GB: 16–19 % less VRAM, but 1.6–2.5× slower – turn it on only when a model does not fit otherwise."><input type="checkbox" id="sLig" ${f.liger ? "checked" : ""}><span class="tr"></span>Save VRAM with the Liger kernels (slower)</label>` : ""}</div>
       <div class="field"><label>Test prompt at the end <span class="faint">(empty: the first evaluation question of the data)</span></label><input class="inp" id="sTest" value="${esc(f.test_prompt || "")}"></div>`;
     $("#tSet").querySelectorAll("[data-k]").forEach(i => i.oninput = () => { f[i.dataset.k] = +i.value; persist(); if (i.dataset.k === "max_seq_len") { drawModels(); drawChosen(); } });
     $("#s4")?.addEventListener("change", e => { f.load_in_4bit = e.target.checked; persist(); drawModels(); drawChosen(); });
     $("#sRs")?.addEventListener("change", e => { f.use_rslora = e.target.checked; persist(); });
     $("#sAo")?.addEventListener("change", e => { f.assistant_only_loss = e.target.checked; persist(); });
     $("#sTrc").onchange = e => { f.trust_remote_code = e.target.checked; persist(); };
+    $("#sLig")?.addEventListener("change", e => { f.liger = e.target.checked; persist(); drawModels(); drawChosen(); });
     $("#sTest").oninput = e => { f.test_prompt = e.target.value; persist(); };
   }
 
@@ -249,6 +254,8 @@ window.Train = (() => {
     const f = T.f, miss = !f.base_model ? "Choose a base model." : !f.data_dir && !f.dataset ? "Choose the training data." : "";
     box.innerHTML = `<div class="row" style="gap:10px;flex-wrap:wrap"><button class="btn pri" id="tStart" ${miss ? "disabled" : ""}>${icon("play", 14)} Start ${esc(M(f.method).label)}</button><span class="faint">${miss || `${esc(f.base_model)} · ${esc(M(f.method).label)}${T.be?.backend === "wsl" ? " · in WSL" : ""}`}</span></div><div id="tGpu"></div>`;
     $("#tStart").onclick = start;
+    const p = paramsOf(f.base_model, f.params_b), gb = p ? vramGb(f.method, p, four(), f.max_seq_len, ligerOn()) : 0;
+    if (gb && vram() && T.be?.backend !== "wsl" && gb > vram() * 0.8) box.insertAdjacentHTML("beforeend", `<div class="note" style="margin-top:8px">This run needs ~${gb} GB of the ${vram()} GB. Near the limit, Windows silently moves part of the GPU memory into shared system memory and the training gets many times slower (measured on an RTX 3060 6 GB with Qwen3-4B QLoRA: 35.8 s per step on Windows, 1.0 s in WSL). Train in WSL (Training environment, above), or turn off “CUDA – Sysmem Fallback Policy” in the NVIDIA Control Panel.</div>`);
     const u = await api("/api/builder/gpu").catch(() => ({ users: [] }));
     if (u.users?.length && $("#tGpu")) $("#tGpu").innerHTML = `<div class="note" style="margin-top:8px">These programs are using the GPU now: ${u.users.map(x => `${esc(x.name)} (PID ${x.pid}${x.memory && x.memory !== "N/A" ? ", " + esc(x.memory) : ""})`).join(", ")}. The training shares the GPU memory with them – close them for the most room.</div>`;
   }
@@ -369,5 +376,5 @@ window.Train = (() => {
   }
   function setMethodFromStart(id) { if (T.f) setMethod(id); else localStorage.setItem("flintbox.adapt.pending", id); }
 
-  return { render, useBase, setMethod: setMethodFromStart, vramGb: (m, p, f, s) => vramGb(m, p, f, s), _setMeta: m => { T.meta = m; } };
+  return { render, useBase, setMethod: setMethodFromStart, vramGb: (m, p, f, s, l) => vramGb(m, p, f, s, l), _setMeta: m => { T.meta = m; } };
 })();
