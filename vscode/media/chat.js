@@ -18,7 +18,7 @@
   const tell = (type, data = {}) => vs.postMessage({ type, ...data });
 
   async function api(p, opt = {}) {
-    const r = await fetch(S.url + p, { method: opt.method || "GET", headers: { "Content-Type": "application/json" },
+    const r = await fetch(S.url + p, { method: opt.method || "GET", headers: { "Content-Type": "application/json", "X-Flintbox-Token": S.token || "" },
       body: opt.body ? JSON.stringify(opt.body) : undefined });
     if (!r.ok) { let t = ""; try { t = (await r.json()).detail; } catch (_) { t = r.statusText; } throw new Error(t || `HTTP ${r.status}`); }
     return r.json();
@@ -169,7 +169,7 @@
   // ------------------------------------------------ websocket
   function connect() {
     if (S.ws) { S.ws.onclose = null; S.ws.close(); }
-    const ws = new WebSocket(S.url.replace(/^http/, "ws") + `/ws/${S.sid}`);
+    const ws = new WebSocket(S.url.replace(/^http/, "ws") + `/ws/${S.sid}?token=${encodeURIComponent(S.token || "")}`);
     S.ws = ws;
     ws.onmessage = e => {
       const ev = JSON.parse(e.data);
@@ -183,6 +183,7 @@
     };
     ws.onclose = ev => {
       if (ev.code === 4404) { newSession(); return; }
+      if (ev.code === 4401 || ev.code === 4403) { setRunning(false); toast("Flintbox refused the connection (access token). Run 'Flintbox: Restart the Flintbox server'."); return; }
       setRunning(false);
       setTimeout(() => { if (S.ws === ws) connect(); }, 1500);
     };
@@ -237,6 +238,7 @@
     if (!ev.is_error && (ev.name === "write_file" || ev.name === "edit_file") && c.dataset.path && ev.ms != null) tell("changed", { path: c.dataset.path });
     c.querySelector(".tstat").textContent = ev.is_error ? "error" : ev.ms != null ? (ev.ms >= 1000 ? `${(ev.ms / 1000).toFixed(1)} s` : `${ev.ms} ms`) : "";
     if (ev.is_error) c.classList.add("err");
+    if (ev.guard && ev.guard.signals && ev.guard.signals.length) { c.classList.add("guarded"); c.title = "Flintbox guard: " + ev.guard.signals.join("; "); }
   }
 
   function approvalCard(ev) {
@@ -249,14 +251,15 @@
       · <span class="link" data-x="diff">show diff</span></div>`;
     else if (ev.tool === "run_command") {
       const mode = $("#mode").value;
-      const why = ev.reason ? `Asks because the command ${esc(ev.reason)}; commands that stay in the folder run by themselves.`
+      const why = ev.guard ? "" : ev.reason ? `Asks because the command ${esc(ev.reason)}; commands that stay in the folder run by themselves.`
         : mode === "ask" ? "<i>Ask</i> mode asks before every command; <i>Auto-edit</i> runs commands that stay in the folder." : "";
       body = `<pre>${esc(a.command)}</pre>${a.background ? '<div class="faint">runs in the background</div>' : ""}` +
         (why ? `<div class="faint">${why} <i>Always in this chat</i> stops asking for commands in this chat.</div>` : "");
     }
     else body = `<pre>${esc(JSON.stringify(a, null, 1).slice(0, 1500))}</pre>`;
-    c.innerHTML = `<div class="head">${esc(ev.agent || "Flintbox")} wants to ${verb}</div>${body}
-      <div class="row wrap"><button data-d="allow">Allow</button><button class="ghost" data-d="always">Always in this chat</button><button class="ghost" data-d="deny">Deny</button></div>
+    const guardNote = ev.guard && ev.reason ? `<div class="warn">Flintbox guard: ${esc(ev.reason)}</div>` : "";
+    c.innerHTML = `<div class="head">${esc(ev.agent || "Flintbox")} wants to ${verb}</div>${guardNote}${body}
+      <div class="row wrap"><button data-d="allow">Allow</button>${ev.guard ? "" : '<button class="ghost" data-d="always">Always in this chat</button>'}<button class="ghost" data-d="deny">Deny</button></div>
       <input class="note" placeholder="Note to Flintbox (optional, e.g. why you deny)">`;
     c.querySelectorAll("[data-d]").forEach(btn => btn.onclick = () => {
       send({ type: "approval", id: ev.id, decision: btn.dataset.d, text: c.querySelector(".note").value });
@@ -402,7 +405,7 @@
     if (m.type === "fatal") { log.innerHTML = `<div class="bubble errbox"><div class="head">Flintbox could not start</div><div class="what">${esc(m.text)}</div><div class="row"><button id="retry">Try again</button></div></div>`; $("#retry").onclick = () => tell("restart"); return; }
     if (m.type === "reload") { location.reload(); return; }
     if (m.type === "init") {
-      S.url = m.url; S.workspace = m.workspace; S.settings = m.settings;
+      S.url = m.url; S.token = m.token || ""; S.workspace = m.workspace; S.settings = m.settings;
       $("#mode").value = m.settings.permissionMode; $("#scope").value = m.settings.fileAccess;
       $("#web").checked = !!m.settings.webAccess; $("#ctx").checked = !!m.settings.includeEditorContext;
       try { S.cfg = await api("/api/config"); fillModels(); } catch (err) { toast(err.message); }

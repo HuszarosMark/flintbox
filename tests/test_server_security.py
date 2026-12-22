@@ -3,12 +3,13 @@ import pytest
 from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
+from flintbox import auth
 from flintbox.server import _LocalOnly, app
 
 
 @pytest.fixture(scope="module")
 def client():
-    return TestClient(app, base_url="http://127.0.0.1")
+    return TestClient(app, base_url="http://127.0.0.1", headers=auth.headers())
 
 
 def test_local_page_works(client):

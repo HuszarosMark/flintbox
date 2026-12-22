@@ -5,6 +5,48 @@ under the minor version they belong to, and they are included in the next publis
 
 ## Unreleased
 
+### Engine: memory planner
+- **Automatic memory** (the default for engine models): before each start Flintbox reads the model's GGUF header and
+  the card's real free VRAM from the NVIDIA driver, and decides what goes on the GPU and what stays in RAM. Parts
+  needed for every token (attention, routers, shared experts, head, KV cache) stay on the GPU; MoE experts move to RAM
+  first (`--n-cpu-moe`), and left-over VRAM caches them (`--moe-cache-mib`, when llama-server has it); dense models
+  offload whole layers. The KV cache goes to q8_0 only when that is what makes the model fit; the context is lowered
+  only when even RAM cannot hold it. Ideas from PolyStrata's engine.
+- CUDA's free-memory figure on Windows can be far off (4.6 GB "free" on a 6 GB laptop card where another server held
+  5.1 GB): the planner uses the driver's figure and keeps a reserve (512 MiB with a display, 256 without), so a start
+  no longer spills into slow system memory.
+- **Checked after the start:** too little VRAM left, or an out-of-memory failure, restarts the model with more room;
+  the last try is llama.cpp's own `--fit`.
+- **The prompt cache** (`--cache-ram`) is sized from the free RAM after the model and 4 GB for your programs, instead
+  of llama-server's fixed 8 GiB.
+- **Memory goes back:** engine models stop after 20 idle minutes (configurable, per model too), and idle Flintbox
+  models are stopped when a new one needs their VRAM.
+- *Settings › Engine* shows the card, the free RAM, the plan of each model and the new memory settings.
+
+### Security
+- **Prompt-injection guard.** What the agent reads (web pages, search results, MCP results, files, knowledge-base
+  excerpts, project instruction files, MCP tool descriptions) is cleaned (chat-template control tokens broken up,
+  hidden Unicode removed and revealed), marked as untrusted data for the model, and searched for injection signals,
+  which are shown on the tool card. After a conversation has read outside content, commands, writes to files that run
+  code (scripts, git hooks, CI workflows, editor tasks…), MCP tools that change things, saving memory or skills, and
+  fetching web addresses the conversation has not seen ask first, in every permission mode. Levels: strict (default),
+  standard (not in YOLO), off.
+- **Secrets stay in:** web and MCP calls carrying a known key or something shaped like one are refused; reading
+  credential files (`.env`, SSH keys, cloud credentials, browser profiles, Flintbox's own settings) always asks;
+  writing into Flintbox's data folder asks.
+- **Access token for the local API:** other programs and users on the computer can no longer drive Flintbox. The
+  desktop window logs in with an HttpOnly cookie; the VS Code extension passes a fresh token to the server it starts.
+  Engine model ports get their own API keys.
+- **Browser protections:** strict Content-Security-Policy, no framing, no referrer; state-changing requests from
+  another local port are refused.
+- **Keys at rest:** API keys and tokens in `config.json` are encrypted with Windows DPAPI.
+- **Audit log** (`logs/audit`, on by default): tool calls, approvals, injection signals, blocked leaks, settings
+  changes, MCP starts, installs and downloads, in a SHA-256 chain; `python -m flintbox --verify-audit FILE` checks it.
+- **Organization policy** (`%ProgramData%\Flintbox\policy.json`): allowed permission modes, working-folder-only
+  writes, web access, lowest guard level, mandatory token and audit (also to a shared folder), allowed model endpoints
+  and MCP servers, no plugin installs, no model downloads.
+- New guide: [docs/security.md](docs/security.md), with a checklist for company use.
+
 ### Fixed
 - **Data Prep:** a preparation without the language model that was stopped early could not be started again in the same
   folder (*not empty and is not a Data Prep folder*). The folder is now marked as a Data Prep folder from the start,

@@ -128,6 +128,8 @@ textarea { font: inherit; color: var(--vscode-input-foreground); }
 .tool.k-web { --dot: var(--k-yellow); }
 .tool.k-other { --dot: var(--k-muted); }
 .tool.err { --dot: var(--k-red); }
+.tool.guarded { --dot: var(--k-yellow, #c99a00); }
+.bubble.approval .warn { margin: 4px 0 6px; }
 .tool.err .tstat { color: var(--k-red); }
 .tool.running summary::before { animation: k-pulse 1s ease-in-out infinite; }
 @keyframes k-pulse { 50% { opacity: .3; } }

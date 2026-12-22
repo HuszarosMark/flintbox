@@ -99,7 +99,12 @@ All other events are the same as in the app (`text`, `thinking`, `tool_call`, `t
 - **Commands are not sandboxed.** In *Auto-edit*, and in YOLO with `workspace` scope, a command runs without asking if it stays in the folder: it names no path outside it (absolute, `..`, `~`, `$env:`/`%VAR%`) and is not risky (recursive delete, package install or removal, download, `git push`/`reset --hard`/`clean`, stopping processes, registry, system or environment settings, administrator rights). Other commands ask, and the card says why.
   The check (`flintbox/cmdcheck.py`) reads the command text only: a script the command starts is not inspected. *Ask*
   mode asks before every command.
-- **Reads are not limited.** Read tools may read any file the user's account can read, in every mode.
+- **Reads are not limited**, except credential files (`.env`, SSH keys, cloud credentials, browser profiles…), which
+  always ask. After the conversation has read web pages or MCP results, commands, writes to files that run code,
+  MCP tools, memory and unknown web addresses ask first: see [Security](security.md#prompt-injection-guard).
+- **Access token.** The extension starts its server with a fresh random token in the server's environment and sends
+  it with every request (`X-Flintbox-Token`, and `?token=` on the WebSocket). With `flintbox.serverUrl` it reads
+  `~/.flintbox/.api-token`. Other programs and users on the computer cannot drive the server.
 - **Network.** The server listens on `127.0.0.1` only. Browser requests are accepted from:
   - `vscode-webview://` origins (CORS for HTTP; checked on WebSocket upgrade);
   - local origins (`127.0.0.1`, `localhost`, `::1`), which the Flintbox apps use;

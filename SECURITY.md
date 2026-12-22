@@ -12,9 +12,22 @@ in the working folder, a plugin marketplace, a model's output…) and the steps 
 
 ## What Flintbox protects against
 
-- **Web pages in your browser.** Every Flintbox program serves its interface and API on `127.0.0.1` only. Requests whose
-  `Host` is not `127.0.0.1` / `localhost` / `[::1]` are refused (DNS rebinding), and so are state-changing requests
-  and WebSockets whose `Origin` is a foreign web page. CORS is opened only for VS Code webviews.
+The full description, the settings and a checklist for company use are in [docs/security.md](docs/security.md).
+
+- **Prompt injection.** Text the agent reads (web pages, files, MCP results, knowledge bases) is cleaned
+  (chat-template control tokens broken up, hidden Unicode removed), marked as untrusted data, and searched for
+  injection signals. After a conversation has read outside content, commands, writes to files that run code, MCP tools
+  that change things, saving memory or skills, and fetching unknown web addresses ask first, in every permission mode
+  (guard level *strict*, the default).
+- **Data leaving through a tool.** Web and MCP calls whose arguments contain a known key or something shaped like a
+  key or token are refused. Reading credential files (SSH keys, `.env`, cloud credentials, browser profiles,
+  Flintbox's own settings) always asks. Images in answers are shown as links and never loaded by themselves.
+- **Other programs and users on the same computer.** The API needs an access token (`~/.flintbox/.api-token`,
+  readable only by your account); each engine model's llama-server port has its own API key.
+- **Web pages in your browser.** Every Flintbox program serves its interface and API on `127.0.0.1` only. Requests
+  whose `Host` is not `127.0.0.1` / `localhost` / `[::1]` are refused (DNS rebinding), and so are state-changing
+  requests and WebSockets whose `Origin` is another site or another local port. CORS is opened only for VS Code
+  webviews. Pages carry a strict Content-Security-Policy and may not be framed.
 - **Path tricks in the API.** Request paths with `..`, `.` or backslash segments are refused; ids from the API never
   leave their folders.
 - **A folder you open in VS Code.** The extension's settings that choose which program runs (`flintbox.serverCommand`,
@@ -23,32 +36,31 @@ in the working folder, a plugin marketplace, a model's output…) and the steps 
   cannot change them. The extension does not run in untrusted (Restricted Mode) workspaces.
 - **Plugin marketplaces.** Names and paths in a marketplace file must be plain names inside the marketplace; git
   addresses must be `https://`, `ssh://` or `git@` and are passed after `--`.
-- **Model output in the chat.** Answers are rendered from Markdown with all HTML escaped. Images in an answer are
-  shown as links and never loaded by themselves, so a steered model cannot send data away just by answering.
 - **Writes outside the working folder** are refused before any approval when file access is limited to the folder
   (the VS Code default). Paths are resolved first, so `..` and links do not get around it.
+- **Settings at rest and accountability.** API keys in `config.json` are encrypted with Windows DPAPI. An audit log
+  with a hash chain records tool calls, approvals, injection signals and settings changes. An administrator can fix
+  settings for all users in `%ProgramData%\Flintbox\policy.json` (allowed modes, web access, model endpoints, MCP
+  servers, plugins, downloads, mandatory audit).
 
 ## What it does not protect against
 
-- **Other programs and users on the same computer.** The local server has no password. Any program that can reach
-  `127.0.0.1` can drive Flintbox with your rights. Do not run Flintbox on a machine shared with people you do not trust.
-- **Prompt injection.** A web page, file, tool result or MCP server can contain text that tries to steer the model.
-  - Reading files is not limited to the working folder, in any mode.
-  - The web tools (`web_search`, `web_fetch`) never ask; a steered model could put data into a web address it
-    fetches. Turn web access off for work on sensitive data.
-  - Memory and skills are saved without asking and are loaded into later conversations.
-- **Commands are checked, not sandboxed.** In *Auto-edit* (and YOLO with *This folder only*) a command runs without
-  asking if its text names no path outside the folder and matches no risky pattern (`flintbox/cmdcheck.py`). The check
-  reads the command text only: a script it starts can do anything your account can. Use *Ask* mode to approve
-  every command.
-- **YOLO with whole-computer access** gives the model free rein over your account.
+- **Commands are checked, not sandboxed.** In *Auto-edit* (and YOLO with *This folder only*) a command in a
+  conversation that has read no outside content runs without asking if its text names no path outside the folder and
+  matches no risky pattern (`flintbox/cmdcheck.py`). The check reads the command text only: a script it starts can do
+  anything your account can. Use *Ask* mode to approve every command.
+- **A steered model within its permissions.** The guard limits what an injection can make the agent *do*; it cannot
+  stop a model from giving a wrong or misleading answer, or writing wrong code into an ordinary file. Injection signals
+  are a warning light: a well-made injection may not trigger them.
+- **YOLO with whole-computer access** and the guard on *standard* or *off* gives the model free rein over your account.
+- **Programs running as you.** They can read your files, the token file and the DPAPI-protected keys.
 - **MCP servers and plugins are programs.** Installing one runs its code with your rights. Install only what you
-  trust.
+  trust. MCP tool descriptions are checked for injected instructions and marked, not removed.
 - **Downloaded models.** Model files from Hugging Face are loaded without running repository code
   (`trust_remote_code` is off), but GGUF and safetensors parsers are only as safe as the libraries that read them.
 
 ## Data
 
-Everything stays in `~/.flintbox` (conversations, settings, knowledge bases, training runs). Provider API keys are kept
-in `~/.flintbox/config.json` in plain text and are masked in the settings screens; protect that folder like any other
-credential store. Flintbox sends data only to the model providers you configure and to the sites the tools fetch.
+Everything stays in `~/.flintbox` (conversations, settings, knowledge bases, training runs). Provider API keys in
+`~/.flintbox/config.json` are encrypted with Windows DPAPI and masked in the settings screens; conversations and
+knowledge bases are not encrypted by Flintbox (use disk encryption). Flintbox sends data only to the model providers you configure and to the sites the tools fetch.

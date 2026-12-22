@@ -108,10 +108,12 @@ def _free_port(preferred: int) -> int:
 
 
 def _wait_ready(url: str, timeout: float = 30) -> bool:
+    from . import auth
     end = time.time() + timeout
     while time.time() < end:
         try:
-            with urllib.request.urlopen(url + "/api/config", timeout=2) as r:
+            req = urllib.request.Request(url + "/api/config", headers=auth.headers())
+            with urllib.request.urlopen(req, timeout=2) as r:
                 if r.status == 200:
                     return True
         except Exception:
@@ -272,7 +274,10 @@ def main(app: str | None = None):
 
     def boot():
         if _wait_ready(url):
-            window.load_url(url)
+            from urllib.parse import quote
+
+            from . import auth
+            window.load_url(f"{url}/auth?token={quote(auth.token())}")  # sets the page's HttpOnly cookie
         else:
             window.load_html(splash.replace("Starting…", f"The server did not start. Log: {DATA_DIR / 'logs'}"))
 

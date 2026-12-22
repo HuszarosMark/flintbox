@@ -15,7 +15,7 @@ from fastapi import Body, FastAPI, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import apps, config, importers, plugins, ragwatch, store
+from . import apps, auth, config, importers, plugins, ragwatch, store
 from .agent import Agent
 from .config import DATA_DIR, MEMORY_DIR, PERSONAS_DIR
 from .llm import LLM
@@ -113,7 +113,10 @@ async def lifespan(app):
     task = asyncio.create_task(MANAGER.sync() if apps.APP == "core" else asyncio.sleep(0))
     # knowledge-base folder watchers: in the apps that use knowledge bases; one process runs them (a file lock)
     watch = asyncio.create_task(ragwatch.run() if apps.APP in ("core", "rag") else asyncio.sleep(0))
+    from . import engine
+    idle = asyncio.create_task(engine.idle_loop())  # engine models unused for a while give their memory back
     yield
+    idle.cancel()
     watch.cancel()
     task.cancel()
     await MANAGER.shutdown()
@@ -134,13 +137,22 @@ app.add_middleware(CORSMiddleware, allow_origin_regex=r"^vscode-webview://[\w.-]
 _LOCAL_HOSTS = ("127.0.0.1", "localhost", "::1")
 
 
-def _origin_ok(origin: str | None) -> bool:
+def _origin_ok(origin: str | None, host: str | None = None) -> bool:
     """Requests from a browser carry an Origin: only Flintbox's own pages and VS Code webviews may drive the server.
-    A web page you visit could otherwise send it requests (CORS only hides the answers)."""
+    A web page you visit could otherwise send it requests (CORS only hides the answers). A page on another local
+    port (a dev server, another program) is not Flintbox's either."""
     if not origin or origin.startswith("vscode-webview://"):
         return True
     from urllib.parse import urlparse
-    return (urlparse(origin).hostname or "") in _LOCAL_HOSTS
+    u = urlparse(origin)
+    if (u.hostname or "") not in _LOCAL_HOSTS:
+        return False
+    if host and ":" in host.rsplit("]", 1)[-1]:
+        try:
+            return (u.port or (443 if u.scheme == "https" else 80)) == int(host.rsplit(":", 1)[1])
+        except ValueError:
+            return False
+    return True
 
 
 def _host_ok(host: str | None) -> bool:
@@ -167,7 +179,7 @@ class _LocalOnly:
             parts = scope.get("path", "").split("/")
             bad = bad or "\\" in scope.get("path", "") or any(seg in ("..", ".") for seg in parts)
             if scope["type"] == "websocket" or scope.get("method") not in ("GET", "HEAD", "OPTIONS"):
-                bad = bad or not _origin_ok(hdr.get("origin"))
+                bad = bad or not _origin_ok(hdr.get("origin"), hdr.get("host"))
             if bad:
                 if scope["type"] == "websocket":
                     await send({"type": "websocket.close", "code": 4403})
@@ -176,6 +188,19 @@ class _LocalOnly:
                             "headers": [(b"content-type", b"text/plain")]})
                 await send({"type": "http.response.body", "body": b"Forbidden: not a local Flintbox client"})
                 return
+            # the access token: other programs and users on this computer can reach 127.0.0.1 too
+            path = scope.get("path", "")
+            if (scope.get("method") != "OPTIONS" and not auth.open_path(path) and auth.required()
+                    and not auth.valid(auth.presented(hdr, scope.get("query_string", b"").decode("latin-1")))):
+                if scope["type"] == "websocket":
+                    await send({"type": "websocket.close", "code": 4401})
+                    return
+                await send({"type": "http.response.start", "status": 401,
+                            "headers": [(b"content-type", b"application/json")]})
+                await send({"type": "http.response.body",
+                            "body": b'{"detail": "Flintbox needs its access token. Open it from the Flintbox window '
+                                    b'(or the VS Code extension); other programs cannot use this server."}'})
+                return
         await self.app(scope, receive, send)
 
 
@@ -183,13 +208,38 @@ app.add_middleware(_LocalOnly)
 app.mount("/static", StaticFiles(directory=STATIC), name="static")
 
 
+CSP = ("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; "
+       "media-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' ws://127.0.0.1:* ws://localhost:*; "
+       "object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
+
+
 @app.middleware("http")
 async def no_stale_ui(request, call_next):
-    """The UI must never come from a stale cache (desktop WebView2 keeps it across app updates)."""
+    """The UI must never come from a stale cache (desktop WebView2 keeps it across app updates); every answer gets
+    the usual browser protections (no framing, no type sniffing, no referrer, a strict content policy)."""
     resp = await call_next(request)
     if request.url.path == "/" or request.url.path.startswith("/static/"):
         resp.headers["Cache-Control"] = "no-cache"
+    resp.headers.setdefault("X-Content-Type-Options", "nosniff")
+    resp.headers.setdefault("Referrer-Policy", "no-referrer")
+    resp.headers.setdefault("X-Frame-Options", "DENY")
+    resp.headers.setdefault("Cross-Origin-Opener-Policy", "same-origin")
+    if "text/html" in resp.headers.get("content-type", ""):
+        resp.headers.setdefault("Content-Security-Policy", CSP)
     return resp
+
+
+@app.get("/auth")
+async def auth_login(token: str = "", next: str = "/"):
+    """The desktop window opens this once with the token from the token file; the cookie it sets is HttpOnly (page
+    scripts never see it) and SameSite=Strict (other sites cannot send it)."""
+    from fastapi.responses import RedirectResponse
+    if not auth.valid(token):
+        raise HTTPException(401, "Wrong or missing token")
+    dest = next if next.startswith("/") and not next.startswith("//") else "/"
+    r = RedirectResponse(dest, status_code=303)
+    r.set_cookie(auth.COOKIE, token, httponly=True, samesite="strict", path="/")
+    return r
 
 
 @app.get("/")
@@ -208,6 +258,17 @@ async def app_info():
     return {**apps.info(), "version": __version__}
 
 
+@app.get("/api/security")
+async def security_info():
+    """What protects this installation: guard level, token, audit log, key encryption, organization policy."""
+    from . import audit, policy
+    sec = config.load().get("security") or {}
+    return {"injection_guard": policy.guard_level(sec.get("injection_guard", "strict")),
+            "require_token": auth.required(), "audit": policy.audit_forced() or bool(sec.get("audit", True)),
+            "audit_dir": str(audit.folder()), "protect_secrets": bool(sec.get("protect_secrets", True)) and os.name == "nt",
+            "policy": policy.public()}
+
+
 @app.post("/api/app/launch/{name}")
 async def app_launch(name: str):
     if not apps.launch(name):
@@ -223,9 +284,22 @@ async def get_config():
 
 @app.put("/api/config")
 async def put_config(cfg: dict = Body(...)):
-    old = config.load()
+    import copy as _copy
+    old = _copy.deepcopy(config.load())
     new = config.unmask(cfg, old)
+    from . import audit, policy
+    if policy.token_forced():
+        new.setdefault("security", {})["require_token"] = True
+    floor = policy.get().get("injection_guard")
+    if floor:
+        sec = new.setdefault("security", {})
+        sec["injection_guard"] = policy.guard_level(sec.get("injection_guard"))
     config.save(new)
+    changed = sorted(k for k in set(old) | set(new) if old.get(k) != new.get(k))
+    if changed:
+        audit.log("settings", changed=changed,
+                  security={k: v for k, v in (new.get("security") or {}).items()
+                            if (old.get("security") or {}).get(k) != v})
     if apps.APP == "core":
         asyncio.create_task(MANAGER.sync())
     return config.masked(new)
@@ -548,6 +622,10 @@ async def plugin_refresh():
 
 @app.post("/api/plugins/install")
 async def plugin_install(body: dict = Body(...)):
+    from . import audit, policy
+    if not policy.plugins_allowed():
+        raise HTTPException(403, "Your organization's policy does not allow installing plugins or skills.")
+    audit.log("plugin_install", item=body.get("skill") or body.get("id"))
     try:
         if body.get("skill"):
             name = await asyncio.to_thread(plugins.install_skill, body["skill"])
@@ -833,23 +911,61 @@ async def rag_ask(body: dict = Body(...)):
 @app.get("/api/engine")
 async def engine_info(refresh: bool = False):
     f = await asyncio.to_thread(engine.find, refresh)
-    return {"found": {k: v for k, v in f.items() if k != "t"}, "models": await engine.status(),
-            "local_gguf": hub.local_models(), "quants": engine.QUANTS}
+    from . import memplan
+    r = memplan.ram()
+    return {"found": {k: v for k, v in f.items() if k not in ("t", "flags")}, "models": await engine.status(),
+            "local_gguf": hub.local_models(), "quants": engine.QUANTS,
+            "features": sorted(x for x in (f.get("flags") or []) if x in ("--moe-cache-mib", "--cache-ram", "--fit",
+                                                                          "--sleep-idle-seconds", "--device")),
+            "gpus": await asyncio.to_thread(memplan.gpus, 0), "ram": {"total_gb": round(r["total"] / 1e9, 1),
+                                                                       "available_gb": round(r["available"] / 1e9, 1)},
+            "settings": {**ENGINE_DEFAULTS, **{k: v for k, v in (config.load().get("engine") or {}).items()
+                                               if k in ENGINE_DEFAULTS}}}
+
+
+ENGINE_DEFAULTS = {"vram_reserve_mib": None, "ram_keep_gib": 4, "idle_unload_min": 20, "evict": True, "moe_cache": True}
 
 
 @app.put("/api/engine/settings")
 async def engine_settings(body: dict = Body(...)):
     cfg = config.load()
-    cfg.setdefault("engine", {})["llama_dir"] = (body.get("llama_dir") or "").strip()
+    ec = cfg.setdefault("engine", {})
+    if "llama_dir" in body:
+        ec["llama_dir"] = (body.get("llama_dir") or "").strip()
+    for k in ("vram_reserve_mib", "ram_keep_gib", "idle_unload_min"):
+        if k in body:
+            v = body[k]
+            ec[k] = None if v in (None, "") else max(0.0, float(v))
+    for k in ("evict", "moe_cache"):
+        if k in body:
+            ec[k] = bool(body[k])
     config.save(cfg)
-    return await engine_info(True)
+    return await engine_info("llama_dir" in body)
+
+
+@app.get("/api/engine/models/{eid}/plan")
+async def engine_plan(eid: str):
+    """Where the model would go if it started now (nothing is started)."""
+    m = engine.get(eid)
+    if not m:
+        raise HTTPException(404, "Unknown engine model")
+    own = 0
+    if eid in engine.PROCS and (engine.PLANS.get(eid) or {}).get("gpu"):
+        own = engine.PLANS[eid]["gpu"]["total_mib"]
+    from . import memplan
+    p = await asyncio.to_thread(engine.make_plan, m, 0, own) if engine.auto_mem(m) else None
+    return {"auto": engine.auto_mem(m), "plan": p, "text": memplan.describe(p) if p else ""}
+
+
+def _pub_engine(m: dict) -> dict:
+    return {k: v for k, v in m.items() if k != "key"}
 
 
 @app.post("/api/engine/models")
 async def engine_add(body: dict = Body(...)):
     try:
-        return engine.add_gguf(body.get("gguf", ""), body.get("name", ""), int(body.get("ctx") or 8192),
-                               body.get("draft", ""), int(body.get("ncmoe") or 0), body.get("kv", "f16"))
+        return _pub_engine(engine.add_gguf(body.get("gguf", ""), body.get("name", ""), int(body.get("ctx") or 8192),
+                                           body.get("draft", ""), int(body.get("ncmoe") or 0), body.get("kv", "auto")))
     except Exception as e:
         raise HTTPException(400, str(e))
 
@@ -860,10 +976,11 @@ async def engine_update(eid: str, body: dict = Body(...)):
         raise HTTPException(404, "Unknown engine model")
     was = eid in engine.PROCS
     engine.stop(eid)
-    m = engine.upsert({**{k: v for k, v in body.items() if k in ("name", "ctx", "kv", "ncmoe", "ngl", "draft", "extra", "loras")}, "id": eid})
+    m = engine.upsert({**{k: v for k, v in body.items() if k in ("name", "ctx", "kv", "ncmoe", "ngl", "draft", "extra", "loras",
+                                                                 "mem", "idle_min")}, "id": eid})
     if was:
         asyncio.create_task(engine.ensure(eid))
-    return m
+    return _pub_engine(m)
 
 
 @app.delete("/api/engine/models/{eid}")
@@ -1113,12 +1230,22 @@ async def hub_model(id: str):
 
 @app.post("/api/hub/ollama-pull")
 async def hub_ollama_pull(body: dict = Body(...)):
+    _hub_policy()
     name = body.get("name") or f"hf.co/{body['repo']}" + (f":{body['quant']}" if body.get("quant") else "")
     return hub.start_ollama_pull(name).info()
 
 
+def _hub_policy():
+    from . import policy
+    if not policy.hub_allowed():
+        raise HTTPException(403, "Your organization's policy does not allow model downloads.")
+
+
 @app.post("/api/hub/download")
 async def hub_download(body: dict = Body(...)):
+    _hub_policy()
+    from . import audit
+    audit.log("model_download", repo=body.get("repo"), files=body.get("files"))
     return hub.start_file_download(body["repo"], body["files"]).info()
 
 

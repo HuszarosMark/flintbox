@@ -158,7 +158,8 @@ Reference guides:
 | [Flintbox RAG](docs/rag.md) | Sources, extraction, chunking, crawler, embeddings, hybrid search, research chat, database schema |
 | [Flintbox Model Builder](docs/model-builder.md) | Methods, base model search, data, settings, Windows or WSL training, runs, training assistant, sizing |
 | [Model Builder › Results](docs/model-builder-results.md) | Outputs, My models, test bench, insight |
-| [Flintbox engine](docs/engine.md) | llama.cpp discovery, deployment modes, launch flags, GGUF export |
+| [Flintbox engine](docs/engine.md) | llama.cpp discovery, deployment modes, launch flags, the memory planner (VRAM / RAM), GGUF export |
+| [Security](docs/security.md) | Prompt-injection guard, access token, keys at rest, audit log, organization policy, checklist for company use |
 | [Flintbox Data Prep](docs/data-prep.md) | Sources, training types, cleaning, example writing and its checks, the output folder format |
 | [Model Builder › New model](docs/new-model.md) | Start modes, architectures, size advisor, training data, speed optimizer, output, model inspector |
 | [VS Code](docs/vscode.md) | The VS Code extension: install, settings, file access, how it works |
@@ -199,7 +200,11 @@ flintbox/
   desktop.py        desktop shell (pywebview / WebView2); the server runs in the same process; --headless mode
   apps.py           the four programs and how they launch each other
   bundled.py        tools shipped with the installer (uv, git, node, rg, llama.cpp, converters)
-  config.py         configuration, data paths, secret expansion
+  config.py         configuration, data paths, secret expansion, keys encrypted at rest (DPAPI)
+  auth.py           the local API's access token
+  guard.py          prompt-injection guard: cleaning, marking, signals, secrets, sensitive paths
+  policy.py         organization policy (%ProgramData%\Flintbox\policy.json)
+  audit.py          audit log with a hash chain
   store.py          SQLite: sessions, messages, FTS5 search, checkpoints
   mcp_manager.py    MCP client (stdio / streamable HTTP / SSE)
   plugins.py        plugin and skill marketplaces, MCP registry, slash commands
@@ -208,6 +213,7 @@ flintbox/
   rag.py            knowledge bases: extraction, chunking, crawler, FTS5 + vector search
   hub.py            Hugging Face browser, Ollama pull, GGUF download
   engine.py         Flintbox engine: llama-server discovery and lifecycle, GGUF export
+  memplan.py        the engine's memory planner: GGUF sizes + real free VRAM/RAM -> where each part goes
   adapt.py          Model Builder › Adapt: methods, validation, VRAM estimate, model search, training assistant
   train.py          training environment, training jobs, GGUF export, My models (train_script.py runs in the training env)
   trainenv.py       where training runs: the Windows environment or WSL (commands, paths, setup)
@@ -248,8 +254,11 @@ Flintbox can be uninstalled from *Windows Settings › Apps*; your data in `~/.f
 ## Security
 
 Flintbox runs code and changes files on your machine on a model's behalf; the permission modes decide how much of that
-needs your approval. Read [SECURITY.md](SECURITY.md) for what Flintbox protects against, what it does not, and how to
-report a vulnerability.
+needs your approval. A prompt-injection guard cleans and marks what the agent reads and makes risky actions ask after
+it has read outside content; the local API needs an access token; keys are encrypted at rest; an audit log records
+what happened; and an administrator can fix settings for a whole computer with a policy file. Read
+[docs/security.md](docs/security.md) for the details and a checklist for company use, and [SECURITY.md](SECURITY.md)
+for what Flintbox protects against, what it does not, and how to report a vulnerability.
 
 ## License
 
@@ -269,4 +278,6 @@ repository; the names are used only to say what Flintbox works with.
 
 Flintbox's memory, skills and session-search tools follow the design of [Hermes Agent](https://github.com/NousResearch/hermes-agent)
 (Nous Research). Plugins and skills use the format of Claude Code plugin marketplaces, so existing marketplaces can
-be installed as they are. Model running and conversion rely on [llama.cpp](https://github.com/ggml-org/llama.cpp).
+be installed as they are. Model running and conversion rely on [llama.cpp](https://github.com/ggml-org/llama.cpp). The engine's memory planner
+follows ideas from [PolyStrata](https://github.com/simplexai-labs/PolyStrata) (reading the card's real free VRAM,
+keeping per-token parts on the GPU and moving MoE experts first, an expert cache, sizing caches to the free RAM).

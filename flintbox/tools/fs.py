@@ -44,6 +44,8 @@ async def read_file(ctx: ToolContext, path: str, offset: int = 1, limit: int = 4
       {"properties": {"path": {"type": "string"}, "content": {"type": "string"}}, "required": ["path", "content"]},
       risk="write")
 async def write_file(ctx: ToolContext, path: str, content: str):
+    from ..guard import unbreak
+    content = unbreak(content)  # chat-template tokens the guard spaced out when the model read them
     p = ctx.resolve(path)
     _checkpoint(ctx, p)
     p.parent.mkdir(parents=True, exist_ok=True)
@@ -58,6 +60,8 @@ async def write_file(ctx: ToolContext, path: str, content: str):
                       "replace_all": {"type": "boolean"}}, "required": ["path", "old_text", "new_text"]},
       risk="write")
 async def edit_file(ctx: ToolContext, path: str, old_text: str, new_text: str, replace_all: bool = False):
+    from ..guard import unbreak
+    old_text, new_text = unbreak(old_text), unbreak(new_text)
     p = ctx.resolve(path)
     if not p.exists():
         raise ToolError(f"File not found: {p}")

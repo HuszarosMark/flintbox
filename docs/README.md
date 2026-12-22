@@ -10,7 +10,8 @@ with screenshots and worked examples. The guides below are the reference: how ea
 | [Flintbox RAG](rag.md) | Sources and extraction, website crawler, chunking, embeddings, hybrid search, research chat, database schema and queries |
 | [Flintbox Model Builder](model-builder.md) | Start, adapting a model (QLoRA, LoRA, DoRA, full, continued pretraining, DPO, ORPO), base model search, the training environment (Windows or WSL), runs, the training assistant, sizing |
 | [Model Builder › Results](model-builder-results.md) | Output files, My models, test bench, insight |
-| [Flintbox engine](engine.md) | llama-server discovery, deployment modes, launch flags, GGUF export, Ollama |
+| [Flintbox engine](engine.md) | llama-server discovery, deployment modes, launch flags, the memory planner (VRAM / RAM), GGUF export, Ollama |
+| [Security](security.md) | Prompt-injection guard, access token, keys at rest, audit log, organization policy, a checklist for company use |
 | [Flintbox Data Prep](data-prep.md) | Sources, training types, cleaning, example writing and its checks, the output folder format |
 | [Model Builder › New model](new-model.md) | Start modes, architectures, size advisor, training data, speed optimizer, output, model inspector (prediction flow) |
 | [VS Code](vscode.md) | The VS Code extension: headless server, session settings, security model, building and developing |

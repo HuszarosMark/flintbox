@@ -109,9 +109,15 @@ during one. The model inspector runs on the CPU and never competes for the GPU.
 ## Network and security model
 
 - The servers bind to `127.0.0.1` only. Nothing listens on other network interfaces.
+- The API and WebSockets need the access token from `~/.flintbox/.api-token` (header, bearer, the desktop window's
+  HttpOnly cookie, or `?token=` for WebSockets); engine model ports need their own API keys. See
+  [Security](security.md#the-local-server-and-its-access-token).
 - Browser access is limited to the programs' own pages and VS Code. Cross-origin requests (CORS) are allowed only
-  from `vscode-webview://` origins, and a WebSocket opened from any origin other than those and `127.0.0.1` /
-  `localhost` is refused. The API takes JSON, which browsers preflight, so other web pages cannot call it.
+  from `vscode-webview://` origins, and state-changing requests or WebSockets from any other origin, including
+  another local port, are refused. Pages carry a strict Content-Security-Policy.
+- Text the agent reads passes the prompt-injection guard (`guard.py`); actions after outside content ask first; the
+  audit log (`audit.py`) records tool calls and approvals; `policy.py` applies an organization policy from
+  `%ProgramData%\Flintbox\policy.json`. See [Security](security.md).
 - Outbound traffic happens only when you cause it:
   - requests to the model providers you configure;
   - web search and web fetch (agent tools, the research chat);
@@ -119,8 +125,9 @@ during one. The model inspector runs on the CPU and never competes for the GPU.
   - Hugging Face API calls and downloads;
   - plugin and marketplace downloads from GitHub;
   - remote MCP servers you enable.
-- Secrets and provider API keys live in `config.json` and are referenced as `${NAME}` in provider headers and MCP
-  configurations. The settings API returns them masked (`••••••••`). Saving a masked value keeps the stored one.
+- Secrets and provider API keys live in `config.json`, encrypted with Windows DPAPI, and are referenced as `${NAME}`
+  in provider headers and MCP configurations. The settings API returns them masked (`••••••••`). Saving a masked value
+  keeps the stored one.
 - The agent's power is limited by the permission mode. *Plan* is read-only. *Ask* requires approval for every
   write, command and MCP call. *Auto-edit* allows file edits, and commands that stay in the folder (`cmdcheck.py`), inside the working folder only. *YOLO* allows everything.
   A chat can also be limited to its working folder (`file_scope`, used by the VS Code extension): writes outside it

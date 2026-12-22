@@ -1,0 +1,199 @@
+"""The engine's start logic around the memory plan, with a fake llama-server (nothing runs on the GPU)."""
+import asyncio
+import time
+
+import pytest
+
+from flintbox import config, engine
+from flintbox import memplan as mp
+
+MiB, GiB = mp.MiB, mp.GiB
+
+
+class FakeProc:
+    def __init__(self, alive=True):
+        self.alive = alive
+        self.terminated = False
+
+    def poll(self):
+        return None if self.alive else 1
+
+    def terminate(self):
+        self.alive = False
+        self.terminated = True
+
+    def wait(self, *_):
+        return 0
+
+    def kill(self):
+        self.alive = False
+
+
+@pytest.fixture
+def fake(monkeypatch, tmp_path):
+    """An engine model, a fake card and a fake llama-server that 'starts' instantly."""
+    gguf = tmp_path / "m.gguf"
+    gguf.write_bytes(b"GGUF")
+    prof = {"arch": "t", "name": "t", "n_layer": 40, "n_embd": 2048, "vocab": 32000, "ctx_train": 65536, "moe": True,
+            "n_experts": 64, "dense": [50 * MiB] * 40, "experts": [400 * MiB] * 40, "embd": 100 * MiB, "ple": 0,
+            "output": 100 * MiB, "other": MiB, "kv_full": 4 * 256 * 10, "kv_swa": 0, "window": 0, "attn_layers": 10,
+            "file_bytes": 0, "recurrent": True}
+    state = {"free": 6000, "starts": [], "healthy": set(), "fail_oom": 0, "after_start_free": None}
+    monkeypatch.setattr(mp, "profile", lambda p: prof)
+    monkeypatch.setattr(mp, "gpus", lambda *_a: [{"name": "Fake", "free_mib": state["free"], "total_mib": 6144,
+                                                   "display": False, "used_mib": 0, "index": 0}])
+    monkeypatch.setattr(mp, "ram", lambda: {"total": 64 * GiB, "available": 48 * GiB})
+    monkeypatch.setattr(engine, "find", lambda force=False: {"server": "llama-server", "devices": ["CUDA0: Fake"],
+                                                            "flags": ["--moe-cache-mib", "--cache-ram", "--fit", "--device"],
+                                                            "dir": str(tmp_path), "gpu_dir": ""})
+    monkeypatch.setattr(engine, "env", lambda: {})
+    monkeypatch.setattr(engine, "LOGS", tmp_path)
+
+    def start(m, plan):
+        state["starts"].append({"m": dict(m), "plan": plan, "args": engine._args(m, plan)})
+        if state["fail_oom"]:
+            state["fail_oom"] -= 1
+            (tmp_path / f"engine-{m['id']}.log").write_text("CUDA error: out of memory")
+            p = FakeProc(alive=False)
+        else:
+            p = FakeProc()
+            state["healthy"].add(m["port"])
+            if state["after_start_free"] is not None:
+                state["free"] = state["after_start_free"].pop(0) if state["after_start_free"] else state["free"]
+        engine.PROCS[m["id"]] = p
+        engine.PLANS[m["id"]] = plan or {}
+        return p
+
+    async def healthy(port, timeout=2):
+        return port in state["healthy"] and any(engine.get(e) and engine.get(e)["port"] == port and p.poll() is None
+                                                for e, p in engine.PROCS.items())
+
+    async def busy(eid):
+        return False
+
+    async def nosleep(*_a):
+        return None
+
+    monkeypatch.setattr(engine, "_start", start)
+    monkeypatch.setattr(engine, "_healthy", healthy)
+    monkeypatch.setattr(engine, "_busy", busy)
+    real_sleep = asyncio.sleep
+    monkeypatch.setattr(engine.asyncio, "sleep", lambda s, *a: real_sleep(0))
+    cfg = config.load()
+    cfg["engines"] = []
+    cfg.setdefault("engine", {})
+    config.save(cfg)
+    m = engine.upsert({"name": "Big MoE", "gguf": str(gguf), "ctx": 16384})
+    yield state, m
+    engine.PROCS.clear()
+    engine.PLANS.clear()
+    engine.LAST_USED.clear()
+
+
+def test_new_engine_models_get_a_key_and_automatic_memory(fake):
+    _, m = fake
+    assert len(m["key"]) >= 24 and m["mem"] == "auto" and m["kv"] == "auto"
+    prov = config.get_provider(config.load(), f"flintbox-engine-{m['id']}")
+    assert prov["api_key"] == m["key"]
+
+
+def test_the_key_never_shows_in_the_settings_screen(fake):
+    _, m = fake
+    masked = config.masked(config.load())
+    assert all(e.get("key") in ("", config.MASK) for e in masked["engines"])
+    back = config.unmask(masked, config.load())
+    assert next(e for e in back["engines"] if e["id"] == m["id"])["key"] == m["key"]
+
+
+def test_start_uses_the_plan(fake, run):
+    state, m = fake
+    r = run(engine.ensure(m["id"]))
+    assert r["running"] and r["plan"]["mode"] == "moe"
+    a = state["starts"][0]["args"]
+    assert "--n-cpu-moe" in a and a[a.index("--fit") + 1] == "off" and "--cache-ram" in a
+    assert "--api-key" not in a  # the key goes through the environment
+
+
+def test_manual_memory_keeps_llama_cpp_fit(fake, run):
+    state, m = fake
+    engine.upsert({"id": m["id"], "mem": "manual"})
+    run(engine.ensure(m["id"]))
+    a = state["starts"][0]["args"]
+    assert state["starts"][0]["plan"] is None and a[a.index("--fit") + 1] == "on"
+
+
+def test_a_start_that_leaves_the_card_too_full_is_redone_with_more_reserve(fake, run):
+    state, m = fake
+    state["after_start_free"] = [60, 900]
+    r = run(engine.ensure(m["id"]))
+    assert len(state["starts"]) == 2
+    assert state["starts"][1]["plan"]["reserve_mib"] > state["starts"][0]["plan"]["reserve_mib"]
+    assert r["running"]
+
+
+def test_out_of_memory_is_retried_then_falls_back_to_fit(fake, run):
+    state, m = fake
+    state["fail_oom"] = 2
+    r = run(engine.ensure(m["id"]))
+    assert r["running"] and len(state["starts"]) == 3
+    assert state["starts"][2]["plan"] is None  # third try: llama.cpp's own --fit
+    assert state["starts"][1]["plan"]["reserve_mib"] > state["starts"][0]["plan"]["reserve_mib"]
+
+
+def test_idle_flintbox_models_make_room_for_a_new_one(fake, run, tmp_path):
+    state, m = fake
+    other = engine.upsert({"name": "Other", "gguf": m["gguf"], "ctx": 4096})
+    engine.PROCS[other["id"]] = FakeProc()
+    engine.LAST_USED[other["id"]] = time.time() - 3600
+    state["free"] = 1500
+
+    real_stop = engine.stop
+
+    def stop(eid):
+        real_stop(eid)
+        state["free"] = 6000  # its VRAM comes back
+    import flintbox.engine as e
+    e.stop = stop
+    try:
+        r = run(engine.ensure(m["id"]))
+    finally:
+        e.stop = real_stop
+    assert other["id"] not in engine.PROCS
+    assert r["plan"]["budget_mib"] > 1500
+
+
+def test_eviction_can_be_switched_off(fake, run):
+    state, m = fake
+    cfg = config.load()
+    cfg["engine"]["evict"] = False
+    config.save(cfg)
+    other = engine.upsert({"name": "Other", "gguf": m["gguf"], "ctx": 4096})
+    engine.PROCS[other["id"]] = FakeProc()
+    state["free"] = 1500
+    run(engine.ensure(m["id"]))
+    assert other["id"] in engine.PROCS
+    cfg["engine"]["evict"] = True
+    config.save(cfg)
+
+
+def test_idle_models_are_stopped(fake, run):
+    state, m = fake
+    run(engine.ensure(m["id"]))
+    p = engine.PROCS[m["id"]]
+    assert run(engine.idle_check(time.time() + 60)) == []
+    assert run(engine.idle_check(time.time() + 21 * 60)) == [m["id"]]
+    assert p.terminated and m["id"] not in engine.PROCS
+
+
+def test_idle_unload_follows_the_model_and_the_setting(fake, run):
+    state, m = fake
+    engine.upsert({"id": m["id"], "idle_min": 0})
+    run(engine.ensure(m["id"]))
+    assert run(engine.idle_check(time.time() + 10 * 3600)) == []
+
+
+def test_status_hides_the_key_and_shows_the_plan(fake, run):
+    state, m = fake
+    run(engine.ensure(m["id"]))
+    st = next(x for x in run(engine.status()) if x["id"] == m["id"])
+    assert "key" not in st and st["plan"]["mode"] == "moe"

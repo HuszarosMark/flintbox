@@ -106,6 +106,9 @@ class LLM:
         self.context_length = int(provider.get("context_length") or 32768)
 
     async def _engine(self):
+        from . import policy
+        if not policy.provider_allowed(self.base, bool(self.provider.get("engine"))):
+            raise LLMError(f"Your organization's policy does not allow the model endpoint {self.base}.")
         if self.provider.get("engine"):  # a llama.cpp model managed by Flintbox: start it on first use
             from . import engine
             await engine.ensure(self.provider["engine"])

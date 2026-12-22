@@ -5,7 +5,7 @@ import json
 
 import pytest
 
-from flintbox import adapt, assistant, builder, dataprep, train
+from flintbox import adapt, assistant, auth, builder, dataprep, train
 
 
 class Scripted:
@@ -183,7 +183,7 @@ def test_api(tmp_path):
     before = apps.APP
     apps.set_app("dataprep")
     try:
-        with TestClient(app, base_url="http://127.0.0.1") as c:
+        with TestClient(app, base_url="http://127.0.0.1", headers=auth.headers()) as c:
             assert c.post("/api/assistant/nope", json={"history": _user("x")}).status_code == 400
             assert c.post("/api/assistant/dataprep", json={"history": []}).status_code == 400
             assert c.get("/api/assistant/run/doesnotexist").status_code == 404

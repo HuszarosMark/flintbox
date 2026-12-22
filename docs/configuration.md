@@ -8,7 +8,7 @@ time changes. Keys you leave out take their default values.
 
 | Key | Default | Meaning |
 |---|---|---|
-| `providers[]` | `local` (`http://127.0.0.1:8080/v1`), `ollama` (`http://127.0.0.1:11434/v1`) | Model connections: `id`, `name`, `base_url`, `api_key`, `models[]`, `context_length`, optional `headers{}` |
+| `providers[]` | `local` (`http://127.0.0.1:8080/v1`), `ollama` (`http://127.0.0.1:11434/v1`) | Model connections: `id`, `name`, `base_url`, `api_key` (encrypted on disk on Windows), `models[]`, `context_length`, optional `headers{}` |
 | `active.provider` / `active.model` | `local` / `""` | The chat model |
 | `subagent.provider` / `subagent.model` | `""` | Model for subagents; empty means the chat model |
 | `permission_mode` | `ask` | `plan`, `ask`, `auto_edit`, `yolo` |
@@ -32,7 +32,16 @@ time changes. Keys you leave out take their default values.
 | `plugins{}` | `{}` | Installed plugins and their enabled state |
 | `mcpServers{}` | GitHub (remote, built in) | MCP servers in the Claude Desktop format: `command` / `args` / `env` for stdio, `type` + `url` + `headers` for HTTP/SSE, `enabled` |
 | `engine.llama_dir` | `""` | llama.cpp folder for the Flintbox engine; empty means automatic discovery |
-| `engines[]` | `[]` | Flintbox engine models: `id`, `name`, `gguf`, `port`, `ctx`, `kv`, `ncmoe`, `ngl`, `loras[]` (`path`, `scale`), `draft`, `extra`; each also appears as a provider with `engine` set to its id |
+| `engine.vram_reserve_mib` | automatic | VRAM the memory plan leaves free: 512 MiB on a card that drives a display, else 256 |
+| `engine.ram_keep_gib` | 4 | RAM the memory plan leaves for your own programs |
+| `engine.idle_unload_min` | 20 | Stop an engine model after this many idle minutes (0 = never) |
+| `engine.evict` | true | Stop idle Flintbox engine models when a new one needs their VRAM |
+| `engine.moe_cache` | true | Use left-over VRAM as a cache for MoE experts kept in RAM (when llama-server has `--moe-cache-mib`) |
+| `engines[]` | `[]` | Flintbox engine models: `id`, `name`, `gguf`, `port`, `key` (API key, encrypted on disk), `mem` (`auto` / `manual`), `ctx`, `kv` (`auto`, `f16`, `q8_0`, `q4_0`), `ncmoe`, `ngl`, `idle_min`, `loras[]` (`path`, `scale`), `draft`, `extra`; each also appears as a provider with `engine` set to its id |
+| `security.injection_guard` | `strict` | Prompt-injection guard: `strict` (guarded actions ask in every mode), `standard` (not in YOLO), `off`. See [Security](security.md) |
+| `security.require_token` | true | The local API needs the access token |
+| `security.audit` | true | Keep the audit log in `logs/audit` |
+| `security.protect_secrets` | true | Encrypt API keys and tokens in this file with Windows DPAPI |
 | `train.output_dir` | `""` | Default output folder for trainings and builds; empty means `~/.flintbox/train/jobs` |
 | `train.backend` | `"windows"` | Where Model Builder trains: `windows` (`~/.flintbox/train-env`) or `wsl` (an environment inside WSL 2) |
 | `train.wsl_distro` | `""` | The WSL distribution for `wsl`; empty means the first one `wsl -l` lists |
@@ -65,6 +74,16 @@ time changes. Keys you leave out take their default values.
 | `train/datasets/*.jsonl` | One `{"messages": [...]}` object per line | Training datasets kept from Flintbox LoRA |
 | `dataprep/projects.json`, `dataprep/folders.json` | JSON | Flintbox Data Prep: saved setups and finished folders |
 | `train/jobs/<id>/job.json` | JSON | A job's configuration, state and outputs |
+| `.api-token` | text | The local API's access token (readable only by your account) |
+| `logs/audit/audit-YYYY-MM.jsonl` | JSON lines with a hash chain | The audit log; check it with `python -m flintbox --verify-audit <file>` |
+| `logs/engine-<id>.log` | text | An engine model's command line, memory plan and llama-server output |
+
+Keys and tokens in `config.json` (`api_key`, `secrets`, engine keys) are stored as `dpapi:…`: encrypted for the
+Windows account that saved them. Another account or another computer cannot read them; copy the settings by
+entering the keys again. Values you type in the file by hand are encrypted the next time Flintbox saves it.
+
+An organization can fix settings for every user of a computer in `%ProgramData%\Flintbox\policy.json`:
+see [Security › Organization policy](security.md#organization-policy).
 
 ## Environment variables
 

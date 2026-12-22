@@ -60,6 +60,10 @@ DEFAULT_CONFIG: dict = {
     "default_workspace": str(Path.home()),
     "secrets": {"GITHUB_TOKEN": "", "BRAVE_API_KEY": "", "TAVILY_API_KEY": "", "HF_TOKEN": ""},
     "rag": {"k": 5, "max_chars": 9000},
+    # injection_guard: strict (guarded actions ask in every mode) | standard (not in YOLO) | off;
+    # require_token: the local API needs the access token; audit: keep the audit log; protect_secrets: encrypt keys
+    # in this file with Windows DPAPI (only this Windows account can read them)
+    "security": {"injection_guard": "strict", "require_token": True, "audit": True, "protect_secrets": True},
     "web": {"engine": "auto", "searxng_url": ""},
     "skill_dirs": [str(Path.home() / ".claude" / "skills")],
     "marketplaces": [
@@ -165,11 +169,76 @@ def load() -> dict:
         return _config
 
 
+# ------------------------------------------------------------------ keys at rest
+PROTECTED = "dpapi:"
+
+
+def _dpapi(data: bytes, encrypt: bool) -> bytes:
+    """Windows DPAPI (CryptProtectData / CryptUnprotectData), bound to the signed-in Windows account."""
+    import ctypes
+    from ctypes import wintypes
+
+    class BLOB(ctypes.Structure):
+        _fields_ = [("cbData", wintypes.DWORD), ("pbData", ctypes.POINTER(ctypes.c_char))]
+
+    buf = ctypes.create_string_buffer(data, len(data))
+    src, out = BLOB(len(data), ctypes.cast(buf, ctypes.POINTER(ctypes.c_char))), BLOB()
+    entropy = b"flintbox-config-v1"
+    ebuf = ctypes.create_string_buffer(entropy, len(entropy))
+    ent = BLOB(len(entropy), ctypes.cast(ebuf, ctypes.POINTER(ctypes.c_char)))
+    fn = ctypes.windll.crypt32.CryptProtectData if encrypt else ctypes.windll.crypt32.CryptUnprotectData
+    # 0x1 = CRYPTPROTECT_UI_FORBIDDEN; the description is only written when encrypting
+    if not fn(ctypes.byref(src), "flintbox" if encrypt else None, ctypes.byref(ent), None, None, 0x1, ctypes.byref(out)):
+        raise OSError("DPAPI failed")
+    try:
+        return ctypes.string_at(out.pbData, out.cbData)
+    finally:
+        ctypes.windll.kernel32.LocalFree(out.pbData)
+
+
+def _secret_fields(cfg: dict):
+    """(container, key) of every value that is a key or token."""
+    for p in cfg.get("providers") or []:
+        yield p, "api_key"
+    sec = cfg.get("secrets") or {}
+    for k in list(sec):
+        yield sec, k
+    for e in cfg.get("engines") or []:
+        yield e, "key"
+
+
+def protect(cfg: dict) -> dict:
+    import base64
+    c = copy.deepcopy(cfg)
+    if not IS_WIN or not (c.get("security") or {}).get("protect_secrets", True):
+        return c
+    for box, k in _secret_fields(c):
+        v = box.get(k)
+        if isinstance(v, str) and v and not v.startswith(PROTECTED) and v != MASK:
+            try:
+                box[k] = PROTECTED + base64.b64encode(_dpapi(v.encode("utf-8"), True)).decode()
+            except OSError:
+                pass  # keep it readable rather than lose it
+    return c
+
+
+def unprotect(cfg: dict) -> dict:
+    import base64
+    for box, k in _secret_fields(cfg):
+        v = box.get(k)
+        if isinstance(v, str) and v.startswith(PROTECTED):
+            try:
+                box[k] = _dpapi(base64.b64decode(v[len(PROTECTED):]), False).decode("utf-8") if IS_WIN else ""
+            except (OSError, ValueError):
+                box[k] = ""  # made by another Windows account or PC: the key has to be entered again
+    return cfg
+
+
 def _read_user() -> dict:
     """Several Flintbox programs share config.json; on Windows a read can meet another program's replace for a moment."""
     for i in range(20):
         try:
-            return json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
+            return unprotect(json.loads(CONFIG_PATH.read_text(encoding="utf-8")))
         except (PermissionError, json.JSONDecodeError):
             if i == 19:
                 raise
@@ -184,7 +253,7 @@ def save(cfg: dict) -> None:
         DATA_DIR.mkdir(parents=True, exist_ok=True)
         # own temporary file per process: two programs saving at once must not share (and steal) one
         tmp = CONFIG_PATH.with_name(f"config.{os.getpid()}.tmp")
-        tmp.write_text(json.dumps(cfg, indent=2, ensure_ascii=False), encoding="utf-8")
+        tmp.write_text(json.dumps(protect(cfg), indent=2, ensure_ascii=False), encoding="utf-8")
         for i in range(40):  # Windows refuses the replace while another program has the file open to read it
             try:
                 tmp.replace(CONFIG_PATH)
@@ -234,6 +303,9 @@ def masked(cfg: dict) -> dict:
         if p.get("api_key"):
             p["api_key"] = MASK
     c["secrets"] = {k: (MASK if v else "") for k, v in c.get("secrets", {}).items()}
+    for e in c.get("engines") or []:
+        if e.get("key"):
+            e["key"] = MASK
     return c
 
 
@@ -245,4 +317,8 @@ def unmask(new: dict, old: dict) -> dict:
     for k, v in list(new.get("secrets", {}).items()):
         if v == MASK:
             new["secrets"][k] = old.get("secrets", {}).get(k, "")
+    olde = {e.get("id"): e for e in old.get("engines") or []}
+    for e in new.get("engines") or []:
+        if e.get("key") == MASK:
+            e["key"] = olde.get(e.get("id"), {}).get("key", "")
     return new

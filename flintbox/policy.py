@@ -1,0 +1,149 @@
+"""Organization policy: settings an administrator fixes for every Flintbox user of a computer.
+
+The file is %ProgramData%\\Flintbox\\policy.json on Windows (/etc/flintbox/policy.json elsewhere). Only administrators
+can write there, so a user (or an agent running as the user) cannot loosen it; Flintbox only reads it. There is no
+environment variable or setting that points elsewhere, for the same reason. Every key is optional:
+
+    {
+      "message": "Managed by ACME IT - questions: it@acme.example",
+      "permission_modes": ["plan", "ask", "auto_edit"],   // the modes users may choose (no YOLO here)
+      "file_scope": "workspace",                         // the agent may write only inside the working folder
+      "web_access": false,                               // no web_search / web_fetch
+      "injection_guard": "strict",                       // the lowest prompt-injection guard level allowed
+      "require_token": true,                             // the local API token cannot be switched off
+      "allowed_providers": ["http://127.0.0.1", "https://llm.acme.example/"],  // model endpoints (URL prefixes)
+      "mcp": {"allowed": ["github"]},                    // MCP servers by name; false = none
+      "plugins": false,                                  // no plugin or skill installs from marketplaces
+      "hub_downloads": false,                            // no model downloads from Hugging Face
+      "audit": {"enabled": true, "dir": "\\\\\\\\fileserver\\\\flintbox-audit"}  // the audit log is always on
+    }
+
+Flintbox's own llama.cpp engine models (127.0.0.1) are always allowed providers. See docs/security.md.
+"""
+from __future__ import annotations
+
+import json
+import logging
+import os
+from pathlib import Path
+
+log = logging.getLogger("flintbox.policy")
+MODES = ["plan", "ask", "auto_edit", "yolo"]
+LEVELS = ["off", "standard", "strict"]
+
+
+def _paths() -> list[Path]:
+    if os.name == "nt":
+        return [Path(os.environ.get("ProgramData", r"C:\ProgramData")) / "Flintbox" / "policy.json"]
+    return [Path("/etc/flintbox/policy.json")]
+
+
+_PATHS = _paths()
+_cache: dict = {"key": None, "v": {}}
+
+
+def get() -> dict:
+    """The policy in force ({} when there is none). A file that cannot be read is reported, and treated as the
+    strictest reasonable policy rather than as no policy."""
+    for p in _PATHS:
+        try:
+            st = p.stat()
+        except OSError:
+            continue
+        key = (str(p), st.st_mtime_ns, st.st_size)
+        if _cache["key"] == key:
+            return _cache["v"]
+        try:
+            v = json.loads(p.read_text(encoding="utf-8-sig"))
+            if not isinstance(v, dict):
+                raise ValueError("not a JSON object")
+            v["_path"] = str(p)
+        except Exception as e:  # noqa: BLE001
+            log.error("organization policy %s cannot be read (%s): using a strict fallback", p, e)
+            v = {"_path": str(p), "_error": str(e), "permission_modes": ["plan", "ask"], "file_scope": "workspace",
+                 "injection_guard": "strict", "require_token": True, "plugins": False, "audit": {"enabled": True},
+                 "message": f"The organization policy file could not be read ({e}); Flintbox runs restricted."}
+        _cache.update(key=key, v=v)
+        return v
+    _cache.update(key=None, v={})
+    return {}
+
+
+def active() -> bool:
+    return bool(get())
+
+
+def clamp_mode(mode: str) -> str:
+    allowed = [m for m in (get().get("permission_modes") or MODES) if m in MODES] or ["plan"]
+    if mode in allowed:
+        return mode
+    # the most capable allowed mode that is not more permissive than the one asked for
+    for m in reversed(MODES[: MODES.index(mode) + 1] if mode in MODES else MODES):
+        if m in allowed:
+            return m
+    return allowed[0]
+
+
+def file_scope(scope: str | None) -> str | None:
+    return "workspace" if get().get("file_scope") == "workspace" else scope
+
+
+def web_allowed() -> bool:
+    return get().get("web_access", True) is not False
+
+
+def guard_level(level: str | None) -> str:
+    level = level if level in LEVELS else "strict"
+    floor = get().get("injection_guard")
+    if floor in LEVELS and LEVELS.index(level) < LEVELS.index(floor):
+        return floor
+    return level
+
+
+def token_forced() -> bool:
+    return bool(get().get("require_token"))
+
+
+def provider_allowed(base_url: str, engine: bool = False) -> bool:
+    allowed = get().get("allowed_providers")
+    if allowed is None or engine:
+        return True
+    u = (base_url or "").strip().lower()
+    return any(u.startswith(str(a).strip().lower()) for a in allowed if str(a).strip())
+
+
+def mcp_allowed(name: str) -> bool:
+    m = get().get("mcp", True)
+    if m is False:
+        return False
+    if isinstance(m, dict) and isinstance(m.get("allowed"), list):
+        return name in m["allowed"]
+    return True
+
+
+def plugins_allowed() -> bool:
+    return get().get("plugins", True) is not False
+
+
+def hub_allowed() -> bool:
+    return get().get("hub_downloads", True) is not False
+
+
+def audit_forced() -> bool:
+    return bool((get().get("audit") or {}).get("enabled"))
+
+
+def audit_dir() -> str:
+    return str((get().get("audit") or {}).get("dir") or "")
+
+
+def public() -> dict:
+    """What the UI shows: which settings the organization fixed."""
+    p = get()
+    if not p:
+        return {"active": False}
+    return {"active": True, "message": p.get("message", ""), "error": p.get("_error", ""),
+            "permission_modes": [m for m in (p.get("permission_modes") or MODES) if m in MODES],
+            "file_scope": p.get("file_scope"), "web_access": web_allowed(), "injection_guard": p.get("injection_guard"),
+            "providers_limited": p.get("allowed_providers") is not None, "mcp_limited": p.get("mcp", True) is not True,
+            "plugins": plugins_allowed(), "hub_downloads": hub_allowed(), "audit": audit_forced()}

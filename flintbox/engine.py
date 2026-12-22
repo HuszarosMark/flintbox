@@ -7,8 +7,17 @@ quantized KV cache and fits itself to the GPU (--fit). Ollama remains available 
 The llama-server binary is looked up in: the folder set in Settings, PATH, ~/.flintbox/tools/llama.cpp-bin, and the
 llama-server that ships inside Ollama (lib/ollama, with its CUDA backend in cuda_v12 / cuda_v13).
 
-Each engine model has a fixed port; any Flintbox program that needs it (chat in Flintbox, tests in Flintbox LoRA) starts it on
-demand (ensure) and it stops with that program.
+Each engine model has a fixed port; any Flintbox program that needs it (chat in Flintbox, tests in Model Builder) starts
+it on demand (ensure) and it stops with that program, or after it has been idle for a while (engine.idle_unload_min).
+
+Memory: with the default "auto" memory mode the switches that decide where the model lives (GPU layers, MoE experts in
+RAM, KV cache type, expert cache, prompt cache) come from flintbox/memplan.py, which reads the GGUF header and the
+card's real free VRAM. After the start the free VRAM is checked again; a start that left the card too full (Windows
+would then page VRAM to system RAM) or ran out of memory is retried with a bigger reserve, and finally with
+llama.cpp's own --fit. Other Flintbox engine models that are idle are stopped when the new one needs their VRAM.
+
+Every engine port takes an API key (kept in the config, passed to llama-server in its environment), so other
+programs and users on the computer cannot use the model or its slot endpoints.
 """
 from __future__ import annotations
 
@@ -16,6 +25,7 @@ import asyncio
 import logging
 import os
 import re
+import secrets
 import shutil
 import socket
 import subprocess
@@ -25,7 +35,7 @@ from pathlib import Path
 
 import httpx
 
-from . import config
+from . import config, memplan
 from .config import DATA_DIR
 
 log = logging.getLogger("flintbox.engine")
@@ -39,6 +49,9 @@ PORT_BASE = 8190
 _found: dict = {}
 PROCS: dict[str, subprocess.Popen] = {}
 _locks: dict[str, asyncio.Lock] = {}
+LAST_USED: dict[str, float] = {}  # engine id -> last request (for idle unload and for choosing what to evict)
+PLANS: dict[str, dict] = {}  # engine id -> the memory plan of the running process
+MIN_FREE_MIB = 192  # less free VRAM than this after a start: Windows starts paging VRAM to RAM (very slow)
 
 
 # ------------------------------------------------------------------ finding llama.cpp
@@ -91,6 +104,20 @@ def _devices(server: Path, env: dict) -> list[str]:
         return []
 
 
+def _flags(server: Path, env: dict) -> list[str]:
+    """The long options this llama-server knows (builds differ: Ollama's is older than the bundled one)."""
+    try:
+        r = subprocess.run([str(server), "--help"], capture_output=True, text=True, timeout=30, env=env,
+                           creationflags=subprocess.CREATE_NO_WINDOW if IS_WIN else 0)
+        return sorted(set(re.findall(r"(--[a-z][a-z0-9\-]+)", r.stdout + r.stderr)))
+    except Exception:  # noqa: BLE001
+        return []
+
+
+def flags() -> set[str]:
+    return set(find().get("flags") or [])
+
+
 def find(force: bool = False) -> dict:
     """Locate a working llama-server (prefer one that sees the GPU)."""
     if _found and not force and time.time() - _found.get("t", 0) < 600:
@@ -128,7 +155,12 @@ def find(force: bool = False) -> dict:
             _found["version"] = m.group(1).strip() if m else ""
         except Exception:  # noqa: BLE001
             _found["version"] = ""
+        _found["flags"] = _flags(Path(best["server"]), env_for_found(best))
     return _found
+
+
+def env_for_found(f: dict) -> dict:
+    return _env_for(Path(f["gpu_dir"]) if f.get("gpu_dir") else None, Path(f["dir"]))
 
 
 def env() -> dict:
@@ -171,13 +203,16 @@ def upsert(spec: dict) -> dict:
     if not cur:
         cur = {"id": spec.get("id") or uuid.uuid4().hex[:8], "port": _free_port(), "created": time.time()}
         engines.append(cur)
-    for k in ("name", "gguf", "loras", "draft", "ctx", "kv", "ncmoe", "ngl", "extra", "job", "base", "quant", "listed"):
+    for k in ("name", "gguf", "loras", "draft", "ctx", "kv", "ncmoe", "ngl", "extra", "job", "base", "quant", "listed",
+              "mem", "idle_min"):
         if k in spec:
             cur[k] = spec[k]
     cur.setdefault("loras", [])
     cur.setdefault("ctx", 8192)
-    cur.setdefault("kv", "f16")
+    cur.setdefault("kv", "auto")
+    cur.setdefault("mem", "auto")
     cur.setdefault("listed", True)
+    cur.setdefault("key", secrets.token_urlsafe(24))
     cur["alias"] = _slug(cur.get("name") or cur["id"])
     pid = f"flintbox-engine-{cur['id']}"
     # "listed": shown in Flintbox's model picker. Models from training runs start unlisted – the user adds them by hand.
@@ -187,7 +222,7 @@ def upsert(spec: dict) -> dict:
             prov = {"id": pid}
             cfg["providers"].append(prov)
         prov.update({"name": f"llama.cpp · {cur.get('name') or cur['alias']}", "type": "openai",
-                     "base_url": f"http://127.0.0.1:{cur['port']}/v1", "api_key": "", "models": [cur["alias"]],
+                     "base_url": f"http://127.0.0.1:{cur['port']}/v1", "api_key": cur["key"], "models": [cur["alias"]],
                      "context_length": int(cur["ctx"]), "engine": cur["id"]})
     else:
         _drop_provider(cfg, pid)
@@ -214,21 +249,27 @@ def remove(eid: str, delete_files: bool = False):
 
 
 # ------------------------------------------------------------------ running
-def _args(m: dict) -> list[str]:
+def _args(m: dict, plan: dict | None = None) -> list[str]:
     f = find()
     if not f.get("server"):
         raise RuntimeError("llama.cpp (llama-server) not found. Install Ollama, or set the llama.cpp "
                            "folder under Settings › Engine.")
-    a = [f["server"], "-m", m["gguf"], "--host", "127.0.0.1", "--port", str(m["port"]), "-c", str(int(m.get("ctx") or 8192)),
+    a = [f["server"], "-m", m["gguf"], "--host", "127.0.0.1", "--port", str(m["port"]),
          "-np", "1", "--jinja", "-fa", "auto", "-a", m["alias"], "--no-webui"]
-    if m.get("ngl") not in (None, "", "auto"):
-        a += ["-ngl", str(m["ngl"])]
+    if plan:
+        a += memplan.args(plan, set(f.get("flags") or []))
     else:
-        a += ["--fit", "on"]
-    if m.get("kv") in ("q8_0", "q4_0"):
-        a += ["-ctk", m["kv"], "-ctv", m["kv"]]
-    if m.get("ncmoe"):
-        a += ["--n-cpu-moe", str(int(m["ncmoe"]))]
+        a += ["-c", str(int(m.get("ctx") or 8192))]
+        if m.get("ngl") not in (None, "", "auto"):
+            a += ["-ngl", str(m["ngl"])]
+        else:
+            a += ["--fit", "on"]
+            if m.get("_fit_target") and "--fit-target" in (f.get("flags") or []):
+                a += ["--fit-target", str(m["_fit_target"])]
+        if m.get("kv") in ("q8_0", "q4_0"):
+            a += ["-ctk", m["kv"], "-ctv", m["kv"]]
+        if m.get("ncmoe"):
+            a += ["--n-cpu-moe", str(int(m["ncmoe"]))]
     for lo in m.get("loras") or []:
         if lo.get("scale", 1) == 1:
             a += ["--lora", lo["path"]]
@@ -239,6 +280,46 @@ def _args(m: dict) -> list[str]:
     if m.get("extra"):
         a += str(m["extra"]).split()
     return a
+
+
+def _engine_cfg() -> dict:
+    return config.load().get("engine") or {}
+
+
+def auto_mem(m: dict) -> bool:
+    """The memory plan decides, unless the user fixed GPU layers or MoE experts by hand."""
+    return (m.get("mem") or "auto") == "auto" and m.get("ngl") in (None, "", "auto") and not m.get("ncmoe")
+
+
+def make_plan(m: dict, extra_reserve: int = 0, own_mib: int = 0) -> dict | None:
+    """The memory plan for an engine model, or None when it cannot be made (no NVIDIA card info, unreadable GGUF):
+    llama.cpp's own --fit decides then."""
+    ec = _engine_cfg()
+    try:
+        prof = memplan.profile(m["gguf"])
+    except Exception as e:  # noqa: BLE001
+        log.info("memory plan: cannot read %s (%s)", m.get("gguf"), e)
+        return None
+    cards = memplan.gpus(0)
+    f = find()
+    on_gpu = bool(f.get("devices"))
+    if on_gpu and not cards:
+        return None  # an AMD / Intel card: no driver figure to plan with
+    gpu = cards[0] if (cards and on_gpu) else None
+    reserve = ec.get("vram_reserve_mib")
+    if gpu:
+        reserve = (int(reserve) if reserve not in (None, "") else (512 if gpu.get("display", True) else 256)) + extra_reserve
+    fl = set(f.get("flags") or [])
+    lora_bytes = sum(Path(lo["path"]).stat().st_size for lo in (m.get("loras") or []) if Path(lo["path"]).exists())
+    draft_bytes = Path(m["draft"]).stat().st_size if m.get("draft") and Path(m["draft"]).exists() else 0
+    if gpu and (lora_bytes or draft_bytes):  # adapters and a draft model sit on the card too
+        reserve += int((lora_bytes + draft_bytes * 1.3) / memplan.MiB)
+    p = memplan.plan(prof, int(m.get("ctx") or 8192), gpu=gpu, ram_avail=memplan.ram()["available"],
+                     kv=m.get("kv") or "auto", reserve_mib=reserve, ram_keep_gib=float(ec.get("ram_keep_gib", 4)),
+                     own_mib=own_mib, moe_cache="--moe-cache-mib" in fl and ec.get("moe_cache", True),
+                     cache_ram="--cache-ram" in fl)
+    p["model"] = {k: prof[k] for k in ("arch", "n_layer", "moe", "n_experts", "ctx_train", "file_bytes")}
+    return p
 
 
 async def running_map(eids: list[str]) -> dict[str, bool]:
@@ -263,37 +344,181 @@ def _log_tail(eid: str, n: int = 2500) -> str:
     return p.read_bytes()[-n:].decode("utf-8", "replace") if p.exists() else ""
 
 
+def touch(eid: str):
+    LAST_USED[eid] = time.time()
+
+
+def _start(m: dict, plan: dict | None):
+    LOGS.mkdir(parents=True, exist_ok=True)
+    fh = open(LOGS / f"engine-{m['id']}.log", "ab")
+    a = _args(m, plan)
+    fh.write(("\n$ " + " ".join(a) + "\n").encode())
+    if plan:
+        fh.write(("flintbox " + memplan.describe(plan) + "\n").encode())
+        for n in plan.get("notes") or []:
+            fh.write(("flintbox note: " + n + "\n").encode())
+    fh.flush()
+    e = env()
+    e["LLAMA_API_KEY"] = m.get("key") or ""  # not on the command line, where other programs could read it
+    if not e["LLAMA_API_KEY"]:
+        e.pop("LLAMA_API_KEY")
+    p = subprocess.Popen(a, stdout=fh, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, env=e,
+                         creationflags=subprocess.CREATE_NO_WINDOW if IS_WIN else 0)
+    PROCS[m["id"]] = p
+    PLANS[m["id"]] = plan or {}
+    return p
+
+
+OOM_RE = re.compile(r"out of memory|failed to allocate|cudaMalloc failed|unable to allocate|ErrorOutOfDeviceMemory|"
+                    r"not enough memory", re.I)
+
+
+async def _evict_for(m: dict, need_mib: int) -> list[str]:
+    """Stop idle Flintbox engine models (least recently used first) until `need_mib` of VRAM is free."""
+    if not _engine_cfg().get("evict", True):
+        return []
+    stopped = []
+    others = sorted((eid for eid in PROCS if eid != m["id"] and PROCS[eid].poll() is None),
+                    key=lambda e: LAST_USED.get(e, 0))
+    for eid in others:
+        cards = memplan.gpus(0)
+        if not cards or cards[0]["free_mib"] >= need_mib:
+            break
+        if await _busy(eid):
+            continue
+        stop(eid)
+        stopped.append(eid)
+        for _ in range(20):  # the driver gives the memory back within a moment
+            await asyncio.sleep(0.25)
+            c = memplan.gpus(0)
+            if c and c[0]["free_mib"] >= need_mib:
+                break
+    return stopped
+
+
+async def _busy(eid: str) -> bool:
+    """Is the engine model answering a request right now (llama-server's /slots)?"""
+    m = get(eid)
+    if not m:
+        return False
+    try:
+        async with httpx.AsyncClient(timeout=2) as c:
+            r = await c.get(f"http://127.0.0.1:{m['port']}/slots",
+                            headers={"Authorization": f"Bearer {m['key']}"} if m.get("key") else {})
+            return r.status_code == 200 and any(s.get("is_processing") for s in r.json())
+    except Exception:  # noqa: BLE001
+        return False
+
+
 async def ensure(eid: str, timeout: float = 240) -> dict:
     """Make sure the engine model answers on its port (start it if needed)."""
     m = get(eid)
     if not m:
         raise RuntimeError("Unknown engine model")
+    if not m.get("key"):  # engine models made before API keys: give them one
+        m = upsert({"id": eid})
+    touch(eid)
     lock = _locks.setdefault(eid, asyncio.Lock())
     async with lock:
         if await _healthy(m["port"]):
-            return {"running": True, "port": m["port"], "started": False}
+            return {"running": True, "port": m["port"], "started": False, "plan": PLANS.get(eid) or None}
         p = PROCS.get(eid)
-        if not p or p.poll() is not None:
-            if not Path(m["gguf"]).exists():
-                raise RuntimeError(f"The model file does not exist: {m['gguf']}")
-            LOGS.mkdir(parents=True, exist_ok=True)
-            fh = open(LOGS / f"engine-{eid}.log", "wb")
-            fh.write(("$ " + " ".join(_args(m)) + "\n").encode())
-            fh.flush()
-            p = subprocess.Popen(_args(m), stdout=fh, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, env=env(),
-                                 creationflags=subprocess.CREATE_NO_WINDOW if IS_WIN else 0)
-            PROCS[eid] = p
-        end = time.time() + timeout
-        while time.time() < end:
-            if p.poll() is not None:
-                raise RuntimeError("llama-server exited:\n" + _log_tail(eid, 1500))
-            if await _healthy(m["port"]):
-                return {"running": True, "port": m["port"], "started": True}
-            await asyncio.sleep(0.5)
-        raise RuntimeError("llama-server did not start in time:\n" + _log_tail(eid, 1500))
+        if p and p.poll() is None:  # started, still loading
+            return await _wait_up(m, p, timeout, PLANS.get(eid))
+        if not Path(m["gguf"]).exists():
+            raise RuntimeError(f"The model file does not exist: {m['gguf']}")
+        auto = auto_mem(m)
+        extra, last_err = 0, ""
+        attempts = [("plan", 0), ("plan", 1024), ("fit", 0)] if auto else [("fit", 0)]
+        for kind, add in attempts:
+            plan = None
+            if kind == "plan":
+                plan = await asyncio.to_thread(make_plan, m, extra + add)
+                if plan is None:
+                    continue
+                if plan["mode"] != "gpu" and plan.get("gpu") is not None and plan.get("free_mib") is not None:
+                    # a better plan may exist once other idle Flintbox models give their VRAM back
+                    if await _evict_for(m, plan["need_full_mib"]):
+                        plan = await asyncio.to_thread(make_plan, m, extra + add)
+            elif auto:
+                m = {**m, "_fit_target": 1024 + extra}
+            p = _start(m, plan)
+            try:
+                r = await _wait_up(m, p, timeout, plan)
+            except RuntimeError as e:
+                last_err = str(e)
+                if OOM_RE.search(_log_tail(eid, 6000)) and kind != "fit":
+                    extra += 1024
+                    continue
+                raise
+            if plan and plan.get("gpu"):
+                await asyncio.sleep(1.0)
+                cards = memplan.gpus(0)
+                if cards and cards[0]["free_mib"] < MIN_FREE_MIB and kind != "fit":
+                    short = MIN_FREE_MIB - cards[0]["free_mib"] + 256
+                    _note(eid, f"only {cards[0]['free_mib']} MiB of VRAM left after the start: restarting with "
+                               f"{short} MiB more reserve")
+                    stop(eid)
+                    extra += short
+                    continue
+                r["free_mib_after"] = cards[0]["free_mib"] if cards else None
+            return r
+        raise RuntimeError(last_err or "llama-server could not be started")
+
+
+def _note(eid: str, text: str):
+    try:
+        with open(LOGS / f"engine-{eid}.log", "ab") as fh:
+            fh.write(("flintbox: " + text + "\n").encode())
+    except OSError:
+        pass
+    log.info("engine %s: %s", eid, text)
+
+
+async def _wait_up(m: dict, p: subprocess.Popen, timeout: float, plan: dict | None) -> dict:
+    end = time.time() + timeout
+    while time.time() < end:
+        if p.poll() is not None:
+            raise RuntimeError("llama-server exited:\n" + _log_tail(m["id"], 1500))
+        if await _healthy(m["port"]):
+            return {"running": True, "port": m["port"], "started": True, "plan": plan}
+        await asyncio.sleep(0.5)
+    raise RuntimeError("llama-server did not start in time:\n" + _log_tail(m["id"], 1500))
+
+
+async def idle_loop(period: float = 30):
+    """Stop engine models that have not been used for engine.idle_unload_min minutes (per model: idle_min), so
+    their VRAM and RAM go back to the computer. The next request starts them again."""
+    while True:
+        await asyncio.sleep(period)
+        try:
+            await idle_check()
+        except Exception as e:  # noqa: BLE001
+            log.warning("idle check: %s", e)
+
+
+async def idle_check(now: float | None = None) -> list[str]:
+    now = now or time.time()
+    default = float(_engine_cfg().get("idle_unload_min", 20) or 0)
+    out = []
+    for eid in list(PROCS):
+        if PROCS[eid].poll() is not None:
+            continue
+        m = get(eid) or {}
+        mins = float(m.get("idle_min") if m.get("idle_min") not in (None, "") else default)
+        if mins <= 0 or now - LAST_USED.get(eid, now) < mins * 60:
+            continue
+        if await _busy(eid):
+            touch(eid)
+            continue
+        _note(eid, f"idle for {mins:g} min: stopped to give its memory back (starts again on the next request)")
+        stop(eid)
+        out.append(eid)
+    return out
 
 
 def stop(eid: str):
+    PLANS.pop(eid, None)
     p = PROCS.pop(eid, None)
     if p and p.poll() is None:
         p.terminate()
@@ -307,7 +532,9 @@ async def status() -> list[dict]:
     out = []
     for m in models():
         p = PROCS.get(m["id"])
-        out.append({**m, "running": await _healthy(m["port"]), "ours": bool(p and p.poll() is None),
+        out.append({**{k: v for k, v in m.items() if k != "key"}, "running": await _healthy(m["port"]),
+                    "ours": bool(p and p.poll() is None), "plan": PLANS.get(m["id"]) or None,
+                    "idle_s": int(time.time() - LAST_USED[m["id"]]) if m["id"] in LAST_USED else None,
                     "size_gb": round(Path(m["gguf"]).stat().st_size / 1e9, 2) if Path(m.get("gguf", "")).exists() else None})
     return out
 
@@ -421,7 +648,7 @@ def start_export(jid: str, quant: str = "Q6_K", name: str = "", ctx: int = 8192)
     return job
 
 
-def add_gguf(path: str, name: str = "", ctx: int = 8192, draft: str = "", ncmoe: int = 0, kv: str = "f16") -> dict:
+def add_gguf(path: str, name: str = "", ctx: int = 8192, draft: str = "", ncmoe: int = 0, kv: str = "auto") -> dict:
     """Any GGUF file (downloaded from the hub, …) as an engine model."""
     p = Path(path)
     if not p.exists() or p.suffix.lower() != ".gguf":

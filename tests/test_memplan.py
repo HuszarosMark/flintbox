@@ -1,0 +1,180 @@
+"""The engine's memory planner: where a model's parts go, from synthetic model profiles (no GGUF, no GPU)."""
+import pytest
+
+from flintbox import memplan as mp
+
+MiB, GiB = mp.MiB, mp.GiB
+
+
+def profile(n=32, dense_mib=100, expert_mib=0, kv_elems=8 * 2 * 128, vocab=32000, embd=4096, ctx_train=32768, **kw):
+    p = {"arch": "test", "name": "t", "n_layer": n, "n_embd": embd, "vocab": vocab, "ctx_train": ctx_train,
+         "moe": expert_mib > 0, "n_experts": 8 if expert_mib else 0, "dense": [dense_mib * MiB] * n,
+         "experts": [expert_mib * MiB] * n, "embd": 250 * MiB, "ple": 0, "output": 250 * MiB, "other": 1 * MiB,
+         "kv_full": kv_elems * n, "kv_swa": 0, "window": 0, "attn_layers": n, "file_bytes": 0, "recurrent": False}
+    p.update(kw)
+    return p
+
+
+def card(free, display=False):
+    return {"name": "Test GPU", "free_mib": free, "total_mib": free, "display": display}
+
+
+def test_kv_bytes_scale_with_context_and_type():
+    p = profile(n=10, kv_elems=1000)
+    assert mp.kv_bytes(p, 1000, "f16") == 10 * 1000 * 1000 * 2
+    assert mp.kv_bytes(p, 2000, "f16") == 2 * mp.kv_bytes(p, 1000, "f16")
+    assert mp.kv_bytes(p, 1000, "q8_0") < mp.kv_bytes(p, 1000, "f16") * 0.55
+
+
+def test_sliding_window_layers_hold_only_their_window():
+    full = profile(n=4, kv_elems=1000)
+    swa = profile(n=4, kv_elems=1000, kv_full=1000, kv_swa=3000, window=1024)
+    assert mp.kv_bytes(swa, 32768, "f16") < mp.kv_bytes(full, 32768, "f16") / 3
+
+
+def test_a_small_model_goes_entirely_on_the_card():
+    p = mp.plan(profile(n=24, dense_mib=40), 8192, gpu=card(6000), ram_avail=16 * GiB)
+    assert p["mode"] == "gpu" and p["ngl"] == "all" and p["ncmoe"] == 0 and p["kv"] == "f16"
+    assert p["gpu"]["total_mib"] <= p["budget_mib"]
+
+
+def test_kv_is_quantized_only_when_that_makes_it_fit():
+    prof = profile(n=32, dense_mib=120, kv_elems=8 * 2 * 128)
+    big = mp.plan(prof, 32768, gpu=card(9000), ram_avail=32 * GiB)
+    assert big["mode"] == "gpu" and big["kv"] == "f16"
+    kv_f16 = mp.kv_bytes(prof, 32768, "f16") // MiB
+    need = big["gpu"]["total_mib"] + big["reserve_mib"]
+    tight = mp.plan(prof, 32768, gpu=card(need - kv_f16 // 3), ram_avail=32 * GiB)
+    assert tight["mode"] == "gpu" and tight["kv"] == "q8_0"
+
+
+def test_a_fixed_kv_type_is_respected():
+    p = mp.plan(profile(n=8, dense_mib=10), 4096, gpu=card(8000), ram_avail=8 * GiB, kv="q4_0")
+    assert p["kv"] == "q4_0"
+
+
+def test_moe_keeps_dense_parts_on_the_card_and_moves_the_first_layers_experts():
+    prof = profile(n=40, dense_mib=50, expert_mib=400)
+    p = mp.plan(prof, 16384, gpu=card(6000), ram_avail=64 * GiB)
+    assert p["mode"] == "moe" and p["ngl"] == "all" and 0 < p["ncmoe"] < 40
+    assert p["gpu"]["total_mib"] <= p["budget_mib"]
+    # one layer's experts more on the card would not fit
+    on_gpu = (40 - p["ncmoe"]) * 400
+    assert p["gpu"]["weights_mib"] >= on_gpu
+    assert p["gpu"]["total_mib"] + 400 > p["budget_mib"]
+
+
+def test_left_over_vram_becomes_an_expert_cache_only_when_supported():
+    prof = profile(n=10, dense_mib=50, expert_mib=3000)
+    without = mp.plan(prof, 8192, gpu=card(6000), ram_avail=64 * GiB)
+    with_cache = mp.plan(prof, 8192, gpu=card(6000), ram_avail=64 * GiB, moe_cache=True)
+    assert without["moe_cache_mib"] == 0
+    assert with_cache["moe_cache_mib"] > 0
+    assert with_cache["gpu"]["total_mib"] + with_cache["moe_cache_mib"] <= with_cache["budget_mib"]
+
+
+def test_a_dense_model_too_big_for_the_card_offloads_the_last_layers():
+    p = mp.plan(profile(n=32, dense_mib=400), 8192, gpu=card(6000), ram_avail=64 * GiB)
+    assert p["mode"] == "partial" and 0 < p["ngl"] < 32
+    assert p["gpu"]["total_mib"] <= p["budget_mib"]
+    assert p["ram"]["weights_mib"] > 0
+
+
+def test_nothing_fits_runs_on_the_cpu():
+    p = mp.plan(profile(n=32, dense_mib=400), 8192, gpu=card(300), ram_avail=64 * GiB)
+    assert p["mode"] == "cpu" and p["ngl"] == 0
+    assert "--device" in mp.args(p, {"--device"}) and "none" in mp.args(p, {"--device"})
+
+
+def test_without_a_card_the_context_shrinks_to_what_ram_holds():
+    prof = profile(n=32, dense_mib=50, kv_elems=8 * 2 * 128, ctx_train=262144)
+    p = mp.plan(prof, 262144, gpu=None, ram_avail=12 * GiB, ram_keep_gib=4)
+    assert p["mode"] == "cpu" and p["ctx"] < 262144
+    assert mp.kv_bytes(prof, p["ctx"], p["kv"]) <= 12 * GiB
+
+
+def test_context_is_capped_at_what_the_model_was_trained_for():
+    p = mp.plan(profile(ctx_train=4096), 32768, gpu=card(20000), ram_avail=32 * GiB)
+    assert p["ctx"] == 4096 and p["notes"]
+
+
+def test_a_display_card_keeps_a_bigger_reserve():
+    a = mp.plan(profile(), 4096, gpu=card(6000, display=True), ram_avail=16 * GiB)
+    b = mp.plan(profile(), 4096, gpu=card(6000, display=False), ram_avail=16 * GiB)
+    assert a["reserve_mib"] > b["reserve_mib"] and a["budget_mib"] < b["budget_mib"]
+
+
+def test_vram_the_model_already_holds_counts_when_restarting():
+    prof = profile(n=40, dense_mib=50, expert_mib=400)
+    cold = mp.plan(prof, 8192, gpu=card(2000), ram_avail=64 * GiB)
+    warm = mp.plan(prof, 8192, gpu=card(2000), ram_avail=64 * GiB, own_mib=3000)
+    assert warm["budget_mib"] == cold["budget_mib"] + 3000
+
+
+def test_the_prompt_cache_takes_spare_ram_only():
+    prof = profile(n=8, dense_mib=10)
+    rich = mp.plan(prof, 4096, gpu=card(8000), ram_avail=64 * GiB, cache_ram=True)
+    poor = mp.plan(prof, 4096, gpu=card(8000), ram_avail=int(4.5 * GiB), cache_ram=True)
+    assert rich["cache_ram_mib"] == 8192
+    assert poor["cache_ram_mib"] == 0
+    assert "--cache-ram" in mp.args(rich, {"--cache-ram"})
+    assert "--cache-ram" not in mp.args(rich, set())
+
+
+def test_too_little_ram_is_reported():
+    p = mp.plan(profile(n=40, dense_mib=50, expert_mib=900), 8192, gpu=card(4000), ram_avail=8 * GiB)
+    assert any("RAM" in n for n in p["notes"])
+
+
+def test_args_only_use_switches_the_server_knows():
+    p = mp.plan(profile(n=10, dense_mib=50, expert_mib=3000), 8192, gpu=card(6000), ram_avail=64 * GiB, moe_cache=True)
+    a = mp.args(p, {"--moe-cache-mib", "--fit"})
+    assert a[a.index("--n-cpu-moe") + 1] == str(p["ncmoe"])
+    assert "--moe-cache-mib" in a and a[a.index("--fit") + 1] == "off"
+    assert "--moe-cache-mib" not in mp.args(p, set())
+
+
+@pytest.mark.parametrize("name,parts", [("m.gguf", 1), ("m-00001-of-00003.gguf", 3)])
+def test_shards(tmp_path, name, parts):
+    assert len(mp.shards(tmp_path / name)) == parts
+
+
+def test_describe_is_one_readable_line():
+    p = mp.plan(profile(), 4096, gpu=card(8000), ram_avail=16 * GiB, cache_ram=True)
+    s = mp.describe(p)
+    assert "plan:" in s and "\n" not in s
+
+
+def test_ram_and_gpu_queries_do_not_fail():
+    r = mp.ram()
+    assert r["total"] >= r["available"] >= 0
+    assert isinstance(mp.gpus(0), list)
+
+
+def test_profile_of_a_real_gguf_header(tmp_path):
+    """A tiny GGUF written by hand: two layers, one with attention, MoE experts and a tied head."""
+    import struct
+
+    def s(x):
+        b = x.encode()
+        return struct.pack("<Q", len(b)) + b
+
+    def kv_u32(k, v):
+        return s(k) + struct.pack("<I", 4) + struct.pack("<I", v)
+    meta = [kv_u32("test.block_count", 2), kv_u32("test.embedding_length", 64), kv_u32("test.attention.head_count", 4),
+            kv_u32("test.attention.head_count_kv", 2), kv_u32("test.context_length", 2048)]
+    meta = [s("general.architecture") + struct.pack("<I", 8) + s("test")] + meta
+    tensors = [("token_embd.weight", [64, 100]), ("blk.0.attn_k.weight", [64, 32]), ("blk.0.attn_v.weight", [64, 32]),
+               ("blk.0.ffn_up_exps.weight", [64, 128, 4]), ("blk.1.ffn_up_exps.weight", [64, 128, 4]),
+               ("blk.1.ssm_in.weight", [64, 64])]
+    body = b"GGUF" + struct.pack("<I", 3) + struct.pack("<Q", len(tensors)) + struct.pack("<Q", len(meta)) + b"".join(meta)
+    for name, dims in tensors:
+        body += s(name) + struct.pack("<I", len(dims)) + b"".join(struct.pack("<Q", d) for d in dims)
+        body += struct.pack("<I", 1) + struct.pack("<Q", 0)  # F16, offset
+    f = tmp_path / "tiny.gguf"
+    f.write_bytes(body + b"\0" * 64)
+    p = mp.profile(f)
+    assert p["n_layer"] == 2 and p["moe"] and p["attn_layers"] == 1 and p["recurrent"]
+    assert p["experts"][0] == 64 * 128 * 4 * 2 and p["dense"][0] == 2 * 64 * 32 * 2
+    assert p["output"] == p["embd"] == 64 * 100 * 2  # tied head
+    assert p["kv_full"] == 2 * (16 + 16)  # 2 kv heads x (k 16 + v 16), only layer 0

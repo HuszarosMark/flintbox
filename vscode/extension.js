@@ -41,18 +41,22 @@ function freePort() {
   });
 }
 
-function get(url) {
+function get(url, token) {
   return new Promise((res, rej) => {
-    const r = http.get(url, { timeout: 2000 }, resp => { resp.resume(); res(resp.statusCode); });
+    const r = http.get(url, { timeout: 2000, headers: token ? { "X-Flintbox-Token": token } : {} }, resp => { resp.resume(); res(resp.statusCode); });
     r.on("error", rej);
     r.on("timeout", () => { r.destroy(); rej(new Error("timeout")); });
   });
 }
 
-async function waitReady(url, ms) {
+async function waitReady(url, ms, token) {
   const end = Date.now() + ms;
   while (Date.now() < end) {
-    try { if ((await get(url + "/api/config")) === 200) return true; } catch (_) { /* not yet */ }
+    try {
+      const st = await get(url + "/api/config", token);
+      if (st === 200) return true;
+      if (st === 401) throw Object.assign(new Error("The Flintbox server refused the access token."), { code: "TOKEN" });
+    } catch (e) { if (e.code === "TOKEN") throw e; /* not yet */ }
     await new Promise(r => setTimeout(r, 400));
   }
   return false;
@@ -67,24 +71,34 @@ function findExe() {
   return null;
 }
 
+// The server's access token. A server this extension starts gets a fresh one in its environment (never on the
+// command line or in the log); a running Flintbox server set in flintbox.serverUrl uses the one in its data folder.
+function tokenFile() {
+  const home = process.env.FLINTBOX_HOME || path.join(require("os").homedir(), ".flintbox");
+  try { return fs.readFileSync(path.join(home, ".api-token"), "utf8").trim(); } catch (_) { return ""; }
+}
+
 async function ensureServer() {
   if (server) return server.url;
   if (starting) return starting;
   starting = (async () => {
     const fixed = (userSetting("serverUrl") || "").replace(/\/+$/, "");
     if (fixed) {
-      if (!(await waitReady(fixed, 5000))) throw new Error(`No Flintbox server answers at ${fixed}`);
-      server = { url: fixed, proc: null };
+      const token = tokenFile();
+      if (!(await waitReady(fixed, 5000, token))) throw new Error(`No Flintbox server answers at ${fixed}`);
+      server = { url: fixed, proc: null, token };
       return fixed;
     }
     const port = await freePort();
     const url = `http://127.0.0.1:${port}`;
+    const token = require("crypto").randomBytes(32).toString("base64url");
+    const env = { ...process.env, FLINTBOX_API_TOKEN: token };
     let proc;
     const custom = userSetting("serverCommand");
     if (custom) {
       const cmd = custom.replace(/\{port\}/g, String(port)).replace(/\{pid\}/g, String(process.pid));
       log.appendLine(`$ ${cmd}`);
-      proc = cp.spawn(cmd, { shell: true, windowsHide: true });
+      proc = cp.spawn(cmd, { shell: true, windowsHide: true, env });
     } else {
       const exe = findExe();
       if (!exe) {
@@ -96,7 +110,7 @@ async function ensureServer() {
       }
       const args = ["--headless", "--port", String(port), "--parent-pid", String(process.pid)];
       log.appendLine(`$ "${exe}" ${args.join(" ")}`);
-      proc = cp.spawn(exe, args, { windowsHide: true, cwd: path.dirname(exe) });
+      proc = cp.spawn(exe, args, { windowsHide: true, cwd: path.dirname(exe), env });
     }
     proc.stdout && proc.stdout.on("data", d => log.append(d.toString()));
     proc.stderr && proc.stderr.on("data", d => log.append(d.toString()));
@@ -104,11 +118,11 @@ async function ensureServer() {
       log.appendLine(`Flintbox server exited (${code})`);
       if (server && server.proc === proc) server = null;
     });
-    if (!(await waitReady(url, 60000))) {
+    if (!(await waitReady(url, 60000, token))) {
       try { proc.kill(); } catch (_) { /* gone */ }
       throw new Error("The Flintbox server did not start. See: Flintbox: Show the server log");
     }
-    server = { url, proc };
+    server = { url, proc, token };
     log.appendLine(`Flintbox server ready: ${url}`);
     return url;
   })();
@@ -233,7 +247,8 @@ async function fileChanged(file) {
 
 // What a turn changed in one file: its snapshot from before the turn against the file now.
 async function showChange(url, sid, turn, file) {
-  const r = await fetch(`${url}/api/sessions/${encodeURIComponent(sid)}/before?turn=${turn}&path=${encodeURIComponent(file)}`);
+  const r = await fetch(`${url}/api/sessions/${encodeURIComponent(sid)}/before?turn=${turn}&path=${encodeURIComponent(file)}`,
+    { headers: { "X-Flintbox-Token": (server && server.token) || "" } });
   if (!r.ok) {
     let t = r.statusText; try { t = (await r.json()).detail; } catch (_) { /* keep */ }
     // FastAPI's own "Not Found" means the route is missing: the installed Flintbox is older than this extension.
@@ -283,7 +298,7 @@ class ChatView {
           const c = cfg();
           this.post({ type: "status", text: "Starting Flintbox…" });
           const url = await ensureServer();
-          this.post({ type: "init", url, workspace: workspaceDir(), hasFolder: !!(vscode.workspace.workspaceFolders || []).length,
+          this.post({ type: "init", url, token: (server && server.token) || "", workspace: workspaceDir(), hasFolder: !!(vscode.workspace.workspaceFolders || []).length,
             settings: { fileAccess: userSetting("fileAccess"), permissionMode: userSetting("permissionMode"), webAccess: userSetting("webAccess"),
               includeEditorContext: c.get("includeEditorContext") } });
           break;
