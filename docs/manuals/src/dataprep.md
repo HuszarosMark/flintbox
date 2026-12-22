@@ -71,13 +71,72 @@ The page reads from top to bottom, in the order you set things up:
 
 1. Type a **Name**, for example `Pump station QA`.
 2. Under **1 · Sources**, add a website address and press **Add**, or press **Add folder** and choose a folder of
-   documents.
+    documents.
 3. Under **2 · Training type**, keep **QLoRA** (the usual choice for adapting a model).
 4. Press **Prepare the data**. The progress line shows what is happening; you can stop it at any time.
 5. When it is done, check the **Result**, press **Look at examples**, and then **Train with it in Flintbox Model
-   Builder**.
+    Builder**.
 
 The setup is saved automatically when you prepare. Your settings stay on the page even if you close the program.
+
+## How a preparation works
+
+Before you set anything up, it helps to know what happens to a document on its way into the folder. Every source goes
+through the same stages; only the start differs.
+
+| Stage | What happens | Where you control it |
+|---|---|---|
+| **1. Collect** | Websites are crawled page by page; files are read and their text extracted (PDF, Word…); knowledge bases give their indexed text; Hugging Face datasets are streamed; conversations are read from Flintbox's database. | *1 · Sources* |
+| **2. Normalise** | Every text is unified: Unicode, spaces, line endings, broken words. | always on |
+| **3. Strip site furniture** | For websites: lines that repeat on many pages of the same site (menus, footers, sidebars) are removed. | *Clean with rules* |
+| **4. Clean with the model** | The local model rewrites the text into clean running text, word for word. | *Clean with the local model* |
+| **5. Clean with rules** | Page furniture lines go, wrapped lines are joined, and documents that are not real text are dropped. | *Clean with rules*, *shortest document* |
+| **6. Remove duplicates** | Documents and long paragraphs seen before are dropped. | *Remove duplicates* |
+| **7. Save the text** | What is left goes to `text/local.jsonl`, `text/web.jsonl` or `text/hf.jsonl`. | – |
+| **8. Write examples** | Chat types: the text is cut into pieces of about 3,500 characters and the model writes questions and answers from each piece. | *Chat examples* options |
+| **9. Check examples** | Every pair is checked; failed ones are dropped with a reason. | – (always on) |
+| **10. Write pairs** | Preference tuning: a second, ungrounded answer for each question, and the model's verdict on it. | *Preference tuning* |
+| **11. Split** | A fixed share goes to the evaluation files. | *Evaluation share* |
+| **12. Describe** | `flintbox-data.json` is written with the counts, the reasons and the settings; the folder is marked complete. | – |
+
+Stages 4, 8 and 10 use the local model; all the others are fast rules that run on the CPU. If the run stops anywhere,
+the folder stays marked *not complete*, and preparing again continues from the model's saved answers.
+
+### Example: the life of one web page
+
+Take a page of a fictional controller manual. The crawler downloads it and extracts this text (shortened):
+
+```
+Home | Products | Support | Contact
+Cookies help us deliver our services. Accept all
+Alarms – PC-200 pump controller
+The PC-200 raises the dry-run alarm when the measured flow stays below the
+dry-run threshold for longer than the configured delay. The default delay
+is 10 seconds.
+Share   Tweet   Print
+© 2026 Example PLC Ltd. All rights reserved.
+```
+
+1. **Site furniture.** `Home | Products | Support | Contact` and the copyright line appear on every page of the site, so
+    they are removed before anything else.
+2. **The model** rewrites the rest. It drops the cookie notice and the share buttons and joins the broken lines:
+
+        Alarms – PC-200 pump controller
+
+        The PC-200 raises the dry-run alarm when the measured flow stays below the dry-run threshold for longer than the
+        configured delay. The default delay is 10 seconds.
+
+3. **The rules** find nothing more to remove; the document is long enough and mostly letters, so it stays.
+4. **The examples.** From this piece the model writes, for instance:
+
+    | Question | Answer | Check |
+    |---|---|---|
+    | When does the PC-200 raise the dry-run alarm? | When the measured flow stays below the dry-run threshold for longer than the configured delay, by default 10 seconds. | kept |
+    | What does the text say about the delay? | The default delay is 10 seconds. | dropped: *refers to the excerpt* |
+    | How do I replace the controller's battery? | Open the front panel and replace the CR2032 cell. | dropped: *not in the source* |
+
+The second question only makes sense next to the excerpt, and the third answer is invented: the checks catch both.
+What remains is a question a real user would ask, with an answer that is true to the source.
 
 # Setups
 
@@ -273,6 +332,47 @@ The model is told to write questions that **a real user would ask**, that make s
 kinds (facts, why and how, step by step, comparisons, definitions), and answers that are correct and based **only** on
 the excerpt, in the excerpt's language.
 
+### The answer styles compared
+
+The style decides how long and how thorough the written answers are – and so how the trained model will answer. The
+same question from the same piece of the handbook:
+
+| Style | Answer |
+|---|---|
+| **Short answers** | *At most 3 times per hour; more frequent starts overheat the motor windings.* |
+| **Balanced** | *A pump may be restarted at most 3 times per hour. Before a restart, open the air release valve until water comes out without bubbles and reset the alarm on the panel. More frequent starts overheat the motor windings.* |
+| **Detailed explanations** | A paragraph explaining why the limit exists, followed by the venting and reset steps as a numbered list. |
+
+Choose the style your users want from the finished model. A support assistant usually works best with *Balanced*; a
+quick-reference assistant on a phone with *Short answers*; a tutor with *Detailed explanations*. Detailed answers take
+the model longer to write and need a larger *Max. sequence* in Model Builder.
+
+### Writing a good system message
+
+The system message is the first line of every example: the role the trained model learns to play. It is optional, but
+it makes the model's behaviour predictable, and you will use the same text later when you chat with the model.
+
+| Do | Don't |
+|---|---|
+| Name the role and the scope: `You are the maintenance assistant of the North reservoir pumping station.` | Write a long list of rules – a small model learns the role, not twenty rules |
+| Give the tone in a few words: `Answer briefly and exactly.` | Promise things the data does not teach (`You know every pump on the market`) |
+| Use the language of the data | Change it between preparations of the same project – the model learns one role |
+
+Leave it empty if the model should keep its general assistant behaviour and only learn new knowledge.
+
+### Questions per piece: how many?
+
+Each piece of about 3,500 characters (roughly a page of text) gives *Questions per piece* examples. A rough guide:
+
+| Text | Questions per piece |
+|---|---|
+| Dense reference text: manuals, regulations, specifications | 4–6 |
+| Ordinary documentation and articles | 3 (the default) |
+| Thin text: news, marketing pages, stories | 1–2 |
+
+More questions from thin text only produce near-duplicates, which the duplicate check removes anyway. With little
+text and the wish for many examples, add sources instead of raising the number.
+
 ### How every example is checked
 
 The program checks each pair the model writes, and drops it with a reason you can see under *Removed*:
@@ -399,6 +499,110 @@ it works; **■** stops it.
     The assistant treats everything it reads on the web as information, never as instructions. It does not read
     addresses on your own computer or local network.
 
+# Worked examples
+
+The chapters above explain every option. This chapter puts them together: five complete projects from the first
+source to the folder Model Builder trains on. Each one says what to choose, why, and what to look at in the result.
+
+## Example 1 – A support assistant from your documents (QLoRA)
+
+**Goal.** A model that answers the questions of the pumping station's operators from the handbook and the controller
+manual, briefly and correctly.
+
+1. **New** setup, name `Pump station QA`.
+2. **Sources.** *Add folder* → the handbook folder. Add `https://docs.example-plc.com/manual/` with *all pages* and a
+    limit of 200 pages – only the manual, not the whole company website.
+3. **Training type: QLoRA.** The usual choice for teaching an existing model a task.
+4. **Cleaning.** Keep *Clean with rules* and *Remove duplicates*. Set *Clean with the local model* to *All text*: the
+    handbook was exported from a word processor and has broken lines.
+5. **Chat examples.** *Questions per piece* 3, *Balanced* style, *Evaluation share* 10 %, and the system message
+    `You are the maintenance assistant of the North reservoir pumping station. Answer briefly and exactly.`
+6. **Prepare the data.**
+
+[[fig:dp-result|The result: 44 examples for training, 4 for evaluation, and the reasons examples were removed.]]
+
+**What to look at.** 48 examples from 11 pieces of text is small but usable for a narrow assistant. Under *Removed*,
+3 answers were not in the source and 2 referred to the excerpt – the checks worked. **Look at examples** shows the
+questions are what an operator would ask. Then **Train with it in Flintbox Model Builder** – see the *Flintbox Model
+Builder User Manual*, *Your first QLoRA training*.
+
+**To make it better** later: add the alarm log or a list of real operator questions as files, and raise *Questions per
+piece* to 5. Preparing again reuses every cleaned page from the cache, so only the new parts cost time.
+
+## Example 2 – Teaching a model a field (continued pretraining)
+
+**Goal.** A model that knows the vocabulary, products and regulations of water engineering, before it is taught a task.
+
+1. **New** setup, name `Water engineering corpus`.
+2. **Sources.** Your folders of standards, technical reports and product documentation; the relevant websites with
+    *all pages*; and from Hugging Face *Educational web pages* with weight 1, to keep general language skills.
+3. **Training type: Continued pretraining.** The result is clean running text – no examples are written, so the model
+    is needed only for cleaning.
+4. **Cleaning.** *Web pages* is enough; *shortest document* 300 characters drops stubs.
+5. **Amount.** Set the Hugging Face amount to about as many tokens as your own text has – your own text should not be
+    drowned.
+6. **Prepare the data.**
+
+**What to look at.** *Text* in the result: millions of tokens are normal here. A few hundred thousand tokens are too
+little for continued pretraining; use QLoRA with examples instead. In Model Builder, train *Continued pretraining*
+first, keep the merged weights, and then train QLoRA on a chat folder with that model as the base.
+
+## Example 3 – Specific instead of vague answers (preference tuning)
+
+**Goal.** The model from Example 1 sometimes answers vaguely (*check the manual*). Preference tuning teaches it to
+prefer the specific, grounded answer.
+
+1. Keep the setup of Example 1 and start a second one: **New**, name `Pump station preferences`, the same sources.
+2. **Training type: Preference tuning (DPO / ORPO).**
+3. **Chat examples.** *Questions per piece* 4, *Short answers*, *Evaluation share* 25 % – pairs are fewer, and a
+    bigger evaluation part makes the preference accuracy meaningful.
+
+[[fig:dp-quality-pref-setup|The preference setup: short answers, four questions per piece, a quarter for evaluation.]]
+
+4. **Prepare the data.** The progress shows the pairs as they are written:
+
+[[fig:dp-running|A preference preparation in progress: pieces done, examples and pairs so far, the time left and the
+model's calls.]]
+
+[[fig:dp-go-ready|Finished: the badge says the folder matches the setup.]]
+
+[[fig:dp-result-pref|The preference pairs: the prompt, the chosen answer grounded in the handbook, and the rejected
+answer written without it.]]
+
+**What to look at.** Each pair's *rejected* answer should be plausible but clearly worse: vague, generic, missing the
+number. If many questions were dropped because *the answer without the text is as good*, the model already knows the
+topic, and preference tuning has little to teach. The folder also holds chat examples, so it can train QLoRA too.
+
+[[fig:dp-job-pref|The run's log: the model, the documents, the examples, the pairs and the removed reasons.]]
+
+## Example 4 – Teaching agent behaviour from your conversations
+
+**Goal.** A small local model that works like the Flintbox agent did in your best conversations: reads the right
+files, runs the tests, answers in your style.
+
+1. **New** setup, name `Agent behaviour`.
+2. **Sources.** Open *Flintbox conversations*, tick the conversations where the agent did good work, and keep **Keep tool
+    calls** on.
+3. **Training type: QLoRA.** Leave the cleaning options as they are – conversations are used as they are.
+4. **Prepare the data.** No model calls are needed: each request becomes one example directly.
+
+**What to look at.** *Chat examples* says how many examples came *from conversations*. Choose conversations carefully:
+the model learns from every one of them, including mistakes the agent made and you corrected. Ten excellent
+conversations teach more than a hundred mixed ones.
+
+## Example 5 – Text for a tiny model of your own (New model)
+
+**Goal.** Training text for a mini model built from scratch in Model Builder.
+
+1. **New** setup, name `Tiny stories`.
+2. **Sources.** Hugging Face: *Simple short stories* (TinyStories), weight 1. Optionally your own short texts.
+3. **Training type: New model.**
+4. **Amount.** 50–200 million tokens – a model of a few million parameters learns fluent simple English from that.
+5. **Prepare the data.** It needs the training environment; no model calls are made.
+
+**What to look at.** *Text* in the result. In Model Builder › *New model*, choose *From scratch (mini)* and this folder;
+the size advisor recommends the token count for each size.
+
 # The local model
 
 [[fig:dp-model|The local model panel with one of the built-in instructions opened.|60%]]
@@ -409,6 +613,76 @@ program. **Check it answers** sends a one-word question; **Settings** opens the 
 Under **Built-in instructions** you can read the four fixed instructions the model gets: *Cleaning*, *Writing examples*,
 *Rejected answer (preference)* and *Checking a pair (preference)*. They are fixed on purpose, so the model works the same
 way every time. Thinking (reasoning) is switched off for these calls, and the temperature is kept low.
+
+# Choosing the local model for Data Prep
+
+Data Prep uses the model chosen in *Settings › Models*. That model writes every cleaned page and every example, so it
+decides the quality of the data more than any option on the page.
+
+| Model size | Cleaning | Chat examples | Preference pairs |
+|---|---|---|---|
+| 1–3B | usable for simple pages | often invents or writes invalid JSON – many examples dropped | not recommended |
+| 4B | good | usable; check the removed counts | usable |
+| 7–9B | very good | good – the recommended size on a 6–8 GB GPU | good |
+| 14B and larger | very good | very good | very good |
+
+Further points:
+
+- **Instruction-tuned models only.** A base model does not follow the fixed instructions.
+- **Thinking is switched off** for these calls (`enable_thinking: false` for models that support it), and any
+  `<think>` block is removed: reasoning would only cost time here.
+- **Context.** A cleaning call sends about 1,500 tokens and receives as many; an example call about 1,000 in and up to
+  a few thousand out. A context of 8,192 tokens is enough.
+- **Languages.** The model must write the language of your sources well. For Hungarian or German sources choose a
+  model that is good in that language; the checks themselves work in English, Hungarian and German.
+- **Two calls at a time.** Data Prep sends at most two requests at once. A llama.cpp server with two or more slots
+  (`-np 2`) uses that; with one slot the requests simply wait.
+- **Check it answers** before a long run; then start with *At most 20 pieces* to see the quality, and prepare
+  everything when you are happy.
+
+[[fig:dp-model-check|*Check it answers*: the model answered.|60%]]
+
+# Checking the quality of your data
+
+A training only learns what the data shows. Ten minutes spent here save hours of training and testing.
+
+## A checklist before training
+
+1. **Look at examples.** Read at least twenty. Would a real user ask these questions? Are the answers correct and in
+    the right tone?
+2. **Read *Removed*.** A few percent dropped is healthy; more than half dropped means the model or the sources are not
+    suitable (see *Reading Removed*).
+3. **Check the balance.** If one source gave most of the examples, the model will mostly learn that source. Use the
+    `meta` of the examples (in the folder) to see where they came from.
+4. **Check the evaluation part.** With fewer than about 20 evaluation examples the evaluation loss in Model Builder
+    jumps around; raise the share for small folders.
+5. **Check the language and the system message** in a few examples.
+
+## Common problems and their fixes
+
+| What you see | Why | Fix |
+|---|---|---|
+| Questions that only make sense with the document (*What does section 4 say?*) | The source is a table of contents, an index or a form | Remove that source, or start the website deeper |
+| Many near-identical questions | Thin or repetitive text, too many questions per piece | Lower *Questions per piece*; add more varied sources |
+| Answers longer than the questions need | *Detailed explanations* chosen for a reference assistant | Use *Balanced* or *Short answers* |
+| Cookie or menu text in the cleaned text | The model cleaning was off for that source | Set *Clean with the local model* to *All text*, or start the site deeper |
+| Answers in a different language than the questions | A multilingual source; a model weak in that language | Separate setups per language, or a model that is better in that language |
+| The same examples in every preparation | Nothing changed: the cache gives the same answers | Change the style or the count – the cache is per instruction and text |
+
+# Copyright, licences and privacy
+
+Data Prep makes it easy to collect text. What you may do with it is up to you and the owners of the text.
+
+- **Websites.** The crawler respects `robots.txt` and *noindex*, but that is not permission to train on the content.
+  Check a site's terms; many forbid reuse. Your own sites, public-domain and openly licensed content (for example
+  Creative Commons with attribution) are the safe choices. The data assistant mentions it when a site's terms may not
+  allow reuse.
+- **Hugging Face datasets** have licences of their own, shown on their pages. *FineWeb-Edu*, *Wikipedia* and
+  *TinyStories* are widely used for training; read the licence before you publish a model trained on them.
+- **Personal data.** Conversations, e-mails and documents may contain names, addresses or secrets. A trained model can
+  repeat what it learned. Leave out sources with personal data, or remove it before you prepare.
+- **Everything stays local.** Data Prep sends your text only to the model you configured. If that model is a cloud
+  service, the text goes there; with a local model, nothing leaves your computer except the web pages you download.
 
 # The folder format
 
@@ -426,6 +700,103 @@ Model Builder reads the folder; you rarely need to open it. For the curious, and
 The `meta` of every example says where it came from (the document title and path or address), so a bad example can be
 traced back to its source. A folder that was stopped is marked *not complete*; Model Builder does not offer it until
 it is prepared again.
+
+## The records in detail
+
+One line of `chat/train.jsonl` (wrapped here for reading):
+
+```json
+{"messages": [
+    {"role": "system", "content": "You are the maintenance assistant of the North reservoir pumping station."},
+    {"role": "user", "content": "How often may a pump be restarted after a trip?"},
+    {"role": "assistant", "content": "At most 3 times per hour, or the motor windings overheat."}],
+ "meta": {"source": "local", "title": "02 Venting and restart",
+          "path": "D:\\Shared\\Pump station handbook\\02 Venting and restart.md"}}
+```
+
+One line of `preference/train.jsonl`:
+
+```json
+{"prompt": [{"role": "system", "content": "You are the maintenance assistant …"},
+            {"role": "user", "content": "How often may a pump be restarted after a trip?"}],
+ "chosen":   [{"role": "assistant", "content": "At most 3 times per hour, or the motor windings overheat."}],
+ "rejected": [{"role": "assistant", "content": "You can usually restart a pump once the alarm has cleared."}],
+ "meta": {"source": "local", "title": "02 Venting and restart", "path": "…"}}
+```
+
+One line of `text/web.jsonl`:
+
+```json
+{"text": "Alarms – PC-200 pump controller\n\nThe PC-200 raises the dry-run alarm …",
+ "source": "web", "title": "Alarms – PC-200 pump controller", "url": "https://docs.example-plc.com/manual/alarms"}
+```
+
+Examples from conversations carry the agent's tool calls in the `messages` (with `tool_calls` and `tool` messages) and
+the tool definitions in `tools`; their `meta` is `{"source": "conversation", "session": "<id>"}`.
+
+The most important fields of `flintbox-data.json`:
+
+| Field | Meaning |
+|---|---|
+| `format`, `version` | `flintbox-data`, 2 – how Model Builder recognises the folder |
+| `name`, `created` | The setup's name and the time of the preparation |
+| `complete` | `true` only when the preparation finished; Model Builder ignores unfinished folders |
+| `training_type`, `data_format`, `suits` | The chosen type, the format, and every training type the folder can train |
+| `signature` | A fingerprint of the sources and options – how *ready* and *changed* are decided |
+| `spec` | The sources, cleaning and example options that were used |
+| `sources` | Documents and characters per kind of source |
+| `counts` | Text documents, chat examples (train / eval), pairs (train / eval), pieces, conversations |
+| `dropped` | Every reason something was removed, with its count |
+| `files` | The data files, by kind |
+| `model`, `llm` | The model and its statistics: calls, answers from the cache, errors, seconds |
+| `tokens_est`, `docs` | The estimated tokens and the number of documents |
+
+Because these are plain JSON Lines files, other tools can use them as they are: most fine-tuning libraries read the
+`messages` format, and the preference files follow the usual *prompt / chosen / rejected* layout.
+
+# Frequently asked questions
+
+**Can I edit the examples by hand?**
+Yes – they are text files. Model Builder trains on whatever is in them. Keep one JSON object per line. Preparing again
+overwrites your edits, so edit only a finished folder you will not prepare again, or make a copy.
+
+**Can I combine two folders?**
+Not in Data Prep itself. Put the sources of both into one setup and prepare that – the cache makes it cheap.
+
+**Does preparing again cost the full time?**
+No. Every answer of the model is cached per instruction, model and text. Unchanged pieces cost nothing; only new
+sources and changed options are sent to the model again. Changing the model invalidates the cache.
+
+**Why are there fewer examples than pieces × questions?**
+The model sometimes writes fewer questions than asked (thin text), and the checks drop some. *Removed* lists them.
+
+**Which training type should I prepare if I am not sure yet?**
+*Preference tuning*: its folder holds the cleaned text, chat examples and pairs, so it can train every method.
+It takes the longest to prepare.
+
+**Can I use a cloud model for the preparation?**
+Yes – any model in *Settings › Models*. Your text is then sent to that service; see *Copyright, licences and privacy*.
+
+**Can the preparation run while I train in Model Builder?**
+It can, but both then compete for the GPU if the local model runs on it. Prepare first, then train.
+
+**Where are the setups stored?**
+In `%USERPROFILE%\.flintbox\dataprep\projects.json`; the list of finished folders in `folders.json` next to it.
+
+## Messages in the log
+
+| Message | Meaning |
+|---|---|
+| `language model: … – cleaning web pages – writing chat examples` | The model and what it will do in this run |
+| `crawling <address> (depth unlimited, at most N pages)` | A website starts |
+| `<address>: N pages (not downloaded: HTTP 403 ×2, robots.txt ×5)` | How many pages a site gave, and why others were not downloaded |
+| `the site refuses automated downloads – add its pages as files…` | Not one page could be downloaded because of HTTP 401, 403 or 429 |
+| `model error on <page>: … – keeping the rule-cleaned text` | The model failed on one piece; the rule-cleaned text was used |
+| `conversations become chat examples – a text folder does not use them` | Conversations were chosen for a text type |
+| `prepared N documents, N characters (~N tokens) in <folder>` | The summary of the text |
+| `chat examples: N train, N eval; preference pairs: …` | The summary of the examples |
+| `removed: …` | Every removal reason with its count |
+| `ERROR: …` | The run failed; the message says why |
 
 # Tips, limits and troubleshooting
 

@@ -373,6 +373,12 @@ def seed_dataprep(home: Path, train_job: str, t0: float) -> Path:
                                                        "max_pages": 200}]},
             "quality": {"rules": True, "dedupe": True, "min_chars": 200, "llm": "all"},
             "chat": {"pairs": 3, "style": "balanced", "system": SYSTEM, "eval_share": 0.1, "max_pieces": 0}}
+    # a second setup, not prepared yet: the screenshots prepare it with the scripted model
+    dataprep.save_project({"name": "Pump station preferences", "type": "dpo",
+                           "out_dir": str(work / "training-data" / "pump-station-pref"),
+                           "sources": {"files": [str(kb)]},
+                           "quality": {"rules": True, "dedupe": True, "min_chars": 200, "llm": "all"},
+                           "chat": {"pairs": 4, "style": "short", "system": SYSTEM, "eval_share": 0.25, "max_pieces": 0}})
     spec = dataprep.save_project(spec)
     local = [{"text": t, "source": "local", "title": n.rsplit(".", 1)[0], "path": str(kb / n)} for n, t in HANDBOOK.items()]
     web = [{"text": t, "source": "web", "title": ti, "url": u} for u, ti, t in WEB_PAGES]

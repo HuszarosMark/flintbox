@@ -145,6 +145,36 @@ def steps(scenario: str, msgs: list | None = None) -> list:
     return [("text", "Sure. What would you like me to look at?")]
 
 
+# ---- Flintbox Data Prep: the fixed instructions of dataprep.py, answered like a careful local model
+BASE_ANSWERS = {
+    "dry-run flow": "Pumps should not run dry for long. Check the manual of your pump for the exact limit.",
+    "restarted": "You can usually restart a pump once the alarm has cleared and the cause is fixed.",
+    "over-pressure": "Over-pressure alarms are typically set somewhere around the rated pressure of the pipes.",
+    "most common cause": "Dry-run alarms are usually caused by air in the pipes.",
+    "vent": "Open a valve on the pump to let the air out.",
+    "seals": "Mechanical seals are replaced when they start to leak.",
+}
+
+
+def prep_reply(system: str, user: str) -> str | None:
+    """The answer to one of Data Prep's fixed instructions, or None for any other request."""
+    from demo_data import QA  # the questions and answers the demo handbook supports
+    text = user.split("---\n", 1)[-1]
+    if system.startswith("You prepare text for training"):
+        return text.replace("**", "")
+    if system.startswith("You write training examples"):
+        n = int(re.search(r"Write (\d+)", system).group(1))
+        low = text.lower()
+        hits = [(q, a) for q, a, keys in QA if all(k.lower() in low for k in keys)]
+        return json.dumps([{"question": q, "answer": a} for q, a in hits[:n]], ensure_ascii=False)
+    if system.startswith("Answer the user's question from general knowledge"):
+        q = user.lower()
+        return next((v for k, v in BASE_ANSWERS.items() if k in q), "It depends on the installation; ask the manufacturer.")
+    if system.startswith("You check training data"):
+        return json.dumps({"verdict": "worse", "reason": "vague, misses the limit given in the excerpt"})
+    return None
+
+
 def text_of(c) -> str:
     if isinstance(c, str):
         return c
@@ -187,7 +217,11 @@ async def chat(req: Request):
     user = text_of(msgs[-1]["content"])
     usage = {"prompt_tokens": 6400, "completion_tokens": 180, "total_tokens": 6580}
 
-    if "title" in system.lower() and len(msgs) <= 2:
+    prep = prep_reply(system, user) if system else None
+    if prep is not None:
+        time.sleep(0.8)  # a local model takes its time: the progress of a preparation is visible
+        kind, payload = "text", prep
+    elif "title" in system.lower() and len(msgs) <= 2:
         q = user.lower()
         reply = ("Project overview" if "overview" in q else "Validate flow sensor readings" if "validation" in q
                  else "Dry-run alarm recovery" if "dry" in q else "Question")

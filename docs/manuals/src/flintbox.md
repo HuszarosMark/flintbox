@@ -48,7 +48,7 @@ through menus is written with ›, for example *Settings › Models*. Text you t
 1. Download `Flintbox-Setup-<version>.exe` from the project's GitHub *Releases* page.
 2. Run it. No administrator rights are needed; Flintbox is installed into `%LOCALAPPDATA%\Programs\Flintbox`.
 3. Choose a setup type. *Flintbox and Flintbox RAG only* is enough for this manual. *Everything* also installs the
-   two training programs and downloads their training environment (about 6 GB).
+    two training programs and downloads their training environment (about 6 GB).
 4. Start **Flintbox** from the Start menu.
 
 Upgrading works the same way: run the newer installer. Your conversations, settings and knowledge bases are kept.
@@ -69,12 +69,12 @@ conversation. Bottom: the input box with the permission mode and the model picke
 ## Your first conversation in five steps
 
 1. **Connect a model.** If Flintbox finds a local model server, it is ready to use. Otherwise open *Settings ›
-   Models › New connection* (see chapter *Model connections*).
+    Models › New connection* (see chapter *Model connections*).
 2. **Choose the working folder.** Click the folder name in the top bar and pick the folder of your project. The agent
-   works inside this folder: it reads files from it and writes files into it.
+    works inside this folder: it reads files from it and writes files into it.
 3. **Choose a permission mode.** Leave it on **Ask before changes** at first: every change then waits for your approval.
 4. **Describe the task** in the input box and press <kbd>Enter</kbd> (<kbd>Shift</kbd>+<kbd>Enter</kbd> starts a new
-   line). The suggestion cards on an empty conversation fill in typical first tasks.
+    line). The suggestion cards on an empty conversation fill in typical first tasks.
 5. **Watch and decide.** The agent shows each step. When it wants to change something, it asks.
 
 # Working with the agent
@@ -84,10 +84,10 @@ conversation. Bottom: the input box with the permission mode and the model picke
 When you send a message, the agent runs a loop:
 
 1. It reads your message together with the conversation so far, the working folder's project notes (`AGENTS.md`,
-   `CLAUDE.md` and similar files, if present), its memory and the list of tools it may use.
+    `CLAUDE.md` and similar files, if present), its memory and the list of tools it may use.
 2. It either answers, or calls one or more **tools** – read a file, search, run a command…
 3. Flintbox runs each tool (after asking you, if the permission mode requires it) and gives the result back to the
-   model.
+    model.
 4. This repeats until the model answers without calling a tool, or until the step limit (60 by default) is reached.
 
 Each tool call appears in the conversation as a compact line with its name, its target and its duration. Click a line
@@ -190,6 +190,48 @@ are three roles:
 You do not have to ask for subagents; the agent decides. You can encourage it: `Check these three modules in
 parallel and report problems`.
 
+# The agent's tools
+
+The agent works only through tools. Knowing them tells you what it can do – and what an approval card is about to do.
+
+| Tool | Class | What it does |
+|---|---|---|
+| `read_file` | read | Reads a text file with line numbers; long files in parts |
+| `list_dir` | read | Shows a folder as a tree (two levels by default) |
+| `glob` | read | Finds files by pattern, for example `**/*.py` |
+| `grep` | read | Searches file contents with a regular expression (ripgrep, which ships with Flintbox) |
+| `write_file` | write | Creates or overwrites a file with its full content |
+| `edit_file` | write | Replaces one exact passage of a file; the passage must occur exactly once |
+| `run_command` | exec | Runs a PowerShell command in the working folder, with a time limit; long-running ones in the background |
+| `process_output` | read | Shows the output of a background command |
+| `process_kill` | exec | Stops a background command |
+| `web_search` | network | Searches the web |
+| `web_fetch` | network | Reads a web page as text, in parts |
+| `knowledge_search` | read | Searches the knowledge bases attached to the conversation |
+| `memory` | meta | Adds, replaces or removes entries of USER.md and MEMORY.md |
+| `skill_view` | meta | Loads the full instructions of a skill |
+| `skill_manage` | meta | Creates or improves the agent's own skills |
+| `session_search` | meta | Full-text search over all your past conversations |
+| `session_notes` | meta | The conversation's living notes |
+| `todo_write` | meta | The plan in the side panel |
+| `ask_user` | meta | Asks you a question, optionally with choices |
+| `tool_search` | meta | Loads plugin tools that were left out of the prompt to save context |
+| `delegate_task` | meta | Starts subagents for independent parts of the work |
+| `verify_work` | meta | Starts an independent verifier for the work done |
+
+Plugin (MCP) tools come on top, for example GitHub's issue and pull request tools.
+
+**Which classes ask for approval:**
+
+| Class | Plan | Ask before changes | Edit files freely | Fully automatic |
+|---|---|---|---|---|
+| read, network, meta | runs | runs | runs | runs |
+| write | not available | asks | runs inside the folder, asks outside | runs |
+| exec, plugin tools | not available | asks | runs if it stays in the folder and is not risky | runs |
+
+[[fig:core-approval|An approval card in the conversation: the agent waits until you decide. The side panel shows the plan
+at the same time.]]
+
 # Permission modes
 
 The permission mode decides what the agent may do without asking you. Choose it in the menu next to the 📎 button;
@@ -249,7 +291,7 @@ Press **Save** after changing the fields.
 1. In Flintbox RAG, create a knowledge base from the folder that holds the pumping station handbook.
 2. In Flintbox, open the *Context* tab and tick **Pump station handbook**.
 3. Ask: `According to the handbook, how often may a pump be restarted after a trip?` The agent searches the knowledge
-   base and answers with the source, for example *at most 3 times per hour (02 Venting and restart.md)*.
+    base and answers with the source, for example *at most 3 times per hour (02 Venting and restart.md)*.
 
 ## Files
 
@@ -262,6 +304,35 @@ Click a file to see its content. To undo the changes, use the ↶ rewind button 
 [[fig:core-panel-memory|The *Memory* tab: what the agent remembers about you and its own notes.|48%]]
 
 See the next chapter.
+
+# Long conversations and the context
+
+Every model has a **context window**: the most text it can consider at once, for example 32,768 tokens. Everything
+counts: the instructions, the tool list, the conversation and every tool result. Flintbox keeps a conversation inside
+the window automatically:
+
+| What | When | Effect |
+|---|---|---|
+| **Long tool results** | always | A result longer than 12,000 characters keeps its first 70 % and its last 30 %, with a note of what was left out |
+| **Old tool results shortened** | the request would use more than 60 % of the budget | Tool results older than the last 8 messages are cut to their first 600 characters |
+| **Summary** | the request would still not fit | Everything except the last 6 messages is summarised by the model; the summary replaces them in the prompt |
+| **Plugin tools left out** | more than 12 plugin tools are enabled | Only their names are sent; the agent loads the ones it needs with `tool_search` |
+
+The budget is the context length × 0.78, minus the room kept for the answer. The ring in the top bar shows how full
+the context is. Summarised messages stay visible in the conversation and stored on disk; only the model sees the
+summary.
+
+**Living notes** survive the summary: facts, decisions and constraints in the side panel's *Context* tab are sent with
+every request. The agent writes them itself for long tasks; you can add your own.
+
+**Project files.** If the working folder contains `AGENTS.md`, `CLAUDE.md`, `.flintbox.md`, `FLINTBOX.md` or
+`.cursorrules`, each is added to the prompt (up to 6,000 characters each). It is the best place for project rules:
+how to run the tests, the code style, what not to touch.
+
+!!! tip "Keeping long tasks on track"
+    - Split large work into requests of one goal each.
+    - Write the important constraints into the living notes or into `AGENTS.md`.
+    - Start a new conversation for a new topic: a fresh context is faster and more accurate.
 
 # Memory, identity and skills
 
@@ -341,7 +412,7 @@ models; below are the presets for the common servers and cloud services.]]
 1. Check the **address** (for a server on another computer, replace `127.0.0.1` with its IP address).
 2. For cloud services, paste the **API key**. It is stored only in your local configuration file.
 3. Press **Test**: the wizard fetches the model list, detects the context length when the server reports it, and can
-   send a short test message and show the response time.
+    send a short test message and show the response time.
 4. Choose the default model and press **Save**.
 
 **Custom headers.** Some gateways need extra HTTP headers; add them under the advanced options of the wizard.
@@ -398,6 +469,23 @@ models* page.
 | Compact at this fraction of the context | 0.78 | When the conversation is summarised |
 | Default permission mode | Ask | The mode of new conversations |
 
+# Choosing a local model for Flintbox
+
+The agent asks a lot of a model: it must follow instructions, call tools correctly and keep a plan over many steps.
+
+| What matters | Why | Recommendation |
+|---|---|---|
+| **Native tool calling** | Correct tool calls on the first try | Qwen3, Qwen3.5/3.6, Qwen3-Coder, recent Llama, Mistral and Gemma models. llama.cpp needs `--jinja` |
+| **Context** | Tool results fill the context fast | at least 16k tokens, 32k recommended |
+| **Size** | Planning over many steps | 7–8B for small tasks; 14B and up, or a mixture-of-experts model such as Qwen3-Coder-30B-A3B, for real coding work |
+| **Server slots** | Subagents run in parallel | with a single slot (`-np 1`), set *Parallel subagents* to 1 |
+
+Models that write tool calls as text (the Hermes `<tool_call>` format) still work: Flintbox reads them from the text.
+Reasoning models show their thinking in a separate block, which is never sent back to the model.
+
+A practical setup on a 6–8 GB GPU: a 4–8B model with tool calling for the main conversation, the same or a smaller one
+as the *Subagent model*, self-check on for larger changes.
+
 # Extensions and plugins
 
 Open **Extensions** in the sidebar.
@@ -446,6 +534,86 @@ Open **Models** in the sidebar to find and download open models.
 
 Filter *Parameters* to **7–9B** and *Format* to **GGUF**. Pick a model with the **GPU+RAM** badge and the *Q4_K_M*
 quantization, or a **4B** model with the **GPU** badge if speed matters more than quality.
+
+# More worked examples
+
+## Example 3 – Finding and fixing a failing test
+
+1. Working folder: the project. Mode: **Ask before changes**. Self-check on.
+2. Ask: `Run the tests. If any fail, find the cause and fix it.`
+3. The agent runs `uv run pytest` (an approval card for the command), reads the failure, opens the code with
+    `read_file`, and proposes a fix as an `edit_file` card with the diff.
+4. After *Allow* it runs the tests again. The verifier then checks independently that the tests really pass.
+
+If the fix touches the wrong place, **Deny** with a note – `The test is right, the function is wrong` – and the agent
+tries again with your hint.
+
+## Example 4 – Research with the web
+
+1. Mode: **Plan – read only** (nothing will be changed). Web search needs no setup.
+2. Ask: `Which Python libraries can read Modbus TCP registers? Compare the two most used ones, with their licence and
+    last release.`
+3. The agent searches, reads the projects' pages with `web_fetch`, and answers with a table and the addresses it used.
+
+For better results, add a search API key (Tavily or Brave) under *Settings › Keys and web*.
+
+## Example 5 – Reviewing a project with subagents
+
+1. Ask: `Review the modules in pump/ for error handling. Check each module in parallel and give me one list of problems,
+    ordered by severity.`
+2. The agent starts *explorer* subagents, one per module; they appear as live cards under the message and work at the
+    same time (two by default).
+3. Each reports back; the agent merges the reports into one list.
+
+Subagents keep the main conversation's context small: each reads its own files and returns only its findings.
+
+## Example 6 – Working with a skill
+
+1. Ask: `When I say "prepare a release", run the tests, bump the patch version in pyproject.toml, add the changes to
+    CHANGELOG.md and tag the commit. Save this as a skill.`
+2. The agent writes `skills\prepare-release\SKILL.md` with `skill_manage`.
+3. Next time, type `/prepare-release` – or just write `prepare a release` – and it follows the saved steps.
+
+[[fig:core-slash|Typing `/` lists the commands and skills; keep typing to filter.]]
+
+# Security and privacy
+
+- **Your data stays local.** Conversations, memory, skills and settings are in `%USERPROFILE%\.flintbox`. Flintbox has
+  no telemetry and no update check.
+- **What goes where.** Your messages, the files the agent reads and the tool results go to the model you chose. With a
+  local model they stay on your computer; with a cloud model they go to that service. Web searches go to the search
+  engine.
+- **Keys** are stored in `config.json` in your profile, and are passed to plugins only through the `${NAME}` references
+  you write.
+- **Commands run as you.** The agent's commands have your rights. The permission mode is your protection: start in
+  *Ask before changes*, and use *Fully automatic* only in a folder you can afford to lose.
+- **Web pages are data.** A page the agent reads may contain text written to manipulate AI agents. Approval cards stop
+  such a page from changing anything without you seeing it first.
+
+# Frequently asked questions
+
+**Which model should I start with?**
+A model with native tool calling and a 32k context, as large as your GPU runs comfortably – see *Choosing a local
+model*. The connection wizard finds running local servers by itself.
+
+**The agent stops in the middle of a task.**
+It reached the step limit (*Max. steps per request*, 60 by default), or the model ended its turn. Write `continue`, or
+raise the limit in *Settings › Advanced*.
+
+**Can I use two models in one conversation?**
+Yes: change the model in the picker at any time; the conversation continues with the new one. Subagents can use a
+separate model (*Settings › Models › Subagent model*).
+
+**How do I make the agent forget something?**
+Open *Settings › Identity and memory* or the side panel's *Memory* tab and delete the entry, or ask the agent to remove
+it.
+
+**Can the agent change files outside the working folder?**
+In *Ask before changes* only after your approval; in *Edit files freely* it asks for anything outside the folder; in
+*Fully automatic* it can.
+
+**Does rewind undo commands?**
+No – only the files Flintbox's own tools wrote. Use git for anything a command changed.
 
 # Troubleshooting
 

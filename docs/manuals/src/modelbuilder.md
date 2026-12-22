@@ -7,13 +7,13 @@ inside, and run the result in Flintbox, llama.cpp or Ollama.</p>
 Model Builder covers the whole path from data to a running model:
 
 1. **Adapt a model** – retrain a model from Hugging Face (Qwen, Llama, Gemma, Phi…) with QLoRA, LoRA, DoRA, full
-   fine-tuning, continued pretraining, DPO or ORPO, on a folder made by Flintbox Data Prep.
+    fine-tuning, continued pretraining, DPO or ORPO, on a folder made by Flintbox Data Prep.
 2. **New model** – design a small model (Qwen 3.5 hybrid, Qwen 3 or Llama) and train it: inherit the best layers of a
-   teacher, distill into a new shape, or start from scratch.
+    teacher, distill into a new shape, or start from scratch.
 3. **My models** – every result is a model of its own: choose the engine that runs it and add it to Flintbox.
 4. **Test bench** – the same questions to the base model and your trainings, with scores and a word-level diff.
 5. **Insight** and **Inspector** – a model's structure, memory needs and what a training changed; and what happens
-   inside a model while it reads a sentence.
+    inside a model while it reads a sentence.
 
 Model Builder replaces the earlier programs Flintbox LoRA and Flintbox LLM Builder (up to version 0.15). Datasets and
 trainings made with them are still listed and can still be used.
@@ -78,6 +78,223 @@ The sidebar opens the pages of Model Builder; *Programs* at the bottom opens the
 6. Press **Start QLoRA**, and follow the run under **Runs**.
 
 When it is done, open it in **My models**, set up an engine and press **Add to Flintbox** to chat with it.
+
+# How training works
+
+You can use Model Builder without knowing what happens inside a training. But the settings make much more sense once
+you do, and the numbers of a run tell you a lot. This chapter explains the ideas with the numbers of the demo training
+*pump-assistant*: QLoRA on *Qwen/Qwen3-1.7B*, 44 chat examples.
+
+## What the model learns from an example
+
+A language model does one thing: given a text, it predicts the next **token** (a word or a piece of a word; about four
+characters on average). Training shows it texts and nudges its weights so that the right next token becomes more
+likely.
+
+A chat example is first turned into one text with the model's **chat template** – the special markers the model uses
+to tell the system message, the user and the assistant apart. For Qwen it looks like this:
+
+```
+<|im_start|>system
+You are the maintenance assistant of the North reservoir pumping station.<|im_end|>
+<|im_start|>user
+How often may a pump be restarted after a trip?<|im_end|>
+<|im_start|>assistant
+At most 3 times per hour, or the motor windings overheat.<|im_end|>
+```
+
+With **Learn the answers only** on, only the tokens of the assistant's answer count: the model learns *how to answer*,
+not how to write questions or repeat the system message. That is almost always what you want.
+
+## Loss
+
+The **loss** measures how surprised the model is by the right tokens: the average of −log(probability) over the learned
+tokens. A loss of 2.4 means the right token got, on average, about a 9 % probability (e^−2.4); a loss of 0.6 means about
+55 %. Training lowers the loss on the training examples.
+
+The **evaluation loss** is the same number on the examples kept apart in the Data Prep folder – questions the model has
+never learned from. It is measured before and after the training. In the demo it fell from **2.412 to 0.618**: the
+model did not just memorise its 44 examples, it also answers new questions about the handbook far better.
+
+## Steps, epochs and the batch
+
+| Term | Meaning | In the demo |
+|---|---|---|
+| **Batch** | Examples the GPU processes at once | 1 |
+| **Gradient accumulation** | Batches whose learning is summed before the weights change | 8 |
+| **Effective batch** | Batch × accumulation: examples per weight update | 8 |
+| **Step** | One weight update | – |
+| **Steps per epoch** | Examples ÷ effective batch, rounded up | 44 ÷ 8 → 6 |
+| **Epochs** | Passes over all the data | 2 |
+| **Steps in all** | Steps per epoch × epochs | 12 |
+
+A larger effective batch gives smoother, more reliable steps but fewer of them. Gradient accumulation is how a small
+GPU reaches a sensible effective batch: batch 1 fits the memory, accumulation 8 gives the steadiness of batch 8. **Max.
+steps** stops earlier, which is handy for a quick test of the settings.
+
+## The learning rate
+
+The **learning rate** is the size of each step. Model Builder uses a **warm-up** over the first 5 % of the steps
+(at least one) – starting gently – and then a **cosine** schedule that lowers the rate smoothly to zero by the last
+step. So the value you set is the peak.
+
+| Method | Default | Why |
+|---|---|---|
+| QLoRA, LoRA, DoRA | 2e-4 | Adapters are small and start at zero: they need large steps |
+| Continued pretraining | 1e-4 | Plain text moves the model more; a little gentler |
+| Full fine-tuning | 2e-5 | Every weight moves: large steps would destroy what the model knew |
+| DPO, ORPO | 2e-5 | Preference losses are sensitive; small steps keep the model stable |
+
+Too high, and the loss jumps around or the model forgets its general abilities (*catastrophic forgetting*). Too low,
+and the loss falls slowly and the model learns little in the time.
+
+## How LoRA works
+
+A layer of a model multiplies its input by a large weight matrix *W*. Full fine-tuning changes *W* itself. **LoRA**
+leaves *W* frozen and adds a small correction made of two thin matrices:
+
+```
+output = W·x  +  (alpha / r) · B·(A·x)
+```
+
+*A* shrinks the input to **r** numbers (the **rank**), *B* expands it back. Only *A* and *B* learn. With a rank of 16 the
+correction is tiny compared with *W*, yet it can steer the layer a long way.
+
+Model Builder puts such an adapter on every linear layer of every block. For *Qwen3-1.7B* (28 blocks, hidden size 2048,
+feed-forward size 6144) with rank 16, one block has:
+
+| Layer | Shape (in → out) | Adapter parameters: r × (in + out) |
+|---|---|---|
+| attention q | 2048 → 2048 | 65,536 |
+| attention k | 2048 → 1024 | 49,152 |
+| attention v | 2048 → 1024 | 49,152 |
+| attention o | 2048 → 2048 | 65,536 |
+| MLP gate | 2048 → 6144 | 131,072 |
+| MLP up | 2048 → 6144 | 131,072 |
+| MLP down | 6144 → 2048 | 131,072 |
+| **one block** | | **622,592** |
+
+28 blocks × 622,592 = **17,432,576** trainable parameters – exactly the *Trained parameters* of the demo run, 1 % of the
+model. Doubling the rank doubles this number.
+
+**Alpha** scales the correction: the effective strength is alpha / r. With the usual alpha = 2 × r it is 2, whatever
+the rank. **rsLoRA** uses alpha / √r instead, which keeps large ranks (64 and more) from learning too timidly.
+
+**DoRA** splits each weight into its *size* (magnitude) and its *direction*, and lets LoRA change the direction while
+the size is learned separately – closer to how full fine-tuning changes weights, often a little better at the same rank.
+
+## 4-bit loading (the Q in QLoRA)
+
+A 16-bit weight takes 2 bytes; *Qwen3-1.7B*'s weights take about 4 GB that way. **4-bit loading** stores them as NF4
+(a 4-bit number format suited to the bell-shaped spread of weights), with *double quantization* of the scaling factors:
+about 0.55 bytes per weight. The frozen base model shrinks to under 1.2 GB; the adapter itself still learns in 16-bit
+precision. The loss in quality is small – that is the finding the QLoRA method is built on – and the saving is what lets
+a 6 GB GPU train models of 3–4B parameters.
+
+## Gradient checkpointing
+
+During training the GPU keeps the intermediate results (*activations*) of every layer for the backward pass. For long
+sequences these take more memory than the weights. **Gradient checkpointing** – always on in Model Builder – keeps only
+some of them and recomputes the rest when needed: about 30 % slower, but far less memory.
+
+## How the VRAM estimate is calculated
+
+The estimate in the model list is a simple formula, calibrated on measured runs (QLoRA, sequence 1024, batch 2:
+Qwen3-0.6B 2.6 GB, Qwen3-4B 5.7 GB). For a model of *P* billion parameters and a sequence of *S* tokens:
+
+| Part | Formula (GB) |
+|---|---|
+| Weights, 4-bit | 0.75 × P + 0.25 (the embedding and the norms stay 16-bit) |
+| Weights, 16-bit (LoRA, DoRA) | 2.05 × P + 0.25 |
+| Weights, full fine-tuning | 6.2 × P (weights, gradients and 8-bit optimizer state) |
+| Activations | 0.6 + 0.5 × S/1024 × √P |
+| DPO / ORPO | activations × 2 + 1.4 × S/1024 (two answers per example, and their scores over the vocabulary) |
+| Continued pretraining | activations + 2.8 × S/1024 (every token of a full block is learned) |
+| Liger kernels (WSL) | activations × 0.6 |
+| CUDA context | 0.7 |
+
+**Worked example:** *Qwen/Qwen3-1.7B* has 2.03 billion parameters (with its embedding). QLoRA, sequence 2048:
+
+- weights: 0.75 × 2.03 + 0.25 = 1.77 GB
+- activations: 0.6 + 0.5 × 2 × √2.03 = 0.6 + 1.42 = 2.02 GB
+- CUDA context: 0.7 GB
+- total: **4.5 GB** – the badge in the model list.
+
+A badge is green when the estimate is at most 92 % of the VRAM and leaves at least 0.6 GB free; yellow (*tight*) up
+to the full VRAM; red above it.
+
+
+# Choosing method, model and settings
+
+## Which method?
+
+Answer these questions in order:
+
+1. **Do you want a new, tiny model of your own, or to change an existing one?** A new one → *New model*. Everything
+    else → *Adapt a model*.
+2. **What should change?**
+    - How the model **answers** – a task, a role, a style, a format, your domain's questions → **QLoRA** (or LoRA / DoRA
+     with VRAM to spare).
+    - What the model **knows** – the facts and words of a field, from a lot of text → **Continued pretraining**, then
+     QLoRA for the task.
+    - **Which of its answers it prefers** – specific instead of vague, grounded instead of invented → **DPO** after a
+     chat fine-tuning, or **ORPO** in one go.
+3. **Is the model small (under ~0.5B on 6 GB, ~1.5B on 8 GB) and do you want the most capacity?** → **Full
+    fine-tuning**.
+
+| You have | You want | Method |
+|---|---|---|
+| A few hundred question–answer examples | An assistant for your documents | QLoRA |
+| Millions of tokens of domain text | A model fluent in your field | Continued pretraining (then QLoRA) |
+| A fine-tuned model that answers vaguely | Specific, grounded answers | DPO on preference pairs |
+| Preference pairs, no fine-tuned model yet | Task and preference at once | ORPO |
+| A 0.5B model and enough VRAM | Maximum change | Full fine-tuning |
+| A GPU with room to spare and an adapter that underperforms | A little more quality at the same rank | DoRA or LoRA |
+
+## Which base model?
+
+- **Instruct or base?** For an assistant, start from an **instruct** (chat) model: it already follows instructions, and
+  your examples only add your task. A **base** model is the better start for continued pretraining of a large corpus,
+  or when you want to teach a completely different answer format.
+- **Size follows the task, not ambition.** A 1–2B model learns a narrow assistant well; 3–4B handles broader questions
+  and reasoning; 7–8B and up generalise best. A smaller model trains faster, so you can try more settings.
+- **Language.** The base model must already be good in the language of your data. Fine-tuning improves a weak language
+  only a little. Qwen, Gemma and Llama models are strong in many languages; check the model card.
+- **Licence.** Apache-2.0 and MIT allow nearly everything; the Llama and Gemma licences have their own conditions; a
+  *gated* model needs you to accept its licence on Hugging Face first.
+- **Official releases.** The original publisher's repositories are the safest start. Re-uploads and fine-tunes of others
+  may have broken templates or unclear licences.
+- **Release date.** Newer generations are much better at the same size. The *released* filter with *last year* is a good
+  default.
+
+## Settings recipes
+
+Starting points for the chat methods; then let the evaluation loss and the test bench guide you.
+
+| Examples | Epochs | Rank / alpha | Learning rate | Notes |
+|---|---|---|---|---|
+| under 100 | 3 | 8 / 16 | 2e-4 | A first test. Expect the style to change more than the knowledge. |
+| 100–300 | 3 | 16 / 32 | 2e-4 | The demo is here (44 is very small – watch for overfitting) |
+| 300–2,000 | 2 | 16 / 32 | 2e-4 | The defaults |
+| 2,000–20,000 | 1–2 | 32 / 64 | 1e-4 | Larger data: more capacity, a slightly smaller step |
+| above 20,000 | 1 | 64 / 128, rsLoRA | 1e-4 | Consider LoRA instead of QLoRA if the VRAM allows |
+
+For the sequence: the longest examples decide. Short question–answer pairs fit in 1024 tokens; conversations with tool
+calls may need 4096. The run reports the average and maximum length (*Data* line) – set the maximum just above it.
+
+## Reading the loss curve
+
+| What the curve does | What it means | What to do |
+|---|---|---|
+| Falls quickly, then flattens | Normal | Nothing; compare the evaluation loss |
+| Falls in steps, one step per epoch | The model starts to memorise when it sees the examples again | Fewer epochs, more data |
+| Falls to almost 0 | Memorising (overfitting) | Fewer epochs, smaller rank; check with the test bench |
+| Stays high, falls slowly | Too little capacity or too small steps; very varied data | Higher learning rate or rank, more epochs |
+| Jumps up and down strongly | Effective batch too small, or the learning rate too high | Raise the accumulation, lower the rate |
+| Rises after a while | The learning rate is too high | Lower it by half |
+
+The **evaluation loss** is the deciding number. If the training loss falls but the evaluation loss rises from one run to
+the next, you are over-training: take the run with the lowest evaluation loss.
 
 # Adapt a model
 
@@ -507,7 +724,36 @@ pages for the model; **Look inside** (built models) opens it in the Inspector.
 1. *My models* › *pump-assistant* › **llama.cpp · standalone GGUF** › **Set up**.
 2. **Add to Flintbox**.
 3. In Flintbox, choose *llama.cpp · pump-assistant* in the model picker and ask `How long may a pump run below the
-   dry-run flow?`
+    dry-run flow?`
+
+## GGUF quantization in numbers
+
+The standalone GGUF is what Flintbox, llama.cpp and Ollama run. Its quantization decides its size, its speed and a
+little of its quality. For a model of about 2 billion parameters (like *pump-assistant*):
+
+| Quantization | Bits per weight | File size (≈) | Quality | Use |
+|---|---|---|---|---|
+| **Q4_K_M** (default) | ~4.8 | 1.1–1.2 GB | very close to the original for models of 1.5B and more | the usual choice |
+| Q5_K_M | ~5.7 | 1.4 GB | closer still | a little more quality, a little slower |
+| Q6_K | ~6.6 | 1.6 GB | practically lossless | when memory allows |
+| Q8_0 | 8.5 | 2.1 GB | lossless for practical purposes | small models (under ~1B) and built models |
+| F16 | 16 | 4.0 GB | the original | further conversion, comparisons |
+
+The smaller the model, the more it loses at 4 bits – that is why *New model* defaults to Q8_0. Without llama.cpp's
+quantizer, only Q8_0 and F16 can be written; Model Builder then falls back to Q8_0 by itself.
+
+## The two llama.cpp engines compared
+
+| | Standalone GGUF | Base model + LoRA |
+|---|---|---|
+| Files | one GGUF per training | one shared base-model GGUF + a small adapter GGUF per training |
+| Disk for five trainings of the same base | 5 × the model | 1 × the model + 5 × ~35 MB |
+| Adapter strength | fixed (merged) | adjustable from 0 (the base model) through 1 (as trained) to 2 (stronger), in *Settings › Engine* |
+| Speed | slightly faster | slightly slower (the adapter is applied at run time) |
+| Best for | the finished model you use every day | comparing trainings and strengths |
+
+The base-model GGUF is made once per base model and quantization, in the *base-models* folder of your output folder,
+and reused by every training of that base.
 
 # The test bench
 
@@ -564,6 +810,26 @@ With two or more runs on a set, a chart shows how the scores changed from run to
 !!! tip "Trust the comparison, not one number"
     Automatic scores reward word overlap. Read a few answers yourself, and use the judge for open-ended questions.
 
+## Test bench scores in detail
+
+All scores are 0–100 %, except *Ref. perplexity*, *Length* and *Time*.
+
+| Score | How it is calculated |
+|---|---|
+| **Match** (token F1) | Words of the answer that also occur in the reference (counted with repetition): precision = shared ÷ answer words, recall = shared ÷ reference words, F1 = 2·P·R ÷ (P + R) |
+| **ROUGE-L** | The same F1, but over the longest sequence of words that the answer and the reference share in the same order |
+| **Keywords** | Required keywords found in the answer (case ignored) ÷ all keywords |
+| **Change** | 1 − ROUGE-L between this answer and the base model's: 0 % = word for word the same |
+| **Ref. perplexity** | e^(average negative log-likelihood of the reference answer's tokens): how natural the model finds the right answer. Lower is better. Local adapters and base models only |
+| **Judge** | The active chat model's score from 1 to 10, divided by 10; it sees all the answers to a question together, and the reference |
+| **vs. base** | Per question: the judge score (when present) or Match against the base model's; a difference under 1 point is a tie |
+
+Match and ROUGE-L reward the words of the reference: a correct answer in other words scores low. Keywords check the
+facts that matter regardless of wording. The judge understands meaning but has its own preferences. Use all three
+together, and read the answers.
+
+[[fig:mb-evals-new|*New test set*: from a dataset (with *Hold out from training*), or written by hand.]]
+
 # Insight
 
 [[fig:mb-insight-model|Insight for *Qwen/Qwen3-1.7B*: architecture, size, the share of each component, and the layers.]]
@@ -587,6 +853,29 @@ whether it fits in 6 GB, and how much would run from system memory.
 [[fig:mb-vector-space|The vector space of the *Pump station handbook*: every dot is a passage, ⊕ is the question, and
 below are the nearest passages.]]
 
+## Insight in more detail
+
+[[fig:mb-insight-quant|*Quantization*: the bits per weight of the analysed files, and the size of each GGUF
+quantization with a *fits* badge for your GPU.]]
+
+[[fig:mb-insight-memory|*Memory*: weights plus the KV cache at 8,192 tokens of context – 4.66 GB in all, which fits the
+6 GB GPU entirely.]]
+
+The **Memory** tab is the quickest answer to *will this model run on my PC?*:
+
+| Number | Meaning |
+|---|---|
+| **Weights** | The size of the weights in the chosen format |
+| **KV cache** | The memory for the context: grows with the context length; *q8_0* halves it compared with *f16* |
+| **Total** | Weights + KV cache; compare it with the VRAM line |
+| **Weights read per token** | How many bytes must be read for every generated token – the main factor of the speed |
+| **KV / token** | The memory each token of context takes |
+| **Layers holding KV** | Layers with a KV cache; linear-attention layers (Qwen 3.5) have none, which is why those models need little memory for long contexts |
+
+When the total does not fit, the tab says how many layers fit on the GPU (llama.cpp `-ngl`), and for mixture-of-experts
+models how to keep the experts in system memory (`--n-cpu-moe` or `-ot "exps=CPU"`) – the usual way to run a large MoE model on a
+small GPU.
+
 # The Inspector
 
 [[fig:mb-inspector|The Inspector before a model is chosen.]]
@@ -605,6 +894,130 @@ models, a downloaded Hugging Face model, a folder, or any GGUF file (*GGUF file�
 The Inspector runs **on the CPU** in the training environment, with half of the CPU threads, so it never disturbs a
 training on the GPU. The live view handles models up to about 9B parameters; the weight view any size.
 
+# Worked examples
+
+Six complete projects, from the data to a model you can chat with. They build on each other but can be read alone.
+
+## Example 1 – A pump station assistant with QLoRA, end to end
+
+**Goal.** A model that answers the operators' questions from the pump station handbook. Data: the Data Prep folder
+*Pump station QA* (44 training and 4 evaluation examples; see the *Flintbox Data Prep User Manual*, Example 1).
+
+**1. Choose the method and the base model.** On the start page click **QLoRA**. Under *2 · Base model* keep *Chat /
+instruct models only*, *Fits my GPU with this method* and *Official releases only* on, and type `qwen3`. On the 6 GB GPU
+the list shows the models up to 2.9B; pick **Qwen/Qwen3-1.7B** (~4.5 GB, green).
+
+**2. Choose the data.** Under *3 · Training data* choose *Pump station QA*. The line below confirms 48 chat examples.
+
+**3. Settings.** 44 examples are few, so raise **Epochs** to 3; keep rank 16 / alpha 32 and the learning rate 2e-4.
+Leave the test prompt empty: the first evaluation question is used.
+
+**4. Output.** Name `pump-assistant`, quantization *Q4_K_M*.
+
+**5. Start.** **Start QLoRA**. The run appears under *Runs*:
+
+[[fig:mb-runs|The runs: the finished *pump-assistant* and the environment installation, with their status and last loss.]]
+
+**6. Read the result.** On the RTX 3060 Laptop the run took about 20 minutes. The evaluation loss fell from 2.41 to
+0.62, and the test answer quotes the handbook's limit exactly (see *Following a run*).
+
+**7. Measure.** **Test bench: what changed?** → create the test set `pump-station-check` (*Manually*, six questions with
+reference answers and keywords) → tick *pump-assistant*, keep *Include the base model* → **Start test**. In the demo
+the trained model matches the references 91 % against the base model's 20 % and wins all six questions.
+
+**8. Run it.** *My models* › *pump-assistant* › **llama.cpp · standalone GGUF** › **Set up**:
+
+[[fig:mb-mymodels-engine|The engine is set up: it starts on first use. *Add to Flintbox* puts it into the model picker.]]
+
+**9. Chat.** **Add to Flintbox**, then in Flintbox choose *llama.cpp · pump-assistant* and ask `How long may a pump run
+below the dry-run flow?`
+
+## Example 2 – First the field, then the task (continued pretraining + QLoRA)
+
+**Goal.** A model that knows water engineering terminology and then answers like the assistant of Example 1.
+
+1. In Data Prep, prepare a *Continued pretraining* folder from your domain text (millions of tokens).
+2. In *Adapt a model*, choose **Continued pretraining**. The data card now lists folders with clean text:
+
+[[fig:mb-data-continued|With *Continued pretraining* the data card offers folders with clean text and shows their size
+in tokens.]]
+
+[[fig:mb-settings-continued|The settings of continued pretraining: a shorter default sequence and no *Learn the answers
+only* – every token of the text is learned.]]
+
+3. Base model: a **base** or instruct model of the same family you will use later. Turn on **Also keep the merged
+    weights** under *Output* – the next step trains on them.
+4. Start. The test answer of a text run is a continuation of the beginning of the first document.
+5. When it is done, choose **QLoRA**, and as the base model the `merged` folder of this run (*Folder…* under the model
+    list; the folder is shown on the run). Choose the chat folder and start.
+
+The result knows the field from step 4 and the task from step 5.
+
+## Example 3 – Specific instead of vague (DPO after QLoRA)
+
+**Goal.** The assistant of Example 1 sometimes answers *check the manual*. DPO teaches it to prefer the specific answer.
+
+1. Train Example 1 with **Also keep the merged weights** on.
+2. In Data Prep, prepare *Pump station preferences* with the type *Preference tuning*.
+3. Choose **DPO**. Base model: the `merged` folder of step 1. Data: the preference folder (only preference folders are
+    offered).
+4. Keep **DPO beta** at 0.1 and the learning rate at 2e-5; 1–2 epochs are enough.
+5. Start. The run shows the **preference accuracy** – the share of pairs where the model prefers the grounded answer –
+    before and after. It should rise clearly, for example from about 50 % to above 80 %.
+
+If the accuracy is already high before training, the model preferred the right answers anyway: DPO has little to teach.
+
+## Example 4 – Preference without a separate fine-tuning (ORPO)
+
+If you have no fine-tuned model yet, **ORPO** does both in one run: it learns the chosen answers like a chat fine-tuning
+and the preference at the same time. Choose **ORPO**, the base instruct model, the preference folder, and keep *ORPO
+lambda* at 0.1 (a higher value weighs the preference more). The result usually lies between a plain QLoRA and QLoRA +
+DPO, at the cost of one run.
+
+## Example 5 – Moving the training to WSL
+
+**When.** The badge of your model is yellow (*tight*), or a run is much slower than expected (more than a few seconds
+per step for a small model). That is Windows spilling GPU memory into system memory.
+
+1. In *Training environment* click **WSL (Linux)**.
+2. If it is not set up: under *Store it in* choose a drive with 20+ GB free, then **Install Ubuntu and set up – NVIDIA
+    GPU (~7 GB)**. The installation log appears under *Runs*; it takes 10–30 minutes. Windows may ask for confirmation
+    the first time WSL itself is installed.
+3. When the badge says *ready*, start the same run again. Your Data Prep folders, outputs and *My models* stay the
+    same – WSL reads and writes the Windows folders.
+4. Only if it still does not fit: turn on **Save VRAM with the Liger kernels** (16–19 % less VRAM, slower).
+
+The Qwen3-4B example in *Windows or WSL?* went from 35.8 to 1.0 second per step this way.
+
+## Example 6 – The best new model in one night
+
+**Goal.** A small model that finishes training overnight (about 8 hours) on a 6 GB GPU.
+
+1. *New model* › **Inherit layers**, architecture *Qwen 3.5 hybrid*, teacher *Qwen3.5-0.8B*.
+2. Ask the design assistant: `What is the best model I can train in one night?` It asks the size advisor which sizes
+    finish in 8 hours and how many tokens each reaches, and suggests – in the demo – 8 of 24 layers (420M parameters,
+    4.4 GB) with about 45M training tokens.
+3. Under *4 · Training data* choose a Data Prep folder with enough text (the advisor's token count).
+4. **Build the model.** Close other programs that use the GPU when the dialog lists them.
+5. In the morning: *My models* › the new model › set up an engine, and try it.
+
+Compare the other start modes on the same GPU:
+
+[[fig:mb-new-start-distill|*Distill into a new shape*: a new model of your own shape learns the teacher's answers.]]
+
+[[fig:mb-new-arch-distill|Distilling: width, depth and heads are free to choose; the vocabulary is the teacher's.]]
+
+[[fig:mb-new-advisor-distill|The size advisor for distillation: more tokens are recommended than for inheriting, because
+the new model starts from random weights.]]
+
+[[fig:mb-new-start-scratch|*From scratch (mini)*: the Llama layout with its own tokenizer; a teacher can only write
+extra text.]]
+
+[[fig:mb-new-arch-scratch|A scratch design: every dimension is yours, including the vocabulary of its own tokenizer.]]
+
+[[fig:mb-new-advisor-scratch|The size advisor from scratch: tiny models of a few million parameters train in minutes to
+hours.]]
+
 # Sizing guide
 
 Rough limits for **QLoRA** (batch 1, sequence 2048), from the program's estimate. A sequence of 1024 tokens leaves room
@@ -621,6 +1034,58 @@ for a somewhat larger model.
 LoRA needs about three times the memory of QLoRA for the weights; full fine-tuning about eight times. Mixture-of-experts
 models are trained at their **total** size: a 35B-A3B model does not fit a consumer card for training – train a dense
 1–4B relative instead. The start page shows the limits for your own GPU.
+
+# Files and folders
+
+| What | Where |
+|---|---|
+| Runs and builds (metadata, logs, progress) | `%USERPROFILE%\.flintbox\train\jobs\<id>\` – `job.json`, `log.txt`, `metrics.jsonl` |
+| Results | the *Save to* folder, one subfolder per run; without one, `…\train\jobs\<id>\out\` |
+| Shared base-model GGUFs | `<output folder>\base-models\`, or `%USERPROFILE%\.flintbox\models\gguf\` |
+| Training environment (Windows) | `%USERPROFILE%\.flintbox\train-env\` |
+| Training environment (WSL) | `~/.flintbox/train-env` inside the *FlintboxTrain* distribution |
+| Downloaded base models | the Hugging Face cache, `%USERPROFILE%\.cache\huggingface\` |
+| Test sets and test runs | `%USERPROFILE%\.flintbox\train\evals\` |
+| Datasets kept from Flintbox LoRA | `%USERPROFILE%\.flintbox\train\datasets\` |
+
+Every result folder is self-contained: copy it to another PC and the GGUF runs there in llama.cpp or Ollama. Deleting a
+result folder removes the model from *My models* (the run's log stays under `jobs`).
+
+# Frequently asked questions
+
+**How long does a training take?**
+It grows with the number of tokens (examples × length × epochs) and the model size. QLoRA on a 1.7B model with a few
+hundred short examples: 15–30 minutes on a 6 GB laptop GPU; a 4B model: about twice as long; continued pretraining on
+millions of tokens: hours. The progress line shows the time left once the first steps are done.
+
+**Can I use the PC while it trains?**
+For office work, yes. Games, video editing and other programs that use the GPU slow the training down and may make it
+run out of memory. A local LLM must not run at the same time; *New model* stops Flintbox's own engines for you.
+
+**Can I stop a run and continue later?**
+A stopped adaptation run cannot continue; start it again (with *Max. steps* for a shorter run if needed). A *New model*
+build saves every 20 minutes, and the last saved model can be exported from *My models*.
+
+**Why is my trained model worse at general questions?**
+Fine-tuning shifts the model toward your data. Fewer epochs, a lower learning rate or a smaller rank keep more of its
+general abilities; so does mixing some general examples into the data.
+
+**Can I train a model larger than my GPU?**
+Not with these methods – the estimate is a hard practical limit. Use a smaller relative of the model; a recent 4B model
+trained on your data often beats an untrained 14B model on your task.
+
+**Do I need the merged weights?**
+Only to train further on the result (DPO after QLoRA, QLoRA after continued pretraining) or to use it in Python tools
+that cannot apply an adapter. They are as large as the base model, so they are off by default.
+
+**Can I use the result outside Flintbox?**
+Yes. The GGUF runs in llama.cpp, Ollama, LM Studio and any other GGUF runtime; the adapter (`adapter/`) loads in
+Hugging Face PEFT; the merged weights in any Transformers-based tool. Check the base model's licence before you share a
+result.
+
+**What does *gated* mean?**
+The publisher requires you to accept its licence on Hugging Face before downloading. Accept it on the model's page, then
+add a Hugging Face access token as `HF_TOKEN` in *Settings › Keys*.
 
 # Troubleshooting
 

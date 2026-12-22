@@ -23,6 +23,11 @@ under the minor version they belong to, and they are included in the next publis
   templates and an error message.
 - The screenshot pipeline (`scripts/manuals`) covers Data Prep and Model Builder: a prepared demo folder, scripted
   assistant answers, and a fixed training environment in place of the local one.
+- The four manuals are much longer and more detailed (Flintbox 37, RAG 30, Data Prep 42, Model Builder 59 pages): how
+  a preparation, a search and a training work inside, worked examples from start to finish, the VRAM estimate and the
+  LoRA parameter count calculated step by step, method and settings guides, every tool, score and file, and FAQs.
+- Screenshots never show the models of the machine that takes them: Ollama models that are not part of the demo get
+  neutral demo names automatically. A real Data Prep run with the scripted model is captured too.
 
 ## 0.16.0 — 2026-12-22
 

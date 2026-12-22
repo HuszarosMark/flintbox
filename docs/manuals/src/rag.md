@@ -146,10 +146,10 @@ knowledge bases, search the web and read web pages. It works in this order:
 
 1. It thinks the question through (a collapsible *Reasoning* block, for models that reason).
 2. It searches the selected knowledge bases – and searches again with other words if the first passages do not answer
-   the question.
+    the question.
 3. Only if the knowledge bases do not have the answer, and only if **Web** is on, it searches the web.
 4. It answers with citations: **[1]**, **[2]** for passages from your documents, the address for web pages. If the
-   answer is not in the sources, it says so instead of guessing.
+    answer is not in the sources, it says so instead of guessing.
 
 Click the line above the answer to see the passages the model received:
 
@@ -186,6 +186,62 @@ agent then calls `knowledge_search` while it works – for example to look up a 
 code. With *Search automatically for every question* on, the knowledge bases are searched before every answer.
 
 [[fig:core-panel-context|Attaching knowledge bases to a Flintbox conversation (Flintbox › side panel › *Context*).|45%]]
+
+# How a question is answered
+
+Knowing what happens between your question and the answer explains why some questions work better than others, and
+what to change when an answer misses.
+
+## 1. Indexing: from documents to chunks
+
+When a knowledge base is indexed, every document goes through these steps:
+
+1. **Extraction.** The text is taken out of the file: PDF pages, Word paragraphs and tables, slide texts, spreadsheet
+    cells, HTML without its markup, source code as it is.
+2. **Chunking.** The text is cut into **chunks of about 1,600 characters** (roughly a third of a page), at paragraph or
+    sentence boundaries where possible. Neighbouring chunks **overlap by 200 characters**, so a sentence at a boundary
+    is never lost between two chunks.
+3. **Keyword index.** Every chunk enters a full-text index (SQLite FTS5) that knows which words occur in which chunks.
+    Accents are folded, so `kotes` also finds `kötés`.
+4. **Vectors** (with an embedding model). Every chunk is turned into a list of numbers – 1,024 of them with bge-m3 –
+    that encodes its meaning. They are computed in batches of 32 and stored next to the text.
+
+A 20-page PDF gives about 30–40 chunks. A knowledge base of a few thousand documents has tens of thousands of chunks,
+which is still searched in a fraction of a second.
+
+## 2. Searching: two lists merged
+
+For a question, two searches run at once:
+
+| Search | How it finds | Takes |
+|---|---|---|
+| **Keyword** | The question's important words are looked up in the index. Common words (*the*, *and*, *a*, *és*, *hogy*…) and words shorter than 3 letters are left out. Long words also match their other forms: words of 7+ letters match on their beginning without the last 3 letters, words of 5–6 letters match as a prefix. Chunks are ranked by BM25: rare words that occur often in a chunk count most. | the best 40 |
+| **Meaning** | The question is turned into a vector by the same embedding model, and the chunks with the most similar vectors are taken (cosine similarity). | the best 40 |
+
+The two lists are merged by **reciprocal rank fusion**: every chunk gets 1 / (60 + its rank) from each list it is in,
+and the scores are added. A chunk that is first in one list and absent from the other scores about the same as one that
+is sixth in both. The **best 5** go to the model, with their document name and position (*part 3 of 12*), up to about
+9,000 characters in all.
+
+### Example: why both searches matter
+
+The question `pump running empty` against the *Pump station handbook*:
+
+- **Keyword** search finds *pump* everywhere, but *running empty* occurs nowhere: the handbook says *dry run*. The best
+  keyword hits are about pumps in general.
+- **Meaning** search places *running empty* close to *dry run* and *without water*, and ranks *01 Dry-run protection*
+  first.
+- After fusion, *01 Dry-run protection* is first: high in the meaning list, present in the keyword list.
+
+The other way round, a question with an exact code – `alarm E-217` or `register 40110` – is found by the keyword search,
+where meaning search is vague. Together they cover both.
+
+## 3. Answering: the research chat
+
+The model receives the passages as numbered sources and the instruction to answer only from them, citing each
+statement. If the first passages do not answer the question, it searches again with other words – you see each search
+as a line in the answer. Only when the knowledge bases do not have the answer, and only with *Web* switched on, does
+it search the web. Asked something the sources do not cover, it says so.
 
 # Search modes and embeddings
 
@@ -268,6 +324,126 @@ bases).
 The maintenance team keeps its procedures on `S:\Procedures`. Create a knowledge base from that folder and turn on
 watching. When a colleague saves an updated procedure, the next question already gets the new version – nobody has to
 press Refresh.
+
+# Worked examples
+
+## Example 1 – A maintenance handbook that answers questions
+
+**Goal.** Operators ask the pump station handbook in their own words.
+
+1. **New knowledge base** › name `Pump station handbook`, description `Operation and maintenance of the North reservoir
+    pumping station`.
+2. **Search mode:** `bge-m3` (operators write *pump running empty*, the handbook says *dry run*).
+3. **Folder…** › the handbook folder. **Create and index.**
+4. Check with **Search**: `restart after dry run` should show *02 Venting and restart* first.
+5. **New question**: `The pump stopped with a dry-run alarm. What should I check before restarting it?`
+
+The answer combines three documents with their numbers (see *The research chat*). Switch on **Watch for changes** so
+that an updated procedure is searchable seconds after it is saved.
+
+## Example 2 – Product documentation from a website
+
+**Goal.** Answers from a manufacturer's online manual, always current.
+
+1. **New knowledge base** › name `Controller docs` › add `https://docs.example-plc.com/manual/` with **Whole site**.
+2. Choose `bge-m3`; **Create and index**. The progress bar counts the pages.
+3. Ask: `Which Modbus registers hold the pump run hours?`
+4. Once a month, press **Refresh**: only pages whose text changed are indexed again; pages that disappeared are
+    removed.
+
+!!! tip "Start at the right address"
+    `https://docs.example-plc.com/manual/` indexes the manual; `https://example-plc.com/` would index the shop, the
+    news and the careers pages too. Start as deep as the content you want.
+
+## Example 3 – Your code as a knowledge base
+
+**Goal.** Questions about a code base without opening an editor: *Where is the alarm limit read?*
+
+1. **New knowledge base** › name `pump-monitor source` › **Folder…** › the project folder. Folders such as `.git`,
+    `node_modules`, `.venv` and `build` are skipped by themselves.
+2. Search mode *keyword* is often enough for code (identifiers are exact words); `bge-m3` helps for questions in plain
+    language.
+3. In Flintbox, tick the knowledge base in the side panel's *Context* tab: the agent then looks things up while it
+    works, without reading every file.
+
+## Example 4 – Comparing your documents with the web
+
+**Goal.** Check whether your handbook's limits match the manufacturer's current recommendations.
+
+1. In the *Sources* bar, select *Pump station handbook* and switch on **Web**.
+2. Ask: `Compare our dry-run protection settings with the pump manufacturer's current recommendation.`
+
+The model searches the handbook first, then the web, and cites both: *[1]* for the handbook, the address for web pages.
+Contradictions are named – the *Contradictions* suggestion card asks for exactly this.
+
+# Choosing models for RAG
+
+## The chat model
+
+The chat model reads the passages and writes the answer. Because the passages carry the facts, a small model does
+well: a 4–8B instruction-tuned model with a context of at least 16k tokens answers most questions correctly. Models
+that reason (Qwen3 and similar) rephrase their searches better when the first passages miss. Larger models write
+better summaries of many sources.
+
+## The embedding model
+
+| Your documents and questions | Recommended |
+|---|---|
+| Hungarian, German or mixed languages | `bge-m3` |
+| English only, little memory | `nomic-embed-text` |
+| English only, best quality | `mxbai-embed-large` |
+| Source code, exact identifiers | keyword search is often enough |
+
+Flintbox adds the special prefixes some embedding models were trained with (*search_query:*, *passage:*…) by itself.
+The embedding model runs separately from the chat model – in Ollama both can be loaded at once; bge-m3 needs about
+1.2 GB of memory.
+
+[[fig:rag-settings-models|*Settings › Models* in Flintbox RAG: the same connections as in Flintbox. The chat model is
+chosen here; the embedding model per knowledge base.]]
+
+# Organising knowledge bases
+
+[[fig:rag-kb-list|Several focused knowledge bases: each card shows its documents, chunks and search mode.]]
+
+- **One topic per knowledge base.** *Pump station handbook*, *Controller docs* and *pump-monitor source* separately
+  are better than one *Everything*: you choose per conversation, and the model sees which source a passage came from.
+- **Write a description.** The agent in Flintbox reads it to decide when to search a knowledge base.
+- **Keep sources clean.** Drafts, old versions and duplicates make the search return outdated passages. Index the
+  current folder, not the archive.
+- **Size.** Tens of thousands of chunks per knowledge base are fine. Vector search scans every chunk, so very large
+  collections (hundreds of thousands of chunks) get slower; split them by topic.
+
+# Privacy and where data goes
+
+- Documents are read where they are; only their text, the index and the vectors are stored, in
+  `%USERPROFILE%\.flintbox\rag\rag.db`.
+- With a local chat model and a local embedding model, nothing leaves your computer except the websites you choose to
+  index and, with *Web* on, the web searches.
+- With a cloud model, the passages found for each question are sent to that service with the question.
+
+# Frequently asked questions
+
+**How do I make the model use only my documents?**
+Switch **Web** off in the *Sources* bar. The model then answers only from the selected knowledge bases, or says it
+did not find the answer.
+
+**The answer is wrong although the document has the right text. Why?**
+Try the same words with **Search**. If the right passage is not among the first five, the model never saw it:
+rephrase with the document's words, add an embedding model, or split a huge knowledge base.
+
+**Can I index scanned PDFs?**
+Only after OCR. Run them through an OCR tool (for example OCRmyPDF) first; the result has a text layer.
+
+**Can two people use the same knowledge base?**
+Each Flintbox installation has its own index. Point both at the same shared folder with *Watch for changes*: each keeps
+its own index current.
+
+**Can Flintbox Data Prep use my knowledge bases?**
+Yes. Select them under *Sources* in Data Prep: their indexed text becomes training data.
+
+**How large can a knowledge base be?**
+There is no fixed limit; files over 30 MB are skipped, and each website stops at 3,000 pages unless you raise the
+limit. Search stays fast up to tens of thousands of chunks.
 
 # Tips, limits and troubleshooting
 

@@ -61,6 +61,23 @@ DETECT = [{"kind": "llamacpp", "name": "llama.cpp server", "base_url": "http://1
 # Models in this machine's own Ollama that are the user's, not part of the demo: renamed in every API answer.
 # FLINTBOX_DEMO_RENAME="my-model=qwen3:4b,other=qwen3:8b"
 PRIVATE_MODELS = dict(p.split("=", 1) for p in os.environ.get("FLINTBOX_DEMO_RENAME", "").split(",") if "=" in p)
+# Every model of this machine's Ollama that is not a common public one gets a neutral demo name, also without the
+# variable above: the user's own models (their names may be private) must never appear in a screenshot.
+PUBLIC_OLLAMA = {"bge-m3", "nomic-embed-text", "mxbai-embed-large", "qwen3:8b", "qwen3:4b", "qwen3-coder:30b"}
+DEMO_NAMES = ["qwen3:4b", "gemma3:4b", "llama3.2:3b", "phi4-mini:latest", "granite3.3:2b"]
+
+
+def ollama_renames() -> dict:
+    try:
+        with urllib.request.urlopen("http://127.0.0.1:11434/api/tags", timeout=3) as r:
+            names = [m["name"] for m in json.loads(r.read())["models"]]
+    except Exception:  # noqa: BLE001 – no Ollama on this machine
+        return {}
+    own = [n.removesuffix(":latest") for n in names if n.removesuffix(":latest") not in PUBLIC_OLLAMA]
+    return {n: DEMO_NAMES[i % len(DEMO_NAMES)] for i, n in enumerate(own) if n not in PRIVATE_MODELS}
+
+
+PRIVATE_MODELS.update(ollama_renames())
 
 
 def private_models(route):
@@ -343,6 +360,29 @@ def dataprep(ctx):
     shot(p, "dp-quality-pref", "#dpQual")
     step("hf", lambda: (p.click("#dpHfAdd"), p.wait_for_timeout(800)))
     shot(p, "dp-sources-hf", "#dpSrc")
+    step("check model", lambda: (p.click("#dpCheck"), p.locator("#dpCheckRes .badge").wait_for(timeout=20000),
+                                 p.wait_for_timeout(500)))
+    shot(p, "dp-model-check", "#dpModel")
+    # a real preparation with the scripted model: preference pairs from the handbook
+    step("open preferences", lambda: (p.locator("#dpPick").select_option(
+        label="Pump station preferences · Preference tuning (DPO / ORPO)"), p.wait_for_timeout(1500)))
+    shot(p, "dp-quality-pref-setup", "#dpQual")
+    step("prepare", lambda: (p.click("#dpGoBtn"),
+                             p.locator("#dpGo").get_by_text("pairs").first.wait_for(timeout=120000),
+                             p.wait_for_timeout(1000)))
+    shot(p, "dp-running", "#dpGo")
+    step("prepared", lambda: (p.locator("#dpGo .badge.ok").wait_for(timeout=240000), p.wait_for_timeout(1500)))
+    shot(p, "dp-go-ready", "#dpGo")
+    step("preview pref", lambda: (p.click("#dpPrev"), p.wait_for_timeout(1500), p.evaluate("""() => {
+      // only the preference pairs: the text and the chat examples are shown in the first result already
+      let drop = false;
+      for (const e of [...document.querySelectorAll('#dpPrevBox > *')]) {
+        if (e.tagName === 'H4') drop = !e.textContent.startsWith('preference/');
+        if (drop) e.remove();
+      } }""")))
+    shot(p, "dp-result-pref", "#dpRes")
+    step("pref job", lambda: (p.locator("#dpJobList .li").first.click(), p.wait_for_timeout(1200)))
+    shot(p, "dp-job-pref", "#dpJob")
     p.close()
 
 
@@ -398,6 +438,10 @@ def modelbuilder(ctx):
     step("dpo", lambda: (p.click('#tMethod [data-m="dpo"]'), p.wait_for_timeout(1200)))
     shot(p, "mb-settings-dpo", "#tSet")
     shot(p, "mb-data-dpo", "#tData")
+    step("continued", lambda: (p.click('#tMethod [data-m="continued"]'), p.wait_for_timeout(1200)))
+    shot(p, "mb-settings-continued", "#tSet")
+    shot(p, "mb-data-continued", "#tData")
+    shot(p, "mb-runs", "#tJobs")
     step("back to qlora", lambda: (p.click('#tMethod [data-m="qlora"]'), p.wait_for_timeout(1200)))
     step("assistant", assistant, p, "#tChat", "Set up QLoRA for Qwen3-1.7B with my pump station data.",
          "Changed on the page")
@@ -416,18 +460,32 @@ def modelbuilder(ctx):
     shot(p, "mb-new-job", "#bJob")
     step("design assistant", assistant, p, "#bChat", "What is the best model I can train in one night?", "second night")
     shot(p, "mb-new-assistant", "#bChat")
+    for mode in ("distill", "scratch"):
+        step(mode, lambda m=mode: (p.click(f'#bStart [data-k="{m}"]'), p.wait_for_timeout(2500)))
+        shot(p, f"mb-new-start-{mode}", "#bStart")
+        shot(p, f"mb-new-arch-{mode}", "#bArch")
+        shot(p, f"mb-new-advisor-{mode}", "#bAdv")
 
     step("mymodels", nav, p, "mymodels", 2500)
     shot(p, "mb-mymodels")
+    step("engine", lambda: (p.locator(".mmcard").filter(has_text="pump-assistant").first
+                            .get_by_role("button", name="Set up").first.click(), p.wait_for_timeout(7000)))
+    shot(p, "mb-mymodels-engine", ".mmcard >> nth=1")
     step("evals", nav, p, "evals", 2000)
     shot(p, "mb-evals")
     step("eval run", scroll_to, p, "Difference from the base model")
     shot(p, "mb-eval-run")
+    step("new set", lambda: (p.click("#evNew"), p.wait_for_timeout(1200)))
+    shot(p, "mb-evals-new", "#modalRoot .modal")
+    close_modal(p)
     step("insight", nav, p, "insight", 2500)
     step("insight model", lambda: (p.locator("#insRoot input").first.fill("Qwen/Qwen3-1.7B"),
                                    p.locator("#insRoot").get_by_role("button", name="Analyze").click(),
                                    p.wait_for_timeout(12000)))
     shot(p, "mb-insight-model")
+    for tab, name in (("quant", "mb-insight-quant"), ("memory", "mb-insight-memory")):
+        step(tab, lambda t=tab: (p.click(f'#insTabs [data-t="{t}"]'), p.wait_for_timeout(2500)))
+        shot(p, name)
     step("vector space", lambda: (p.locator("#insRoot").get_by_text("Vector space", exact=True).first.click(),
                                   p.wait_for_timeout(5000),
                                   p.get_by_placeholder("A question").fill("How do I restart after a dry-run alarm?"),
