@@ -637,7 +637,8 @@ async def train_env(force: bool = False):
 @app.post("/api/train/env/install")
 async def train_env_install(body: dict = Body(default={})):
     try:
-        return train.start_install(body.get("variant", "cuda"), body.get("backend") or "windows", body.get("distro") or "").info()
+        return train.start_install(body.get("variant", "cuda"), body.get("backend") or "windows", body.get("distro") or "",
+                                   body.get("location") or "").info()
     except RuntimeError as e:
         raise HTTPException(400, str(e))
 

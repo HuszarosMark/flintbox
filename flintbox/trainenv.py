@@ -23,14 +23,20 @@ import subprocess
 from .config import IS_WIN, load
 
 WSL_ENV = ".flintbox/train-env"  # relative to the Linux home
+DISTRO_NAME, DISTRO_IMAGE = "FlintboxTrain", "Ubuntu-24.04"  # Flintbox's own distribution: nothing else is touched
 WSL_PKGS_EXTRA = ["liger-kernel", "flash-linear-attention"]  # fast kernels that need Linux Triton
 _NOWIN = {"creationflags": subprocess.CREATE_NO_WINDOW} if IS_WIN else {}
 _home: dict[str, str] = {}
 
 
 def settings(cfg: dict | None = None) -> dict:
+    """The chosen backend. Not chosen yet: Windows, unless only Flintbox's own WSL distribution is there (a setup that
+    installed just the WSL environment)."""
     t = ((cfg or load()).get("train") or {})
-    b = t.get("backend") if t.get("backend") in ("windows", "wsl") else "windows"
+    b = t.get("backend")
+    if b not in ("windows", "wsl"):
+        from . import train
+        b = "wsl" if not train.env_python().exists() and DISTRO_NAME in distros() else "windows"
     return {"backend": b, "distro": str(t.get("wsl_distro") or "")}
 
 
@@ -89,7 +95,38 @@ def distro(cfg: dict | None = None) -> str:
     if d:
         return d
     ds = distros()
-    return ds[0] if ds else ""
+    return DISTRO_NAME if DISTRO_NAME in ds else ds[0] if ds else ""
+
+
+def default_location() -> str:
+    """Where a new distribution goes: the fixed drive other than the system drive with the most free space (models and
+    the environment are big), else next to Flintbox's data."""
+    import os
+    sysd = (os.environ.get("SystemDrive") or "C:").upper()
+    best, free = "", 0
+    if IS_WIN:
+        for letter in "DEFGHIJKLMNOPQRSTUVWXYZ":
+            root = f"{letter}:\\"
+            if f"{letter}:" == sysd or not os.path.isdir(root):
+                continue
+            try:
+                f = shutil.disk_usage(root).free
+            except OSError:
+                continue
+            if f > free and f > 40 * 2**30:
+                best, free = root, f
+    if best:
+        return best + "Flintbox\\WSL"
+    from .config import DATA_DIR
+    return str(DATA_DIR / "wsl")
+
+
+def create_cmd(location: str) -> list[str]:
+    """Install Flintbox's own Ubuntu (24.04 LTS) as a separate distribution at `location` (its disk file goes there)."""
+    if not re.match(r"^[A-Za-z]:[\\/]", location or ""):
+        raise RuntimeError("Choose a folder on a drive for the WSL distribution, e.g. D:\\Flintbox\\WSL")
+    return [_wsl_exe() or "wsl.exe", "--install", DISTRO_IMAGE, "--name", DISTRO_NAME, "--location", location,
+            "--no-launch", "--web-download"]
 
 
 def wsl_home(d: str) -> str:
@@ -144,9 +181,13 @@ def stop_pid(pidfile: str, cfg: dict | None = None) -> None:
                        capture_output=True, timeout=60, **_NOWIN)
 
 
-def install_cmds(variant: str, d: str, builder: bool = True) -> list[list[str]]:
-    """Set up the training environment inside WSL: uv (in the Linux home), Python 3.12, PyTorch and the libraries."""
+def install_cmds(variant: str, d: str, builder: bool = True, location: str = "") -> list[list[str]]:
+    """Set up the training environment inside WSL: uv (in the Linux home), Python 3.12, PyTorch and the libraries.
+    For Flintbox's own distribution that does not exist yet, it is created first (at `location`)."""
     from . import train
+    first = []
+    if d == DISTRO_NAME and DISTRO_NAME not in distros():
+        first = [create_cmd(location or default_location())]
     pre = wsl_prefix(d)
     env, uv = f"$HOME/{WSL_ENV}", "$HOME/.local/bin/uv"
     pk = train.PKGS + (["bitsandbytes>=0.45"] if variant == "cuda" else []) + (WSL_PKGS_EXTRA if variant == "cuda" else [])
@@ -155,7 +196,7 @@ def install_cmds(variant: str, d: str, builder: bool = True) -> list[list[str]]:
 
     def sh(script: str) -> list[str]:
         return [*pre, "sh", "-c", script]
-    return [
+    return first + [
         sh("command -v curl >/dev/null 2>&1 && curl -LsSf https://astral.sh/uv/install.sh | sh "
            "|| wget -qO- https://astral.sh/uv/install.sh | sh"),
         sh(f"{uv} venv --allow-existing {env} --python {train.install_spec()['python']}"),
@@ -174,10 +215,11 @@ CHECK = ("import json,importlib.util as u;r={};\ntry:\n import torch;r['torch']=
 def wsl_status(d: str = "", deep: bool = True) -> dict:
     """WSL: available?, distributions, the chosen one, and whether its training environment works (deep: start it)."""
     exe = _wsl_exe()
-    st = {"available": bool(exe), "distros": distros() if exe else [], "distro": d or ""}
+    st = {"available": bool(exe), "distros": distros() if exe else [], "distro": d or "", "own": DISTRO_NAME,
+          "location": default_location() if exe else ""}
     if not st["distros"]:
         return st
-    st["distro"] = d if d in st["distros"] else st["distros"][0]
+    st["distro"] = d if d in st["distros"] else DISTRO_NAME if DISTRO_NAME in st["distros"] else st["distros"][0]
     if not deep:
         return st
     try:
@@ -200,7 +242,7 @@ def save(backend: str, d: str = "") -> dict:
     if backend not in ("windows", "wsl"):
         raise RuntimeError("Unknown training backend")
     if backend == "wsl" and not (d or distros()):
-        raise RuntimeError("No WSL distribution is installed – install one first (wsl --install -d Ubuntu-24.04)")
+        raise RuntimeError("No WSL distribution yet – set up the WSL training environment first")
     cfg = _load()
     cfg["train"] = {**(cfg.get("train") or {}), "backend": backend, "wsl_distro": d}
     _save(cfg)

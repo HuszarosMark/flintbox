@@ -88,7 +88,7 @@ optional: if it is present, the Flintbox engine prefers its CUDA build of `llama
 |---|---|---|
 | **Everything** (default) | Flintbox, Flintbox RAG, Flintbox Data Prep, Flintbox Model Builder | **+ ~6 GB**: the training environment |
 | **Flintbox and Flintbox RAG only** | Flintbox, Flintbox RAG | nothing |
-| **Custom** | your choice | + ~6 GB only if *Training environment* is ticked |
+| **Custom** | your choice | + ~6 GB for *Training environment – Windows*, + ~7 GB for *Training environment – WSL* |
 
 > **About the 6 GB.** Flintbox Model Builder trains with PyTorch, which is too large to ship inside an
 > installer. When the *Training environment* component is selected, setup downloads it **once**, after the files are
@@ -101,6 +101,11 @@ optional: if it is present, the Flintbox engine prefers its CUDA build of `llama
 > Flintbox and Flintbox RAG downloads nothing. If the download is skipped or fails, Model Builder offers it again with an
 > *Install* button; it can also set up a Linux environment in WSL, which is often faster. On a later upgrade an existing environment is detected and nothing
 > is downloaded again. On a machine without an NVIDIA GPU, the CPU build of PyTorch (~1 GB) is installed instead.
+>
+> **Training in WSL (Linux).** The *Training environment – WSL* component installs Flintbox's own Ubuntu 24.04 as a
+> separate WSL distribution (`FlintboxTrain`) in a folder you choose – by default on the roomiest non-system drive – and
+> the same environment inside it, with Linux-only fast kernels. Tick both components and Flintbox Model Builder lets you
+> choose which one trains.
 
 **Included in the installer** (`<install folder>\tools`), so nothing has to be installed separately:
 

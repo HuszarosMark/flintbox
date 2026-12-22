@@ -235,19 +235,34 @@ def job_info(jid: str) -> dict:
 def install_spec() -> dict:
     """What the training environment consists of – used by start_install and written into the installer, whose setup
     step (packaging/setup-train-env.ps1) installs the same thing."""
+    from . import trainenv
     return {"python": "3.12", "torch_index": TORCH_INDEX, "packages": PKGS, "cuda_extra": ["bitsandbytes>=0.45"],
-            "builder_extra": FLA_PKGS}
+            "builder_extra": FLA_PKGS, "wsl_extra": trainenv.WSL_PKGS_EXTRA, "wsl_distro": trainenv.DISTRO_NAME,
+            "wsl_image": trainenv.DISTRO_IMAGE, "wsl_env": trainenv.WSL_ENV}
 
 
-def start_install(variant: str = "cuda", backend: str = "windows", distro: str = "") -> Job:
+def load_cfg() -> dict:
+    from .config import load
+    return load()
+
+
+def start_install(variant: str = "cuda", backend: str = "windows", distro: str = "", location: str = "") -> Job:
     if backend == "wsl":
         from . import trainenv
-        d = distro or trainenv.distro()
-        if not d:
-            raise RuntimeError("No WSL distribution is installed – install one first: wsl --install -d Ubuntu-24.04")
-        job = Job("install", {"variant": variant, "name": f"Environment in WSL ({d}, {variant})", "backend": "wsl"})
+        if not trainenv._wsl_exe():
+            raise RuntimeError("WSL is not available on this PC (Windows feature 'Windows Subsystem for Linux')")
+        d = distro or trainenv.DISTRO_NAME  # by default Flintbox's own distribution, created if needed
+        cmds = trainenv.install_cmds(variant, d, location=location)
+        job = Job("install", {"variant": variant, "name": f"Environment in WSL ({d}, {variant})", "backend": "wsl",
+                              "distro": d})
         JOBS_LIVE[job.id] = job
-        job.task = asyncio.create_task(job.run_cmds(trainenv.install_cmds(variant, d)))
+
+        async def run():
+            await job.run_cmds(cmds)
+            trainenv._home.pop(d, None)
+            if job.status == "done" and not (load_cfg().get("train") or {}).get("wsl_distro"):
+                trainenv.save(trainenv.settings()["backend"], d)  # remember the distribution
+        job.task = asyncio.create_task(run())
         return job
     uv = shutil.which("uv")
     if not uv:

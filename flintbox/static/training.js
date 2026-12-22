@@ -75,25 +75,32 @@ window.Train = (() => {
     const wslReady = l.installed && l.torch;
     const cur = b.backend;
     box.innerHTML = `<div class="row" style="gap:10px;flex-wrap:wrap"><b>Training environment</b>
-        <div class="seg" id="envSeg"><button data-b="windows" class="${cur === "windows" ? "on" : ""}">Windows</button><button data-b="wsl" class="${cur === "wsl" ? "on" : ""}" ${l.available ? "" : "disabled title='WSL is not available on this PC'"}>WSL (Linux)</button></div>
+        <div class="seg" id="envSeg" title="Which environment trains"><button data-b="windows" class="${cur === "windows" ? "on" : ""}">${w.installed ? "● " : ""}Windows</button><button data-b="wsl" class="${cur === "wsl" ? "on" : ""}" ${l.available ? "" : "disabled title='WSL is not available on this PC'"}>${l.distros?.includes(l.own) ? "● " : ""}WSL (Linux)</button></div>
+        ${w.installed && l.distros?.includes(l.own) ? '<span class="faint">both installed – choose which one trains</span>' : ""}
         <span class="spacer"></span><span class="faint">${w.gpu?.name ? `${esc(w.gpu.name)} · ${w.gpu.vram_gb} GB VRAM` : "no NVIDIA GPU found"}</span></div>
       ${cur === "windows" ? `<div class="row" style="gap:8px;margin-top:10px;flex-wrap:wrap"><span class="badge ${winReady ? "ok" : w.installed ? "warn" : "err"}">${winReady ? "ready" : w.installed ? "incomplete" : "not installed"}</span>
           ${w.installed ? `<span class="faint">PyTorch ${esc(w.torch || "–")} ${w.cuda ? "· CUDA" : "· CPU only"} · 4-bit ${w.bitsandbytes ? "available" : "not available"} · <span class="mono">${esc(w.path || "")}</span></span>` : ""}</div>
         ${w.error ? `<div class="faint" style="margin-top:4px">${esc(String(w.error).slice(-200))}</div>` : ""}
         <div class="btns" style="margin-top:8px"><button class="btn sm ${winReady ? "" : "pri"}" id="envCuda">${w.installed ? "Reinstall" : "Install"} – NVIDIA GPU (~6 GB)</button><button class="btn sm ghost" id="envCpu">CPU only (~1 GB)</button><button class="ibtn" id="envRe" title="Check again">${icon("refresh", 14)}</button></div>`
-      : `<div class="row" style="gap:8px;margin-top:10px;flex-wrap:wrap">${l.distros?.length ? `<span class="faint">Distribution</span><select class="inp" id="envDistro" style="width:auto">${l.distros.map(d => `<option ${d === l.distro ? "selected" : ""}>${esc(d)}</option>`).join("")}</select>
+      : `<div class="row" style="gap:8px;margin-top:10px;flex-wrap:wrap">${l.distros?.length ? `<span class="faint">Distribution</span><select class="inp" id="envDistro" style="width:auto">${l.distros.map(d => `<option ${d === l.distro ? "selected" : ""}>${esc(d)}${d === l.own ? " (Flintbox's own)" : ""}</option>`).join("")}</select>
           ${"installed" in l ? `<span class="badge ${wslReady ? "ok" : "err"}">${wslReady ? "ready" : "not set up"}</span>${wslReady ? `<span class="faint">PyTorch ${esc(l.torch)} ${l.cuda ? `· CUDA · ${esc(l.gpu || "")}` : "· no GPU seen"} · Liger kernels ${l.liger_kernel ? "on" : "off"} · <span class="mono">${esc(l.path || "")}</span></span>` : ""}` : `<span class="faint">not checked yet</span>`}
-          <button class="btn sm" id="envWslCheck">${icon("refresh", 13)} Check</button>` : `<span class="badge err">no Linux distribution</span>`}</div>
+          <button class="btn sm" id="envWslCheck">${icon("refresh", 13)} Check</button>` : `<span class="faint">No Linux distribution yet.</span>`}</div>
         ${l.error ? `<div class="errbox" style="margin-top:6px">${esc(l.error)}</div>` : ""}
-        ${l.distros?.length ? `<div class="btns" style="margin-top:8px"><button class="btn sm ${wslReady ? "" : "pri"}" id="envWsl">${wslReady ? "Reinstall" : "Set up"} in WSL – NVIDIA GPU (~6 GB)</button><span class="faint">uv, Python 3.12, PyTorch (CUDA), the training libraries, Liger kernels and flash-linear-attention – inside the Linux home, nothing changes in Windows.</span></div>`
-        : `<div class="note" style="margin-top:8px">Install a Linux distribution once, in an administrator PowerShell, then restart Windows: <span class="mono">wsl --install -d Ubuntu-24.04</span>. The NVIDIA driver of Windows serves the GPU inside WSL – nothing else is needed.</div>`}`}
+        ${l.distros?.includes(l.own) ? `<div class="btns" style="margin-top:8px"><button class="btn sm ${wslReady ? "" : "pri"}" id="envWsl">${wslReady ? "Reinstall" : "Set up"} in ${esc(l.distro || l.own)} – NVIDIA GPU (~6 GB)</button></div>`
+        : `<div class="field" style="margin-top:8px"><label>Flintbox's own Linux: Ubuntu 24.04 as the separate distribution “${esc(l.own || "FlintboxTrain")}” – your other distributions are not touched</label>
+            <div class="row" style="gap:6px"><span class="faint">Store it in</span><input class="inp mono grow" id="envLoc" value="${esc(T.wslLoc || l.location || "")}"><button class="btn sm" id="envLocPick">${icon("folder", 13)} Choose</button></div>
+            <div class="faint">Its disk grows with the environment (~6 GB) and the models trained in it – a drive with plenty of space is best.</div></div>
+          <div class="btns" style="margin-top:6px"><button class="btn sm pri" id="envWslNew">Install Ubuntu and set up – NVIDIA GPU (~7 GB)</button>${l.distros?.length ? `<button class="btn sm ghost" id="envWsl">Use “${esc(l.distro)}” instead</button>` : ""}</div>`}`}
       <details class="insp-help" style="margin-top:8px"><summary>Windows or WSL?</summary>Both train the same way and write to the same folders. In <b>WSL</b> (Linux on Windows) PyTorch's Triton compiler, the Liger kernels (fused RMSNorm, SwiGLU and cross-entropy – less VRAM, often 10–20% faster), flash-linear-attention and bitsandbytes all work natively, and a run that does not fit the VRAM fails clearly instead of slowing down 5–10× in Windows' shared GPU memory. Windows needs no setup. The inspector and the test bench always use the Windows environment.</details>`;
     box.querySelectorAll("#envSeg button").forEach(x => x.onclick = async () => { if (x.disabled) return; try { await api("/api/train/backend", { method: "POST", body: { backend: x.dataset.b, distro: l.distro || "" } }); drawEnv(x.dataset.b === "wsl"); } catch (e) { toast(e.message, 6000); } });
     const inst = async body => { try { const j = await api("/api/train/env/install", { method: "POST", body }); T.sel = j.id; await drawJobs(); drawJob(j.id); toast("Installation started – see the log below"); } catch (err) { toast(err.message, 6000); } };
     $("#envCuda")?.addEventListener("click", () => inst({ variant: "cuda" }));
     $("#envCpu")?.addEventListener("click", () => inst({ variant: "cpu" }));
     $("#envRe")?.addEventListener("click", () => api("/api/train/env?force=true").then(() => drawEnv()));
-    $("#envWsl")?.addEventListener("click", () => inst({ variant: "cuda", backend: "wsl", distro: $("#envDistro")?.value || "" }));
+    $("#envWsl")?.addEventListener("click", () => inst({ variant: "cuda", backend: "wsl", distro: $("#envDistro")?.value || l.distro || "" }));
+    $("#envWslNew")?.addEventListener("click", () => inst({ variant: "cuda", backend: "wsl", distro: l.own, location: $("#envLoc").value.trim() }));
+    $("#envLoc")?.addEventListener("input", e => { T.wslLoc = e.target.value; });
+    $("#envLocPick")?.addEventListener("click", async () => { const p = await window.MyModels.pickFolder($("#envLoc").value || ""); if (p) { T.wslLoc = p; $("#envLoc").value = p; } });
     $("#envWslCheck")?.addEventListener("click", () => drawEnv(true));
     $("#envDistro")?.addEventListener("change", async e => { await api("/api/train/backend", { method: "POST", body: { backend: "wsl", distro: e.target.value } }); drawEnv(true); });
   }

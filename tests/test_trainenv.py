@@ -63,7 +63,8 @@ def test_install_commands_stay_inside_the_linux_home(monkeypatch):
 
 def test_wsl_unavailable(monkeypatch):
     monkeypatch.setattr(trainenv, "_wsl_exe", lambda: None)
-    assert trainenv.wsl_status() == {"available": False, "distros": [], "distro": ""}
+    st = trainenv.wsl_status()
+    assert st["available"] is False and st["distros"] == [] and st["own"] == "FlintboxTrain"
     assert trainenv.distros() == []
 
 
@@ -89,3 +90,44 @@ def test_a_stopped_wsl_job_kills_the_linux_process(monkeypatch):
     job = train.Job("train", {"name": "t", "wsl_pidfile": "/tmp/flintbox-x.pid"})
     job.stop()
     assert killed == ["/tmp/flintbox-x.pid"] and job.status == "stopped"
+
+
+def test_flintbox_gets_its_own_distribution_where_you_choose(monkeypatch):
+    monkeypatch.setattr(trainenv, "_wsl_exe", lambda: "wsl.exe")
+    monkeypatch.setattr(trainenv, "distros", lambda: ["Ubuntu"])  # the user's own one is never used for this
+    cmds = trainenv.install_cmds("cuda", trainenv.DISTRO_NAME, location=r"D:\Flintbox\WSL")
+    assert cmds[0] == ["wsl.exe", "--install", "Ubuntu-24.04", "--name", "FlintboxTrain", "--location", r"D:\Flintbox\WSL",
+                       "--no-launch", "--web-download"]
+    assert all(c[:3] == ["wsl.exe", "-d", "FlintboxTrain"] for c in cmds[1:])
+    monkeypatch.setattr(trainenv, "distros", lambda: ["Ubuntu", "FlintboxTrain"])
+    assert trainenv.install_cmds("cuda", "FlintboxTrain")[0][-1].startswith("command -v curl")  # already there
+    with pytest.raises(RuntimeError, match="folder on a drive"):
+        trainenv.create_cmd("relative/path")
+
+
+def test_flintbox_distribution_is_preferred(monkeypatch):
+    monkeypatch.setattr(trainenv, "settings", lambda cfg=None: {"backend": "wsl", "distro": ""})
+    monkeypatch.setattr(trainenv, "distros", lambda: ["Ubuntu", "FlintboxTrain"])
+    assert trainenv.distro() == "FlintboxTrain"
+    monkeypatch.setattr(trainenv, "distros", lambda: ["Ubuntu"])
+    assert trainenv.distro() == "Ubuntu"
+
+
+def test_backend_default_follows_what_setup_installed(monkeypatch, tmp_path):
+    monkeypatch.setattr(train, "ENV_DIR", tmp_path / "none")  # no Windows environment
+    monkeypatch.setattr(trainenv, "distros", lambda: ["FlintboxTrain"])
+    assert trainenv.settings({"train": {}})["backend"] == "wsl"  # only WSL was installed
+    monkeypatch.setattr(trainenv, "distros", lambda: [])
+    assert trainenv.settings({"train": {}})["backend"] == "windows"
+    assert trainenv.settings({"train": {"backend": "windows"}})["backend"] == "windows"  # a choice stays
+
+
+def test_new_distribution_goes_to_a_roomy_non_system_drive():
+    loc = trainenv.default_location()
+    assert loc.endswith(("Flintbox\\WSL", "wsl")) and not loc.upper().startswith("C:\\FLINTBOX")
+
+
+def test_setup_and_app_install_the_same_packages():
+    spec = train.install_spec()
+    assert spec["wsl_distro"] == trainenv.DISTRO_NAME and spec["wsl_image"] == "Ubuntu-24.04"
+    assert set(trainenv.WSL_PKGS_EXTRA) <= set(spec["wsl_extra"])

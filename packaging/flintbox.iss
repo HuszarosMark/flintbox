@@ -47,7 +47,8 @@ Name: "core"; Description: "Flintbox – agent, chat, extensions, models"; Types
 Name: "rag"; Description: "Flintbox RAG – knowledge bases, research chat with web search"; Types: full basic
 Name: "dataprep"; Description: "Flintbox Data Prep – training data from web sites, files and datasets, cleaned by your local model"; Types: full
 Name: "modelbuilder"; Description: "Flintbox Model Builder – adapt models (QLoRA, LoRA, DPO…) or build new small ones, GGUF for Ollama (needs the training environment)"; Types: full
-Name: "trainenv"; Description: "Training environment for Flintbox Model Builder – + ~6 GB download during setup (PyTorch with CUDA)"; Types: full; ExtraDiskSpaceRequired: 7000000000
+Name: "trainenv"; Description: "Training environment – Windows: PyTorch with CUDA and the training libraries (+ ~6 GB download during setup)"; Types: full; ExtraDiskSpaceRequired: 7000000000
+Name: "trainwsl"; Description: "Training environment – WSL (Linux): Flintbox's own Ubuntu with PyTorch and fast Linux kernels, often faster (+ ~7 GB download, needs WSL 2)"; ExtraDiskSpaceRequired: 1000000000
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"
@@ -98,9 +99,12 @@ Filename: "{app}\Flintbox Data Prep.exe"; Description: "{cm:LaunchProgram,Flintb
 Filename: "{app}\Flintbox Model Builder.exe"; Description: "{cm:LaunchProgram,Flintbox Model Builder}"; Components: modelbuilder; Flags: nowait postinstall skipifsilent unchecked
 
 [Code]
+var
+  WslPage: TInputDirWizardPage;
+
 function TrainEnvSelected: Boolean;
 begin
-  Result := WizardIsComponentSelected('trainenv');
+  Result := WizardIsComponentSelected('trainenv') or WizardIsComponentSelected('trainwsl');
 end;
 
 function NeedsTrainEnv: Boolean;
@@ -108,20 +112,63 @@ begin
   Result := WizardIsComponentSelected('modelbuilder');
 end;
 
+{ The WSL distribution's disk is big: by default on the fixed drive (not the system drive) with the most free space }
+function DefaultWslDir: String;
+var
+  L: Integer;
+  Root, Sys: String;
+  Free, Total, Best: Int64;
+begin
+  Result := ExpandConstant('{localappdata}\Flintbox\WSL');
+  Sys := Uppercase(Copy(ExpandConstant('{sd}'), 1, 1));
+  Best := 40 * Int64(1073741824);
+  for L := Ord('D') to Ord('Z') do
+  begin
+    Root := Chr(L) + ':\';
+    if (Chr(L) <> Sys) and DirExists(Root) and GetSpaceOnDisk64(Root, Free, Total) and (Free > Best) then
+    begin
+      Best := Free;
+      Result := Root + 'Flintbox\WSL';
+    end;
+  end;
+end;
+
+procedure InitializeWizard;
+begin
+  WslPage := CreateInputDirPage(wpSelectComponents, 'WSL training environment',
+    'Where should Flintbox''s own Linux distribution be stored?',
+    'Setup installs Ubuntu 24.04 as a separate WSL distribution named "FlintboxTrain" (your other distributions are not touched) ' +
+    'and the training environment inside it. Its disk grows with the environment and the models trained in it – choose a ' +
+    'drive with plenty of free space (at least 30 GB).', False, '');
+  WslPage.Add('');
+  WslPage.Values[0] := DefaultWslDir;
+end;
+
+function ShouldSkipPage(PageID: Integer): Boolean;
+begin
+  Result := (PageID = WslPage.ID) and not WizardIsComponentSelected('trainwsl');
+end;
+
 function NextButtonClick(CurPageID: Integer): Boolean;
 begin
   Result := True;
   if CurPageID = wpSelectComponents then
   begin
+    if WizardIsComponentSelected('trainwsl') and not FileExists(ExpandConstant('{sys}\wsl.exe')) then
+    begin
+      SuppressibleMsgBox('WSL (Windows Subsystem for Linux) is not available on this PC, so the WSL training environment ' +
+        'cannot be installed. It is left out.', mbInformation, MB_OK, IDOK);
+      WizardSelectComponents('!trainwsl');
+    end;
     if TrainEnvSelected and not NeedsTrainEnv then
     begin
-      if SuppressibleMsgBox('The training environment (~6 GB download) is only used by Flintbox Model Builder, ' +
+      if SuppressibleMsgBox('The training environments are only used by Flintbox Model Builder, ' +
          'which is not selected.' + #13#10#13#10 + 'Skip the download?', mbConfirmation, MB_YESNO, IDYES) = IDYES then
-        WizardSelectComponents('!trainenv');
+        WizardSelectComponents('!trainenv,!trainwsl');
     end
     else if NeedsTrainEnv and not TrainEnvSelected then
-      SuppressibleMsgBox('Flintbox Model Builder needs the training environment to train.' + #13#10#13#10 +
-        'Without it, it offers the download (~6 GB) the first time you open it.', mbInformation, MB_OK, IDOK);
+      SuppressibleMsgBox('Flintbox Model Builder needs a training environment to train.' + #13#10#13#10 +
+        'Without it, it offers the download (Windows or WSL) the first time you open it.', mbInformation, MB_OK, IDOK);
   end;
 end;
 
@@ -131,12 +178,19 @@ begin
   Result := MemoDirInfo + NewLine + NewLine + MemoTypeInfo + NewLine + NewLine + MemoComponentsInfo + NewLine + NewLine;
   if MemoTasksInfo <> '' then
     Result := Result + MemoTasksInfo + NewLine + NewLine;
+  Result := Result + 'Download during setup:' + NewLine;
+  if WizardIsComponentSelected('trainenv') then
+    Result := Result + Space + 'Windows training environment – about 6 GB (PyTorch with CUDA and the training libraries), ' +
+      'into %USERPROFILE%\.flintbox\train-env.' + NewLine;
+  if WizardIsComponentSelected('trainwsl') then
+    Result := Result + Space + 'WSL training environment – Ubuntu 24.04 (~0.4 GB) as "FlintboxTrain" in ' + WslPage.Values[0] +
+      ', and about 6 GB inside it.' + NewLine;
   if TrainEnvSelected then
-    Result := Result + 'Download during setup:' + NewLine + Space +
-      'Training environment – about 6 GB (PyTorch with CUDA and the training libraries), 5–20 minutes.' + NewLine +
-      Space + 'Needs an internet connection. Installed into %USERPROFILE%\.flintbox\train-env.'
+    Result := Result + Space + 'Needs an internet connection; 5–30 minutes.'
   else
-    Result := Result + 'Download during setup:' + NewLine + Space + 'none';
+    Result := Result + Space + 'none';
+  if WizardIsComponentSelected('trainenv') and WizardIsComponentSelected('trainwsl') then
+    Result := Result + NewLine + NewLine + 'Both training environments: Flintbox Model Builder lets you choose which one trains.';
 end;
 
 procedure CurStepChanged(CurStep: TSetupStep);
@@ -146,9 +200,13 @@ var
 begin
   if (CurStep = ssPostInstall) and TrainEnvSelected then
   begin
-    WizardForm.StatusLabel.Caption := 'Downloading the training environment (~6 GB). This takes 5–20 minutes…';
+    WizardForm.StatusLabel.Caption := 'Downloading the training environment. This takes 5–30 minutes…';
     WizardForm.FilenameLabel.Caption := 'Progress is shown in the console window.';
     Params := '-NoProfile -ExecutionPolicy Bypass -File "' + ExpandConstant('{app}\tools\setup-train-env.ps1') + '"';
+    if WizardIsComponentSelected('trainenv') then
+      Params := Params + ' -Windows';
+    if WizardIsComponentSelected('trainwsl') then
+      Params := Params + ' -Wsl -WslLocation "' + WslPage.Values[0] + '"';
     if WizardIsComponentSelected('modelbuilder') then
       Params := Params + ' -Builder';
     if WizardSilent then Show := SW_HIDE else Show := SW_SHOWNORMAL;

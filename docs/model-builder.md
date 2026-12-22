@@ -110,14 +110,24 @@ the same folders, and the GGUF export runs in the chosen one.
 
 | | Windows | WSL (Linux) |
 |---|---|---|
-| Where | `~/.flintbox/train-env` | `~/.flintbox/train-env` in the Linux home of a WSL 2 distribution |
-| Setup | *Install* (or the installer's *Training environment* component), ~6 GB | *Set up in WSL*, ~6 GB; needs a distribution (`wsl --install -d Ubuntu-24.04`, once, as administrator) |
+| Where | `~/.flintbox/train-env` | `~/.flintbox/train-env` in **FlintboxTrain**, Flintbox's own Ubuntu 24.04 distribution, stored where you choose |
+| Setup | *Install* here, or the installer's *Training environment – Windows* component, ~6 GB | *Install Ubuntu and set up* here, or the installer's *Training environment – WSL* component (it asks where to store the distribution), ~7 GB; needs WSL 2 itself |
 | Kernels | bitsandbytes; flash-linear-attention with triton-windows for Qwen 3.5 | bitsandbytes, **Liger kernels** (fused RMSNorm, SwiGLU, RoPE and cross-entropy), flash-linear-attention with PyTorch's own Triton |
 | Too little VRAM | Windows may spill into shared system memory: the run continues 5–10× slower | a clear out-of-memory error |
 
 **Why WSL can be faster.** The GPU is shared with Windows through the NVIDIA driver, so nothing changes there; but on
 Linux the Triton-based kernels are first-class. The Liger kernels save a good part of the activation memory (often
 allowing a longer sequence or a bigger batch) and are usually 10–20 % faster. Results depend on the model and the GPU.
+
+**Flintbox's own distribution.** The setup installs Ubuntu 24.04 as a separate WSL distribution named `FlintboxTrain`
+(`wsl --install Ubuntu-24.04 --name FlintboxTrain --location <folder> --no-launch`), so your own distributions are never
+touched. Its disk (`ext4.vhdx`) goes into the folder you choose – by default the drive other than the system drive with
+the most free space (for example `D:\Flintbox\WSL`). Inside it everything runs as its `root` user, in its own home. An
+existing distribution can be used instead (*Use … instead*).
+
+**Choosing.** When both environments are installed – both components ticked in the installer, or both set up here –
+the switch at the top of *Adapt a model* chooses which one trains (`train.backend`); a dot marks the installed ones. When
+the installer set up only the WSL environment, Model Builder trains there without asking.
 
 **How it works.** Flintbox starts the training with `wsl.exe -d <distribution> --exec …/bin/python`. Windows paths in the
 job's config become `/mnt/<drive>/…` paths, and `HF_TOKEN`, `PYTHONUNBUFFERED`, `USE_HUB_KERNELS` and
@@ -126,8 +136,8 @@ job's config become `/mnt/<drive>/…` paths, and `HF_TOKEN`, `PYTHONUNBUFFERED`
 Python 3.12, PyTorch with CUDA 12.8 and the libraries. Hugging Face models are cached inside Linux
 (`~/.cache/huggingface`), so a model used on both sides is downloaded twice.
 
-**Disk space.** The WSL distribution's disk (`ext4.vhdx`) usually lives on drive C:. The environment and the models
-downloaded inside Linux grow it; move the distribution with `wsl --export` / `wsl --import` if C: is short of space.
+**Disk space.** The distribution's disk grows with the environment and the models downloaded inside Linux. To move it
+later: `wsl --manage FlintboxTrain --move E:\somewhere`.
 
 The model inspector and the test bench always use the Windows environment (the inspector runs on the CPU).
 

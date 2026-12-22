@@ -41,9 +41,9 @@ which is also shown in the job view. Start there.
 | CUDA out of memory | Model, batch or sequence too large | LoRA: enable 4-bit, lower `max_seq_len`. Builder: keep the speed optimizer on; its out-of-memory ladder turns on checkpointing, shrinks the loss chunk and halves the micro-batch by itself |
 | Training is 5–10× slower than estimated | VRAM overflowed into shared system memory (Windows sysmem fallback) | Close other GPU programs; the GPU check lists them. Lower the batch or model size |
 | The GPU check lists another program | A local LLM server or game holds VRAM | Stop it before training. Flintbox unloads its own engines and Ollama models, but never stops other programs |
-| WSL: *no WSL distribution is installed* | WSL 2 has no Linux distribution | In an administrator PowerShell: `wsl --install -d Ubuntu-24.04`, restart Windows, open Ubuntu once to create the user, then *Set up in WSL* |
+| WSL: *wsl --install failed* | WSL itself is not installed or not enabled | In an administrator PowerShell: `wsl --install --no-distribution`, restart Windows, then *Install Ubuntu and set up* again |
 | WSL: *PyTorch … no GPU seen* | The NVIDIA driver of Windows is too old for CUDA in WSL | Update the NVIDIA driver in Windows (not inside Linux); `nvidia-smi` inside WSL must list the GPU |
-| WSL: drive C: fills up | The distribution's disk (`ext4.vhdx`) lives on C: and grows with the environment and the models | Move it: `wsl --export Ubuntu D:\wsl\ubuntu.tar`, `wsl --unregister Ubuntu`, `wsl --import Ubuntu D:\wsl\Ubuntu D:\wsl\ubuntu.tar` |
+| WSL: the drive of the distribution fills up | `FlintboxTrain`'s disk (`ext4.vhdx`) grows with the environment and the models | Move it: `wsl --manage FlintboxTrain --move E:\Flintbox\WSL` |
 | *The base model has no chat template – using ChatML* in the log | A base (not instruct) model was trained on chat examples | Expected; the template is saved with the result. Prefer an instruct model for chat assistants |
 | First Qwen 3.5 build step takes ~2 minutes | Triton compiles the Gated DeltaNet kernels | Once per environment; later runs start immediately |
 | *Choose the training data* when starting a build | No Data Prep folder is chosen | Prepare the text in Flintbox Data Prep, then choose its folder in step 4 |

@@ -24,6 +24,11 @@ under the minor version they belong to, and they are included in the next publis
   PyTorch CUDA, Liger kernels, flash-linear-attention, bitsandbytes – no `sudo`, nothing changes in Windows) and chosen
   for training, building and the GGUF export: usually less VRAM and faster with the Liger kernels, and no silent
   slowdown in Windows' shared GPU memory. Paths and variables are translated; *Stop* ends the Linux process.
+  The WSL environment lives in **Flintbox's own Ubuntu 24.04 distribution (`FlintboxTrain`)**, stored in a folder you
+  choose (by default on the roomiest non-system drive); your other distributions are not touched.
+- **Installer:** *Training environment – Windows* and *Training environment – WSL* are separate components, with a
+  page for the WSL distribution's folder. With both installed, Model Builder lets you choose which one trains; with
+  only WSL, it trains there.
 - **Training assistant** with fixed instructions (your Flintbox model): it uses the program's VRAM estimates for every
   method, the data folder's counts and the search results, and proposes settings to apply with one click.
 
