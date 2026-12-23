@@ -29,12 +29,30 @@ window.Poly = (() => {
     } catch (e) { btn.disabled = false; toast(e.message, 7000); }
   }
 
+  // the panels on screen (the Models page and the connection window can both have one): box -> {after, open, busy, n}
+  const panels = new Map();
+  const running = ts => ts.filter(t => t.kind === "polystrata" && t.status === "running").map(t => t.id).sort().join();
+  // called with every new list of tasks: draws the panels again that show another state, e.g. "installing…" after it ended
+  function refresh(ts) {
+    const now = running(ts);
+    for (const [box, p] of panels) {
+      if (!box.isConnected) panels.delete(box);
+      else if (p.busy !== now) { p.busy = now; draw(box, p.after, p.open); }
+    }
+  }
+
   // box: where to draw; after(providerId): called when a model was chosen (the connection window closes itself with it)
   async function draw(box, after, open) {
+    const panel = { ...panels.get(box), after, open }, n = panel.n = (panel.n || 0) + 1;
+    panels.set(box, panel);
+    const late = () => !box.isConnected || panels.get(box)?.n !== n;  // closed, or drawn again meanwhile
     let d, ts;
-    try { [d, ts] = await Promise.all([api(`/api/polystrata?ctx=${P.ctx}&by=${P.by}`), api("/api/tasks?kind=polystrata")]); }
-    catch (e) { box.innerHTML = `<div class="errbox">${esc(e.message)}</div>`; return; }
-    if (!box.isConnected) return;
+    try {  // the tasks first: a task that ends in between is then only shown as running, and refresh() corrects that
+      ts = await api("/api/tasks?kind=polystrata"); d = await api(`/api/polystrata?ctx=${P.ctx}&by=${P.by}`);
+    } catch (e) { if (!late()) box.innerHTML = `<div class="errbox">${esc(e.message)}</div>`; return; }
+    if (late()) return;
+    panels.get(box).busy = running(ts);
+    const at = box.contains(document.activeElement) && document.activeElement.id, caret = at && document.activeElement.selectionStart;
     const busy = Object.fromEntries(ts.filter(t => t.status === "running").map(t => [t.ref, t]));
     const g = d.machine.gpu, shown = P.all ? d.catalog : shortList(d.catalog);
     const own = new Set(shown.map(f => d.ready[chosen(f, P.pick[f.family]).ref]));  // these have their button in the list
@@ -60,7 +78,7 @@ window.Poly = (() => {
 
     const have = box.querySelector("#pyHave");
     const line = (m, info, ...more) => {
-      const r = el("div", "pyrow", `<div class="grow"><b>${esc(m.name)}</b><div class="faint">${info}</div></div>`);
+      const r = el("div", "pyrow own", `<div class="grow"><b>${esc(m.name)}</b><div class="faint">${info}</div></div>`);
       const b = el("button", "btn sm pri", "Use now"); b.onclick = () => use(b, m.config, after); r.append(...more, b);
       return r;
     };
@@ -71,7 +89,8 @@ window.Poly = (() => {
         up.title = "Sets the same model files up with the newest PolyStrata in Flintbox. Nothing is downloaded twice, and your own installation stays as it is.";
         if (t) up.textContent = "Setting up…";
         up.disabled = !!t || !!d.machine.problem; up.onclick = () => install({ adopt: m.config }, up);
-        have.append(line(m, `<span class="mono">${esc(x.dir)}</span> · Flintbox changes nothing there`, ...(x.version === d.newest ? [] : [up])));
+        const done = m.adopted && !t;
+        have.append(line(m, `<span class="mono">${esc(x.dir)}</span> · Flintbox changes nothing there${done ? `<br>Also set up with Flintbox's PolyStrata ${esc(d.version)}` : ""}`, ...(done || x.version === d.newest ? [] : [up])));
       }
     }
     const trash = (m, name, size) => {
@@ -84,6 +103,7 @@ window.Poly = (() => {
       return x;
     };
     if (other.length) have.append(el("label", "lbl", "Other models in Flintbox's PolyStrata"), ...other.map(m => line(m, `context ${m.ctx.toLocaleString()}`, trash(m, m.name, ""))));
+    if (panels.get(box).busy) window.Hub?.watch();  // also follows what another window started
     if (d.machine.problem) return;
 
     const main = box.querySelector("#pyMain");
@@ -140,8 +160,8 @@ window.Poly = (() => {
       P.q = q.value.trim();
       if (!P.q) { P.found = null; return show(); }
       go.disabled = true; out.innerHTML = `<div class="faint">Searching, and checking what PolyStrata can run…</div>`;
-      try { P.found = await api(`/api/polystrata/search?ctx=${P.ctx}&q=${encodeURIComponent(P.q)}`); if (out.isConnected) show(); }
-      catch (e) { P.found = null; out.innerHTML = `<div class="errbox">${esc(e.message)}</div>`; }
+      try { P.found = await api(`/api/polystrata/search?ctx=${P.ctx}&q=${encodeURIComponent(P.q)}`); if (out.isConnected) show(); else if (box.isConnected) draw(box, after, open); }
+      catch (e) { P.found = null; if (!out.isConnected) toast(e.message, 7000); out.innerHTML = `<div class="errbox">${esc(e.message)}</div>`; }
       go.disabled = false;
     };
     show();
@@ -158,7 +178,9 @@ window.Poly = (() => {
     main.querySelector("#pyBy").onchange = e => { P.by = e.target.value; P.pick = {}; draw(box, after, open); };
     main.querySelector("#pyVis").onchange = e => { P.vision = e.target.checked; draw(box, after, open); };
     main.querySelector("#pyAll").onclick = () => { P.all = !P.all; draw(box, after, open); };
+    const field = at && box.querySelector("#" + at);  // drawn again while the user was typing
+    if (field) { field.focus({ preventScroll: true }); if (caret != null) field.setSelectionRange(caret, caret); }
   }
 
-  return { draw, shortList, chosen, wanted, speed };
+  return { draw, refresh, shortList, chosen, wanted, speed };
 })();

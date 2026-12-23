@@ -30,3 +30,33 @@ test("a size of the list is asked for by family, another one by its repository",
   assert.deepEqual({ ...wanted({ family: "qwen4" }, { model: "UD-Q4_K_M", repo: "a/b", name: "x" }) }, { repo: "a/b", name: "x" });
 });
 test("speeds are marked as estimates", () => { assert.equal(speed({ tps: 93 }), "~93 tokens/s"); assert.equal(speed({ tps: 0 }), "–"); });
+
+// The Models page and the New model connection window can both show the panel. Drawing asks the server first, so the
+// requests tell which panel was drawn; the answer is an error, which needs no real page.
+test("every open panel is drawn again when an installation starts or ends, and only then", async () => {
+  let tasks = [], draws = 0;
+  const w = {}, ctx = {
+    window: w, $: () => null, esc: String, toast: () => {}, renderModels: () => {}, S: {}, setInterval: () => 1, clearInterval: () => {},
+    api: async url => {
+      if (url === "/api/tasks") return tasks;
+      if (url.startsWith("/api/tasks?")) { draws++; throw new Error("stop here"); }
+      return {};
+    },
+  };
+  vm.createContext(ctx);
+  for (const f of ["poly.js", "hub.js"]) vm.runInContext(fs.readFileSync(path.resolve(__dirname, "../../flintbox/static", f), "utf8"), ctx);
+  const page = { isConnected: true }, dialog = { isConnected: true };
+  const drawn = async f => { draws = 0; await f(); await new Promise(r => setImmediate(r)); return draws; };
+  const task = status => ({ id: "t1", kind: "polystrata", title: "PolyStrata", status, result: {} });
+  assert.equal(await drawn(async () => { await w.Poly.draw(page); await w.Poly.draw(dialog, null, true); }), 2);
+  tasks = [task("running")];
+  assert.equal(await drawn(w.Hub.watch), 2);
+  assert.equal(await drawn(w.Hub.watch), 0);  // nothing changed: what the user types is not disturbed
+  tasks = [task("done")];
+  assert.equal(await drawn(w.Hub.watch), 2);
+  dialog.isConnected = false;  // closed
+  tasks = [{ ...task("running"), id: "t2" }];
+  assert.equal(await drawn(w.Hub.watch), 1);
+  tasks = [{ ...task("failed"), id: "t2" }];
+  assert.equal(await drawn(w.Hub.watch), 1);
+});

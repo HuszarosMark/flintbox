@@ -317,7 +317,7 @@ select.inp { padding: 6px 8px; }
 .pyrow > .grow { min-width: 180px; overflow-wrap: anywhere; } .pyrow select { width: 285px; flex: none; } .pyspd { width: 120px; flex: none; text-align: right; } .pyspd b { display: block; white-space: nowrap; } .pyact { display: flex; gap: 4px; justify-content: flex-end; min-width: 172px; }
 #pyList .pyrow:first-child { margin-top: 8px; } .pyfind { flex-wrap: wrap; margin-bottom: 6px; } .pyfind .inp { min-width: 200px; flex: 1; width: auto; } .pyoth { margin-top: 8px; overflow-wrap: anywhere; } .pyoth summary { cursor: pointer; }
 @media (max-width: 1100px) { .pyrow { flex-wrap: wrap; } .pyrow > .grow { flex-basis: calc(100% - 140px); } .pyrow select { flex: 1; width: auto; } }
-.modal .pyrow { flex-wrap: wrap; } .modal .pyrow > .grow { flex-basis: calc(100% - 140px); } .modal .pyrow select { flex: 1; width: auto; }
+.modal .pyrow { flex-wrap: wrap; } .modal .pyrow > .grow { flex-basis: calc(100% - 140px); } .modal .pyrow select { flex: 1; width: auto; } .pyrow.own > .grow, .modal .pyrow.own > .grow { flex-basis: 180px; }
 .dlrow { padding: 8px 0 4px; border-top: 1px solid var(--line); margin-top: 8px; font-size: 13px; }
 .bar { height: 5px; border-radius: 9px; background: var(--line); overflow: hidden; margin-top: 6px; }
 .bar i { display: block; height: 100%; background: var(--accent); transition: width .4s; }

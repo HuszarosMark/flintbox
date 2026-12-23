@@ -246,13 +246,13 @@ window.Hub = (() => {
     H.running = new Set(now);
     if (now.length && !H.timer) H.timer = setInterval(drawDownloads, 1500);
     if (!now.length && H.timer) { clearInterval(H.timer); H.timer = null; }
+    window.Poly?.refresh(ts);
     if (!ended.length) return;
     S.cfg = await api("/api/config"); renderModels();
     for (const t of ended) {
       if (t.status === "done") toast(t.result?.name ? `${t.result.name} is ready – choose it in the model picker` : `Finished: ${t.title}`, 7000);
       else if (t.status === "failed") toast(`${t.title}: ${t.error}`, 9000);
     }
-    if ($("#hPoly") && ended.some(t => t.kind === "polystrata")) window.Poly?.draw($("#hPoly"));
     if ($("#hSys")) { H.sys = await api("/api/hub/system").catch(() => H.sys); drawSys(); }
   }
 

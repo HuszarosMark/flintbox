@@ -565,10 +565,13 @@ async def info(ctx: int = 32768, by: str = "best") -> dict:
                      "engine": (have.get(os.path.normcase(c["config"])) or {}).get("id"),
                      "alias": (have.get(os.path.normcase(c["config"])) or {}).get("alias")}
     own = [c for c in map(read_config, _configs(program() / "terminal")) if c]
+    same = lambda p: os.path.normcase(os.path.normpath(p))
+    files = {same(c["gguf"]) for c in own}
     fetched = {r: c["config"] for c in own if (r := polystrata_hub.source_of(c["gguf"]))}
     return {"machine": m, "version": version() if installed() else new, "newest": new,
             "update": installed() and _key(new) > _key(version()), "installed": installed(), "home": str(home()), "contexts": CONTEXTS,
-            "models": [pub(c) for c in own], "external": [{**x, "models": [pub(c) for c in x["models"]]} for x in external()],
+            "models": [pub(c) for c in own], "external": [{**x, "models": [{**pub(c), "adopted": same(c["gguf"]) in files}
+                                                                         for c in x["models"]]} for x in external()],
             "catalog": recommend(m, ctx, by, more), "program_gb": PROGRAM_GB,
             "ready": {**ready(), **fetched}}
 

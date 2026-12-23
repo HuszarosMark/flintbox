@@ -450,17 +450,19 @@ def test_an_installation_of_the_user_is_found_and_left_alone(own, run):
     assert own.read_text() == before
 
 
-def test_the_users_model_files_with_the_newest_engine(own, tmp_path):
+def test_the_users_model_files_with_the_newest_engine(own, tmp_path, run):
     c = json.loads(own.read_text())
     c["args"] += ["--tail-skip", "6", "--defer-rank", "4"]
     own.write_text(json.dumps(c))
     before = own.read_text()
+    assert not run(polystrata.info())["external"][0]["models"][0]["adopted"]
     body = polystrata.check_install({"adopt": str(own)})
     t = install("", "", adopt=body["args"]["adopt"])
     assert t.status == "done", t.error
     m = engine.get(t.result["engine"])
     assert m["gguf"] == str(tmp_path / "m.gguf") and m["extra"] == "--tail-skip 6 --defer-rank 4"  # their settings too
     assert Path(m["strata"]).parent == polystrata.program() / "terminal" and own.read_text() == before
+    assert run(polystrata.info())["external"][0]["models"][0]["adopted"]  # the panel does not offer it again
     with pytest.raises(ValueError):
         polystrata.check_install({"adopt": str(tmp_path / "strata-other.json")})
 

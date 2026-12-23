@@ -3,6 +3,14 @@
 Versions follow `MAJOR.MINOR.PATCH`. Patch builds are usually not published separately: their changes are then listed
 under the minor version they belong to, and they are included in the next published release.
 
+## Unreleased
+
+- **Fixed: the PolyStrata panel in *New model connection* kept showing "installing…", "Downloading…" or "Setting up…"
+  after the work was done.** Only the one on the Models page was updated.
+- A model of your own PolyStrata that is also set up in Flintbox's says so, instead of offering to set it up again.
+- A Hugging Face search in the PolyStrata panel keeps its results, and a text field its cursor, when an installation
+  ends meanwhile.
+
 ## 0.17.3 – 2026-12-23
 
 - **Fixed: PolyStrata could not be installed on many Windows computers** (`[Errno 2] No such file or directory: …json.gz`).
