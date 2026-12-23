@@ -80,8 +80,9 @@ the vectors (in `%USERPROFILE%\.flintbox\rag`).
 | Source code | Python, JavaScript/TypeScript, Java, C/C++, C#, Go, Rust, PHP, SQL, PowerShell and about twenty more languages |
 
 In folders, everything is indexed recursively, except folders that hold tools rather than content: `.git`,
-`node_modules`, `.venv`, `__pycache__`, `build`, `dist` and similar. Files over 30 MB are skipped. Scanned PDFs without a
-text layer contain no text to index; run them through OCR first.
+`node_modules`, `.venv`, `__pycache__`, `build`, `dist` and similar. Files over 30 MB (PDF: 200 MB) are skipped. Scanned
+PDF pages are read with the text recognition built into Windows, offline, in the languages whose Windows language pack
+includes it.
 
 ## The knowledge base list and details
 
@@ -96,7 +97,7 @@ clicking a card opens its details on the right.]]
 | **Search mode** | The embedding model. Changing it re-indexes the knowledge base. |
 | **Sources** | Every folder, file and website, with **×** to remove one. Drop files onto the box below to upload them, or use *choose files*, *folder* or *website*. |
 | **Refresh** | Indexes what changed since the last run: new, changed and deleted files. |
-| **Full re-index** | Processes every document again. Rarely needed. |
+| **Full re-index** | Processes every document again. Rarely needed. Knowledge bases made before version 0.18 offer it once as **Rebuild this knowledge base**: documents are then read in the new, better way. |
 | **Watch for changes…** | Keeps the index current by itself (see *Keeping knowledge bases current*). |
 | **Ask this knowledge base** | A quick question: **Search** shows the matching passages without a model; **Ask in chat** asks the model. |
 | **Documents** | Every indexed document with its number of chunks. |
@@ -196,31 +197,34 @@ what to change when an answer misses.
 
 When a knowledge base is indexed, every document goes through these steps:
 
-1. **Extraction.** The text is taken out of the file: PDF pages, Word paragraphs and tables, slide texts, spreadsheet
-    cells, HTML without its markup, source code as it is.
-2. **Chunking.** The text is cut into **chunks of about 1,600 characters** (roughly a third of a page), at paragraph or
-    sentence boundaries where possible. Neighbouring chunks **overlap by 200 characters**, so a sentence at a boundary
-    is never lost between two chunks.
+1. **Extraction.** The text is taken out of the file: PDF pages (scanned ones by text recognition), Word headings,
+    paragraphs and tables, slides with their notes, spreadsheets as tables, HTML without its markup, source code as it is.
+2. **Chunking.** The text is cut into **chunks of about 800 characters**, at headings and paragraphs where possible.
+    Each chunk starts with the place it is from, such as `[page 3] Travel rules › Hotels`. A long table is cut between
+    rows, and every part repeats the column names.
 3. **Keyword index.** Every chunk enters a full-text index (SQLite FTS5) that knows which words occur in which chunks.
     Accents are folded, so `kotes` also finds `kötés`.
 4. **Vectors** (with an embedding model). Every chunk is turned into a list of numbers – 1,024 of them with bge-m3 –
     that encodes its meaning. They are computed in batches of 32 and stored next to the text.
 
-A 20-page PDF gives about 30–40 chunks. A knowledge base of a few thousand documents has tens of thousands of chunks,
+A 20-page PDF gives about 60–80 chunks. A knowledge base of a few thousand documents has tens of thousands of chunks,
 which is still searched in a fraction of a second.
 
-## 2. Searching: two lists merged
+## 2. Searching: lists merged, then ranked
 
-For a question, two searches run at once:
+For a question, these searches run:
 
 | Search | How it finds | Takes |
 |---|---|---|
 | **Keyword** | The question's important words are looked up in the index. Common words (*the*, *and*, *a*, *és*, *hogy*…) and words shorter than 3 letters are left out. Long words also match their other forms: words of 7+ letters match on their beginning without the last 3 letters, words of 5–6 letters match as a prefix. Chunks are ranked by BM25: rare words that occur often in a chunk count most. | the best 40 |
+| **Identifiers** | Part numbers, error codes and versions (`E12`, `KX-40`, `3.11`) are looked up exactly as written. | the best 10 |
 | **Meaning** | The question is turned into a vector by the same embedding model, and the chunks with the most similar vectors are taken (cosine similarity). | the best 40 |
 
-The two lists are merged by **reciprocal rank fusion**: every chunk gets 1 / (60 + its rank) from each list it is in,
-and the scores are added. A chunk that is first in one list and absent from the other scores about the same as one that
-is sixth in both. The **best 5** go to the model, with their document name and position (*part 3 of 12*), up to about
+The lists are merged by **reciprocal rank fusion**: every chunk gets a weight / (60 + its rank) from each list it is in,
+and the scores are added. The weight is 1 for keywords, 1.5 for meaning and 2 for identifiers.
+
+With the **ranking model** (see *Search modes and embeddings*), the first 12 chunks are then read once more together with
+the question and sorted by how well they answer it. The **best 8** go to the model, with their document name and position (*part 3 of 12*), up to about
 9,000 characters in all.
 
 ### Example: why both searches matter
@@ -253,7 +257,19 @@ Every search combines two methods, and the results are merged:
 | **Search by meaning** (optional) | Passages that *mean* the same, even in other words or another language: `pump running empty` finds *dry-run protection*. | an embedding model |
 
 The two result lists are merged by *reciprocal rank fusion*: a passage that ranks high in either list, or fairly high
-in both, wins. The best five passages go to the model (up to about 9000 characters).
+in both, wins. The best eight passages go to the model (up to about 9000 characters).
+
+## The ranking model
+
+A small extra model can check the first results: it reads the question together with each passage and puts the best
+answers on top. In Flintbox's own test the answer was the first result for 67 % of the questions with it and for 55 %
+without it.
+
+1. Open **Knowledge bases**. Above the list, press **Download** (438 MB) in the note about more accurate answers.
+2. When it has arrived, a switch takes the place of the note: *Rank the results again with a small model*.
+
+It runs on the processor, so the graphics card stays free for the chat model. Expect about three seconds more per
+question on a laptop processor. It works for all knowledge bases, with and without an embedding model.
 
 ## Choosing an embedding model
 
@@ -410,8 +426,8 @@ chosen here; the embedding model per knowledge base.]]
 - **Write a description.** The agent in Flintbox reads it to decide when to search a knowledge base.
 - **Keep sources clean.** Drafts, old versions and duplicates make the search return outdated passages. Index the
   current folder, not the archive.
-- **Size.** Tens of thousands of chunks per knowledge base are fine. Vector search scans every chunk, so very large
-  collections (hundreds of thousands of chunks) get slower; split them by topic.
+- **Size.** Tens of thousands of chunks per knowledge base are fine. The vectors stay in memory after
+  the first search, so collections with hundreds of thousands of chunks are searched quickly too.
 
 # Privacy and where data goes
 
@@ -433,11 +449,12 @@ Switch **Web** off in the *Sources* bar. The model then answers only from the se
 did not find the answer.
 
 **The answer is wrong although the document has the right text. Why?**
-Try the same words with **Search**. If the right passage is not among the first five, the model never saw it:
-rephrase with the document's words, add an embedding model, or split a huge knowledge base.
+Try the same words with **Search**. If the right passage is not among the first eight, the model never saw it:
+rephrase with the document's words, add an embedding model, or download the ranking model.
 
 **Can I index scanned PDFs?**
-Only after OCR. Run them through an OCR tool (for example OCRmyPDF) first; the result has a text layer.
+Yes. Pages without text are read with the text recognition built into Windows; nothing is installed or sent anywhere.
+Printed text works well. Handwriting and poor scans give errors, and tables in scans lose their columns.
 
 **Can two people use the same knowledge base?**
 Each Flintbox installation has its own index. Point both at the same shared folder with *Watch for changes*: each keeps
@@ -447,8 +464,8 @@ its own index current.
 Yes. Select them under *Sources* in Data Prep: their indexed text becomes training data.
 
 **How large can a knowledge base be?**
-There is no fixed limit; files over 30 MB are skipped, and each website stops at 3,000 pages unless you raise the
-limit. Search stays fast up to tens of thousands of chunks.
+There is no fixed limit; files over 30 MB (PDF: 200 MB) are skipped, and each website stops at 3,000 pages unless you raise the
+limit. Search stays fast with hundreds of thousands of chunks.
 
 # Tips, limits and troubleshooting
 
@@ -466,7 +483,7 @@ limit. Search stays fast up to tens of thousands of chunks.
 
 | Symptom | Cause and solution |
 |---|---|
-| A document is missing from the list | Unsupported type, larger than 30 MB, inside a skipped folder (`node_modules`, `.git`…), or a scanned PDF without text. |
+| A document is missing from the list | Unsupported type, larger than 30 MB (PDF: 200 MB), or inside a skipped folder (`node_modules`, `.git`…). |
 | *Embedding error* during indexing | The embedding server is not running or the model is not installed. Start Ollama and run `ollama pull bge-m3`, or switch the search mode to keyword search. |
 | The answer ignores the knowledge base | Check that it is switched on in the *Sources* bar. Try the question with *Search* – if nothing relevant is found, rephrase. |
 | A website gives few pages | The start address limits the scope to its path. Start higher up, check *robots.txt*, or raise the depth. |
@@ -482,7 +499,7 @@ keyword index and the vectors), and the uploaded files. Advanced users can open 
 
 | Term | Meaning |
 |---|---|
-| **Chunk** (passage) | A piece of a document, about 1600 characters, that is searched and given to the model. Neighbouring chunks overlap by 200 characters. |
+| **Chunk** (passage) | A piece of a document, about 800 characters, that is searched and given to the model. |
 | **Embedding** | A vector of numbers that represents the meaning of a text. |
 | **Index** | The searchable form of a knowledge base: extracted text, chunks, keyword index and vectors. |
 | **BM25** | The classic keyword ranking method of search engines. |

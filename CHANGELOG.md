@@ -3,7 +3,7 @@
 Versions follow `MAJOR.MINOR.PATCH`. Patch builds are usually not published separately: their changes are then listed
 under the minor version they belong to, and they are included in the next published release.
 
-## Unreleased
+## 0.18.0 – 2026-12-23
 
 - **Knowledge bases find the right passage more often** (measured with `scripts/rag_eval`: the answer is the first result
   for 67 % instead of 48 % of the questions, with the ranking model):

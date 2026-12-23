@@ -135,6 +135,9 @@ Because the permission mode is *Ask before changes*, it stops and shows an **app
 | **Always, in this conversation** | This tool (here: editing files) no longer asks for the rest of the conversation. |
 | **Deny** | The change is not made. Write a reason in *Message to the agent* – for example `Use a constant for the limit` – and the agent gets it as feedback and tries again. |
 
+You can change the permission mode while a card waits: if the new mode allows the action, the card closes and the agent
+goes on.
+
 After *Allow* the agent finishes its plan and reports what it did:
 
 [[fig:core-done|The finished task. The side panel's *Plan* tab shows every step ticked off.]]
@@ -876,13 +879,14 @@ action only.]]
 
 ### Levels
 
-The level is `security.injection_guard` in `%USERPROFILE%\.flintbox\config.json`:
+Choose the level in *Settings › Advanced › Prompt-injection guard*. A change applies at once, also to a question that is
+already open:
 
 | Level | Effect |
 |---|---|
-| `strict` (default) | Asks in every mode, also in *Fully automatic* |
-| `standard` | Does not ask in *Fully automatic* |
-| `off` | No guard at all; not recommended |
+| **Strict** (default) | Asks in every mode, also in *Fully automatic* |
+| **Standard** | Does not interrupt *Fully automatic*; credential files, commands with keys and changes to Flintbox's own data still ask |
+| **Off** | No guard at all; not recommended |
 
 ## Your keys
 
@@ -1004,7 +1008,7 @@ In *Ask before changes* only after your approval; in *Edit files freely* it asks
 
 **Why does it ask although the mode is *Fully automatic*?**
 The conversation has read text from outside, and the guard asks before risky actions. See *Security and privacy*. A new
-conversation starts clean.
+conversation starts clean, and *Settings › Advanced* sets how often the guard asks.
 
 **Which models can the Flintbox engine run?**
 GGUF files of every family that your llama.cpp build supports. See *The Flintbox engine*.
