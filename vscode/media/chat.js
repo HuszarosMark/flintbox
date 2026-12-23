@@ -258,7 +258,7 @@
         (why ? `<div class="faint">${why} <i>Always in this chat</i> stops asking for commands in this chat.</div>` : "");
     }
     else body = `<pre>${esc(JSON.stringify(a, null, 1).slice(0, 1500))}</pre>`;
-    const guardNote = ev.guard && ev.reason ? `<div class="warn">Flintbox guard: ${esc(ev.reason)}${ev.every_mode ? " It asks in every permission mode, also in Fully automatic." : ""}</div>` : "";
+    const guardNote = ev.guard && ev.reason ? `<div class="warn">Flintbox guard: ${esc(ev.reason)}${ev.every_mode ? " It asks in every permission mode, also in Fully automatic. You can change that in Flintbox under Settings › Advanced." : ""}</div>` : "";
     c.innerHTML = `<div class="head">${esc(ev.agent || "Flintbox")} wants to ${verb}</div>${guardNote}${body}
       <div class="row wrap"><button data-d="allow">Allow</button>${ev.guard ? "" : '<button class="ghost" data-d="always">Always in this chat</button>'}<button class="ghost" data-d="deny">Deny</button></div>
       <input class="note" placeholder="Note to Flintbox (optional, e.g. why you deny)">`;
@@ -273,7 +273,7 @@
   }
 
   // answered here, in another window, by a changed permission mode, or not at all (stopped)
-  const DECIDED = { allow: "Allowed", always: "Allowed", mode: "Allowed by the permission mode", deny: "Denied", stopped: "Not run" };
+  const DECIDED = { allow: "Allowed", always: "Allowed", mode: "Allowed by the changed setting", deny: "Denied", stopped: "Not run" };
   function approvalDone(id, decision) {
     const c = log.querySelector(`.approval[data-ask="${id}"]`); if (!c) return;
     c.className = "bubble done " + (["deny", "stopped"].includes(decision) ? "errbox" : "files");

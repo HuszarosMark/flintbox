@@ -289,7 +289,7 @@ function approvalCard(ev) {
   else if (ev.tool === "edit_file") detail = `<div class="faint mono">${esc(a.path)}</div><pre class="diff">${(a.old_text || "").split("\n").map(l => `<span class="del">- ${esc(l)}</span>`).join("\n")}\n${(a.new_text || "").split("\n").map(l => `<span class="add">+ ${esc(l)}</span>`).join("\n")}</pre>`;
   else detail = `<pre>${esc(JSON.stringify(a, null, 2))}</pre>`;
   const label = ev.tool.startsWith("mcp__") ? ev.tool.split("__").slice(1).join(" · ") : (TOOL_LABEL[ev.tool] || ev.tool);
-  const why = ev.reason ? `<div class="${ev.guard ? "errbox" : "faint"}" style="margin:6px 0">${ev.guard ? "<b>Flintbox guard:</b> " : "Asks because the command "}${esc(ev.reason)}${ev.every_mode ? " It asks in every permission mode, also in Fully automatic." : ""}</div>` : "";
+  const why = ev.reason ? `<div class="${ev.guard ? "errbox" : "faint"}" style="margin:6px 0">${ev.guard ? "<b>Flintbox guard:</b> " : "Asks because the command "}${esc(ev.reason)}${ev.every_mode ? " It asks in every permission mode, also in Fully automatic. You can change that in Settings › Advanced." : ""}</div>` : "";
   c.innerHTML = `<h4>Approve: ${esc(label)}${ev.agent ? `<span class="badge">${esc(ev.agent)}</span>` : ""}${ev.outside_workspace ? '<span class="badge err">outside the workspace</span>' : ""}${ev.guard ? '<span class="badge warn">guard</span>' : ""}</h4>${why}${detail}
     <div class="btns"><button class="btn pri" data-d="allow">Allow</button>${ev.guard ? "" : '<button class="btn" data-d="always">Always, in this conversation</button>'}<button class="btn ghost" data-d="deny">Deny</button><input class="inp grow" placeholder="Message to the agent (optional)" style="min-width:160px"></div>`;
   c.querySelectorAll("button[data-d]").forEach(b => b.onclick = () => {
@@ -300,7 +300,7 @@ function approvalCard(ev) {
   (S.cur ? S.cur.body : thread()).append(c); scroll(true);
 }
 // answered here, in another window, by a changed permission mode, or not at all (stopped)
-const DECIDED = { allow: "Allowed", always: "Allowed", mode: "Allowed by the permission mode", deny: "Denied", stopped: "Not run" };
+const DECIDED = { allow: "Allowed", always: "Allowed", mode: "Allowed by the changed setting", deny: "Denied", stopped: "Not run" };
 function approvalDone(id, decision) {
   const c = document.querySelector(`.ask[data-ask="${id}"]`); if (!c) return;
   c.className = "note"; c.textContent = `${DECIDED[decision] || decision}: ${c.dataset.label}`;
@@ -567,6 +567,12 @@ function modal(html, nav, small) {
   root.querySelector(".modal-bg").onmousedown = e => { if (e.target.classList.contains("modal-bg")) close(); };
   return { root, close, body: root.querySelector("#mcontent") };
 }
+// level, name, what it does
+const GUARD = [
+  ["strict", "Strict (recommended)", "After reading web pages, search results or MCP answers, commands and other risky actions ask first in every permission mode."],
+  ["standard", "Standard", "The same, but Fully automatic is not interrupted. Only reading credential files, commands with keys and changes to Flintbox's own data still ask there."],
+  ["off", "Off", "No guard: outside content is not checked or marked, nothing asks because of it, and keys are not kept from being sent to the web. Only the permission mode decides."],
+];
 const SECTIONS = { models: "Models", share: "Network sharing", soul: "Identity and memory", personas: "Personas", secrets: "Keys and web", engine: "Engine (llama.cpp)", advanced: "Advanced" };
 function openSettings(sec = "models") {
   const allowed = { core: Object.keys(SECTIONS), rag: ["models", "secrets"], lora: ["models", "engine", "secrets"], dataprep: ["models", "secrets"], modelbuilder: ["models", "engine", "secrets"] }[APP];
@@ -699,16 +705,28 @@ const SET = {
     }
   },
   advanced(c) {
-    const cfg = S.cfg;
+    const cfg = S.cfg, guard = cfg.security?.injection_guard || "strict";
     const f = (k, label, step = "1") => `<div class="field"><label>${label}</label><input class="inp" data-k="${k}" type="number" step="${step}" value="${esc(cfg[k])}"></div>`;
     c.innerHTML = `<h2>Advanced</h2><p class="lead">Limits tuned for local models.</p><div class="grid2">
       ${f("max_iterations", "Max. steps per request")}${f("max_parallel_subagents", "Parallel subagents")}${f("verify_rounds", "Self-check rounds")}${f("deferred_tools_threshold", "Load MCP tools on demand above this count")}
       ${f("tool_output_limit", "Tool output limit (characters)")}${f("compact_at", "Compact at this fraction of the context", "0.01")}</div>
       <div class="field"><label>Default permission mode</label><select class="inp" id="aMode">${[["plan", "Plan"], ["ask", "Ask"], ["auto_edit", "Edit freely"], ["yolo", "Fully automatic"]].map(([m, l]) => `<option value="${m}" ${cfg.permission_mode === m ? "selected" : ""}>${l}</option>`).join("")}</select></div>
+      <div class="field"><label for="aGuard">Prompt-injection guard</label><select class="inp" id="aGuard">${GUARD.map(([l, name]) => `<option value="${l}" ${guard === l ? "selected" : ""}>${name}</option>`).join("")}</select>
+        <div class="faint" id="aGuardInfo" style="font-size:12px;margin-top:4px"></div></div>
       <div class="field"><label class="switch"><input type="checkbox" id="aVerify" ${cfg.auto_verify ? "checked" : ""}><span class="tr"></span>Self-check on by default</label></div>
       <div class="field"><label>External skill folders (one per line)</label><textarea class="inp mono" id="aSkills" rows="3">${esc((cfg.skill_dirs || []).join("\n"))}</textarea></div>
       <button class="btn pri" id="aSave">Save</button>`;
+    const sel = $("#aGuard"), about = () => { $("#aGuardInfo").textContent = GUARD.find(g => g[0] === sel.value)[2]; };
+    sel.onchange = about; about();
+    api("/api/security").then(s => {  // the organization may have set the lowest level
+      const floor = GUARD.findIndex(g => g[0] === s.policy?.injection_guard);
+      if (floor < 0 || !sel.isConnected) return;
+      GUARD.forEach((g, i) => { if (i > floor) { const o = sel.options[i]; o.disabled = true; o.textContent += " – not allowed by your organization"; } });
+      sel.value = s.injection_guard; about();
+    }).catch(() => {});
     $("#aSave").onclick = () => {
+      if (sel.value === "off" && guard !== "off" && !confirm("Switch the prompt-injection guard off? A web page, a file or a tool's answer could then steer the agent without a question, and keys are no longer kept from being sent out.")) return;
+      cfg.security = { ...cfg.security, injection_guard: sel.value };
       c.querySelectorAll("input[data-k]").forEach(i => cfg[i.dataset.k] = +i.value);
       cfg.permission_mode = $("#aMode").value; cfg.auto_verify = $("#aVerify").checked;
       cfg.skill_dirs = $("#aSkills").value.split("\n").map(s => s.trim()).filter(Boolean); saveCfg();

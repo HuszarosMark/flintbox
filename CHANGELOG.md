@@ -11,6 +11,8 @@ under the minor version they belong to, and they are included in the next publis
   now close and the agent goes on; before, they still had to be answered. *Always, in this conversation* does the same
   for subagents that wait with the same question. The prompt-injection guard still asks in every mode (level *strict*),
   and its card now says so.
+- **The prompt-injection guard can be set in *Settings › Advanced*:** *Strict* (default), *Standard* (does not interrupt
+  *Fully automatic*) or *Off*. A change applies at once, also to a question that is already open.
 - Approval cards that were answered no longer come back with buttons when a running conversation is opened again.
 - A model of your own PolyStrata that is also set up in Flintbox's says so, instead of offering to set it up again.
 - A Hugging Face search in the PolyStrata panel keeps its results, and a text field its cursor, when an installation

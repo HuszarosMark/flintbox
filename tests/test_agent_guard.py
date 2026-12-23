@@ -382,6 +382,23 @@ def test_a_guard_question_stays_open_unless_the_level_leaves_the_mode_alone(wait
     assert n == left and answers[0][0] is (left == 0)
 
 
+@pytest.mark.parametrize("floor, left", [(None, 0), ("strict", 1)])
+def test_switching_the_guard_off_in_the_settings_answers_its_open_question(waiting, org, floor, left):
+    from flintbox import server
+    if floor:
+        org({"injection_guard": floor})
+
+    def off(a, _events):
+        r = server.runner(a.session_id)
+        r.agent, r.task = a, asyncio.current_task()
+        cfg = config.load()
+        new = {**cfg, "security": {**cfg["security"], "injection_guard": "off"}}
+        jobs.append(asyncio.ensure_future(server.put_config(new)))
+    jobs = []
+    answers, n, _ = waiting([CMD], off, mode="yolo", taint=True)
+    assert n == left and answers[0][0] is (left == 0)
+
+
 def test_always_also_answers_the_same_question_of_other_subagents(waiting):
     def always(a, events):
         a.resolve(next(e["id"] for e in events if e["type"] == "approval"), "always")
