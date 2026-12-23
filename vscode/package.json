@@ -2,7 +2,7 @@
   "name": "flintbox",
   "displayName": "Flintbox",
   "description": "Flintbox's coding agent in VS Code: chat with your local or open-weight models (llama.cpp, Ollama, LM Studio, any OpenAI-compatible server), edit code, run commands, search the web – with your permission settings. Needs the free Flintbox app for Windows.",
-  "version": "0.17.2",
+  "version": "0.17.3",
   "publisher": "flintbox",
   "license": "MIT",
   "repository": { "type": "git", "url": "https://github.com/HuszarosMark/flintbox" },

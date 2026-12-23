@@ -1,6 +1,6 @@
 [project]
 name = "flintbox"
-version = "0.17.2"
+version = "0.17.3"
 description = "Flintbox – local-first agent harness for local LLMs (OpenAI-compatible), with MCP, memory, skills, subagents and self-verification"
 requires-python = ">=3.11"
 license = "MIT"

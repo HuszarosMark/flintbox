@@ -1304,6 +1304,19 @@ async def polystrata_info(ctx: int = 32768, by: str = "best"):
     return await polystrata.info(ctx if ctx in polystrata.CONTEXTS else 32768, by)
 
 
+@app.get("/api/polystrata/search")
+async def polystrata_search(q: str, ctx: int = 32768):
+    """Models on Hugging Face that PolyStrata can run although they are not in its list."""
+    import httpx
+
+    from . import polystrata
+    _hub_policy()
+    try:
+        return await polystrata.search(q[:200], ctx if ctx in polystrata.CONTEXTS else 32768)
+    except (httpx.HTTPError, ValueError) as e:
+        raise HTTPException(502, f"Hugging Face: {e}")
+
+
 @app.post("/api/polystrata/install")
 async def polystrata_install(body: dict = Body(...)):
     """PolyStrata itself (when it is missing) and, with a family and a size, that model."""

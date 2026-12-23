@@ -37,7 +37,7 @@ from pathlib import Path
 
 import httpx
 
-from . import config, memplan, tasks
+from . import config, memplan, polystrata_hub, tasks
 from .config import DATA_DIR
 from .polystrata_catalog import COMMIT, CONTENT, TAG
 from .polystrata_catalog import MODELS as BUILT_IN
@@ -327,20 +327,74 @@ def estimate(family: str, model: str, vram: float, ram: float, bw: float = 400, 
     return {"tps": round(tps), "fit": fit, "held": round(100 * h / size["arena_gb"])}
 
 
+def like_size(fam: dict, gb: float, arena: float = 0) -> dict:
+    """A size of this family that PolyStrata does not list, from its file size (and its experts' size, when known): the
+    rest as in the listed size nearest to it."""
+    known = sorted((s["download_gb"], s["arena_gb"], s["beside_gb"], s["extra_gb"]) for s in fam["sizes"].values())
+    if not arena:
+        lo = max((k for k in known if k[0] <= gb), default=None)
+        hi = min((k for k in known if k[0] >= gb), default=None)
+        if lo and hi:
+            arena = lo[1] + (hi[1] - lo[1]) * ((gb - lo[0]) / (hi[0] - lo[0]) if hi[0] > lo[0] else 0)
+        else:
+            near = lo or hi
+            arena = near[1] * gb / near[0]
+    near = min(known, key=lambda k: abs(k[1] - arena))
+    return {"about": "", "download_gb": round(gb, 1), "arena_gb": round(arena, 1), "beside_gb": near[2], "extra_gb": near[3],
+            "speed": (None, None)}
+
+
+def rate(m: dict, family: str, vs: list[dict], ctx: int, models: dict) -> list[dict]:
+    """Models of a repository (polystrata_hub.variants) as sizes to choose from, with their estimates here."""
+    g = m["gpu"] or {"name": "", "vram_gb": 0}
+    out = []
+    names = [v["name"].split("/")[-1] for v in vs]
+    same = len(os.path.commonprefix(names)) if len(names) > 1 else 0  # a file without a usual quantization in its name: what sets it apart
+    for v, name in zip(vs, names):
+        d = like_size(models[family], v["gb"])
+        fam = {**models[family], "sizes": {**models[family]["sizes"], "": d}}
+        out.append({"model": v["quant"] or name[same:] or name, "ref": polystrata_hub.ref(v["repo"], v["name"]), "repo": v["repo"],
+                    "name": v["name"], "about": "Not in PolyStrata's own list: its architecture fits, the file was not tested by PolyStrata",
+                    "download_gb": d["download_gb"], "arena_gb": d["arena_gb"], "ram_gb": round(d["arena_gb"] - held(d, g["vram_gb"]) + 10),
+                    **estimate(family, "", g["vram_gb"], m["ram_gb"], bandwidth(g["name"]), ctx, m.get("ram_mts") or 0, {family: fam})})
+    return out
+
+
+async def search(q: str, ctx: int = 32768) -> dict:
+    """Models on Hugging Face that PolyStrata can run, with their sizes, and the found ones it cannot run."""
+    m, r = await asyncio.gather(asyncio.to_thread(machine), polystrata_hub.search(q))
+    models, found = catalog(), []
+    for x in r["found"]:
+        if x["family"] not in models:
+            continue
+        sizes = rate(m, x["family"], [{**v, "repo": x["id"]} for v in x["variants"]], ctx, models)
+        sizes.sort(key=lambda s: (_ORDER[s["fit"]], -s["tps"], s["download_gb"]))
+        called = lambda q: next((s for s in sizes if q and s["model"].upper().removeprefix("UD-") == q.removeprefix("UD-")), None)
+        usual = called("Q4_K_M")  # the usual balance of exactness and size, unless it does not run well here
+        first = called(r["quant"]) or (usual if usual and _ORDER[usual["fit"]] == 0 else None) or \
+            _best_size(sizes, {s["model"]: s for s in sizes})
+        fam = models[x["family"]]
+        found.append({"family": x["id"], "title": x["id"].split("/")[1], "by": x["id"].split("/")[0], "like": fam["title"],
+                      "downloads": x["downloads"], "url": f"https://huggingface.co/{x['id']}", "license": "", "vision": fam["vision"],
+                      "vision_gb": fam["vision_gb"], "sizes": [first] + [s for s in sizes if s is not first]})
+    return {"found": found, "other": r["other"], "runs": polystrata_hub.RUNS}
+
+
 def _best_size(sizes: list[dict], arena: dict) -> dict:
     """The biggest size that still writes comfortably fast and has a tenth of its experts on the card, for some room."""
     good = [s for s in sizes if _ORDER[s["fit"]] == 0 and s["tps"] >= COMFORTABLE and s["held"] >= 10]
     return max(good, key=lambda s: arena[s["model"]]["arena_gb"]) if good else sizes[0]
 
 
-def recommend(m: dict, ctx: int = 32768, by: str = "best") -> list[dict]:
+def recommend(m: dict, ctx: int = 32768, by: str = "best", more: dict | None = None) -> list[dict]:
     """Every family with its sizes, the one to take first. by "best": the strongest models that write comfortably fast
-    here, in their most exact such size; by "speed": the fastest. What may not run well comes last."""
+    here, in their most exact such size; by "speed": the fastest. What may not run well comes last. more: further sizes of a
+    family (polystrata_hub.more_sizes); they can be chosen, but a size PolyStrata tested is the one suggested."""
     models = catalog()
     g = m["gpu"] or {"name": "", "vram_gb": 0}
     out = []
     for key, fam in models.items():
-        sizes = [{"model": s, "about": d["about"], "download_gb": d["download_gb"],
+        sizes = [{"model": s, "ref": _ref(key, s), "about": d["about"], "download_gb": d["download_gb"],
                   "ram_gb": round(d["arena_gb"] - held(d, g["vram_gb"]) + 10),
                   **estimate(key, s, g["vram_gb"], m["ram_gb"], bandwidth(g["name"]), ctx, m.get("ram_mts") or 0, models)}
                  for s, d in fam["sizes"].items()]
@@ -348,6 +402,8 @@ def recommend(m: dict, ctx: int = 32768, by: str = "best") -> list[dict]:
         if by == "best":
             first = _best_size(sizes, fam["sizes"])
             sizes = [first] + [s for s in sizes if s is not first]
+        if extra := rate(m, key, (more or {}).get(key) or [], ctx, models):
+            sizes = sizes[:1] + sorted(sizes[1:] + extra, key=lambda s: (_ORDER[s["fit"]], -s["tps"], s["download_gb"]))
         out.append({"family": key, **{k: fam[k] for k in ("title", "by", "vision", "vision_gb", "license", "url")}, "sizes": sizes})
     rank = {f: i for i, f in enumerate(BEST)} if by == "best" else {}
     out.sort(key=lambda f: (_ORDER[f["sizes"][0]["fit"]], bool(rank) and f["sizes"][0]["tps"] < 0.75 * COMFORTABLE,
@@ -499,17 +555,22 @@ def ready(prog: Path | None = None) -> dict[str, str]:
 
 
 async def info(ctx: int = 32768, by: str = "best") -> dict:
-    m, new = await asyncio.gather(asyncio.to_thread(machine), newest())
+    from . import policy
+    m, new, more = await asyncio.gather(asyncio.to_thread(machine), newest(),
+                                        polystrata_hub.more_sizes(catalog()) if policy.hub_allowed() else asyncio.sleep(0, {}))
     new = new["tag"].lstrip("v")
     have = _entries()
     pub = lambda c: {"config": c["config"], "name": c["name"], "ctx": c["ctx"], "vision": c["vision"],
+                     "files": Path(c["gguf"]).parent.parent == home() / "data" / "models",  # deleting it frees its space
                      "engine": (have.get(os.path.normcase(c["config"])) or {}).get("id"),
                      "alias": (have.get(os.path.normcase(c["config"])) or {}).get("alias")}
     own = [c for c in map(read_config, _configs(program() / "terminal")) if c]
+    fetched = {r: c["config"] for c in own if (r := polystrata_hub.source_of(c["gguf"]))}
     return {"machine": m, "version": version() if installed() else new, "newest": new,
             "update": installed() and _key(new) > _key(version()), "installed": installed(), "home": str(home()), "contexts": CONTEXTS,
             "models": [pub(c) for c in own], "external": [{**x, "models": [pub(c) for c in x["models"]]} for x in external()],
-            "catalog": recommend(m, ctx, by), "program_gb": PROGRAM_GB, "ready": ready()}
+            "catalog": recommend(m, ctx, by, more), "program_gb": PROGRAM_GB,
+            "ready": {**ready(), **fetched}}
 
 
 # ------------------------------------------------------------------ installing
@@ -521,18 +582,25 @@ def content_hash(z: zipfile.ZipFile) -> str:
     return h.hexdigest()
 
 
+# Measurements and old plans, not needed to run it. Their names are so long that Windows, which allows 260 characters for a
+# whole path unless told otherwise, could not write them into an ordinary user folder.
+SKIP = ("docs/bench-results/", "docs/history/")
+
+
 def _unpack(zp: Path, dest: Path, tag: str):
     with zipfile.ZipFile(zp) as z:
         if tag == TAG and content_hash(z) != CONTENT:
             raise RuntimeError("The downloaded PolyStrata is not the version Flintbox was checked with. Nothing was installed.")
-        tmp = dest.with_name(dest.name + ".unpack")
-        shutil.rmtree(tmp, ignore_errors=True)
-        z.extractall(tmp)
-    top = next(tmp.iterdir())
+        for old in (dest.with_name("unpack"), dest.with_name(dest.name + ".unpack")):  # the latter: Flintbox 0.17.2
+            shutil.rmtree(old, ignore_errors=True)
+        tmp = dest.with_name("unpack")
+        for i in z.infolist():
+            i.filename = i.filename.partition("/")[2]  # without the archive's top folder, which has the whole commit id
+            if i.filename and not i.is_dir() and not i.filename.startswith(SKIP):
+                z.extract(i, tmp)
     if dest.exists():  # an interrupted install: nothing of value is in it yet (models are in <home>/data)
         shutil.rmtree(dest)
-    top.replace(dest)
-    shutil.rmtree(tmp, ignore_errors=True)
+    tmp.replace(dest)
 
 
 async def _run(t: tasks.Task, cmd: list[str], cwd: Path, env: dict, on_line=None) -> tuple[int, str]:
@@ -603,7 +671,7 @@ async def _get_program(t: tasks.Task, h: Path, rel: dict) -> Path:
 def setup_command(prog: Path, h: Path, family: str, model: str, ctx: int, vision: bool, port: int,
                   gguf: str = "") -> list[str]:
     term = prog / "terminal"
-    what = ["--custom-gguf", gguf] if gguf else ["--family", family, "--model", model]
+    what = ["--custom-gguf", polystrata_hub.setup_path(gguf)] if gguf else ["--family", family, "--model", model]
     return [str(python_of(term)), "setup.py", "--yes", "--no-start", "--no-browser", "--output", "jsonl", *what, "--context", str(ctx), "--vision", "yes" if vision else "no", "--port", str(port),
             "--data-dir", str(h / "data")]
 
@@ -678,27 +746,53 @@ def check_install(body: dict) -> dict:
         raise ValueError("Unknown context length")
     if problem := machine()["problem"]:
         raise ValueError(problem)
-    vision = bool(body.get("vision")) and bool(family) and models[family]["vision"]
-    ref = f"own/{Path(adopt).stem}" if adopt else _ref(family, model) if family else "program"
-    return {"ref": ref, "args": {"family": "" if adopt else family, "model": "" if adopt else model, "ctx": ctx,
-                                 "vision": vision, "where": where, "adopt": adopt}}
+    repo, name, gguf = (str(body.get(k) or "") for k in ("repo", "name", "gguf"))
+    if sum(map(bool, (family, adopt, repo, gguf))) > 1:
+        raise ValueError("One model at a time")
+    if repo and (not re.fullmatch(r"[\w.-]+/[\w.-]+", repo) or ".." in repo or not name):
+        raise ValueError("Not a model on Hugging Face")
+    if gguf:
+        gguf = polystrata_hub.local(gguf)["path"]
+    vision = bool(body.get("vision")) and (not family or models[family]["vision"])
+    args = {"family": family, "model": model, "ctx": ctx, "vision": vision, "where": where, "adopt": adopt, "repo": repo, "name": name,
+            "gguf": gguf}
+    return {"ref": task_ref(**args), "args": args}
+
+
+def task_ref(family: str = "", model: str = "", adopt: str = "", repo: str = "", name: str = "", gguf: str = "", **_) -> str:
+    return f"own/{Path(adopt).stem}" if adopt else polystrata_hub.ref(repo, name) if repo else f"file/{Path(gguf).name}" if gguf else \
+        _ref(family, model) if family else "program"
+
+
+def tuned(family: str, size: dict, ctx: int) -> str:
+    """The flags for a model the card does not hold."""
+    m = machine()
+    g = m["gpu"] or {"name": "", "vram_gb": 0}
+    fam = catalog()[family]
+    fit = estimate(family, "", g["vram_gb"], m["ram_gb"], bandwidth(g["name"]), ctx, 0, {family: {**fam, "sizes": {**fam["sizes"], "": size}}})
+    return TUNED.get(family, "") if fit["fit"] != "gpu" else ""
 
 
 def start_install(family: str = "", model: str = "", ctx: int = 32768, vision: bool = False, where: str = "",
-                  adopt: str = "") -> tasks.Task:
+                  adopt: str = "", repo: str = "", name: str = "", gguf: str = "") -> tasks.Task:
     """Install or update PolyStrata and, with a family and a size, that model; it is in the picker afterwards.
+    repo, name: a model on Hugging Face outside PolyStrata's list. gguf: a model file on this computer, used where it is.
     adopt: a run config of the user's own PolyStrata – its model files, where they are, with this newest engine."""
     fam = catalog().get(family)
     if where and not installed():  # the folder is chosen with the first install; afterwards the models are there
         if not Path(where).is_absolute() or where.startswith("\\\\"):
             raise ValueError("Give a full path on this computer, e.g. D:\\PolyStrata")
+        if IS_WIN and len(where) > 100:  # PolyStrata adds about 150 characters; Windows loads no program from more than 260
+            raise ValueError("Choose a folder with a shorter path, e.g. D:\\PolyStrata")
         config.save({**config.load(), "polystrata": {"home": str(Path(where))}})
     mine = read_config(Path(adopt)) if adopt else None
-    ref = f"own/{Path(adopt).stem}" if adopt else _ref(family, model) if family else "program"
+    ref = task_ref(family, model, adopt, repo, name, gguf)
     if same := tasks.running("polystrata", ref):
         return same
     h = home()
-    title = f"PolyStrata: {mine['name'] if mine else fam['title'] + ' ' + model}" if mine or fam else "PolyStrata"
+    what = mine["name"] if mine else name.split("/")[-1] or polystrata_hub.SHARD.sub("", Path(gguf).name) or \
+        (f"{fam['title']} {model}" if fam else "")
+    title = f"PolyStrata: {what}" if what else "PolyStrata"
 
     async def run(t: tasks.Task):
         global _install_lock
@@ -708,6 +802,10 @@ def start_install(family: str = "", model: str = "", ctx: int = 32768, vision: b
         if _install_lock.locked():
             t.progress(0, 0, "Waiting for the other installation")
         async with _install_lock:
+            if repo:  # before anything big is downloaded: can it run at all?
+                t.progress(0, 0, "Reading the model's header")
+                files, v = await polystrata_hub.find(repo, name)
+                theirs = await polystrata_hub.examine(repo, v)
             old = program(h) if installed(h) else None
             prog = await _get_program(t, h, await newest())
             if old and old != prog:
@@ -717,10 +815,22 @@ def start_install(family: str = "", model: str = "", ctx: int = 32768, vision: b
                 extra = mine["flags"]
             elif fam:
                 conf = await _setup(t, prog, h, family, model, ctx, vision)
-                m = await asyncio.to_thread(machine)
-                g = m["gpu"] or {"name": "", "vram_gb": 0}
-                fit = estimate(family, model, g["vram_gb"], m["ram_gb"], bandwidth(g["name"]), ctx)["fit"]
-                extra = TUNED.get(family, "") if fit != "gpu" else ""
+                extra = await asyncio.to_thread(tuned, family, catalog()[family]["sizes"][model], ctx)
+            elif repo or gguf:
+                fams = catalog()
+                if repo:
+                    f = fams.get(theirs["family"]) or {}
+                    eyes = f["url"].split("huggingface.co/")[-1] if vision and f.get("vision") else ""
+                    path = str(await polystrata_hub.download(t, h, repo, v, files, theirs, eyes))
+                    see = bool(eyes)
+                else:
+                    theirs = await asyncio.to_thread(polystrata_hub.local, gguf)
+                    path, see = gguf, vision and theirs["vision"]
+                conf = await _setup(t, prog, h, "", "", ctx, see, path)
+                extra = ""
+                if theirs["family"] in fams:
+                    size = like_size(fams[theirs["family"]], theirs["arena_gb"], theirs["arena_gb"])
+                    extra = await asyncio.to_thread(tuned, theirs["family"], size, ctx)
             else:
                 return {"program": True, "version": version(h)}
             e = await asyncio.to_thread(add, conf, extra)

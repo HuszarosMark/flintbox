@@ -242,6 +242,17 @@ every file's SHA-256, and puts the model into the model picker as `PolyStrata ·
 
 - **Requirements:** NVIDIA RTX 20 series or newer, driver 580+, a processor with AVX2. PolyStrata recommends 8 GB of
   graphics memory; with 6 GB, close other programs that use the card.
+- **More sizes:** the size list of a model also has the quantizations of its Hugging Face repository that PolyStrata's own
+  setup does not offer, `UD-Q4_K_M` of Qwen4 for example. The suggested size stays one that PolyStrata lists.
+- **More models from Hugging Face:** search for fine-tunes and other quantizations, by words, with a quantization
+  (`qwen4 abliterated q4_k_m`), or by a repository's name or address. Flintbox reads the beginning of a file of each result
+  and shows what PolyStrata can run, with its size and estimated speed, and why it cannot run the rest. It runs files built like
+  Qwen4 35B-A3B, Qwen3.6 35B-A3B, Gemma 4 26B-A4B, LFM2.5 24B-A2B, Flint 40B and Inkling 2 Mini. Before the download starts, the
+  complete header is checked, and afterwards every file is compared with the SHA-256 that Hugging Face publishes. PolyStrata
+  has not tested these files: that the structure fits is no promise about speed or answers.
+- **A GGUF file on this computer** is used where it is (of a model in several parts, give any part). For images, keep its
+  `mmproj` file in the same folder. Removing the model leaves the file alone.
+- **Folder:** its path can have 100 characters at most, because Windows does not load programs from very long paths.
 - **Updates:** Flintbox looks for a newer release when the panel is open. *Update*, or the next model you download,
   installs it beside the old one, sets your models up in it without downloading them again, and then removes the old one.
   If something fails, the old version stays in use.

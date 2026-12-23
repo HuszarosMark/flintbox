@@ -3,6 +3,18 @@
 Versions follow `MAJOR.MINOR.PATCH`. Patch builds are usually not published separately: their changes are then listed
 under the minor version they belong to, and they are included in the next published release.
 
+## 0.17.3 – 2026-12-23
+
+- **Fixed: PolyStrata could not be installed on many Windows computers** (`[Errno 2] No such file or directory: …json.gz`).
+  Its package has documentation files whose paths exceed the 260 characters Windows allows by default. Flintbox leaves
+  these out and unpacks into a shorter path. A folder whose own path is too long is refused with an explanation.
+- **Many more models for PolyStrata:**
+  - The size lists now also have the quantizations PolyStrata's setup does not offer, such as Q4_K_M and Q5_K_M of Qwen4.
+  - *More models from Hugging Face* finds fine-tunes and other quantizations (for example `qwen4 abliterated q4_k_m`),
+    and tells from the file itself, before the download, whether PolyStrata can run it, with an estimated speed.
+  - *A GGUF file on this computer* can be used without downloading it again.
+- Models that were set up in Flintbox's PolyStrata outside its list can be removed from the panel.
+
 ## 0.17.2 – 2026-12-23
 
 - **PolyStrata built in** (Models page and *New model connection*): [PolyStrata](https://github.com/simplexai-labs/PolyStrata)

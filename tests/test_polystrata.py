@@ -45,6 +45,7 @@ def main():
     gguf = folder / "m.gguf"; gguf.write_bytes(b"GGUF" * 100)
     if arg("--custom-gguf"):
         gguf = Path(arg("--custom-gguf"))
+        gguf = next(gguf.glob("*-00001-of-*.gguf")) if gguf.is_dir() else gguf
     ev("progress", label="m.gguf", done_bytes=400, total_bytes=400)
     c = root / ("strata-qwen36-mine.json" if arg("--custom-gguf") else "strata-qwen36-ud-q2_k_xl.json")
     c.write_text(json.dumps({"exe": "strata-poly.exe", "args": ["--model", str(gguf), "--max-context", arg("--context"), "--kv", "fp16"],
@@ -96,6 +97,8 @@ def poly(monkeypatch, tmp_path):
                 raise httpx.ConnectError("offline")
             return httpx.Response(200, json={"tag_name": served["tag"]}) if req.url.path.endswith("/releases/latest") \
                 else httpx.Response(200, text=served["commit"])
+        if req.url.host == "huggingface.co":  # further sizes are nice to have: everything works without them
+            raise httpx.ConnectError("offline")
         served["requests"] += 1
         assert str(req.url) == polystrata.SOURCE + served["commit"]
         return httpx.Response(200, content=served["data"])
@@ -286,9 +289,13 @@ def test_requests_are_checked(poly, body):
         polystrata.check_install(body)
 
 
-def test_the_folder_is_the_users_choice(poly, tmp_path):
+def test_the_folder_is_the_users_choice(poly, tmp_path, monkeypatch):
     with pytest.raises(ValueError, match="full path"):
         polystrata.start_install(where="relative/folder")
+    if os.name == "nt":
+        with pytest.raises(ValueError, match="shorter path"):
+            polystrata.start_install(where="C:\\" + "long" * 30)
+    monkeypatch.setattr(polystrata, "IS_WIN", False)  # pytest's own folder can be long
     t = install("", "", where=str(tmp_path / "elsewhere"))
     assert t.status == "done" and polystrata.home() == tmp_path / "elsewhere" and polystrata.installed()
 

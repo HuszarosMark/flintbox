@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import ctypes
+import hashlib
 import json
 import os
 import re
@@ -386,6 +387,60 @@ def start_ollama_pull(name: str) -> tasks.Task:
         return {"model": name}
 
     return tasks.start("download", f"Ollama: {name}", run, ref=name)
+
+
+async def fetch(t: tasks.Task, files: list[tuple[str, dict, Path]]):
+    """Download (repository, its entry in _tree(), where to), continuing what is there, and compare each file with the
+    SHA-256 Hugging Face publishes. A file that differs is deleted."""
+    t.unit = "B"
+    size = lambda f: (f.get("lfs") or {}).get("size") or f.get("size") or 0
+    todo = [x for x in files if not (x[2].exists() and x[2].stat().st_size == size(x[1]))]
+    total, done = sum(size(f) for _, f, _ in files), sum(size(x[1]) for x in files if x not in todo)
+    part = lambda out: out.with_name(out.name + ".part")
+    if todo:
+        folder = todo[0][2].parent
+        folder.mkdir(parents=True, exist_ok=True)
+        need = sum(size(f) - (part(o).stat().st_size if part(o).exists() else 0) for _, f, o in todo)
+        if (free := shutil.disk_usage(folder).free) < need + 2e9:
+            raise RuntimeError(f"Not enough disk space: {need / 1e9:.1f} GB needed, {free / 1e9:.1f} GB free on {folder.anchor or folder}")
+    async with httpx.AsyncClient(timeout=httpx.Timeout(60, read=300), follow_redirects=True) as c:
+        for repo, f, out in todo:
+            tmp = part(out)
+            have = tmp.stat().st_size if tmp.exists() else 0
+            if have > size(f):
+                have = 0
+            if have < size(f):
+                hdr = {**_headers(), **({"Range": f"bytes={have}-"} if have else {})}
+                async with c.stream("GET", f"{HF}/{repo}/resolve/main/{f['path']}", headers=hdr) as r:
+                    if r.status_code in (401, 403):
+                        raise RuntimeError("Access denied – gated model: set HF_TOKEN")
+                    r.raise_for_status()
+                    if r.status_code == 200:
+                        have = 0
+                    done += have
+                    with open(tmp, "ab" if have else "wb") as fh:
+                        async for b in r.aiter_bytes(1 << 20):
+                            t.check()
+                            fh.write(b)
+                            done += len(b)
+                            t.progress(done, total, out.name)
+            else:
+                done += have
+            t.progress(done, total, f"Checking {out.name}")
+            want = (f.get("lfs") or {}).get("oid")
+            if tmp.stat().st_size != size(f) or want and await asyncio.to_thread(_sha256, tmp, t) != want:
+                tmp.unlink(missing_ok=True)
+                raise RuntimeError(f"{out.name} arrived damaged and was deleted. Start the download again.")
+            tmp.replace(out)
+
+
+def _sha256(path: Path, t: tasks.Task) -> str:
+    h = hashlib.sha256()
+    with open(path, "rb") as fh:
+        while b := fh.read(1 << 22):
+            t.check()
+            h.update(b)
+    return h.hexdigest()
 
 
 def start_file_download(repo: str, files: list[str], to_engine: bool = False) -> tasks.Task:
