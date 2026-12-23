@@ -302,6 +302,9 @@ async def put_config(cfg: dict = Body(...)):
         audit.log("settings", changed=changed,
                   security={k: v for k, v in (new.get("security") or {}).items()
                             if (old.get("security") or {}).get(k) != v})
+        for r in RUNNERS.values():  # e.g. the default permission mode
+            if r.running:
+                r.agent.settings_changed()
     if apps.APP == "core":
         asyncio.create_task(MANAGER.sync())
     return config.masked(new)
@@ -384,7 +387,10 @@ async def patch_session(sid: str, body: dict = Body(...)):
         cfg = config.load()
         cfg["default_workspace"] = str(p)
         config.save(cfg)
-    return store.update_session(sid, title=body.get("title"), workspace=body.get("workspace"), meta=body.get("meta"))
+    s = store.update_session(sid, title=body.get("title"), workspace=body.get("workspace"), meta=body.get("meta"))
+    if body.get("meta") and (r := RUNNERS.get(sid)) and r.running:
+        r.agent.settings_changed()
+    return s
 
 
 @app.delete("/api/sessions/{sid}")

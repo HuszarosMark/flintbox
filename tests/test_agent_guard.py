@@ -1,4 +1,5 @@
 """The agent's permission decisions with the prompt-injection guard, the organization policy and the audit log."""
+import asyncio
 import json
 
 import pytest
@@ -30,7 +31,7 @@ def mk(workspace, monkeypatch):
             return None
         a = Agent(s["id"], emit, workspace=str(workspace))
 
-        async def approve(t, args, label, outside, reason="", guard=False):
+        async def approve(t, args, label, outside, reason="", guard=False, allowed=None):
             asked.append({"tool": t.name, "reason": reason, "guard": guard})
             return decision, ""
         monkeypatch.setattr(a, "request_approval", approve)
@@ -317,3 +318,72 @@ def test_the_audit_log_can_be_switched_off_unless_the_policy_wants_it(tmp_path, 
 
 def test_subagents_cannot_save_memory(mk):
     assert "memory" in agent_mod.SUBAGENT_DENY and "skill_manage" in agent_mod.SUBAGENT_DENY
+
+
+# ------------------------------------------------------------------ settings changed while a question is open
+@pytest.fixture
+def waiting(workspace):
+    """waiting(calls, change, mode, level) -> (answers, events): real approval cards, then change(agent) while they wait."""
+    async def go(calls, change, mode, level, taint):
+        cfg = config.load()
+        cfg["security"]["injection_guard"] = level
+        config.save(cfg)
+        s = store.create_session(str(workspace), "t")
+        store.update_session(s["id"], meta={"permission_mode": mode})
+        events = []
+
+        async def emit(ev):
+            events.append(ev)
+        a = Agent(s["id"], emit, workspace=str(workspace))
+        if taint:
+            read_web(a)
+        ctx = ToolContext(s["id"], workspace, 1, emit, a)
+        jobs = [asyncio.create_task(a.permit(REGISTRY[n], args, ctx)) for n, args in calls]
+        await asyncio.sleep(0.05)
+        assert len(a.pending) == len(calls)
+        change(a, events)
+        await asyncio.wait(jobs, timeout=0.5)
+        left = len(a.pending)
+        a.stop_event.set()
+        return [j.result() if j.done() else None for j in jobs] if not left else await asyncio.gather(*jobs), left, events
+    yield lambda calls, change, mode="ask", level="strict", taint=False: asyncio.run(go(calls, change, mode, level, taint))
+    cfg = config.load()
+    cfg["security"]["injection_guard"] = "strict"
+    config.save(cfg)
+
+
+def switch(mode):
+    def change(a, _events):
+        store.update_session(a.session_id, meta={"permission_mode": mode})
+        a.settings_changed()
+    return change
+
+
+CMD, WRITE = ("run_command", {"command": "echo hi"}), ("write_file", {"path": "a.txt", "content": "x"})
+
+
+def test_switching_to_fully_automatic_answers_the_open_questions(waiting):
+    answers, left, events = waiting([CMD, WRITE], switch("yolo"))
+    assert left == 0 and answers == [(True, ""), (True, "")]
+    ids = {e["id"] for e in events if e["type"] == "approval"}
+    assert {e["id"] for e in events if e["type"] == "approval_done" and e["decision"] == "mode"} == ids
+
+
+def test_a_mode_that_allows_only_some_leaves_the_others_open(waiting):
+    push = ("run_command", {"command": "git push"})
+    answers, left, _ = waiting([WRITE, push], switch("auto_edit"))
+    assert left == 1 and answers[0] == (True, "") and not answers[1][0]
+
+
+@pytest.mark.parametrize("level, left", [("strict", 1), ("standard", 0)])
+def test_a_guard_question_stays_open_unless_the_level_leaves_the_mode_alone(waiting, level, left):
+    answers, n, events = waiting([CMD], switch("yolo"), level=level, taint=True)
+    assert next(e for e in events if e["type"] == "approval")["every_mode"] is (left == 1)  # the card says so
+    assert n == left and answers[0][0] is (left == 0)
+
+
+def test_always_also_answers_the_same_question_of_other_subagents(waiting):
+    def always(a, events):
+        a.resolve(next(e["id"] for e in events if e["type"] == "approval"), "always")
+    answers, left, _ = waiting([CMD, CMD, WRITE], always)
+    assert left == 1 and answers[0][0] and answers[1][0] and not answers[2][0]

@@ -7,6 +7,11 @@ under the minor version they belong to, and they are included in the next publis
 
 - **Fixed: the PolyStrata panel in *New model connection* kept showing "installing…", "Downloading…" or "Setting up…"
   after the work was done.** Only the one on the Models page was updated.
+- **Fixed: changing the permission mode while the agent waits for an answer.** Approval cards that the new mode allows
+  now close and the agent goes on; before, they still had to be answered. *Always, in this conversation* does the same
+  for subagents that wait with the same question. The prompt-injection guard still asks in every mode (level *strict*),
+  and its card now says so.
+- Approval cards that were answered no longer come back with buttons when a running conversation is opened again.
 - A model of your own PolyStrata that is also set up in Flintbox's says so, instead of offering to set it up again.
 - A Hugging Face search in the PolyStrata panel keeps its results, and a text field its cursor, when an installation
   ends meanwhile.

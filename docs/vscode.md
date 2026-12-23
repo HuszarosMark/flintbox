@@ -89,7 +89,7 @@ Messages are sent over the WebSocket as `{"type": "send", "content", "display", 
 - `display` (optional) is what the chat history shows, the user's own text. Without it, `content` is shown.
 - `images` is a list of `data:` URLs.
 
-All other events are the same as in the app (`text`, `thinking`, `tool_call`, `tool_result`, `approval`, `clarify`,
+All other events are the same as in the app (`text`, `thinking`, `tool_call`, `tool_result`, `approval`, `approval_done` (answered, or allowed by a changed mode), `clarify`,
 `files_changed`, `usage`, `turn_end` and the rest).
 
 ## Security model

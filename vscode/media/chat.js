@@ -244,7 +244,7 @@
 
   function approvalCard(ev) {
     const a = ev.args || {};
-    const c = el("div", "bubble approval");
+    const c = el("div", "bubble approval"); c.dataset.ask = ev.id; c.dataset.label = `${ev.tool} ${summary(ev.tool, a)}`;
     const edit = ev.tool === "write_file" || ev.tool === "edit_file";
     let body = "";
     const verb = ev.tool === "write_file" ? "write a file" : ev.tool === "edit_file" ? "edit a file" : ev.tool === "run_command" ? "run a command" : `use ${ev.tool}`;
@@ -258,19 +258,26 @@
         (why ? `<div class="faint">${why} <i>Always in this chat</i> stops asking for commands in this chat.</div>` : "");
     }
     else body = `<pre>${esc(JSON.stringify(a, null, 1).slice(0, 1500))}</pre>`;
-    const guardNote = ev.guard && ev.reason ? `<div class="warn">Flintbox guard: ${esc(ev.reason)}</div>` : "";
+    const guardNote = ev.guard && ev.reason ? `<div class="warn">Flintbox guard: ${esc(ev.reason)}${ev.every_mode ? " It asks in every permission mode, also in Fully automatic." : ""}</div>` : "";
     c.innerHTML = `<div class="head">${esc(ev.agent || "Flintbox")} wants to ${verb}</div>${guardNote}${body}
       <div class="row wrap"><button data-d="allow">Allow</button>${ev.guard ? "" : '<button class="ghost" data-d="always">Always in this chat</button>'}<button class="ghost" data-d="deny">Deny</button></div>
       <input class="note" placeholder="Note to Flintbox (optional, e.g. why you deny)">`;
     c.querySelectorAll("[data-d]").forEach(btn => btn.onclick = () => {
       send({ type: "approval", id: ev.id, decision: btn.dataset.d, text: c.querySelector(".note").value });
-      c.className = "bubble done " + (btn.dataset.d === "deny" ? "errbox" : "files");
-      c.innerHTML = `<div class="head">${btn.dataset.d === "deny" ? "Denied" : "Allowed"}: ${esc(ev.tool)} ${esc(summary(ev.tool, a))}</div>`;
+      approvalDone(ev.id, btn.dataset.d);
     });
     const d = c.querySelector("[data-x=diff]"); if (d) d.onclick = () => tell("diff", { tool: ev.tool, args: a });
     const o = c.querySelector("[data-x=open]"); if (o) o.onclick = () => tell("open", { path: a.path });
     log.append(c); scroll();
     if (edit) tell("diff", { tool: ev.tool, args: a });
+  }
+
+  // answered here, in another window, by a changed permission mode, or not at all (stopped)
+  const DECIDED = { allow: "Allowed", always: "Allowed", mode: "Allowed by the permission mode", deny: "Denied", stopped: "Not run" };
+  function approvalDone(id, decision) {
+    const c = log.querySelector(`.approval[data-ask="${id}"]`); if (!c) return;
+    c.className = "bubble done " + (["deny", "stopped"].includes(decision) ? "errbox" : "files");
+    c.innerHTML = `<div class="head">${DECIDED[decision] || esc(decision)}: ${esc(c.dataset.label)}</div>`;
   }
 
   function clarifyCard(ev) {
@@ -316,6 +323,7 @@
       case "tool_call": toolCard(S.cur, ev); break;
       case "tool_result": toolResult(ev); break;
       case "approval": approvalCard(ev); break;
+      case "approval_done": approvalDone(ev.id, ev.decision); break;
       case "clarify": clarifyCard(ev); break;
       case "files_changed": filesCard(ev); break;
       case "status": { const s = el("div", "faint status", esc(ev.text)); log.append(s); scroll(); break; }

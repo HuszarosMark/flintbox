@@ -8,6 +8,7 @@ import platform
 import re
 import time
 import uuid
+from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
 
@@ -125,6 +126,7 @@ class Agent:
         self.messages: list[dict] = []  # only used by subagents (not persisted)
         self.loaded_tools: set[str] = set()
         self.pending: dict[str, asyncio.Future] = {}
+        self.waiting: dict[str, Callable[[], bool]] = {}  # open approvals: do the current settings allow it by now?
         sess = store.get_session(session_id)
         self.workspace = Path(workspace or (sess["workspace"] if sess else config.load()["default_workspace"]))
         self.last_prompt_tokens = 0
@@ -570,53 +572,61 @@ class Agent:
             return "ask", pre + "This web address does not appear in the conversation; a steered model could use it to send data away."
         return "", ""
 
-    async def _permit(self, t: Tool, args: dict, ctx: ToolContext) -> tuple[bool, str]:
+    def _decide(self, t: Tool, args: dict, ctx: ToolContext) -> tuple[str, str, bool, bool]:
+        """What the guard and the current settings say about a call: ("allow" | "deny" | "ask", why, a guard question?,
+        outside the working folder?)."""
         root = self.root
         mode = root.setting("permission_mode")
+        plan = "Plan mode is active: modifications are disabled. Present your plan instead."
         g, greason = self._guard_reason(t, args, ctx)
         if g == "block":
-            return False, greason
+            return "deny", greason, True, False
         if g == "ask":
             if mode == "plan" and t.risk not in READ_RISKS and t.risk != "meta":
-                return False, "Plan mode is active: modifications are disabled. Present your plan instead."
-            decision, feedback = await root.request_approval(t, args, self.label, False, greason, guard=True)
-            audit.log("approval", session=root.session_id, tool=t.name, decision=decision, reason=greason, guard=True)
-            if decision in ("allow", "always"):  # a guard question is answered once, never remembered
-                return True, ""
-            return False, "User denied this action." + (f" User says: {feedback}" if feedback else "")
+                return "deny", plan, False, False
+            return "ask", greason, True, False
         if t.risk in READ_RISKS or t.risk == "meta":
-            return True, ""
+            return "allow", "", False, False
         if mode == "plan":
-            return False, "Plan mode is active: modifications are disabled. Present your plan instead."
+            return "deny", plan, False, False
         workspace_only = root.setting("file_scope") == "workspace"
         outside = False
         if t.risk == "write":
             p = ctx.resolve(str(args.get("path", ".")))
             outside = not ctx.inside(p)
             if outside and workspace_only:
-                return False, (f"File access is limited to the working folder ({ctx.workspace}); {p} is outside it. "
-                               "Work inside the folder, or ask the user to allow the whole machine.")
+                return "deny", (f"File access is limited to the working folder ({ctx.workspace}); {p} is outside it. "
+                                "Work inside the folder, or ask the user to allow the whole machine."), False, True
         if t.name in root.meta().get("always_allow", []):
-            return True, ""
+            return "allow", "", False, outside
         reason = ""
         if t.risk == "exec" and mode in ("yolo", "auto_edit"):
             if mode == "yolo" and not workspace_only:
-                return True, ""
+                return "allow", "", False, outside
             # Auto-edit, and YOLO limited to the folder: commands that stay in the folder run; others ask.
             confined, reason = self._command_confined(t, args, ctx)
             if confined:
-                return True, ""
+                return "allow", "", False, outside
         elif mode == "yolo" and not (workspace_only and t.risk == "mcp"):
-            return True, ""
+            return "allow", "", False, outside
         if mode == "auto_edit" and t.risk == "write" and not outside:
-            return True, ""
-        decision, feedback = await root.request_approval(t, args, self.label, outside, reason)
-        audit.log("approval", session=root.session_id, tool=t.name, decision=decision, reason=reason)
-        if decision == "always":
+            return "allow", "", False, outside
+        return "ask", reason, False, outside
+
+    async def _permit(self, t: Tool, args: dict, ctx: ToolContext) -> tuple[bool, str]:
+        root = self.root
+        what, why, guarded, outside = self._decide(t, args, ctx)
+        if what != "ask":
+            return what == "allow", why
+        decision, feedback = await root.request_approval(t, args, self.label, outside, why, guard=guarded,
+                                                         allowed=lambda: self._decide(t, args, ctx)[0] == "allow")
+        audit.log("approval", session=root.session_id, tool=t.name, decision=decision, reason=why,
+                  **({"guard": True} if guarded else {}))
+        if decision == "always" and not guarded:  # a guard question is answered once, never remembered
             cur = root.meta().get("always_allow", [])
             store.update_session(root.session_id, meta={"always_allow": sorted(set(cur) | {t.name})})
-            return True, ""
-        if decision == "allow":
+            root.settings_changed()  # other subagents may be waiting with the same question
+        if decision in ("allow", "always", "mode"):
             return True, ""
         return False, "User denied this action." + (f" User says: {feedback}" if feedback else "")
 
@@ -631,21 +641,34 @@ class Agent:
         return check(str(args.get("command", "")), ctx.workspace, cwd)
 
     async def request_approval(self, t: Tool, args, label, outside, reason: str = "",
-                               guard: bool = False) -> tuple[str, str]:
+                               guard: bool = False, allowed: Callable[[], bool] | None = None) -> tuple[str, str]:
+        """Ask the user: ("allow" | "always" | "deny", their message), or "mode" when a changed setting answered it."""
         aid = uuid.uuid4().hex[:10]
         fut = asyncio.get_running_loop().create_future()
         self.pending[aid] = fut
+        if allowed:
+            self.waiting[aid] = allowed
+        answer = ("deny", "stopped")
         await self._emit({"type": "approval", "id": aid, "tool": t.name, "risk": t.risk, "args": args,
-                          "agent": label, "outside_workspace": outside, "reason": reason, "guard": guard})
+                          "agent": label, "outside_workspace": outside, "reason": reason, "guard": guard,
+                          "every_mode": guard and self.guard_level() == "strict"})
         try:
             stop = asyncio.ensure_future(self.stop_event.wait())
             done, _ = await asyncio.wait([fut, stop], return_when=asyncio.FIRST_COMPLETED)
             stop.cancel()
             if fut in done:
-                return fut.result()
-            return "deny", "stopped"
+                answer = fut.result()
+            await self._emit({"type": "approval_done", "id": aid, "decision": answer[0] if fut in done else "stopped"})
+            return answer
         finally:
             self.pending.pop(aid, None)
+            self.waiting.pop(aid, None)
+
+    def settings_changed(self):
+        """The permission mode or another setting changed: open approvals it now allows need no answer any more."""
+        for aid, allowed in list(self.waiting.items()):
+            if allowed():
+                self.resolve(aid, "mode")
 
     async def ask_user(self, question: str, options: list[str]) -> str:
         aid = uuid.uuid4().hex[:10]

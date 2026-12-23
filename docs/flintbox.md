@@ -135,6 +135,8 @@ a note of how many characters were left out in between.
 Read tools, the web tools (`web_search`, `web_fetch`) and meta tools (memory, plan, skills…) never need approval. An
 approval card offers *Allow*, *Always allow* (that tool, for the rest of the session) and *Reject*. You can write a
 note on a rejection, and the agent gets it as feedback. Subagents ask through the same cards.
+The mode can be changed while the agent works: it applies from the next action on, and cards that are already waiting
+close by themselves if the new mode allows their action. Cards of the prompt-injection guard (below) stay.
 
 **Which commands run without asking.** In Auto-edit (and YOLO with `file_scope` `workspace`), a command runs without asking if it stays in the folder: it names no path outside it (absolute, `..`, `~`, `$env:`/`%VAR%`) and is not risky (recursive delete, package install or removal, download, `git push`/`reset --hard`/`clean`, stopping processes, registry, system or environment settings, administrator rights). Other commands ask, and the card says why. The check reads the command text only, so it is a guard against mistakes, not a sandbox.
 

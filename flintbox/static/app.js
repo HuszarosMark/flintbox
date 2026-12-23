@@ -282,21 +282,28 @@ function handleSub(ev) {
   scroll();
 }
 function approvalCard(ev) {
-  const c = el("div", "ask");
+  const c = el("div", "ask"); c.dataset.ask = ev.id;
   const a = ev.args; let detail;
   if (ev.tool === "run_command") detail = `<pre>${esc(a.command)}</pre>${a.cwd ? `<div class="faint">folder: ${esc(a.cwd)}</div>` : ""}`;
   else if (ev.tool === "write_file") detail = `<div class="faint mono">${esc(a.path)}</div><pre>${esc((a.content || "").split("\n").slice(0, 60).join("\n"))}</pre>`;
   else if (ev.tool === "edit_file") detail = `<div class="faint mono">${esc(a.path)}</div><pre class="diff">${(a.old_text || "").split("\n").map(l => `<span class="del">- ${esc(l)}</span>`).join("\n")}\n${(a.new_text || "").split("\n").map(l => `<span class="add">+ ${esc(l)}</span>`).join("\n")}</pre>`;
   else detail = `<pre>${esc(JSON.stringify(a, null, 2))}</pre>`;
   const label = ev.tool.startsWith("mcp__") ? ev.tool.split("__").slice(1).join(" · ") : (TOOL_LABEL[ev.tool] || ev.tool);
-  const why = ev.reason ? `<div class="${ev.guard ? "errbox" : "faint"}" style="margin:6px 0">${ev.guard ? "<b>Flintbox guard:</b> " : "Asks because the command "}${esc(ev.reason)}</div>` : "";
+  const why = ev.reason ? `<div class="${ev.guard ? "errbox" : "faint"}" style="margin:6px 0">${ev.guard ? "<b>Flintbox guard:</b> " : "Asks because the command "}${esc(ev.reason)}${ev.every_mode ? " It asks in every permission mode, also in Fully automatic." : ""}</div>` : "";
   c.innerHTML = `<h4>Approve: ${esc(label)}${ev.agent ? `<span class="badge">${esc(ev.agent)}</span>` : ""}${ev.outside_workspace ? '<span class="badge err">outside the workspace</span>' : ""}${ev.guard ? '<span class="badge warn">guard</span>' : ""}</h4>${why}${detail}
     <div class="btns"><button class="btn pri" data-d="allow">Allow</button>${ev.guard ? "" : '<button class="btn" data-d="always">Always, in this conversation</button>'}<button class="btn ghost" data-d="deny">Deny</button><input class="inp grow" placeholder="Message to the agent (optional)" style="min-width:160px"></div>`;
   c.querySelectorAll("button[data-d]").forEach(b => b.onclick = () => {
     send({ type: "approval", id: ev.id, decision: b.dataset.d, text: c.querySelector("input").value });
-    c.className = "note"; c.textContent = `${b.dataset.d === "deny" ? "Denied" : "Allowed"}: ${label}`;
+    approvalDone(ev.id, b.dataset.d);
   });
+  c.dataset.label = label;
   (S.cur ? S.cur.body : thread()).append(c); scroll(true);
+}
+// answered here, in another window, by a changed permission mode, or not at all (stopped)
+const DECIDED = { allow: "Allowed", always: "Allowed", mode: "Allowed by the permission mode", deny: "Denied", stopped: "Not run" };
+function approvalDone(id, decision) {
+  const c = document.querySelector(`.ask[data-ask="${id}"]`); if (!c) return;
+  c.className = "note"; c.textContent = `${DECIDED[decision] || decision}: ${c.dataset.label}`;
 }
 function clarifyCard(ev) {
   const c = el("div", "ask");
@@ -320,6 +327,7 @@ function handle(ev) {
     case "tool_result": toolResult(ev.id, ev.output, ev.is_error, ev.ms, ev.guard); break;
     case "subagent": handleSub(ev); break;
     case "approval": approvalCard(ev); break;
+    case "approval_done": approvalDone(ev.id, ev.decision); break;
     case "clarify": clarifyCard(ev); break;
     case "verify_start": statusLine("Independent verification running…"); break;
     case "verify_end": {
