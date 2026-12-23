@@ -39,17 +39,17 @@
     <div class="composer"><div class="box">
       <div id="chips" class="chips"></div>
       <textarea id="in" rows="1" placeholder="Ask Flintbox…  (Shift+Enter: new line, Ctrl+V: paste an image)"></textarea>
-      <div class="row">
+      <div class="row wrap">
         <div class="tools">
           <button class="quiet" id="attach" title="Attach an image">＋ Image</button>
           <button class="quiet" id="probs" title="Add the errors and warnings of the open file">⚠ Problems</button>
           <label class="toggle small" title="Send the open file's name and the selected text"><input type="checkbox" id="ctx"> Editor</label>
         </div>
-        <span class="grow"></span>
+        <div class="sendrow">
         <span id="speed" class="usage" title="How fast the model writes, in this request"></span>
         <span id="usage" class="usage"></span>
         <button id="stop" class="round" title="Stop" hidden><svg viewBox="0 0 16 16"><rect x="4" y="4" width="8" height="8" rx="1.5"/></svg></button>
-        <button id="send" class="round" title="Send (Enter)" disabled><svg viewBox="0 0 16 16"><path d="M8 2.5a.9.9 0 0 1 .64.26l4.2 4.2a.9.9 0 1 1-1.28 1.28L8.9 5.58V13a.9.9 0 1 1-1.8 0V5.58L4.44 8.24a.9.9 0 1 1-1.28-1.28l4.2-4.2A.9.9 0 0 1 8 2.5z"/></svg></button>
+        <button id="send" class="round" title="Send (Enter)" disabled><svg viewBox="0 0 16 16"><path d="M8 2.5a.9.9 0 0 1 .64.26l4.2 4.2a.9.9 0 1 1-1.28 1.28L8.9 5.58V13a.9.9 0 1 1-1.8 0V5.58L4.44 8.24a.9.9 0 1 1-1.28-1.28l4.2-4.2A.9.9 0 0 1 8 2.5z"/></svg></button></div>
       </div>
       <input type="file" id="file" accept="image/*" multiple hidden>
     </div></div>

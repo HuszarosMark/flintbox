@@ -184,7 +184,7 @@ window.DataPrep = (() => {
     $("#dpQual").innerHTML = `<div class="row" style="gap:18px;flex-wrap:wrap">
         <label class="switch"><input type="checkbox" id="dpRules" ${q.rules ? "checked" : ""}><span class="tr"></span>Clean with rules</label>
         <label class="switch"><input type="checkbox" id="dpDup" ${q.dedupe ? "checked" : ""}><span class="tr"></span>Remove duplicates</label>
-        <span class="faint">shortest document</span><input class="inp" id="dpMin" type="number" min="0" step="50" style="width:90px" value="${q.min_chars}"><span class="faint">characters</span></div>
+        <span class="fgrp"><span class="faint">shortest document</span><input class="inp" id="dpMin" type="number" min="0" step="50" style="width:90px" value="${q.min_chars}"><span class="faint">characters</span></span></div>
       <div class="faint" style="margin:4px 0 10px">Rules: menus, cookie notices and footers repeated across a site, broken lines, short or garbled pages (few letters, broken encoding, mostly repeated lines) go.</div>
       <div class="field"><label>Clean with the local model</label><select class="inp" id="dpLlm" style="max-width:420px">
           <option value="off" ${q.llm === "off" ? "selected" : ""}>Off – rules only</option><option value="web" ${q.llm === "web" ? "selected" : ""}>Web pages (recommended)</option><option value="all" ${q.llm === "all" ? "selected" : ""}>All text (files and knowledge bases too)</option></select>

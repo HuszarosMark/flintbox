@@ -34,9 +34,11 @@ window.Conn = (() => {
     const c = body.querySelector("#cwz");
     c.innerHTML = `<h2>New model connection</h2><p class="lead">Choose where the model runs. Flintbox also finds local servers by itself.</p>
       <button class="tile own" id="cwOwn"><b>${icon("cube", 15)} Flintbox engine</b><span>Built in: downloads and runs GGUF models itself, no other program or address needed</span></button>
+      ${hasView("hub") ? `<button class="tile own" id="cwPoly" style="margin-top:8px"><b>${icon("activity", 15)} PolyStrata</b><span>The fastest engine for large mixture-of-experts models, also beyond the graphics memory: installs it and its models</span></button>` : ""}
       <label class="lbl" style="margin-top:16px">Local servers found</label><div class="list" id="cwFound"><div class="li"><span class="muted">Scanning this machine…</span></div></div>
       <label class="lbl" style="margin-top:16px">Type</label><div class="tiles" id="cwTiles"></div>`;
     c.querySelector("#cwOwn").onclick = () => ownEngine(body, done);
+    c.querySelector("#cwPoly")?.addEventListener("click", () => { c.innerHTML = "<div></div>"; Poly.draw(c.firstElementChild, done, true); });
     const tiles = c.querySelector("#cwTiles");
     for (const p of PRESETS) {
       const t = el("button", "tile", `<b>${esc(p.name)}</b><span>${esc(p.hint || (p.local ? "local" : "cloud · API key"))}</span>`);
@@ -50,7 +52,7 @@ window.Conn = (() => {
     if (!found.length) box.append(el("div", "li", '<span class="muted">No running local server found (Ollama, LM Studio, llama.cpp, vLLM, Jan…). Start one, or choose a type below.</span>'));
     for (const f of found) {
       const have = known.has(f.base_url.replace(/\/$/, ""));
-      const li = el("div", "li", `<span class="dot connected" style="margin-top:7px"></span><div class="grow"><div class="nm">${esc(f.name)}</div><div class="faint mono">${esc(f.base_url)} · ${f.models.length} models${f.models.length ? ": " + esc(f.models.slice(0, 3).join(", ")) + (f.models.length > 3 ? "…" : "") : ""}</div></div>`);
+      const li = el("div", "li", `<span class="dot connected" style="margin-top:7px"></span><div class="grow"><div class="nm">${esc(f.name)}</div><div class="faint mono">${esc(f.base_url)} · ${f.models.length} model${f.models.length === 1 ? "" : "s"}${f.models.length ? ": " + esc(f.models.slice(0, 3).join(", ")) + (f.models.length > 3 ? "…" : "") : ""}</div></div>`);
       const b = el("button", "btn sm" + (have ? "" : " pri"), have ? "Already added" : "Add");
       b.disabled = have;
       b.onclick = () => form(body, { kind: f.kind, name: f.name, base_url: f.base_url, api_key: "", models: f.models, context_length: 0 }, done, true);
@@ -66,7 +68,7 @@ window.Conn = (() => {
     try { d = await api("/api/engine"); } catch (e) { c.querySelector(".muted").outerHTML = `<div class="errbox">${esc(e.message)}</div>`; return; }
     if (!c.isConnected) return;
     const same = p => String(p || "").replace(/\\/g, "/").toLowerCase();
-    const mine = (d.models || []).filter(m => m.listed !== false), have = new Set(mine.map(m => same(m.gguf)));
+    const mine = (d.models || []).filter(m => m.listed !== false && m.kind !== "polystrata"), have = new Set(mine.map(m => same(m.gguf)));
     const files = (d.local_gguf || []).filter(f => !have.has(same(f.path)));
     c.querySelector(".muted").outerHTML = `${d.found?.server ? "" : '<div class="errbox">No llama-server found. Install Ollama (it ships one), or set a llama.cpp folder in Settings › Engine.</div>'}
       ${hasView("hub") ? `<div class="btns"><button class="btn pri" id="ceGet">${icon("download", 14)} Download a model</button><span class="faint">from Hugging Face, ready to use when it has arrived</span></div>` : ""}
@@ -121,15 +123,15 @@ window.Conn = (() => {
 
     function drawModels(info) {
       const box = $c("#cwModels");
-      if (!models.length) { box.innerHTML = `<div class="field"><label>Model name</label><input class="inp mono" id="cwManual" value="${esc(def)}" placeholder="the server gave no list – type it"></div>` + ctxField(); bindSave(); return; }
+      if (!models.length) { box.innerHTML = `<div class="field" style="margin-top:16px"><label>Model name</label><input class="inp mono" id="cwManual" value="${esc(def)}" placeholder="the server gave no list – type it"></div>` + ctxField(); bindSave(); return; }
       if (!chosen.size) models.slice(0, 12).forEach(m => chosen.add(m));
       if (!def || !chosen.has(def)) def = [...chosen][0] || models[0];
-      box.innerHTML = `<label class="lbl">Models in the picker <span class="faint">(${models.length} available)</span></label>
+      box.innerHTML = `<label class="lbl" style="margin-top:16px">Models in the picker <span class="faint">(${models.length} available)</span></label>
         ${models.length > 8 ? '<input class="inp" id="cwFilter" placeholder="Filter…" style="margin-bottom:6px">' : ""}
         <div class="mpick" id="cwList"></div>
         <div class="grid2" style="margin-top:12px"><div class="field"><label>Default model</label><select class="inp mono" id="cwDef"></select></div>${ctxField()}</div>
         <div class="btns"><button class="btn" id="cwPing">Send a test message</button><span class="faint" id="cwPingSt"></span></div>
-        <label class="switch" style="margin:6px 0 14px"><input type="checkbox" id="cwActive" ${isNew || S.cfg.active.provider === p.id ? "checked" : ""}><span class="tr"></span>Make this the active model</label>
+        <label class="switch" style="margin:14px 0"><input type="checkbox" id="cwActive" ${isNew || S.cfg.active.provider === p.id ? "checked" : ""}><span class="tr"></span>Make this the active model</label>
         <div class="btns"><button class="btn pri" id="cwSave">${isNew ? "Save connection" : "Save"}</button></div>`;
       const list = $c("#cwList"), defSel = $c("#cwDef");
       const drawList = (f = "") => {
@@ -183,7 +185,7 @@ window.Conn = (() => {
       b.disabled = false;
       if (r.base_url) $c("#cwUrl").value = r.base_url;
       if (r.models?.length) {
-        st.innerHTML = `<span style="color:var(--ok)">Connected · ${r.models.length} models</span>`;
+        st.innerHTML = `<span style="color:var(--ok)">Connected · ${r.models.length} model${r.models.length === 1 ? "" : "s"}</span>`;
         models = r.models; if (!p.models?.length) chosen = new Set();
       } else {
         st.innerHTML = `<span style="color:var(--err)">${esc(r.models_error || r.error || "Not reachable")}</span>`;
@@ -217,7 +219,7 @@ window.Conn = (() => {
       S.cfg.providers.forEach((p, i) => {
         const act = S.cfg.active.provider === p.id;
         const li = el("div", "li", `<span class="dot" style="margin-top:7px"></span><div class="grow"><div class="nm">${esc(p.name)} ${act ? '<span class="badge ok">active</span>' : ""}</div>
-          <div class="faint mono" style="font-size:12px">${esc(p.base_url)}</div><div class="faint">${(p.models || []).length} models${p.models?.length ? ": " + esc(p.models.slice(0, 3).join(", ")) + (p.models.length > 3 ? "…" : "") : ""} · ${(p.context_length || 0).toLocaleString()} token context</div></div>`);
+          <div class="faint mono" style="font-size:12px">${esc(p.base_url)}</div><div class="faint">${(p.models || []).length} model${p.models?.length === 1 ? "" : "s"}${p.models?.length ? ": " + esc(p.models.slice(0, 3).join(", ")) + (p.models.length > 3 ? "…" : "") : ""} · ${(p.context_length || 0).toLocaleString()} token context</div></div>`);
         const bt = el("div", "row", ""); bt.style.gap = "4px";
         const ed = el("button", "btn sm", "Edit"); ed.onclick = () => open(p, () => openSettings("models"));
         const us = el("button", "btn sm", "Use"); us.disabled = act;

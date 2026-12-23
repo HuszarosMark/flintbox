@@ -215,6 +215,7 @@ flintbox/
   rag.py            knowledge bases: extraction, chunking, crawler, FTS5 + vector search
   hub.py            Hugging Face browser, Ollama pull, GGUF download
   engine.py         Flintbox engine: llama-server discovery and lifecycle, GGUF export
+  polystrata.py     PolyStrata: install, update, recommend and run its models
   memplan.py        the engine's memory planner: GGUF sizes + real free VRAM/RAM -> where each part goes
   adapt.py          Model Builder › Adapt: methods, validation, VRAM estimate, model search, training assistant
   train.py          training environment, training jobs, GGUF export, My models (train_script.py runs in the training env)

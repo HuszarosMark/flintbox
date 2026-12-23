@@ -182,8 +182,11 @@ textarea { font: inherit; color: var(--vscode-input-foreground); }
 .box textarea { border: none; outline: none; background: transparent; resize: none; width: 100%; min-height: 22px; max-height: 220px;
   line-height: 1.5; padding: 2px 0; }
 .box textarea::placeholder { color: var(--vscode-input-placeholderForeground, var(--k-muted)); }
-.tools { display: flex; align-items: center; gap: 2px; margin-left: -6px; }
-.usage { font-size: .82em; color: var(--k-muted); padding: 0 6px; }
+.tools { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; margin-left: -6px; }
+.tools button { white-space: nowrap; }
+/* wraps under the tools in a narrow panel, so Send is always on screen */
+.sendrow { display: flex; align-items: center; gap: 6px; margin-left: auto; min-width: 0; }
+.usage { white-space: nowrap; font-size: .82em; color: var(--k-muted); padding: 0 6px; }
 .round { width: 30px; height: 30px; padding: 0; border-radius: 50%; display: grid; place-items: center; flex: none; }
 .round svg { width: 15px; height: 15px; fill: currentColor; }
 #send:disabled { opacity: .45; cursor: default; filter: none; }

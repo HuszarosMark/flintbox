@@ -1297,6 +1297,45 @@ async def hub_download(body: dict = Body(...)):
         raise HTTPException(400, str(e))
 
 
+# ---------------- PolyStrata ----------------
+@app.get("/api/polystrata")
+async def polystrata_info(ctx: int = 32768, by: str = "best"):
+    from . import polystrata
+    return await polystrata.info(ctx if ctx in polystrata.CONTEXTS else 32768, by)
+
+
+@app.post("/api/polystrata/install")
+async def polystrata_install(body: dict = Body(...)):
+    """PolyStrata itself (when it is missing) and, with a family and a size, that model."""
+    from . import audit, polystrata
+    _hub_policy()
+    try:
+        t = await asyncio.to_thread(polystrata.check_install, body)
+        audit.log("model_download", repo=f"PolyStrata: {t['ref']}", files=[])
+        return polystrata.start_install(**t["args"]).info()
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
+@app.post("/api/polystrata/models")
+async def polystrata_add(body: dict = Body(...)):
+    from . import polystrata
+    try:
+        return _pub_engine(await asyncio.to_thread(polystrata.add, str(body.get("config") or "")))
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
+@app.post("/api/polystrata/delete")
+async def polystrata_delete(body: dict = Body(...)):
+    from . import polystrata
+    try:
+        await asyncio.to_thread(polystrata.delete_model, str(body.get("config") or ""))
+    except (ValueError, OSError) as e:
+        raise HTTPException(400, str(e))
+    return {"ok": True}
+
+
 @app.get("/api/hub/local")
 async def hub_local():
     return await asyncio.to_thread(hub.local_models)

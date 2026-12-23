@@ -18,6 +18,9 @@ llama.cpp's own --fit. Other Flintbox engine models that are idle are stopped wh
 
 Every engine port takes an API key (kept in the config, passed to llama-server in its environment), so other
 programs and users on the computer cannot use the model or its slot endpoints.
+
+Models of kind "polystrata" (flintbox/polystrata.py) run with PolyStrata's server instead: the same start on demand, idle
+stop, eviction and key, but PolyStrata places the model in memory itself.
 """
 from __future__ import annotations
 
@@ -52,6 +55,7 @@ _locks: dict[str, asyncio.Lock] = {}
 LAST_USED: dict[str, float] = {}  # engine id -> last request (for idle unload and for choosing what to evict)
 PLANS: dict[str, dict] = {}  # engine id -> the memory plan of the running process
 NO_MTP: set[str] = set()  # engine ids whose llama-server did not start with drafting: planned without it
+POLY_TIMEOUT = 600  # PolyStrata's first start of a big model takes minutes
 MIN_FREE_MIB = 192  # less free VRAM than this after a start: Windows starts paging VRAM to RAM (very slow)
 
 
@@ -197,6 +201,10 @@ def _slug(name: str) -> str:
     return re.sub(r"[^a-z0-9._\-]+", "-", name.lower()).strip("-") or "model"
 
 
+def is_poly(m: dict) -> bool:
+    return m.get("kind") == "polystrata"
+
+
 def provider_id(eid: str) -> str:
     return f"flintbox-engine-{eid}"
 
@@ -210,7 +218,7 @@ def upsert(spec: dict) -> dict:
         cur = {"id": spec.get("id") or uuid.uuid4().hex[:8], "port": _free_port(), "created": time.time()}
         engines.append(cur)
     for k in ("name", "gguf", "loras", "draft", "ctx", "kv", "ncmoe", "ngl", "extra", "job", "base", "quant", "listed",
-              "mem", "idle_min"):
+              "mem", "idle_min", "kind", "strata"):
         if k in spec:
             cur[k] = spec[k]
     cur.setdefault("loras", [])
@@ -227,7 +235,7 @@ def upsert(spec: dict) -> dict:
         if not prov:
             prov = {"id": pid}
             cfg["providers"].append(prov)
-        prov.update({"name": f"llama.cpp · {cur.get('name') or cur['alias']}", "type": "openai",
+        prov.update({"name": f"{'PolyStrata' if is_poly(cur) else 'llama.cpp'} · {cur.get('name') or cur['alias']}", "type": "openai",
                      "base_url": f"http://127.0.0.1:{cur['port']}/v1", "api_key": cur["key"], "models": [cur["alias"]],
                      "context_length": int(cur["ctx"]), "engine": cur["id"]})
     else:
@@ -294,7 +302,7 @@ def _engine_cfg() -> dict:
 
 def auto_mem(m: dict) -> bool:
     """The memory plan decides, unless the user fixed GPU layers or MoE experts by hand."""
-    return (m.get("mem") or "auto") == "auto" and m.get("ngl") in (None, "", "auto") and not m.get("ncmoe")
+    return not is_poly(m) and (m.get("mem") or "auto") == "auto" and m.get("ngl") in (None, "", "auto") and not m.get("ncmoe")
 
 
 def make_plan(m: dict, extra_reserve: int = 0, own_mib: int = 0) -> dict | None:
@@ -365,18 +373,26 @@ def touch(eid: str):
 def _start(m: dict, plan: dict | None):
     LOGS.mkdir(parents=True, exist_ok=True)
     fh = open(LOGS / f"engine-{m['id']}.log", "ab")
-    a = _args(m, plan)
+    cwd = None
+    if is_poly(m):
+        from . import polystrata
+        a, cwd = polystrata.command(m)
+        e = polystrata.environment()
+        e["STRATA_API_KEY"] = m["key"]
+    else:
+        a = _args(m, plan)
+        e = env()
+        e["LLAMA_API_KEY"] = m.get("key") or ""  # not on the command line, where other programs could read it
+        if not e["LLAMA_API_KEY"]:
+            e.pop("LLAMA_API_KEY")
     fh.write(("\n$ " + " ".join(a) + "\n").encode())
     if plan:
         fh.write(("flintbox " + memplan.describe(plan) + "\n").encode())
         for n in plan.get("notes") or []:
             fh.write(("flintbox note: " + n + "\n").encode())
     fh.flush()
-    e = env()
-    e["LLAMA_API_KEY"] = m.get("key") or ""  # not on the command line, where other programs could read it
-    if not e["LLAMA_API_KEY"]:
-        e.pop("LLAMA_API_KEY")
-    p = subprocess.Popen(a, stdout=fh, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, env=e,
+    p = subprocess.Popen(a, stdout=fh, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, env=e, cwd=cwd,
+                         start_new_session=is_poly(m) and not IS_WIN,
                          creationflags=subprocess.CREATE_NO_WINDOW if IS_WIN else 0)
     PROCS[m["id"]] = p
     PLANS[m["id"]] = plan or {}
@@ -438,9 +454,11 @@ async def ensure(eid: str, timeout: float = 240) -> dict:
             return {"running": True, "port": m["port"], "started": False, "plan": PLANS.get(eid) or None}
         p = PROCS.get(eid)
         if p and p.poll() is None:  # started, still loading
-            return await _wait_up(m, p, timeout, PLANS.get(eid))
+            return await _wait_up(m, p, max(timeout, POLY_TIMEOUT) if is_poly(m) else timeout, PLANS.get(eid))
         if not Path(m["gguf"]).exists():
             raise RuntimeError(f"The model file does not exist: {m['gguf']}")
+        if is_poly(m):
+            return await _ensure_poly(m)
         auto = auto_mem(m)
         extra, last_err = 0, ""
         attempts = [("plan", 0), ("plan", 1024), ("fit", 0)] if auto else [("fit", 0)]
@@ -486,6 +504,29 @@ async def ensure(eid: str, timeout: float = 240) -> dict:
         raise RuntimeError(last_err or "llama-server could not be started")
 
 
+async def _ensure_poly(m: dict) -> dict:
+    """PolyStrata fills the card with the model's experts by itself, so other idle models give theirs back first."""
+    from . import polystrata
+    if not Path(m["strata"]).exists():
+        raise RuntimeError(f"The PolyStrata installation of this model is gone: {m['strata']}")
+    if other := await polystrata.running_elsewhere():
+        raise RuntimeError(f"PolyStrata already runs outside Flintbox ({other[1]}, port {other[0]}) and holds the graphics "
+                           "memory. Close its window first, or use its own connection.")
+    cards = memplan.gpus(0)
+    if cards:
+        await _evict_for(m, cards[0]["total_mib"])
+    for last in (False, False, True):
+        lg = polystrata.engine_log(m)
+        size = lg.stat().st_size if lg and lg.exists() else 0
+        r = await _wait_up(m, _start(m, None), POLY_TIMEOUT, None)
+        if last or not polystrata.capped(lg, size):
+            return r
+        m = upsert({"id": m["id"], "extra": polystrata.more_reserve(m)})
+        _note(m["id"], f"the engine limited its own graphics memory by mistake: starting again with {m['extra']}")
+        stop(m["id"])
+        await asyncio.sleep(1)
+
+
 def _note(eid: str, text: str):
     try:
         with open(LOGS / f"engine-{eid}.log", "ab") as fh:
@@ -496,14 +537,14 @@ def _note(eid: str, text: str):
 
 
 async def _wait_up(m: dict, p: subprocess.Popen, timeout: float, plan: dict | None) -> dict:
-    end = time.time() + timeout
+    end, name = time.time() + timeout, "PolyStrata" if is_poly(m) else "llama-server"
     while time.time() < end:
         if p.poll() is not None:
-            raise RuntimeError("llama-server exited:\n" + _log_tail(m["id"], 1500))
+            raise RuntimeError(f"{name} exited:\n" + _log_tail(m["id"], 1500))
         if await _healthy(m["port"]):
             return {"running": True, "port": m["port"], "started": True, "plan": plan}
         await asyncio.sleep(0.5)
-    raise RuntimeError("llama-server did not start in time:\n" + _log_tail(m["id"], 1500))
+    raise RuntimeError(f"{name} did not start in time:\n" + _log_tail(m["id"], 1500))
 
 
 async def idle_loop(period: float = 30):
@@ -540,7 +581,10 @@ async def idle_check(now: float | None = None) -> list[str]:
 def stop(eid: str):
     PLANS.pop(eid, None)
     p = PROCS.pop(eid, None)
-    if p and p.poll() is None:
+    if p and p.poll() is None and is_poly(get(eid) or {}):
+        from . import polystrata
+        polystrata.kill_tree(p)
+    elif p and p.poll() is None:
         p.terminate()
         try:
             p.wait(5)
@@ -555,7 +599,8 @@ async def status() -> list[dict]:
         out.append({**{k: v for k, v in m.items() if k != "key"}, "running": await _healthy(m["port"]),
                     "ours": bool(p and p.poll() is None), "plan": PLANS.get(m["id"]) or None,
                     "idle_s": int(time.time() - LAST_USED[m["id"]]) if m["id"] in LAST_USED else None,
-                    "size_gb": round(Path(m["gguf"]).stat().st_size / 1e9, 2) if Path(m.get("gguf", "")).exists() else None})
+                    "size_gb": round(sum(p.stat().st_size for p in memplan.shards(m["gguf"]) if p.exists()) / 1e9, 2)
+                    if Path(m.get("gguf", "")).exists() else None})
     return out
 
 
@@ -683,7 +728,7 @@ def add_gguf(path: str, name: str = "", ctx: int = 0, draft: str = "", ncmoe: in
     if not p.exists() or p.suffix.lower() != ".gguf":
         raise RuntimeError("Give an existing .gguf file")
     p = Path(re.sub(r"-\d{5}-of-(\d{5})\.gguf$", r"-00001-of-\1.gguf", str(p))) if re.search(r"-\d{5}-of-\d{5}\.gguf$", p.name) else p
-    cur = next((m for m in models() if not m.get("loras") and not m.get("job") and Path(m.get("gguf") or "") == p), None)
+    cur = next((m for m in models() if not m.get("loras") and not m.get("job") and not is_poly(m) and Path(m.get("gguf") or "") == p), None)
     if cur:
         return upsert({"id": cur["id"], "listed": True, **({"name": name} if name else {}), **({"ctx": ctx} if ctx else {})})
     stem = re.sub(r"-00001-of-\d{5}$", "", p.stem)

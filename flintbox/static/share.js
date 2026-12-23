@@ -45,7 +45,7 @@ window.Share = (() => {
       <h2 style="margin-top:20px">Models offered</h2><div class="list" id="shModels"><div class="li"><span class="muted">Loading…</span></div></div>` : ""}
       <h2 style="margin-top:20px">Connections to share</h2><p class="lead">Cloud connections are off at first: others would use them with your API key, at your cost.</p>
       <div class="mpick" id="shProv">${d.providers.map(p => `<label><input type="checkbox" value="${esc(p.id)}" ${p.shared ? "checked" : ""}><span>${esc(p.name)}</span> <span class="faint">${p.local ? "this computer" : "not on this computer"}</span></label>`).join("") || '<span class="muted">No model connections yet.</span>'}</div>
-      ${d.running ? `<h2 style="margin-top:20px">Computers that used it</h2><div class="list">${d.clients.map(x => `<div class="li"><div class="grow"><div class="nm mono">${esc(x.ip)}</div><div class="faint">${x.requests} requests${x.model ? " · " + esc(x.model) : ""} · ${ago(x.ago)}</div></div></div>`).join("") || '<div class="li"><span class="muted">None since Flintbox started.</span></div>'}</div>` : ""}`;
+      ${d.running ? `<h2 style="margin-top:20px">Computers that used it</h2><div class="list">${d.clients.map(x => `<div class="li"><div class="grow"><div class="nm mono">${esc(x.ip)}</div><div class="faint">${x.requests} request${x.requests === 1 ? "" : "s"}${x.model ? " · " + esc(x.model) : ""} · ${ago(x.ago)}</div></div></div>`).join("") || '<div class="li"><span class="muted">None since Flintbox started.</span></div>'}</div>` : ""}`;
     const $c = s => c.querySelector(s);
     const put = async body => {
       try { d = await api("/api/share", { method: "PUT", body }); } catch (e) { toast(e.message, 6000); }

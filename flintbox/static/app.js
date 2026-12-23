@@ -461,7 +461,7 @@ $("#modelSel").onchange = async e => {
 function warmUp(pid) {
   const p = S.cfg.providers.find(x => x.id === pid);
   if (!p?.engine) return false;
-  const name = p.name.replace("llama.cpp · ", "");
+  const name = p.name.replace(/^(llama\.cpp|PolyStrata) · /, "");
   toast(`Starting ${name}… a large model takes up to a minute or two`, 5000);
   api(`/api/engine/models/${p.engine}/start`, { method: "POST" })
     .then(() => { if (S.cfg.active.provider === pid) toast(`${name} is ready`, 4000); })
@@ -475,7 +475,10 @@ async function chooseModel(provider, model) {
   if (!warmUp(provider)) toast(`Model: ${model || provider}`);
 }
 $("#togglePanel").onclick = () => $("#right").classList.toggle("hidden");
+// narrow window: the panel covers the chat, so a click into the chat puts it away
+$("#view-chat").addEventListener("pointerdown", e => { if (matchMedia("(max-width: 1020px)").matches && !e.target.closest(".topbar")) $("#right").classList.add("hidden"); });
 $("#newSession").onclick = () => newSession();
+document.addEventListener("keydown", e => { if (e.key === "Escape") $("#modalRoot .close")?.click(); });
 document.addEventListener("keydown", e => { if (!SOLO.includes(APP) && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") { e.preventDefault(); newSession(); } });
 let searchT;
 $("#search").oninput = e => {
@@ -550,7 +553,7 @@ async function viewFile(path) {
 // ---------------- modal / settings ----------------
 function modal(html, nav, small) {
   const root = $("#modalRoot");
-  root.innerHTML = `<div class="modal-bg"><div class="modal ${small ? "small" : ""}" ${nav || small ? "" : 'style="grid-template-columns:1fr"'}>${nav || ""}<div class="mbody"><button class="ibtn close">${icon("x")}</button><div id="mcontent">${html}</div></div></div></div>`;
+  root.innerHTML = `<div class="modal-bg"><div class="modal ${small ? "small" : nav ? "" : "plain"}">${nav || ""}<button class="ibtn close" title="Close">${icon("x")}</button><div class="mbody"><div id="mcontent">${html}</div></div></div></div>`;
   const close = () => root.innerHTML = "";
   root.querySelector(".close").onclick = close;
   root.querySelector(".modal-bg").onmousedown = e => { if (e.target.classList.contains("modal-bg")) close(); };
@@ -652,21 +655,24 @@ const SET = {
     const list = $("#eList");
     if (!d.models.length) list.innerHTML = '<p class="faint">None yet. One is created after a LoRA training (“Run with llama.cpp”) or from a downloaded GGUF.</p>';
     for (const m of d.models) {
+      const poly = m.kind === "polystrata";
       const b = el("div", "box", `<div class="row"><span class="dot ${m.running ? "done" : ""}"></span><b>${esc(m.name || m.alias)}</b><span class="faint">${m.quant ? esc(m.quant) + " · " : ""}${m.size_gb != null ? m.size_gb + " GB" : '<span class="badge err">missing file</span>'}${m.loras?.length ? ` · ${m.loras.length} LoRA` : ""} · port ${m.port}</span><span class="spacer"></span>
           <button class="btn sm" data-a="run">${m.running ? "Stop" : "Start"}</button><button class="btn sm ghost" data-a="log">Log</button><button class="btn sm ghost danger" data-a="del">Delete</button></div>
         <div class="faint mono" style="font-size:11.5px;margin:6px 0">${esc(m.gguf)}${(m.loras || []).map(l => `<br>+ LoRA ${esc(l.path)} × ${l.scale}`).join("")}</div>
+        ${poly ? '<div class="faint" style="font-size:12px;margin:4px 0 8px">Runs with PolyStrata, which places the model in graphics memory and RAM itself.</div>' : ""}
         <div class="faint" data-a="plan" style="font-size:12px;margin:4px 0 8px">${m.plan && m.plan.mode ? esc(planText(m.plan)) : ""}</div>
-        <div class="grid2"><div class="field"><label>Memory</label><select class="inp" data-k="mem"><option value="auto" ${(m.mem || "auto") === "auto" ? "selected" : ""}>Automatic (planned before each start)</option><option value="manual" ${m.mem === "manual" ? "selected" : ""}>Manual (llama.cpp --fit and the fields below)</option></select></div>
+        ${poly ? `<div class="grid2"><div class="field"><label>Context (tokens)</label><input class="inp" data-k="ctx" type="number" step="1024" value="${m.ctx || 32768}"></div>
+          <div class="field"><label>Extra flags for PolyStrata's engine</label><input class="inp mono" data-k="extra" value="${esc(m.extra || "")}" placeholder="e.g. --kv q8_0"></div></div>` : `<div class="grid2"><div class="field"><label>Memory</label><select class="inp" data-k="mem"><option value="auto" ${(m.mem || "auto") === "auto" ? "selected" : ""}>Automatic (planned before each start)</option><option value="manual" ${m.mem === "manual" ? "selected" : ""}>Manual (llama.cpp --fit and the fields below)</option></select></div>
           <div class="field"><label>Context (tokens)</label><input class="inp" data-k="ctx" type="number" step="1024" value="${m.ctx || 8192}"></div>
           <div class="field"><label>KV cache</label><select class="inp" data-k="kv">${KV.map(([v, l]) => `<option value="${v}" ${m.kv === v ? "selected" : ""}>${l}</option>`).join("")}</select></div>
           <div class="field"><label>MoE experts on CPU (--n-cpu-moe, manual memory)</label><input class="inp" data-k="ncmoe" type="number" min="0" value="${m.ncmoe || 0}"></div>
           <div class="field"><label>LoRA scale</label><input class="inp" data-k="scale" type="number" step="0.1" min="0" max="2" value="${m.loras?.[0]?.scale ?? 1}" ${m.loras?.length ? "" : "disabled"}></div>
           <div class="field"><label>Draft model (speculative decoding, GGUF)</label><input class="inp mono" data-k="draft" value="${esc(m.draft || "")}"></div>
-          <div class="field"><label>Extra flags</label><input class="inp mono" data-k="extra" value="${esc(m.extra || "")}" placeholder="e.g. --temp 0.7"></div></div>
-        <button class="btn sm pri" data-a="save">Save</button> <button class="btn sm ghost" data-a="prev">Show the memory plan</button><div class="logbox" data-a="lg" style="display:none;margin-top:8px"></div>`);
+          <div class="field"><label>Extra flags</label><input class="inp mono" data-k="extra" value="${esc(m.extra || "")}" placeholder="e.g. --temp 0.7"></div></div>`}
+        <button class="btn sm pri" data-a="save">Save</button> ${poly ? "" : '<button class="btn sm ghost" data-a="prev">Show the memory plan</button>'}<div class="logbox" data-a="lg" style="display:none;margin-top:8px"></div>`);
       const v = k => b.querySelector(`[data-k="${k}"]`).value;
       b.querySelector('[data-a="save"]').onclick = async () => {
-        const body = { mem: v("mem"), ctx: +v("ctx"), kv: v("kv"), ncmoe: v("mem") === "auto" ? 0 : +v("ncmoe"), draft: v("draft").trim(), extra: v("extra").trim() };
+        const body = poly ? { ctx: +v("ctx"), extra: v("extra").trim() } : { mem: v("mem"), ctx: +v("ctx"), kv: v("kv"), ncmoe: v("mem") === "auto" ? 0 : +v("ncmoe"), draft: v("draft").trim(), extra: v("extra").trim() };
         if (m.loras?.length) body.loras = m.loras.map((l, i) => i ? l : { ...l, scale: +v("scale") });
         try { await api(`/api/engine/models/${m.id}`, { method: "PATCH", body }); S.cfg = await api("/api/config"); toast("Saved"); } catch (e) { toast(e.message, 6000); }
       };
@@ -675,12 +681,12 @@ const SET = {
         try { await api(`/api/engine/models/${m.id}/${m.running ? "stop" : "start"}`, { method: "POST" }); } catch (er) { toast(er.message.slice(0, 400), 8000); }
         SET.engine(c);
       };
-      b.querySelector('[data-a="prev"]').onclick = async () => {
+      if (!poly) b.querySelector('[data-a="prev"]').onclick = async () => {
         const out = b.querySelector('[data-a="plan"]');
         try { const r = await api(`/api/engine/models/${m.id}/plan`); out.textContent = r.plan ? planText(r.plan) : (r.auto ? "No plan: no NVIDIA card or unreadable GGUF – llama.cpp fits the model itself." : "Manual memory: llama.cpp --fit and the fields below decide."); } catch (e) { out.textContent = e.message; }
       };
       b.querySelector('[data-a="log"]').onclick = async () => { const lg = b.querySelector('[data-a="lg"]'); lg.style.display = ""; lg.textContent = (await api(`/api/engine/models/${m.id}/log`)).log || "(empty)"; lg.scrollTop = lg.scrollHeight; };
-      b.querySelector('[data-a="del"]').onclick = async () => { if (!confirm(`Delete ${m.name}? (The GGUF file is kept.)`)) return; await api(`/api/engine/models/${m.id}`, { method: "DELETE" }); S.cfg = await api("/api/config"); renderModels(); SET.engine(c); };
+      b.querySelector('[data-a="del"]').onclick = async () => { if (!confirm(poly ? `Take ${m.name} out of the model picker? Its files are kept; delete them on the Models page.` : `Delete ${m.name}? (The GGUF file is kept.)`)) return; await api(`/api/engine/models/${m.id}`, { method: "DELETE" }); S.cfg = await api("/api/config"); renderModels(); SET.engine(c); };
       list.append(b);
     }
   },

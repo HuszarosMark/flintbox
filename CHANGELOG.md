@@ -3,6 +3,31 @@
 Versions follow `MAJOR.MINOR.PATCH`. Patch builds are usually not published separately: their changes are then listed
 under the minor version they belong to, and they are included in the next published release.
 
+## 0.17.2 – 2026-12-23
+
+- **PolyStrata built in** (Models page and *New model connection*): [PolyStrata](https://github.com/simplexai-labs/PolyStrata)
+  is a separate open-source engine that runs large mixture-of-experts models much faster than llama.cpp, also when they are
+  bigger than the graphics card. One button installs it; another one downloads a model, which then starts, stops when
+  idle and can be shared on the network like any Flintbox engine model.
+  - Always the newest stable PolyStrata release. An update keeps the installed models without downloading them again.
+  - The list starts with the strongest models that still write comfortably fast on this computer (or, if you choose, the
+    fastest), with an estimated speed from the graphics card, the RAM and its speed. Every size can be chosen, also
+    those that exceed the graphics memory; what may not run well is marked.
+  - A PolyStrata you installed yourself is found, and its models can be used where they are, also with the newest engine.
+    Nothing in it is changed.
+  - PolyStrata 0.2.20-poly.16 can limit its own graphics memory by mistake on 6 to 12 GB cards. Flintbox notices and
+    starts it again with settings that avoid it.
+  - PolyStrata's setup is not allowed to install compilers or the CUDA Toolkit on the computer.
+  - It needs an NVIDIA RTX 20 card or newer with driver 580+. Not included in Flintbox: it is fetched
+    from the project's GitHub page when you ask for it.
+- **Small windows and layout fixes in all four programs.** Long dialogs such as *Set up the connection* scroll to the
+  end; the close button no longer covers other buttons and stays in place while you scroll; Esc closes a dialog.
+- In a narrow window the side panel opens below the top bar, so its button stays reachable, and a click into the chat
+  puts it away. A long side panel or conversation list no longer pushes *Settings* off the screen.
+- VS Code: *Send* stays visible in a narrow side bar.
+- Aligned columns, icons and field heights; labels stay next to their fields when a row wraps; the model list uses the
+  full width until a model is opened.
+
 ## 0.17.1 – 2026-12-23
 
 - **Network sharing** (*Settings › Network sharing*): other computers on the local network can use the models that run

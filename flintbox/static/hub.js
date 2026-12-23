@@ -57,16 +57,17 @@ window.Hub = (() => {
       r.innerHTML = `<div class="row"><div class="grow"><h1>Models</h1><p class="lead">Trending and fresh open models from Hugging Face – filter by size and quantization. Quick download fetches a model and puts it into the model picker, run by the Flintbox engine.</p></div></div>
         <div class="sysbar" id="hSys"><span class="muted">Checking this machine…</span></div>
         <div id="hDl"></div>
+        <div id="hPoly"></div>
         <div class="filters">
           <div class="row" style="gap:8px"><input class="inp grow" id="hQ" placeholder="Search: e.g. qwen, llama, gemma, coder…"><select class="inp" id="hTask" style="width:auto">${Object.entries(TASKS).map(([k, v]) => `<option value="${k}">${v}</option>`).join("")}</select></div>
           <div class="frow"><span class="flbl">Sort</span><div class="chips" id="hSort">${Object.entries(SORTS).map(([k, v]) => `<button class="chip" data-v="${k}">${v}</button>`).join("")}</div></div>
           <div class="frow"><span class="flbl">Parameters</span><div class="chips" id="hP">${Object.entries(PSIZES).map(([k, v]) => `<button class="chip" data-v="${k}">${v}</button>`).join("")}</div>
-            <span class="faint" style="margin-left:6px">or</span><input class="inp sm" id="hPmin" placeholder="min B"><span class="faint">–</span><input class="inp sm" id="hPmax" placeholder="max B"></div>
+            <span class="fgrp"><span class="faint" style="margin-left:6px">or</span><input class="inp sm" id="hPmin" placeholder="min B"><span class="faint">–</span><input class="inp sm" id="hPmax" placeholder="max B"></span></div>
           <div class="frow"><span class="flbl">Format</span><select class="inp" id="hFmt" style="width:auto">${Object.entries(FORMATS).map(([k, v]) => `<option value="${k}">${v}</option>`).join("")}</select>
-            <span class="flbl" style="margin-left:14px">Quantization</span><select class="inp" id="hQuant" style="width:auto">${QUANTS.map(q => `<option value="${q}">${q || "All"}</option>`).join("")}</select>
-            <span class="flbl" style="margin-left:14px">Size</span><select class="inp" id="hFit" style="width:auto"><option value="">All</option><option value="gpu">Fits in the GPU</option><option value="ram">Fits in GPU + RAM</option></select></div>
+            <span class="fgrp"><span class="faint" style="margin-left:14px">Quantization</span><select class="inp" id="hQuant" style="width:auto">${QUANTS.map(q => `<option value="${q}">${q || "All"}</option>`).join("")}</select></span>
+            <span class="fgrp"><span class="faint" style="margin-left:14px">Size</span><select class="inp" id="hFit" style="width:auto"><option value="">All</option><option value="gpu">Fits in the GPU</option><option value="ram">Fits in GPU + RAM</option></select></span></div>
         </div>
-        <div class="ext" id="hBody"><div id="hList"></div><div class="detail" id="hDetail" style="display:none"></div></div>`;
+        <div class="ext nodetail" id="hBody"><div id="hList"></div><div class="detail" id="hDetail" style="display:none"></div></div>`;
       const $r = s => r.querySelector(s);
       let t; $r("#hQ").oninput = e => { clearTimeout(t); t = setTimeout(() => { H.q = e.target.value.trim(); search(); }, 400); };
       $r("#hTask").onchange = e => { H.task = e.target.value; search(); };
@@ -81,6 +82,7 @@ window.Hub = (() => {
       drawSys();
       search();
     }
+    window.Poly?.draw($("#hPoly"));
     drawDownloads();
   }
 
@@ -133,7 +135,7 @@ window.Hub = (() => {
   }
 
   async function detail(id) {
-    const d = $("#hDetail"); d.style.display = ""; d.innerHTML = '<span class="muted">Loading…</span>';
+    const d = $("#hDetail"); d.style.display = ""; $("#hBody").classList.remove("nodetail"); d.innerHTML = '<span class="muted">Loading…</span>';
     let m;
     try { m = await api(`/api/hub/model?id=${encodeURIComponent(id)}`); } catch (e) { d.innerHTML = `<div class="errbox">${esc(e.message)}</div>`; return; }
     if (H.sel !== id) return;
@@ -207,7 +209,7 @@ window.Hub = (() => {
   }
 
   async function drawDownloads() {
-    const ts = await api("/api/tasks?kind=download").catch(() => null);
+    const ts = (await api("/api/tasks").catch(() => null))?.filter(t => ["download", "polystrata"].includes(t.kind));
     if (!ts) return;  // the server is busy: the timer asks again
     await watchTasks(ts);
     const box = $("#hDl"); if (!box) return;
@@ -216,13 +218,13 @@ window.Hub = (() => {
     for (const t of show) {
       const pct = t.total ? Math.min(100, t.done / t.total * 100) : 0;
       const gb = x => (x / 1e9).toFixed(2);
-      const r = el("div", "dlrow", `<div class="row"><span class="dot ${t.status}"></span><span class="grow">${esc(t.title)}</span><span class="faint">${t.status === "running" ? (t.total ? `${gb(t.done)} / ${gb(t.total)} GB · ${pct.toFixed(0)}%` : esc(t.detail)) : t.status === "done" ? "done" : esc(t.error || t.status)}</span></div>
+      const r = el("div", "dlrow", `<div class="row"><span class="dot ${t.status}"></span><span class="grow">${esc(t.title)}</span><span class="faint">${t.status === "running" ? (t.total ? `${t.kind === "polystrata" && t.detail ? esc(t.detail) + " · " : ""}${gb(t.done)} / ${gb(t.total)} GB · ${pct.toFixed(0)}%` : esc(t.detail)) : t.status === "done" ? "done" : esc(t.error || t.status)}</span></div>
         ${t.status === "running" ? `<div class="bar"><i style="width:${pct}%"></i></div>` : ""}${t.status === "done" && t.result?.path ? `<div class="faint mono" style="font-size:12px">${esc(t.result.path)}</div>` : ""}${t.status === "done" && t.result?.model ? `<div class="faint">Available in the model picker: <span class="mono">${esc(t.result.model)}</span></div>` : ""}`);
-      if (t.status === "done" && /\.gguf$/i.test(t.result?.path || "")) {
-        const added = !!t.result.engine;
-        if (added) r.append(el("div", "faint", `In the model picker: <span class="mono">llama.cpp · ${esc(t.result.name)}</span>`));
+      if (t.status === "done" && (t.result?.engine || /\.gguf$/i.test(t.result?.path || ""))) {
+        const added = !!t.result.engine, poly = t.kind === "polystrata";
+        if (added) r.append(el("div", "faint", `In the model picker: <span class="mono">${poly ? "PolyStrata" : "llama.cpp"} · ${esc(t.result.name)}</span>`));
         const e = el("button", "btn sm pri", `${icon("cube", 14)} ${added ? "Use now" : "Add and use"}`);
-        e.title = "Run it with the Flintbox engine";
+        e.title = poly ? "Run it with PolyStrata" : "Run it with the Flintbox engine";
         e.onclick = async () => {
           e.disabled = true;
           try {
@@ -250,6 +252,7 @@ window.Hub = (() => {
       if (t.status === "done") toast(t.result?.name ? `${t.result.name} is ready – choose it in the model picker` : `Finished: ${t.title}`, 7000);
       else if (t.status === "failed") toast(`${t.title}: ${t.error}`, 9000);
     }
+    if ($("#hPoly") && ended.some(t => t.kind === "polystrata")) window.Poly?.draw($("#hPoly"));
     if ($("#hSys")) { H.sys = await api("/api/hub/system").catch(() => H.sys); drawSys(); }
   }
 

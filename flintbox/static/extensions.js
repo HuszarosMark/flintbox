@@ -70,7 +70,7 @@ window.Ext = (() => {
           .filter(([s]) => s > 0).sort((a, b) => b[0] - a[0]).map(([, p]) => p);
       }
       const missing = E.catalog.filter(p => p.missing);
-      $("#extCount").innerHTML = `${items.length} plugin` + (missing.length ? ` · <a href="#" id="getMissing">${missing.map(m => srcLabel(m.marketplace)).join(", ")}: download</a>` : "");
+      $("#extCount").innerHTML = `${items.length.toLocaleString("en")} plugin${items.length === 1 ? "" : "s"}` + (missing.length ? ` · <a href="#" id="getMissing">${missing.map(m => srcLabel(m.marketplace)).join(", ")}: download</a>` : "");
       $("#getMissing")?.addEventListener("click", e => { e.preventDefault(); $("#extRefresh").click(); });
       const list = $("#extList"); list.innerHTML = "";
       if (!items.length) list.append(el("div", "li", '<span class="muted">No results.</span>'));

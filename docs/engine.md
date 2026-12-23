@@ -233,7 +233,44 @@ is therefore still the faster choice.
 | LoRA adapters, GGUFs from Model Builder | yes | - |
 | Speed of a large MoE model on a small NVIDIA card | faster than plain llama.cpp | faster still |
 
-The two work together: run PolyStrata's server and add it in *Settings › Models* like any OpenAI-compatible server.
+### Using PolyStrata from Flintbox
+
+The *Models* page and *New model connection* have a PolyStrata panel. *Install PolyStrata* fetches the newest stable
+release from the project's GitHub page and sets it up in a folder you choose (by default `Flintbox\PolyStrata` on the drive with the
+most room). *Download* on a model installs PolyStrata too when it is missing, runs PolyStrata's own setup, which checks
+every file's SHA-256, and puts the model into the model picker as `PolyStrata · …`. An interrupted download continues.
+
+- **Requirements:** NVIDIA RTX 20 series or newer, driver 580+, a processor with AVX2. PolyStrata recommends 8 GB of
+  graphics memory; with 6 GB, close other programs that use the card.
+- **Updates:** Flintbox looks for a newer release when the panel is open. *Update*, or the next model you download,
+  installs it beside the old one, sets your models up in it without downloading them again, and then removes the old one.
+  If something fails, the old version stays in use.
+- **Trust:** the release is fetched over HTTPS at the commit its tag names. For the release Flintbox was tested with
+  the content is also compared with a stored hash; for newer ones you rely on the PolyStrata project and GitHub.
+- **Order:** *Best models first* takes the strongest models that still write at 40 tokens/s or more here, in the biggest
+  size that leaves some room on the card. *Fastest first* sorts by speed, so small quantizations lead.
+- **Qwen4 on a card that does not hold it** gets `--kv q8_0 --tail-skip 4 --defer-rank 4`, the settings PolyStrata measured
+  small cards with. They skip or defer the least important experts of a token, a small loss of accuracy for speed;
+  remove them in *Settings › Engine* if you prefer.
+- **Never system software:** when a release has no ready-made engine for a computer, PolyStrata's setup would install the
+  CUDA Toolkit and Visual Studio's build tools for the whole computer. Flintbox does not let it and says so instead.
+- **Windows' memory limit:** PolyStrata 0.2.20-poly.16 can mistake a routine change of Windows' video memory budget for a
+  hard limit (its issue 906). Flintbox notices this in the engine's log and starts it again with a larger
+  `--vram-reserve-mib`, which it remembers for the model.
+- **Speeds are estimates.** They start from PolyStrata's published measurements on two computers and are scaled by the
+  share of the model your card holds, the card's memory bandwidth and the speed of your RAM. `GPU+RAM` means larger than
+  the card, `tight` that it may not start, `little RAM` that parts are read from the disk all the time.
+- **Running:** it starts when chosen, listens on this computer only with a key, and stops when idle. *Settings › Engine*
+  has the context length and extra engine flags. Other idle Flintbox models are stopped first, because PolyStrata fills
+  the card.
+- **Your own PolyStrata** is found through its settings file. *Use now* runs its models as they are;
+  *Use with <version>* sets the same model files up with the newest engine and your own flags, without a download. Your
+  installation is not changed. While it runs outside Flintbox it holds the graphics memory, so Flintbox says so instead
+  of starting a second one.
+- The installation log is `~/.flintbox/logs/polystrata-install.log`.
+
+The model list comes from the installed release itself; `scripts/polystrata_catalog.py` refreshes the built-in list that
+is shown before the first installation.
 
 ## GGUF export
 
