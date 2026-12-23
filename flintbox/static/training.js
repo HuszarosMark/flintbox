@@ -11,6 +11,9 @@ window.Train = (() => {
   const clone = o => JSON.parse(JSON.stringify(o));
   const M = id => T.meta.methods.find(m => m.id === id) || T.meta.methods[0];
 
+  // the value is the bare name wsl.exe knows: without it the browser would send the whole label
+  const distroOptions = l => l.distros.map(d => `<option value="${esc(d)}" ${d === l.distro ? "selected" : ""}>${esc(d)}${d === l.own ? " (Flintbox's own)" : ""}</option>`).join("");
+
   // the same estimate as adapt.vram_gb (GB of VRAM for one training run)
   const BITS4 = ["qlora", "continued", "dpo", "orpo"];  // methods whose default is a 4-bit base model (adapt.METHODS)
   function vramGb(method, pB, four, seq = 2048, liger = false) {
@@ -85,7 +88,7 @@ window.Train = (() => {
           ${w.installed ? `<span class="faint">PyTorch ${esc(w.torch || "–")} ${w.cuda ? "· CUDA" : "· CPU only"} · 4-bit ${w.bitsandbytes ? "available" : "not available"} · <span class="mono">${esc(w.path || "")}</span></span>` : ""}</div>
         ${w.error ? `<div class="faint" style="margin-top:4px">${esc(String(w.error).slice(-200))}</div>` : ""}
         <div class="btns" style="margin-top:8px"><button class="btn sm ${winReady ? "" : "pri"}" id="envCuda">${w.installed ? "Reinstall" : "Install"} – NVIDIA GPU (~6 GB)</button><button class="btn sm ghost" id="envCpu">CPU only (~1 GB)</button><button class="ibtn" id="envRe" title="Check again">${icon("refresh", 14)}</button></div>`
-      : `<div class="row" style="gap:8px;margin-top:10px;flex-wrap:wrap">${l.distros?.length ? `<span class="faint">Distribution</span><select class="inp" id="envDistro" style="width:auto">${l.distros.map(d => `<option ${d === l.distro ? "selected" : ""}>${esc(d)}${d === l.own ? " (Flintbox's own)" : ""}</option>`).join("")}</select>
+      : `<div class="row" style="gap:8px;margin-top:10px;flex-wrap:wrap">${l.distros?.length ? `<span class="faint">Distribution</span><select class="inp" id="envDistro" style="width:auto">${distroOptions(l)}</select>
           ${"installed" in l ? `<span class="badge ${wslReady ? "ok" : "err"}">${wslReady ? "ready" : "not set up"}</span>${wslReady ? `<span class="faint">PyTorch ${esc(l.torch)} ${l.cuda ? `· CUDA · ${esc(l.gpu || "")}` : "· no GPU seen"} · Liger kernels ${l.liger_kernel ? "on" : "off"} · <span class="mono">${esc(l.path || "")}</span></span>` : ""}` : `<span class="faint">not checked yet</span>`}
           <button class="btn sm" id="envWslCheck">${icon("refresh", 13)} Check</button>` : `<span class="faint">No Linux distribution yet.</span>`}</div>
         ${l.error ? `<div class="errbox" style="margin-top:6px">${esc(l.error)}</div>` : ""}
@@ -356,5 +359,5 @@ window.Train = (() => {
   }
   function setMethodFromStart(id) { if (T.f) setMethod(id); else localStorage.setItem("flintbox.adapt.pending", id); }
 
-  return { render, useBase, setMethod: setMethodFromStart, vramGb: (m, p, f, s, l) => vramGb(m, p, f, s, l), _setMeta: m => { T.meta = m; } };
+  return { render, useBase, setMethod: setMethodFromStart, vramGb: (m, p, f, s, l) => vramGb(m, p, f, s, l), distroOptions, _setMeta: m => { T.meta = m; } };
 })();

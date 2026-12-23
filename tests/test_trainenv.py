@@ -114,6 +114,25 @@ def test_flintbox_distribution_is_preferred(monkeypatch):
     assert trainenv.distro() == "Ubuntu"
 
 
+def test_the_label_of_the_list_is_never_used_as_a_name(monkeypatch):
+    """0.17.0 sent "FlintboxTrain (Flintbox's own)" to wsl.exe: WSL_E_DISTRO_NOT_FOUND."""
+    label = "FlintboxTrain (Flintbox's own)"
+    saved = {}
+    monkeypatch.setattr("flintbox.config.save", lambda cfg: saved.update(cfg))
+    monkeypatch.setattr(trainenv, "distros", lambda: ["Ubuntu", "FlintboxTrain"])
+    assert trainenv.settings({"train": {"backend": "wsl", "wsl_distro": label}})["distro"] == "FlintboxTrain"
+    trainenv.save("wsl", label)
+    assert saved["train"]["wsl_distro"] == "FlintboxTrain"
+    assert trainenv.bare_name("Ubuntu") == "Ubuntu" and trainenv.bare_name("") == ""
+
+
+def test_setting_up_an_unknown_distribution_says_so(monkeypatch):
+    monkeypatch.setattr(trainenv, "_wsl_exe", lambda: "wsl.exe")
+    monkeypatch.setattr(trainenv, "distros", lambda: ["Ubuntu"])
+    with pytest.raises(RuntimeError, match="no WSL distribution called"):
+        train.start_install("cuda", "wsl", "Debian")
+
+
 def test_backend_default_follows_what_setup_installed(monkeypatch, tmp_path):
     monkeypatch.setattr(train, "ENV_DIR", tmp_path / "none")  # no Windows environment
     monkeypatch.setattr(trainenv, "distros", lambda: ["FlintboxTrain"])

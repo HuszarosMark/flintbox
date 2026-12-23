@@ -3,6 +3,12 @@
 Versions follow `MAJOR.MINOR.PATCH`. Patch builds are not published as separate releases. Their changes are listed
 under the minor version they belong to, and they are included in the next published release.
 
+## Unreleased
+
+- **Fixed: setting up the WSL training environment failed with `WSL_E_DISTRO_NOT_FOUND`** when Flintbox's own
+  distribution was already there: the page sent the label of the list (“FlintboxTrain (Flintbox's own)”) instead of the
+  name. A label saved this way is corrected by itself.
+
 ## 0.17.0 – 2026-12-23
 
 **Update the Flintbox app and the VS Code extension together:** the app's server now needs an access token, which

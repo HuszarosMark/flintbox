@@ -252,7 +252,9 @@ def start_install(variant: str = "cuda", backend: str = "windows", distro: str =
         from . import trainenv
         if not trainenv._wsl_exe():
             raise RuntimeError("WSL is not available on this PC (Windows feature 'Windows Subsystem for Linux')")
-        d = distro or trainenv.DISTRO_NAME  # by default Flintbox's own distribution, created if needed
+        d = trainenv.bare_name(distro) or trainenv.DISTRO_NAME  # by default Flintbox's own distribution, created if needed
+        if d != trainenv.DISTRO_NAME and d not in trainenv.distros():
+            raise RuntimeError(f"There is no WSL distribution called “{d}” on this PC")
         cmds = trainenv.install_cmds(variant, d, location=location)
         job = Job("install", {"variant": variant, "name": f"Environment in WSL ({d}, {variant})", "backend": "wsl",
                               "distro": d})

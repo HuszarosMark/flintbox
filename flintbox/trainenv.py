@@ -44,7 +44,12 @@ def settings(cfg: dict | None = None) -> dict:
     if b not in ("windows", "wsl"):
         from . import train
         b = "wsl" if not train.env_python().exists() and DISTRO_NAME in distros() else "windows"
-    return {"backend": b, "distro": str(t.get("wsl_distro") or "")}
+    return {"backend": b, "distro": bare_name(str(t.get("wsl_distro") or ""))}
+
+
+def bare_name(d: str) -> str:
+    """The name wsl.exe knows. Up to 0.17.0 the page sent (and could save) the label "FlintboxTrain (Flintbox's own)"."""
+    return DISTRO_NAME if d.startswith(DISTRO_NAME + " (") else d
 
 
 def is_wsl(cfg: dict | None = None) -> bool:
@@ -251,6 +256,7 @@ def save(backend: str, d: str = "") -> dict:
         raise RuntimeError("Unknown training backend")
     if backend == "wsl" and not (d or distros()):
         raise RuntimeError("No WSL distribution yet – set up the WSL training environment first")
+    d = bare_name(d)
     cfg = _load()
     cfg["train"] = {**(cfg.get("train") or {}), "backend": backend, "wsl_distro": d}
     _save(cfg)

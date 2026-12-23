@@ -8,12 +8,18 @@ const vm = require("node:vm");
 
 const ROOT = path.resolve(__dirname, "..", "..");
 const window = {};
-for (const f of ["training.js", "modelbuilder.js"]) vm.runInNewContext(fs.readFileSync(path.join(ROOT, "flintbox/static", f), "utf8"), { window });
+for (const f of ["training.js", "modelbuilder.js"]) vm.runInNewContext(fs.readFileSync(path.join(ROOT, "flintbox/static", f), "utf8"), { window, esc: String });
 
 test("both pages register themselves", () => {
   assert.equal(typeof window.Train.render, "function");
   assert.equal(typeof window.Train.useBase, "function");
   assert.equal(typeof window.MBStart.render, "function");
+});
+
+test("the WSL list sends the bare distribution name, not its label", () => {
+  const html = window.Train.distroOptions({ distros: ["Ubuntu", "FlintboxTrain"], distro: "FlintboxTrain", own: "FlintboxTrain" });
+  assert.deepEqual([...html.matchAll(/value="([^"]*)"/g)].map(m => m[1]), ["Ubuntu", "FlintboxTrain"]);
+  assert.match(html, /value="FlintboxTrain" selected>FlintboxTrain \(Flintbox's own\)</);
 });
 
 // expected values computed with flintbox.adapt.vram_gb (python): [method, billions, 4-bit, sequence] -> GB
