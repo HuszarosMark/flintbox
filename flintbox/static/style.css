@@ -129,6 +129,7 @@ select.inp { padding: 6px 8px; }
 .msg-user .turnact { position: absolute; left: -36px; top: 4px; opacity: 0; }
 .msg-user:hover .turnact { opacity: 1; }
 .msg-ai { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.speed { font-size: 11.5px; color: var(--text3); font-variant-numeric: tabular-nums; order: 1; }
 .md { word-wrap: break-word; }
 .md p { margin: 0 0 10px; } .md p:last-child { margin-bottom: 0; }
 .md h1, .md h2, .md h3, .md h4 { margin: 16px 0 6px; line-height: 1.3; font-weight: 600; } .md h1 { font-size: 19px; } .md h2 { font-size: 16.5px; } .md h3 { font-size: 15px; }

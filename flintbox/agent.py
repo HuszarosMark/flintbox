@@ -778,9 +778,13 @@ class Agent:
                 await self.emit({"type": "usage", "prompt_tokens": r["usage"]["prompt_tokens"],
                                  "completion_tokens": r["usage"].get("completion_tokens", 0),
                                  "context_length": llm.context_length})
+            if r.get("speed"):
+                await self.emit({"type": "speed", **r["speed"]})
             msg = {"role": "assistant", "content": r["content"]}
             if r["reasoning"]:
                 msg["reasoning"] = r["reasoning"]
+            if r.get("speed"):
+                msg["speed"] = r["speed"]
             if r["tool_calls"]:
                 msg["tool_calls"] = r["tool_calls"]
             self._save(msg, turn)

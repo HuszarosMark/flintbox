@@ -2,7 +2,7 @@
 (function () {
   const vs = acquireVsCodeApi();
   const st = vs.getState() || {};
-  const S = { url: "", workspace: "", sid: st.sid || "", ws: null, running: false, cur: null, cfg: null,
+  const S = { url: "", workspace: "", sid: st.sid || "", ws: null, running: false, cur: null, cfg: null, speed: { tokens: 0, seconds: 0 },
     settings: {}, images: [], pending: new Map(), seq: 0, tools: new Map(), turnTools: [] };
   const $ = s => document.querySelector(s);
   const esc = s => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -46,6 +46,7 @@
           <label class="toggle small" title="Send the open file's name and the selected text"><input type="checkbox" id="ctx"> Editor</label>
         </div>
         <span class="grow"></span>
+        <span id="speed" class="usage" title="How fast the model writes, in this request"></span>
         <span id="usage" class="usage"></span>
         <button id="stop" class="round" title="Stop" hidden><svg viewBox="0 0 16 16"><rect x="4" y="4" width="8" height="8" rx="1.5"/></svg></button>
         <button id="send" class="round" title="Send (Enter)" disabled><svg viewBox="0 0 16 16"><path d="M8 2.5a.9.9 0 0 1 .64.26l4.2 4.2a.9.9 0 1 1-1.28 1.28L8.9 5.58V13a.9.9 0 1 1-1.8 0V5.58L4.44 8.24a.9.9 0 1 1-1.28-1.28l4.2-4.2A.9.9 0 0 1 8 2.5z"/></svg></button>
@@ -307,7 +308,7 @@
 
   function handle(ev) {
     switch (ev.type) {
-      case "turn_start": setRunning(true); S.cur = null; S.newTurn = true; break;
+      case "turn_start": S.speed = { tokens: 0, seconds: 0 }; setRunning(true); S.cur = null; S.newTurn = true; break;
       case "assistant_start": S.cur = assistantBlock(); break;
       case "text": if (!S.cur) S.cur = assistantBlock(); S.cur.raw += ev.delta; S.cur.text.innerHTML = md(S.cur.raw); scroll(); break;
       case "thinking": if (!S.cur) S.cur = assistantBlock(); S.cur.think.hidden = false; S.cur.rraw += ev.delta; S.cur.think.querySelector(".tbody").textContent = S.cur.rraw; break;
@@ -322,6 +323,7 @@
       case "verify_start": log.append(el("div", "faint status", "Verifying the work…")); break;
       case "verify_end": log.append(el("div", "faint status", `Verification: ${esc(ev.verdict || ev.result || "done")}`)); break;
       case "usage": $("#usage").textContent = ev.context_length ? `${Math.round(100 * ev.prompt_tokens / ev.context_length)}% context` : ""; break;
+      case "speed": if (ev.seconds) { S.speed.tokens += ev.tokens; S.speed.seconds += ev.seconds; $("#speed").textContent = `${(S.speed.tokens / S.speed.seconds).toFixed(1)} tok/s`; } break;
       case "error": log.append(el("div", "bubble errbox", `<div class="head">Error</div><div class="what">${esc(ev.text)}</div>`)); scroll(); break;
       case "turn_end": setRunning(false); S.cur = null; break;
     }

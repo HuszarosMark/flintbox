@@ -202,6 +202,15 @@ function finishSegment(blk, content) {
   if (content && sg.text) sg.text.innerHTML = MD.render(content);
   else if (content) { sg.text = el("div", "md", MD.render(content)); blk.body.append(sg.text); }
 }
+// "28.4 tokens/s · 406 tokens" under an answer: all model calls of one request together
+function speedLine(blk, sp) {
+  if (!blk || !sp?.seconds) return;
+  const t = blk.speed = { tokens: (blk.speed?.tokens || 0) + sp.tokens, seconds: (blk.speed?.seconds || 0) + sp.seconds };
+  blk.speedEl = blk.speedEl || el("div", "speed");
+  blk.speedEl.textContent = `${(t.tokens / t.seconds).toFixed(1)} tokens/s · ${t.tokens.toLocaleString("en-US")} tokens`;
+  blk.speedEl.title = `Written in ${t.seconds.toFixed(1)} s, reasoning and tool calls included. Reading the conversation is not counted.`;
+  blk.body.append(blk.speedEl);  // stays the last line
+}
 function toolCard(parent, id, name, args) {
   const d = el("details", "tool run");
   const mcp = name.startsWith("mcp__");
@@ -230,6 +239,7 @@ function renderHistory(msgs) {
       if (m.reasoning) addThinking(blk, m.reasoning);
       finishSegment(blk, m.content);
       for (const tc of m.tool_calls || []) toolCard(blk.body, tc.id, tc.function.name, tc.function.arguments);
+      speedLine(blk, m.speed);
     } else if (m.role === "tool") toolResult(m.tool_call_id, m.content, m.is_error);
   }
   scroll(true);
@@ -305,7 +315,7 @@ function handle(ev) {
     case "assistant_start": if (!S.cur) S.cur = aiBlock(); newSegment(S.cur); statusLine("Answering…"); break;
     case "thinking": if (S.cur) { addThinking(S.cur, ev.delta); statusLine("Thinking…"); } break;
     case "text": if (S.cur) addText(S.cur, ev.delta); break;
-    case "assistant_end": if (S.cur) finishSegment(S.cur, ev.content); break;
+    case "assistant_end": if (S.cur) { finishSegment(S.cur, ev.content); speedLine(S.cur, S.cur.last); S.cur.last = null; scroll(); } break;
     case "tool_call": toolCard(S.cur.body, ev.id, ev.name, ev.args); statusLine((TOOL_LABEL[ev.name] || ev.name) + "…"); scroll(); break;
     case "tool_result": toolResult(ev.id, ev.output, ev.is_error, ev.ms, ev.guard); break;
     case "subagent": handleSub(ev); break;
@@ -320,6 +330,7 @@ function handle(ev) {
     case "todo": S.todos = ev.todos; if (S.rtab === "plan") renderRight(); if (ev.todos.length && $("#right").classList.contains("hidden") && S.view === "chat") $("#right").classList.remove("hidden"); break;
     case "notes": if (S.session) S.session.meta.notes = ev.notes; if (S.rtab === "context") renderRight(); break;
     case "usage": updateCtx(ev.prompt_tokens, ev.context_length); break;
+    case "speed": S.cur && (S.cur.last = ev); break;
     case "files_changed": S.changed = [...new Set([...S.changed, ...ev.files])]; if (S.rtab === "files") renderRight(); break;
     case "compacted": thread().append(el("div", "note", "The earlier conversation was compacted to fit the context.")); break;
     case "status": statusLine(ev.text); break;
@@ -560,7 +571,7 @@ const saveCfg = async (quiet) => { S.cfg = await api("/api/config", { method: "P
 
 function planText(p) {
   const g = p.gpu || {}, r = p.ram || {};
-  const where = { gpu: "Everything on the GPU", moe: `MoE split: the experts of ${p.ncmoe} layers stay in RAM`, partial: `${p.ngl} layers on the GPU, the rest on the CPU`, cpu: "CPU only" }[p.mode] || p.mode;
+  const where = { gpu: "Everything on the GPU", moe: `MoE split: the experts of ${p.ncmoe} layers stay in RAM`, partial: `${p.layers} layers and the output layer on the GPU, the rest on the CPU`, cpu: "CPU only" }[p.mode] || p.mode;
   let t = `${where} · context ${p.ctx} · KV ${p.kv} · GPU ${g.total_mib || 0} MiB of ${p.budget_mib || 0} MiB usable · RAM ${r.total_mib || 0} MiB`;
   if (p.moe_cache_mib) t += ` · expert cache ${p.moe_cache_mib} MiB`;
   if (p.mtp) t += " · drafting (MTP)";

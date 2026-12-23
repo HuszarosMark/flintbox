@@ -16,7 +16,7 @@ The ideas follow PolyStrata's engine (github.com/simplexai-labs/PolyStrata), car
   the experts asked for most often, from all layers, instead of a few whole layers, and the CPU computes most of the
   misses in place: the heart of PolyStrata's design. When the model has a multi-token-prediction layer and the cache
   stays big enough beside it, that layer guesses the next token and the model checks it in the same pass.
-- The KV cache is quantized (q8_0) only when that is what lets the model fit, and the context is lowered only when
+- The KV cache is quantized (q8_0) only when that lets the model fit or brings more of it onto the card, and the context is lowered only when
   even RAM cannot hold it.
 - RAM is a budget too: the prompt cache (--cache-ram) gets what is left after the model and a reserve for the user's
   own programs, so a 16 GB PC is not filled by llama-server's 8 GiB default.
@@ -150,6 +150,8 @@ def profile(path: str | Path) -> dict:
     dense: dict[int, int] = {}
     experts: dict[int, int] = {}
     attn_layers: set[int] = set()
+    fused: set[int] = set()  # layers with one combined q/k/v tensor …
+    ssm: set[int] = set()  # … which linear-attention layers have too, but those keep a small fixed state, no KV cache
     # multi-token-prediction layers (the last ones): llama-server leaves them out unless it drafts with them
     first_mtp = n_layer - int(g("nextn_predict_layers") or 0) if n_layer else 1 << 30
     mtp = 0
@@ -168,8 +170,12 @@ def profile(path: str | Path) -> dict:
                 experts[i] = experts.get(i, 0) + b
             else:
                 dense[i] = dense.get(i, 0) + b
-            if re.search(r"\.attn_(?:k|k_b|qkv|kv_a_mqa)\.weight$", name):
+            if re.search(r"\.attn_(?:k|k_b|kv_a_mqa)\.weight$", name):
                 attn_layers.add(i)
+            elif name.endswith(".attn_qkv.weight"):
+                fused.add(i)
+            elif ".ssm_" in name:
+                ssm.add(i)
             if name.endswith(".indexer.k_proj.weight") and len(t["shape"]) > 1:
                 idx_keys[i] = int(t["shape"][1])
         elif name == "token_embd.weight":
@@ -180,6 +186,7 @@ def profile(path: str | Path) -> dict:
             output += b
         else:
             other += b
+    attn_layers |= fused - ssm
     if not output:  # tied embeddings: the head is a GPU copy of the embedding table
         output = embd
     layers = sorted(set(dense) | set(experts))
@@ -208,12 +215,15 @@ def profile(path: str | Path) -> dict:
     if not attn_layers:  # unusual tensor names: assume every layer has attention
         attn_layers = set(range(n_layer))
     kv_full, kv_swa = 0, 0  # elements per token
+    kv_layer = [0] * n_layer  # the same per layer
     for i in attn_layers:
         if mla:
             e = int(mla) + int(g("rope.dimension_count") or 64)
         else:
             e = per_layer(kvh, i, 1) * (k_len + v_len)
         e += per_layer(kvh, i, 1) * idx_keys.get(i, 0)
+        if i < n_layer:
+            kv_layer[i] = e
         if i in swa:
             kv_swa += e
         else:
@@ -225,7 +235,7 @@ def profile(path: str | Path) -> dict:
             "experts_used": int(g("expert_used_count") or 0),
             "dense": [dense.get(i, 0) for i in range(n_layer)], "experts": [experts.get(i, 0) for i in range(n_layer)],
             "embd": embd, "ple": ple, "mtp": mtp, "output": output, "other": other, "kv_full": kv_full, "kv_swa": kv_swa,
-            "window": window, "attn_layers": len(attn_layers), "file_bytes": sum(s.stat().st_size for s in parts),
+            "kv_layer": kv_layer, "swa_layers": sorted(swa & attn_layers), "window": window, "attn_layers": len(attn_layers), "file_bytes": sum(s.stat().st_size for s in parts),
             "recurrent": len(attn_layers) < n_layer}
     _prof_cache[key] = prof
     return prof
@@ -235,6 +245,16 @@ def kv_bytes(prof: dict, ctx: int, kv: str, layers_frac: float = 1.0) -> int:
     per = KV_BYTES.get(kv, 2.0)
     swa_ctx = min(ctx, prof["window"] + 512) if prof["window"] else ctx
     return int((prof["kv_full"] * ctx + prof["kv_swa"] * swa_ctx) * per * layers_frac)
+
+
+def kv_by_layer(prof: dict, ctx: int, kv: str) -> list[float]:
+    """KV cache bytes of every layer. Hybrid models keep one only in some layers."""
+    n = max(prof["n_layer"], 1)
+    el = prof.get("kv_layer")
+    if not el:
+        return [kv_bytes(prof, ctx, kv) / n] * n
+    swa, swa_ctx = set(prof.get("swa_layers") or []), min(ctx, prof["window"] + 512) if prof["window"] else ctx
+    return [e * (swa_ctx if i in swa else ctx) * KV_BYTES.get(kv, 2.0) for i, e in enumerate(el)]
 
 
 def compute_bytes(prof: dict, ubatch: int = 512, head_on_gpu: bool = True, recent: bool = False) -> int:
@@ -299,12 +319,13 @@ def plan(prof: dict, ctx: int, *, gpu: dict | None, ram_avail: int, kv: str = "a
 
     total_w = sum(dense) + sum(experts)
     # what the whole model would need on the card (with the smaller KV choice): decides whether evicting helps
-    out["need_full_mib"] = int((total_w + head + rec + kv_bytes(prof, ctx, kvs[-1]) + compute_bytes(prof, ubatch))
+    out["need_full_mib"] = int((total_w + head + rec + kv_bytes(prof, ctx, kvs[-1])
+                                + compute_bytes(prof, ubatch, recent=moe_share))
                                // MiB) + int(out.get("reserve_mib") or 0)
     if gpu:
         for kvt in kvs:  # 1) everything on the card
             kvb = kv_bytes(prof, ctx, kvt)
-            cb = compute_bytes(prof, ubatch, True)
+            cb = compute_bytes(prof, ubatch, True, recent=moe_share)
             if total_w + head + rec + kvb + cb <= budget:
                 if kvt != kvs[0]:
                     notes.append(f"KV cache in {kvt}: with f16 the model would not fit on the card.")
@@ -354,25 +375,36 @@ def plan(prof: dict, ctx: int, *, gpu: dict | None, ram_avail: int, kv: str = "a
                 notes.append(f"Experts of {ncmoe} of {n} layers stay in RAM and are computed by the CPU.")
                 return finish(kvt, "all", ncmoe, sum(dense) + head + rec + on_gpu, kvb, cb,
                               sum(experts) - on_gpu + prof["embd"] + ple_ram, 0, "moe")
-        # 3) whole layers on the card, the rest (and their KV) on the CPU; llama.cpp offloads the last layers
+        # 3) whole layers on the card, the rest (and their KV) on the CPU. llama.cpp counts the output layer as one of
+        # -ngl and puts it on the card first, then the last layers. Leaving it in RAM instead is slower even when it is
+        # big (measured, 9B with a 1.9 GB head: 15 layers + head 11.9 tokens/s, 27 layers without it 11.2).
+        cb = compute_bytes(prof, ubatch, True, recent=moe_share)
+        best = None
         for kvt in kvs:
-            per_kv = kv_bytes(prof, ctx, kvt) / max(n, 1)
-            cb = compute_bytes(prof, ubatch, False)
-            room, k, used = budget - cb - rec, 0, 0
+            per_kv = kv_by_layer(prof, ctx, kvt)
+            room, k, used, kv_gpu = budget - cb - rec - head, 0, 0, 0.0
             for i in range(n - 1, -1, -1):
-                c = dense[i] + experts[i] + per_kv
-                if used + c > room:
+                c = dense[i] + experts[i]
+                if used + kv_gpu + c + per_kv[i] > room:
                     break
                 used += c
+                kv_gpu += per_kv[i]
                 k += 1
-            if k >= max(1, n // 8) or kvt == kvs[-1]:
-                if k == 0:
-                    break
-                kv_gpu = int(per_kv * k)
-                kv_all = kv_bytes(prof, ctx, kvt)
-                notes.append(f"{k} of {n} layers on the card, {n - k} on the CPU.")
-                return finish(kvt, k, 0, int(used - kv_gpu) + rec, kv_gpu, cb,
-                              total_w - int(used - kv_gpu) + head + prof["embd"] + ple_ram, kv_all - kv_gpu, "partial")
+            # the layers left on the CPU set the speed: already one more on the card is worth a smaller KV cache
+            # (measured, 9B: 24 layers f16 / 25 q8_0 22.2 / 24.0 tokens/s, 16 / 17 12.4 / 13.0)
+            if best is None or k > best[1]:
+                best = (kvt, k, used, int(kv_gpu))
+        kvt, k, used, kv_gpu = best
+        if k:
+            notes.append(f"{k} of {n} layers on the card, {n - k} on the CPU.")
+            if kvt != kvs[0]:
+                notes.append(f"KV cache in {kvt} to get more layers onto the card.")
+            if head > 0.25 * total_w:
+                notes.append(f"The output layer of this file is unusually big ({head / GiB:.1f} GB) and takes the place "
+                             "of other layers: a usual quantization of the same model runs faster.")
+            out["layers"] = k
+            return finish(kvt, k + 1, 0, used + head + rec, kv_gpu, cb, total_w - used + prof["embd"] + ple_ram,
+                          kv_bytes(prof, ctx, kvt) - kv_gpu, "partial")
         if gpu:
             notes.append("Not even one layer fits in the free VRAM: the model runs on the CPU.")
     # 4) CPU only: lower the context when RAM cannot hold the KV cache
@@ -411,7 +443,7 @@ def args(p: dict, flags: set[str]) -> list[str]:
 def describe(p: dict) -> str:
     g, r = p.get("gpu") or {}, p.get("ram") or {}
     where = {"gpu": "all on the GPU", "moe": f"MoE split: experts of {p['ncmoe']} layers in RAM",
-             "partial": f"{p['ngl']} layers on the GPU", "cpu": "CPU only"}[p["mode"]]
+             "partial": f"{p.get('layers', 0)} layers and the output layer on the GPU", "cpu": "CPU only"}[p["mode"]]
     s = (f"plan: {where} · context {p['ctx']} · KV {p['kv']} · GPU {g.get('total_mib', 0)} MiB "
          f"(weights {g.get('weights_mib', 0)}, KV {g.get('kv_mib', 0)}, work {g.get('compute_mib', 0)}) of "
          f"{p.get('budget_mib', 0)} MiB budget · RAM {r.get('total_mib', 0)} MiB")

@@ -107,7 +107,7 @@ flintbox plan: MoE split: experts of 40 layers in RAM · context 16384 · KV f16
 |---|---|---|---|
 | Memory | see [Memory](#memory) | Automatic | *Manual* gives the choice back to llama.cpp's `--fit` and the fields below |
 | Context | `-c` | 16384 (8192 for models from Model Builder) | Capped at the context the model was trained for |
-| KV cache | `-ctk` / `-ctv` | auto | `auto`: f16, or q8_0 when that is what makes the model fit; `q8_0` halves the KV cache with negligible loss; `q4_0` cuts it to under a third |
+| KV cache | `-ctk` / `-ctv` | auto | `auto`: f16, or q8_0 when that makes the model fit or brings more layers onto the card; `q8_0` halves the KV cache with negligible loss; `q4_0` cuts it to under a third |
 | MoE experts on CPU | `--n-cpu-moe` | planned | Manual memory only: keeps the expert weights of the first *n* layers in RAM |
 | LoRA | `--lora`, `--lora-scaled` | scale 1 | Base + adapter mode |
 | Draft model | `-md` | none | Speculative decoding with a small model of the same tokenizer |
@@ -141,7 +141,7 @@ llama-server's switches (`flintbox/memplan.py`):
 | Expert cache | a Mixture-of-Experts model that does not fit, on a CUDA llama-server with `--moe-cache-mib` and `--moe-cache-cpu-share`, with VRAM for at least 0.4 times the experts one token uses, but for less than half of all experts | Everything needed for every token on the GPU; **all** experts in RAM; the rest of the card caches the most-used experts of every layer. The CPU computes about 80 % of the experts that are not in the cache in place, because copying them to the card would take longer |
 | + drafting | the expert cache is used, the GGUF has a multi-token-prediction (MTP) layer, and the cache still holds one token's experts next to it | The model's own MTP layer guesses one token ahead and the model checks it in the same step (`--spec-type draft-mtp --spec-draft-n-max 1`). A guess is kept only when the model itself agrees, so the quality does not change, only the speed |
 | MoE split | any other Mixture-of-Experts model that does not fit | Everything needed for every token (attention, routers, shared experts, norms, head, KV cache) on the GPU; the experts of the first *n* layers in RAM, computed by the CPU (`--n-cpu-moe n`, smallest *n* that fits) |
-| Layers | a dense model that does not fit | The last layers (and their KV cache) on the GPU, the rest on the CPU (`-ngl k`) |
+| Layers | a dense model that does not fit | The output layer and the last *k* layers (with their KV cache) on the GPU, the rest on the CPU (`-ngl k+1`: llama.cpp counts the output layer) |
 | CPU | not even one layer fits | `-ngl 0 --device none`; the context is halved until its KV cache fits in RAM |
 
    A llama-server that has the cache but not `--moe-cache-cpu-share` gets it next to the MoE split, and only when the
@@ -189,6 +189,23 @@ where the larger KV cache leaves less room for experts and none for drafting.
 
 Drafting alone does not pay here: checking a guessed token needs other experts, and those are computed by the slow
 part of the machine. The cache makes that check cheap enough.
+
+### A dense model that does not fit
+
+The same computer, a Qwen3.5 9B at Q4_K_M with 16k of context. This family keeps a KV cache only in every fourth layer.
+
+| File and plan | Layers on the GPU | Tokens per second |
+|---|---|---|
+| Output layer left in BF16 (1.9 GB, 6.8 GB file) | output + 16 of 32 | 12 |
+| The same, output layer in RAM | 27 of 32 | 11 |
+| **The same model with a usual output layer** (Q6_K, 0.8 GB, 5.6 GB file), Flintbox 0.17.0 | output + 22 | 19 |
+| **The same, Flintbox 0.17.1** | output + 26 | 27 |
+
+Files with an uncompressed output layer (often called *MAX*) cost a small card more than half of the speed. The memory plan
+says so, and quick download warns about such repositories.
+
+The speed under every answer in the chat comes from llama-server's own measurement (`timings`); for other servers it is
+the number of tokens over the time the answer took to arrive.
 
 ## Compared with PolyStrata
 

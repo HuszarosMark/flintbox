@@ -25,15 +25,29 @@ window.Hub = (() => {
 
   // The quantization for quick download: the best one that fits the graphics card (with room for the context); else
   // around Q4_K_M, the usual balance of quality and size, shared between GPU and RAM; below Q4 only when nothing else fits.
-  function pickQuant(quants, sys) {
+  function pickQuant(quants, sys, paramsB) {
     const v = sys?.gpu?.vram_gb || 0, r = sys?.ram_gb || 0;
     const bits = q => +(/Q(\d)/.exec(q.quant)?.[1] || (/F16/.test(q.quant) ? 16 : /F32/.test(q.quant) ? 32 : 4));
-    const all = (quants || []).filter(q => bits(q) <= 8).sort((a, b) => a.size_gb - b.size_gb);
+    const all = (quants || []).filter(q => bits(q) <= 8).map(q => usualSize(q, paramsB)).sort((a, b) => a.size_gb - b.size_gb);
     const onGpu = all.filter(q => bits(q) >= 4 && q.size_gb <= v * 0.8);
     if (onGpu.length) return onGpu[onGpu.length - 1];
     const fits = v || r ? all.filter(q => q.size_gb <= v + r * 0.7) : all;
     for (const want of [/^(UD-)?Q4_K_M$/, /^(UD-)?Q4_K/, /^(UD-)?I?Q4/, /MXFP4/]) { const q = fits.find(x => want.test(x.quant)); if (q) return q; }
     return fits.find(q => bits(q) > 4) || fits[fits.length - 1] || null;
+  }
+
+  // Some files are far bigger than their quantization says, mostly because the output layer is left uncompressed ("MAX").
+  // It takes the place of other layers on the card, so a small card runs them at a fraction of the usual speed.
+  const BITS = { 2: 3.0, 3: 3.9, 4: 4.8, 5: 5.6, 6: 6.6, 8: 8.5 };
+  const usualGb = (quant, paramsB) => paramsB * (/IQ4/.test(quant) ? 4.6 : BITS[/Q(\d)/.exec(quant)?.[1]] || 0) / 8 * 1.03;
+  function oversized(quant, gb, paramsB) {
+    const u = usualGb(quant, paramsB);
+    return !!(u && paramsB >= 3 && gb > u * 1.17);  // below 3B the vocabulary weighs too much to tell
+  }
+  function usualSize(q, paramsB) {  // another file of the same quantization, when the first one is oversized
+    if (!oversized(q.quant, q.size_gb, paramsB)) return q;
+    const v = (q.variants || []).find(x => !oversized(q.quant, x.size_gb, paramsB));
+    return v ? { ...q, files: v.files, size_gb: v.size_gb } : q;
   }
 
   async function render() {
@@ -175,10 +189,11 @@ window.Hub = (() => {
         return;
       }
     }
-    const q = pickQuant(src.quants, H.sys);
+    const q = pickQuant(src.quants, H.sys, m.params_b);
     if (!q) { box.innerHTML = '<div class="quick"><span class="faint">Every version of this model is too large for this computer.</span></div>'; return; }
     box.innerHTML = `<div class="quick"><button class="btn pri">${icon("download", 14)} Quick download · ${esc(q.quant)} · ${q.size_gb} GB</button>
-      <div class="faint">${src.id !== m.id ? `GGUF version from <b>${esc(src.id)}</b>. ` : ""}Appears in the model picker when it has arrived and runs with the Flintbox engine${fit(q.size_gb)?.c === "warn" ? " (GPU + RAM)" : ""}.</div></div>`;
+      <div class="faint">${src.id !== m.id ? `GGUF version from <b>${esc(src.id)}</b>. ` : ""}Appears in the model picker when it has arrived and runs with the Flintbox engine${fit(q.size_gb)?.c === "warn" ? " (GPU + RAM)" : ""}.</div>
+      ${oversized(q.quant, q.size_gb, m.params_b) && q.size_gb > (H.sys?.gpu?.vram_gb || 0) * 0.8 ? `<div class="note" style="margin-top:8px">The files in this repository are unusually big for their quantization (about ${usualGb(q.quant, m.params_b).toFixed(1)} GB would be normal). On your graphics card this one will be much slower than a usual ${esc(q.quant)} of a ${+m.params_b.toFixed(1)}B model.</div>` : ""}</div>`;
     box.querySelector("button").onclick = () => download(src.id, q.files, true);
   }
 
@@ -238,5 +253,5 @@ window.Hub = (() => {
     if ($("#hSys")) { H.sys = await api("/api/hub/system").catch(() => H.sys); drawSys(); }
   }
 
-  return { render, watch: drawDownloads, pickQuant };
+  return { render, watch: drawDownloads, pickQuant, oversized };
 })();

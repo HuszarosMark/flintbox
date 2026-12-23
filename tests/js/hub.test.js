@@ -29,3 +29,18 @@ test("only full precision or no files: nothing to pick", () => {
   assert.equal(pick({}, 6, 64), undefined);
 });
 test("only Q8: taken when it fits in GPU + RAM", () => assert.equal(pick({ Q8_0: 30 }, 6, 64), "Q8_0"));
+
+// real sizes: a 9B with an uncompressed output layer, and usual files
+const over = window.Hub.oversized;
+test("files with an uncompressed output layer are recognised", () => {
+  for (const [q, gb] of [["Q4_K_M", 6.83], ["Q4_K_S", 6.55], ["IQ4_XS", 6.4]]) assert.equal(over(q, gb, 9), true, q);
+  for (const [q, gb] of [["Q4_K_M", 5.68], ["UD-Q4_K_XL", 5.97], ["Q6_K", 7.46], ["Q8_0", 9.53], ["BF16", 17.9]]) assert.equal(over(q, gb, 9), false, q);
+  assert.equal(over("Q4_K_M", 2.5, 4), false);
+  assert.equal(over("Q8_0", 0.8, 0.6), false);
+  assert.equal(over("Q4_K_M", 9, null), false);
+});
+test("quick download takes the file of the usual size when there is one", () => {
+  const variants = [{ name: "a.gguf", files: ["max"], size_gb: 6.83 }, { name: "ab.gguf", files: ["plain"], size_gb: 5.6 }];
+  const q = window.Hub.pickQuant([{ quant: "Q4_K_M", size_gb: 6.83, files: ["max"], variants }], { gpu: { vram_gb: 6 }, ram_gb: 64 }, 9);
+  assert.equal(q.files[0], "plain"); assert.equal(q.size_gb, 5.6);
+});

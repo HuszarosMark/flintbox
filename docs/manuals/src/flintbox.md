@@ -166,6 +166,11 @@ indicator in the top bar (for example *20% context*) shows how much of the model
 uses. When it fills up, Flintbox first shortens old tool results, then summarises the oldest part of the conversation;
 the original messages stay visible and stored.
 
+**Speed.** Under each answer you see how fast the model wrote it, for example *28.4 tokens/s · 406 tokens*. All steps of the
+request count, reasoning and tool calls included; reading the conversation does not. A token is about three quarters of an
+English word, less in most other languages. From about 15 tokens per second an answer is written faster than most people
+read. Do not ask the model for its speed: it cannot know it, and may invent a number.
+
 ## Self-check (verification)
 
 With the **Self-check** switch in the top bar on, every task that changed something is followed by an independent
@@ -530,7 +535,7 @@ Models trained or built in Flintbox Model Builder are added from its *My models*
 |---|---|---|
 | **Memory** | Automatic | *Automatic*: Flintbox plans before each start. *Manual*: llama.cpp's own fitting and the fields below decide |
 | **Context** | 16,384 (less if the model was trained for less) | How many tokens the model can take into account. More context needs more video memory |
-| **KV cache** | auto | The format of the context's memory. *auto* keeps it exact (f16) and halves it (q8_0) only when that makes the model fit |
+| **KV cache** | auto | The format of the context's memory. *auto* keeps it exact (f16) and halves it (q8_0) only when that makes the model fit or brings more of it onto the graphics card |
 | **MoE experts on CPU** | 0 | Only with manual memory: the experts of this many layers stay in main memory |
 | **LoRA scale** | 1 | The strength of an adapter: 0 = the base model, 1 = as trained |
 | **Draft model** | empty | A small GGUF with the same tokenizer that guesses words ahead for the large one |
@@ -714,6 +719,10 @@ The button shows the quantization and the size it will download:
 
 If the model is not published as GGUF, Flintbox looks for a GGUF version of the same model and shows the repository it
 comes from. These are often made by other people: check the name before you download.
+
+Some repositories leave a part of the model uncompressed, often under the name *MAX*. Such a file is far bigger than usual
+and much slower on a small graphics card. Quick download takes the usual file when the repository has one, and warns you
+otherwise.
 
 To decide yourself, use the list *Quantizations* below:
 

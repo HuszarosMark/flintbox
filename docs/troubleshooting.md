@@ -26,6 +26,7 @@ which is also shown in the job view. Start there.
 | Symptom | Cause | Fix |
 |---|---|---|
 | A MoE model is slower than expected on an NVIDIA card | The bundled Vulkan build runs it, without the expert cache | *Settings › Engine* shows the runtime. Install Ollama (its CUDA build is then used by itself), or set the folder of a CUDA llama.cpp build |
+| A model is much slower than others of its size | The file keeps its output layer uncompressed (*MAX* files): it fills the card instead of other layers | *Show the memory plan* says so. Download a usual quantization of the same model |
 | The first answers are slower than later ones | The expert cache fills while the model works | Normal; measure from the second answer on |
 | The model gets slower with a longer context | A larger KV cache leaves less VRAM for layers or experts | Lower the model's context to what you need; *Show the memory plan* shows the difference |
 | Speed drops sharply when another program starts | The card is overfull and Windows uses shared memory | Close the program, or raise *VRAM to keep free* and restart the model |

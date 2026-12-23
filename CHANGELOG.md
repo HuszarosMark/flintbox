@@ -13,6 +13,13 @@ under the minor version they belong to, and they are included in the next publis
   way to the downloads.
 - **Engine models start when you choose them** in the model picker, not with the first message. New ones get a context
   of 16,384 tokens (8,192 before), or less when the model was trained for less.
+- **The speed under every answer** (tokens per second and the number of tokens), in the chat and in VS Code.
+- **Better memory plans for models that do not fit on the card.** The output layer, which llama.cpp puts on the card
+  first, is now planned for; linear-attention layers (Qwen3.5 and similar) no longer count as if they had a KV cache;
+  and the KV cache is quantized when that brings more layers onto the card. A 9B model on a 6 GB card: 27 instead of 19
+  tokens per second.
+- Quick download recognises files with an uncompressed output layer, which are slow on small cards: it takes the usual
+  file when there is one, and warns otherwise. The memory plan names the reason too.
 - A download that ends while you chat shows up in the picker by itself. An older open page can no longer remove a model
   that was added meanwhile when it saves its settings.
 - LoRA adapters are labelled as adapters in the model list, no longer as GGUF models with the base model's size.

@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import re
+import time
 import uuid
 from typing import Awaitable, Callable
 
@@ -94,6 +95,21 @@ def _mk_call(name, args) -> dict:
     return {"id": "call_" + uuid.uuid4().hex[:12], "type": "function", "function": {"name": name or "", "arguments": args}}
 
 
+def speed(usage: dict, timings: dict, seconds: float) -> dict:
+    """How fast the answer was written: {"tokens", "seconds"} – the server's own figures when it sends them, else the
+    token count over the time the answer took to arrive. Reading the prompt is not part of it. {} when unknown."""
+    try:
+        n, ms = int(timings.get("predicted_n") or 0), float(timings.get("predicted_ms") or 0)
+        if n > 1 and ms > 0:
+            return {"tokens": n, "seconds": round(ms / 1000, 3)}
+        n = int(usage.get("completion_tokens") or 0)
+    except (TypeError, ValueError):
+        return {}
+    if n > 1 and seconds >= 0.2:  # a shorter time means the answer came in one piece: nothing to measure
+        return {"tokens": n, "seconds": round(seconds, 3)}
+    return {}
+
+
 class LLM:
     def __init__(self, provider: dict, model: str, timeout: float = 600):
         self.provider = provider
@@ -131,7 +147,8 @@ class LLM:
             body["tool_choice"] = "auto"
         content, reasoning = [], []
         calls: dict[int, dict] = {}
-        usage, finish = {}, None
+        usage, finish, timings = {}, None, {}
+        t_first = t_last = 0.0  # when the first and the last piece of the answer arrived
         splitter = ThinkSplitter()
 
         async def emit(kind, s):
@@ -161,9 +178,14 @@ class LLM:
                             raise LLMError(str(ev["error"]))
                         if ev.get("usage"):
                             usage = ev["usage"]
+                        if isinstance(ev.get("timings"), dict):  # llama-server measures itself
+                            timings = ev["timings"]
                         for ch in ev.get("choices") or []:
                             d = ch.get("delta") or {}
                             finish = ch.get("finish_reason") or finish
+                            if any(d.get(k) for k in ("content", "reasoning_content", "reasoning", "tool_calls")):
+                                t_last = time.perf_counter()
+                                t_first = t_first or t_last
                             rc = d.get("reasoning_content") or d.get("reasoning")
                             if rc:
                                 await emit("thinking", rc)
@@ -194,7 +216,8 @@ class LLM:
         if not tool_calls and ("<tool_call>" in text or "<function=" in text):
             text, tool_calls = parse_text_tool_calls(text)
         return {"content": text.strip(), "reasoning": "".join(reasoning).strip(),
-                "tool_calls": tool_calls, "usage": usage, "finish_reason": finish}
+                "tool_calls": tool_calls, "usage": usage, "finish_reason": finish,
+                "speed": speed(usage, timings, t_last - t_first)}
 
     async def simple(self, system: str, user: str, max_tokens=2048) -> str:
         r = await self.complete([{"role": "system", "content": system}, {"role": "user", "content": user}],

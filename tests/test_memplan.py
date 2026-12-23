@@ -223,6 +223,17 @@ def test_profile_of_a_real_gguf_header(tmp_path):
     assert p["mtp"] == 0
 
 
+def test_linear_attention_layers_keep_no_kv_cache(tmp_path):
+    """Qwen3.5: three linear-attention layers (a combined q/k/v tensor and ssm_*), then a full-attention one."""
+    lin = lambda i: [(f"blk.{i}.attn_qkv.weight", [64, 96]), (f"blk.{i}.ssm_out.weight", [64, 64])]  # noqa: E731
+    p = mp.profile(write_gguf(tmp_path / "hybrid.gguf", {**META, "block_count": 4}, [
+        ("token_embd.weight", [64, 100]), *lin(0), *lin(1), *lin(2), ("blk.3.attn_k.weight", [64, 32])]))
+    assert p["attn_layers"] == 1 and p["recurrent"] and p["kv_layer"] == [0, 0, 0, 64] and p["kv_full"] == 64
+    old = mp.profile(write_gguf(tmp_path / "gpt.gguf", META, [
+        ("token_embd.weight", [64, 100]), ("blk.0.attn_qkv.weight", [64, 96])]))
+    assert old["attn_layers"] == 1  # a combined tensor alone is usual attention
+
+
 def test_prediction_layers_are_not_planned_for(tmp_path):
     """llama-server does not load the multi-token-prediction layers at the end: they take no memory."""
     p = mp.profile(write_gguf(tmp_path / "mtp.gguf", {**META, "nextn_predict_layers": 1}, [
@@ -237,3 +248,29 @@ def test_the_sparse_attention_indexer_has_its_own_key_cache(tmp_path):
     p = mp.profile(write_gguf(tmp_path / "idx.gguf", {**META, "block_count": 1}, [
         ("token_embd.weight", [64, 100]), ("blk.0.attn_k.weight", [64, 32]), ("blk.0.indexer.k_proj.weight", [64, 24])]))
     assert p["kv_full"] == 2 * (16 + 16) + 2 * 24
+
+
+def test_the_output_layer_is_part_of_a_partial_offload():
+    """llama-server counts the output layer as one of -ngl and puts it on the card first."""
+    p = mp.plan(profile(dense_mib=100, kv_elems=0), 4096, gpu=card(3000), ram_avail=32 * GiB, moe_share=True)
+    assert p["mode"] == "partial" and p["ngl"] == p["layers"] + 1
+    prof = profile(dense_mib=100, kv_elems=0)
+    prof["output"] = 1000 * mp.MiB
+    big = mp.plan(prof, 4096, gpu=card(3000), ram_avail=32 * GiB, moe_share=True)
+    assert big["layers"] < p["layers"] and big["gpu"]["total_mib"] <= big["budget_mib"]
+    assert any("unusually big" in n for n in big["notes"]) and not any("unusually big" in n for n in p["notes"])
+
+
+def test_only_the_layers_with_a_kv_cache_pay_for_it():
+    n, per = 32, 2 * 4 * 256
+    prof = {**profile(n=n, dense_mib=120), "kv_layer": [per if i % 4 == 3 else 0 for i in range(n)], "swa_layers": [],
+            "kv_full": per * n // 4}
+    by = mp.kv_by_layer(prof, 16384, "f16")
+    assert by[0] == 0 and by[3] == per * 16384 * 2 and sum(by) == mp.kv_bytes(prof, 16384, "f16")
+
+
+def test_a_quantized_kv_cache_is_used_when_it_brings_more_layers_onto_the_card():
+    prof = profile(n=32, dense_mib=100, kv_elems=2048)
+    p = mp.plan(prof, 65536, gpu=card(4500), ram_avail=64 * GiB, moe_share=True)
+    f16 = mp.plan(prof, 65536, gpu=card(4500), ram_avail=64 * GiB, moe_share=True, kv="f16")
+    assert p["mode"] == "partial" and p["kv"] == "q8_0" and p["layers"] > f16["layers"]
