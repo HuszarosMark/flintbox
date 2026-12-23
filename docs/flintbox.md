@@ -39,6 +39,7 @@ Settings › Models › *Add connection* opens a wizard:
   - Mistral
   - DeepSeek
   - Together AI
+- **Flintbox on another computer:** the address and key from *Settings › Network sharing* there (see below).
 - **Custom:** any OpenAI-compatible base URL, with optional custom HTTP headers.
 
 For every connection the wizard does three things:
@@ -48,6 +49,25 @@ For every connection the wizard does three things:
 
 A separate **subagent model** can be set (Settings › Models). For example, a small fast model can do exploration
 while a large one does the main work.
+
+### Network sharing
+
+Settings › *Network sharing* offers this computer's models to others on the local network, whichever program runs them,
+at one OpenAI-compatible address: `http://<this computer's IP>:<port>/v1` (port 7850 unless you change it).
+
+1. On the computer with the models: switch it on, and copy the address and the API key.
+2. On the other computer: *New model connection › Flintbox on another computer*, enter both, *Connect and fetch models*.
+
+- **What is shared.** Every connection to a server on this computer, engine models included; an engine model starts with
+  the first request and stops when idle, as usual. Cloud connections can be chosen too, but others then use your key.
+  The active model is listed first. Two connections with the same model name: the second is `name@connection`.
+- **Endpoints.** `GET /v1/models`, `POST /v1/chat/completions`, `/v1/completions` and `/v1/embeddings`, streaming
+  included. Any OpenAI-compatible program can use them.
+- **Limits.** The Flintbox window runs it, so it stops when you close Flintbox (the VS Code extension alone does not share),
+  and the computer must stay awake. Requests from several computers queue unless the model server has several slots.
+- **The address can change** when the router gives out a new one: reserve it there for a permanent setup.
+
+What protects it is described in [Security](security.md#network-sharing).
 
 **Tool calling.** Flintbox uses native OpenAI tool calls when the server supports them. When a model writes tool calls as
 text instead, a fallback parser reads Hermes/Qwen `<tool_call>{…}</tool_call>` blocks and `<function=…>` blocks.

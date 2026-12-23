@@ -430,7 +430,43 @@ computer, enter the path of a GGUF file, or go to the downloads. See chapter *Fl
 
 **Custom headers.** Some gateways need extra HTTP headers; add them under the advanced options of the wizard.
 
-### Example: using a model on another computer
+## Sharing your models with another computer
+
+A strong computer can run the models for a weaker one. In *Settings › Network sharing* you offer the models of this
+computer to the others on your network – all of them at one address, whichever program runs them.
+
+[[fig:core-settings-share|*Settings › Network sharing*: the switch and the port, and the address and key for the other
+computer.]]
+
+**On the computer with the models (the server)**
+
+1. Open *Settings › Network sharing*. Change the port if you like.
+2. Switch on **Share the models of this computer**. If Windows asks, allow Flintbox on *private* networks.
+3. Copy the **address** (it ends in `/v1`) and the **API key**.
+
+**On the other computer (the client)**
+
+1. *New connection* › **Flintbox on another computer**.
+2. Enter the address and the key, and press **Connect and fetch models**.
+3. Choose the default model and press **Save connection**.
+
+From then on you work on the client as usual: its chats, files and tools stay there; only the model's work is done on the
+server. A model of the Flintbox engine starts with the first request, so the first answer takes longer.
+
+| Setting | Meaning |
+|---|---|
+| **Port** | The number after the address. Any free port from 1024 to 65535. |
+| **Ask for an API key** | On by default. Without it, every device on the network can use your models. |
+| **New key** | Replaces the key. Computers with the old one lose access until you enter the new one there. |
+| **Models offered** | What the other computers see now. The programs that run them must be started; engine models are always listed. |
+| **Connections to share** | By default every server on this computer. A cloud service can be added, but the others then use it with your key, at your cost. |
+| **Computers that used it** | Their addresses, the number of requests and the last model. |
+
+!!! note "What to know"
+    The server must stay awake with Flintbox open. The traffic is not encrypted: use it at home or in a trusted office
+    network, and do not forward the port in your router. If the client cannot connect, see *Troubleshooting*.
+
+### Example: a model server without Flintbox
 
 Your workstation runs `llama-server` with a larger model, listening on port 8080, at the address 192.168.1.40.
 
@@ -891,6 +927,7 @@ cannot change the file. An example:
   "allowed_providers": ["http://127.0.0.1"],
   "mcp": {"allowed": ["github"]},
   "plugins": false,
+  "model_sharing": false,
   "audit": {"enabled": true}
 }
 ```
@@ -901,6 +938,7 @@ cannot change the file. An example:
 | `file_scope` | The agent writes only inside the working folder |
 | `web_access` | No web search and no web pages |
 | `allowed_providers` | Only models on this computer |
+| `model_sharing` | This computer's models are not shared on the network |
 | `mcp`, `plugins` | Only the GitHub connector; nothing can be installed |
 | `audit` | The log cannot be switched off; `dir` can send it to a shared folder |
 
@@ -992,6 +1030,7 @@ No – only the files Flintbox's own tools wrote. Use git for anything a command
 | The agent repeats the same step | Small models sometimes loop. Stop it, rewind, and describe the task in smaller steps. A larger model helps most. |
 | Everything is slow with subagents | A single-slot server processes one request at a time. Set *Parallel subagents* to 1. |
 | Too many approval cards | Use *Always, in this conversation* for tools you trust, or switch to *Edit files freely*. |
+| Another computer cannot reach the shared address | On the sharing computer, set the network to *Private* in Windows and allow Flintbox through the firewall for private networks. Both must be in the same network (not a guest Wi-Fi). |
 | An engine model does not start | Open its **Log** in *Settings › Engine*. *unknown model architecture*: llama.cpp is too old for the model – update Ollama. *out of memory*: close other programs that use the card, or lower the context. |
 | An engine model is very slow | The runtime is the Vulkan build on an NVIDIA card (install Ollama), the card is overfull (raise *VRAM to keep free*), or the model does not fit into the RAM (choose a smaller file). |
 | The VS Code panel cannot connect | The extension is older than the app. Update it, then run *Flintbox: Restart the Flintbox server*. |

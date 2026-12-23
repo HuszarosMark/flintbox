@@ -40,7 +40,8 @@ flowchart LR
 
 ## Design principles
 
-- **Local first.** Every server listens on `127.0.0.1` only. Nothing leaves the machine unless you connect a cloud
+- **Local first.** Every server listens on `127.0.0.1` only, unless you switch on
+  [network sharing](docs/flintbox.md#network-sharing) to use this computer's models from another one. Nothing leaves the machine unless you connect a cloud
   provider, use a web tool, or download from Hugging Face.
 - **No lock-in.** Any OpenAI-compatible endpoint works: llama.cpp, Ollama, LM Studio, vLLM, or a cloud API. Every
   trained or built model is written as a standard **GGUF** (plus safetensors), and runs without Flintbox.
@@ -210,6 +211,7 @@ flintbox/
   plugins.py        plugin and skill marketplaces, MCP registry, slash commands
   importers.py      import from Goose, Claude Desktop, Claude Code, Cursor, VS Code
   connect.py        model connection wizard: discovery, test, context detection
+  share.py          network sharing: this computer's models at http://<IP>:<port>/v1 for others
   rag.py            knowledge bases: extraction, chunking, crawler, FTS5 + vector search
   hub.py            Hugging Face browser, Ollama pull, GGUF download
   engine.py         Flintbox engine: llama-server discovery and lifecycle, GGUF export

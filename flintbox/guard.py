@@ -223,6 +223,7 @@ def known_secrets(cfg: dict) -> list[str]:
     vals = [p.get("api_key") or "" for p in cfg.get("providers", [])]
     vals += list((cfg.get("secrets") or {}).values())
     vals += [e.get("key") or "" for e in cfg.get("engines") or []]
+    vals.append((cfg.get("share") or {}).get("key") or "")
     for k, v in os.environ.items():
         if re.search(r"(?:TOKEN|SECRET|PASSWORD|API_?KEY)$", k, re.I) and v:
             vals.append(v)

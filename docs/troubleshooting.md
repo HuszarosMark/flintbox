@@ -19,6 +19,9 @@ which is also shown in the job view. Start there.
 | The model writes tool calls as text instead of running them | The server's chat template has no tool support | Start llama.cpp with `--jinja`; use a model with native tool calling. Hermes/Qwen text formats are parsed as a fallback |
 | "Context length exceeded" | The server's context is smaller than the value set in Flintbox | Set the connection's context length to the server's real value (`-c` in llama.cpp, `num_ctx` in Ollama) |
 | Long pauses with many MCP servers | All tool schemas in the prompt | Keep lazy tool loading on (`deferred_tools_threshold`); disable MCP servers you do not need |
+| Another computer cannot reach the shared address | Windows blocks incoming connections: the network is set to *Public*, or the firewall does not allow Flintbox | On the sharing computer set the network to *Private* (Settings › Network & internet › Properties) and allow Flintbox for private networks (Windows Security › Firewall › *Allow an app through firewall*). Both computers must be in the same network, not in a guest Wi-Fi |
+| The shared address worked yesterday | The router gave the computer a new address, it sleeps, or Flintbox is closed | Look up the address in *Settings › Network sharing*; reserve it in the router |
+| "Port … is used by another program" when sharing | Another program has the port, or Windows reserved it | Choose another port |
 | Subagents queue up and run one by one | The server has a single slot | Expected with `-np 1`; set parallel subagents to 1, or start llama.cpp with more slots |
 
 ## Flintbox engine

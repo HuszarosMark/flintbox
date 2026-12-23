@@ -556,7 +556,7 @@ function modal(html, nav, small) {
   root.querySelector(".modal-bg").onmousedown = e => { if (e.target.classList.contains("modal-bg")) close(); };
   return { root, close, body: root.querySelector("#mcontent") };
 }
-const SECTIONS = { models: "Models", soul: "Identity and memory", personas: "Personas", secrets: "Keys and web", engine: "Engine (llama.cpp)", advanced: "Advanced" };
+const SECTIONS = { models: "Models", share: "Network sharing", soul: "Identity and memory", personas: "Personas", secrets: "Keys and web", engine: "Engine (llama.cpp)", advanced: "Advanced" };
 function openSettings(sec = "models") {
   const allowed = { core: Object.keys(SECTIONS), rag: ["models", "secrets"], lora: ["models", "engine", "secrets"], dataprep: ["models", "secrets"], modelbuilder: ["models", "engine", "secrets"] }[APP];
   if (!allowed.includes(sec)) sec = allowed[0];
@@ -580,6 +580,7 @@ function planText(p) {
 }
 const SET = {
   models(c) { Conn.settings(c); },
+  share(c) { Share.settings(c); },
   async personas(c) {
     const ps = await api("/api/personas");
     c.innerHTML = `<h2>Personas</h2><p class="lead">Behaviours you can pick per conversation (right panel, Context tab).</p><div id="pl"></div><button class="btn" id="padd">New persona</button>`;

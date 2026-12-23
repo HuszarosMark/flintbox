@@ -241,6 +241,15 @@ def settings(page: Page, section: str):
     page.wait_for_timeout(900)
 
 
+# Network sharing as it looks when it is on; the demo server never opens a port to the network
+SHARE = {"enabled": True, "running": True, "error": "", "port": 7850, "allowed": True, "require_key": True,
+         "key_forced": False, "has_key": True, "all_local": True, "urls": ["http://192.168.1.40:7850/v1"],
+         "providers": [{"id": "e", "name": "Flintbox engine", "local": True, "shared": True, "engine": True},
+                       {"id": "o", "name": "Ollama", "local": True, "shared": True, "engine": False}],
+         "clients": [{"ip": "192.168.1.52", "requests": 14, "model": "qwen3-8b-instruct", "ago": 130}]}
+SHARE_MODELS = [{"id": "qwen3-8b-instruct", "owner": "Flintbox engine", "ctx": 16384}, {"id": "bge-m3", "owner": "Ollama", "ctx": 8192}]
+
+
 def close_modal(page: Page):
     if page.locator("#modalRoot .close").count():
         page.click("#modalRoot .close")
@@ -327,7 +336,7 @@ def core(ctx):
 
     step("guard", guard_scene, p)
 
-    for sec in ("models", "soul", "personas", "secrets", "engine", "advanced"):
+    for sec in ("models", "share", "soul", "personas", "secrets", "engine", "advanced"):
         step(f"settings {sec}", settings, p, sec)
         if sec == "engine":
             step("engine wait", lambda: p.get_by_text("Searching").first.wait_for(state="hidden", timeout=60000))
@@ -576,6 +585,8 @@ def main():
             ctx.route("**/api/**", private_models)
             ctx.route("**/api/train/backend*", backend_route)
             ctx.route("**/api/engine", engine_route)
+            ctx.route("**/api/share", lambda r: r.fulfill(json=SHARE))
+            ctx.route("**/api/share/models", lambda r: r.fulfill(json=SHARE_MODELS))
             for app in apps:
                 {"core": core, "rag": rag, "dataprep": dataprep, "modelbuilder": modelbuilder}[app](ctx)
             browser.close()

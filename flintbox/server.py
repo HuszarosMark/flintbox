@@ -113,9 +113,11 @@ async def lifespan(app):
     task = asyncio.create_task(MANAGER.sync() if apps.APP == "core" else asyncio.sleep(0))
     # knowledge-base folder watchers: in the apps that use knowledge bases; one process runs them (a file lock)
     watch = asyncio.create_task(ragwatch.run() if apps.APP in ("core", "rag") else asyncio.sleep(0))
-    from . import engine
+    from . import engine, share
     idle = asyncio.create_task(engine.idle_loop())  # engine models unused for a while give their memory back
+    await share.apply()  # models for other computers on the network, when switched on
     yield
+    await share.shutdown()
     idle.cancel()
     watch.cancel()
     task.cancel()
@@ -792,7 +794,7 @@ async def train_stop(jid: str):
 
 
 # ---------------- model connections ----------------
-from . import connect, engine, evals, hub, insight, probe, rag, tasks  # noqa: E402
+from . import connect, engine, evals, hub, insight, probe, rag, share, tasks  # noqa: E402
 
 
 @app.get("/api/connect/detect")
@@ -905,6 +907,40 @@ async def rag_ask(body: dict = Body(...)):
     except Exception as e:
         raise HTTPException(502, f"The model did not answer: {e}")
     return {"answer": answer, "hits": hits}
+
+
+# ---------------- models for other computers (share.py) ----------------
+@app.get("/api/share")
+async def share_info():
+    return await share.status()
+
+
+@app.put("/api/share")
+async def share_set(body: dict = Body(...)):
+    if body.get("enabled") and not policy_sharing():
+        raise HTTPException(403, "Your organization's policy does not allow sharing models on the network.")
+    try:
+        share.update(body)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    await share.apply()
+    return await share.status()
+
+
+def policy_sharing() -> bool:
+    from . import policy
+    return policy.sharing_allowed()
+
+
+@app.get("/api/share/key")
+async def share_key():
+    """The key the user gives to the other computer: read only when they press Show or Copy."""
+    return {"key": share.settings()["key"]}
+
+
+@app.get("/api/share/models")
+async def share_models():
+    return await share.models()
 
 
 # ---------------- Flintbox engine (llama.cpp) ----------------

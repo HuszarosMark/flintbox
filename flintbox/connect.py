@@ -19,12 +19,17 @@ LOCAL = [  # kind, label, base url
 ]
 
 
+# this computer, private addresses, and names that only exist on a local network ("office-pc", "office-pc.local")
+_LAN_RE = re.compile(r"^(localhost|127\.|192\.168\.|10\.|172\.(1[6-9]|2\d|3[01])\.|169\.254\.|\[?::1|"
+                     r"[\w-]+(\.local|\.lan|\.home|\.internal)?(:\d+)?(/|$))", re.I)
+
+
 def normalize_base(url: str) -> str:
     u = url.strip().rstrip("/")
     if not u:
         return u
     if not re.match(r"^https?://", u):
-        u = ("http://" if re.match(r"^(localhost|127\.|192\.168\.|10\.|\[?::1)", u) else "https://") + u
+        u = ("http://" if _LAN_RE.match(u) else "https://") + u
     u = re.sub(r"/(chat/completions|completions|models|embeddings)$", "", u)
     return u
 
@@ -81,7 +86,7 @@ async def context_length(c: httpx.AsyncClient, base: str, model: str, headers: d
     # Ollama
     if model:
         try:
-            r = await c.post(root + "/api/show", json={"model": model})
+            r = await c.post(root + "/api/show", json={"model": model}, headers=headers)
             if r.status_code == 200:
                 j = r.json()
                 m = re.search(r"num_ctx\s+(\d+)", j.get("parameters") or "")

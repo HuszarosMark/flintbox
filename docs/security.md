@@ -137,9 +137,26 @@ use the model and its slot endpoints.
 
 `security.require_token` can switch the token off (for scripts of your own); an organization policy can forbid that.
 
+## Network sharing
+
+Off by default. *Settings › Network sharing* starts a **second server** that other computers can reach; the one with the
+interface, chats, files and tools stays on `127.0.0.1`. The second one can only list models and pass requests on to them:
+
+- It needs an **API key** (120 random bits, compared in constant time). You can switch the key off; then requests from web
+  pages are still refused, but every device on the network can use the models. `require_token` in a policy forces the key.
+- It answers **private IPv4 addresses only** (10/8, 172.16/12, 192.168/16, 169.254/16) and does not listen on IPv6,
+  because IPv6 addresses at home are often reachable from the internet. Do not forward its port in the router.
+- Other computers never see the keys of your model connections: Flintbox replaces theirs with the right one. Cloud
+  connections are shared only when you tick them.
+- The audit log records switching it on and off, changed settings, refused computers, and which computer used which model.
+- The traffic is plain **HTTP**: somebody who can listen in on the network can read the conversations and the key. Use it
+  on networks you trust, or through a VPN between the computers.
+
+`"model_sharing": false` in the organization policy forbids it.
+
 ## Keys at rest
 
-API keys and tokens in `~/.flintbox/config.json` (model connections, *Keys and web*, engine keys) are encrypted with
+API keys and tokens in `~/.flintbox/config.json` (model connections, *Keys and web*, engine keys, the sharing key) are encrypted with
 **Windows DPAPI**, bound to your Windows account (`dpapi:…` in the file). A copy of the file is useless on another
 account or computer: keys read from it come back empty and have to be entered again. `security.protect_secrets: false`
 stores them in plain text (not recommended). On Linux and macOS the file is plain text; protect the folder.
@@ -190,6 +207,7 @@ without a restart. Every key is optional:
   "mcp": {"allowed": ["github"]},
   "plugins": false,
   "hub_downloads": false,
+  "model_sharing": false,
   "audit": {"enabled": true, "dir": "\\\\fileserver\\flintbox-audit"}
 }
 ```
@@ -206,6 +224,7 @@ without a restart. Every key is optional:
 | `mcp` | `false`: no MCP servers; `{"allowed": [names]}`: only these |
 | `plugins` | `false`: no plugin or skill installs from marketplaces |
 | `hub_downloads` | `false`: no model downloads from Hugging Face or Ollama pulls |
+| `model_sharing` | `false`: models cannot be shared on the network |
 | `audit` | `{"enabled": true}` makes the audit log mandatory; `dir` writes it to another folder (users need write access there) |
 
 A policy file that cannot be read does not open everything: Flintbox runs restricted (Plan and Ask modes, working

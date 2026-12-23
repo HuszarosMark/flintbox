@@ -5,6 +5,12 @@ under the minor version they belong to, and they are included in the next publis
 
 ## 0.17.1 – unreleased
 
+- **Network sharing** (*Settings › Network sharing*): other computers on the local network can use the models that run
+  here, whichever program runs them (Flintbox engine, Ollama, LM Studio, vLLM …), at one address:
+  `http://<this computer>:<port>/v1`. Off by default; you choose the port and the connections, and it asks for an API
+  key. Flintbox's own server stays on this computer. In the *New model connection* window, *Flintbox on another
+  computer* takes the address and the key. Administrators can forbid it (`"model_sharing": false`).
+- Addresses in 172.16–172.31 and plain computer names (`office-pc:7850`) are taken as `http://` when typed without it.
 - **Quick download** on the Models page: one button fetches a model from Hugging Face, in the quantization that suits
   the graphics card and memory, and puts it into the model picker, run by the Flintbox engine. For a model that is not
   published as GGUF, Flintbox looks for its GGUF version and names the repository it comes from. The other quantizations,

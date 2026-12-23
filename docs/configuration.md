@@ -39,6 +39,10 @@ time changes. Keys you leave out take their default values.
 | `engine.moe_cache` | true | Use left-over VRAM as a cache for MoE experts kept in RAM (CUDA llama-server with `--moe-cache-mib`) |
 | `engine.mtp` | true | Draft with the model's own multi-token-prediction layer when it has one and the expert cache is in use (CUDA) |
 | `engines[]` | `[]` | Flintbox engine models: `id`, `name`, `gguf`, `port`, `key` (API key, encrypted on disk), `mem` (`auto` / `manual`), `ctx`, `kv` (`auto`, `f16`, `q8_0`, `q4_0`), `ncmoe`, `ngl`, `idle_min`, `loras[]` (`path`, `scale`), `draft`, `extra`; each also appears as a provider with `engine` set to its id |
+| `share.enabled` | false | Offer this computer's models on the local network (*Settings › Network sharing*) |
+| `share.port` | 7850 | Its port; the address is `http://<this computer>:<port>/v1` |
+| `share.key` / `share.require_key` | made on first use / true | The API key other computers need (encrypted on disk) |
+| `share.providers` | `null` | Ids of the shared connections; `null` means every connection to a server on this computer |
 | `security.injection_guard` | `strict` | Prompt-injection guard: `strict` (guarded actions ask in every mode), `standard` (not in YOLO), `off`. See [Security](security.md) |
 | `security.require_token` | true | The local API needs the access token |
 | `security.audit` | true | Keep the audit log in `logs/audit` |

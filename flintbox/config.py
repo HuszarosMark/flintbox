@@ -64,6 +64,8 @@ DEFAULT_CONFIG: dict = {
     # require_token: the local API needs the access token; audit: keep the audit log; protect_secrets: encrypt keys
     # in this file with Windows DPAPI (only this Windows account can read them)
     "security": {"injection_guard": "strict", "require_token": True, "audit": True, "protect_secrets": True},
+    # models for other computers on the network (share.py); providers null = every connection to this computer
+    "share": {"enabled": False, "port": 7850, "key": "", "require_key": True, "providers": None},
     "web": {"engine": "auto", "searxng_url": ""},
     "skill_dirs": [str(Path.home() / ".claude" / "skills")],
     "marketplaces": [
@@ -205,6 +207,8 @@ def _secret_fields(cfg: dict):
         yield sec, k
     for e in cfg.get("engines") or []:
         yield e, "key"
+    if isinstance(cfg.get("share"), dict):
+        yield cfg["share"], "key"
 
 
 def protect(cfg: dict) -> dict:
@@ -306,6 +310,8 @@ def masked(cfg: dict) -> dict:
     for e in c.get("engines") or []:
         if e.get("key"):
             e["key"] = MASK
+    if (c.get("share") or {}).get("key"):
+        c["share"]["key"] = MASK
     return c
 
 
@@ -317,6 +323,8 @@ def unmask(new: dict, old: dict) -> dict:
     for k, v in list(new.get("secrets", {}).items()):
         if v == MASK:
             new["secrets"][k] = old.get("secrets", {}).get(k, "")
+    if "share" in old:  # changes only through its own endpoint, which also starts and stops the server
+        new["share"] = old["share"]
     return keep_engines(new, old)
 
 

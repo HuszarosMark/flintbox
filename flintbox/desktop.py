@@ -186,7 +186,9 @@ def headless():
     import uvicorn
 
     from . import server as srv
+    from . import share
 
+    share.AVAILABLE = False  # the Flintbox window shares the models; two programs cannot have the same port
     port = int(_arg("--port", "0")) or _free_port(7895)
     parent = int(_arg("--parent-pid", "0"))
     server = uvicorn.Server(uvicorn.Config(srv.app, host="127.0.0.1", port=port, log_level="warning", log_config=None))

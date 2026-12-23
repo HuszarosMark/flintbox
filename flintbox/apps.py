@@ -16,7 +16,7 @@ from pathlib import Path
 
 APPS = {
     "core": {"name": "Flintbox", "exe": "Flintbox.exe", "port": 7860, "views": ["chat", "extensions", "hub"],
-             "settings": ["models", "soul", "personas", "secrets", "advanced"]},
+             "settings": ["models", "share", "soul", "personas", "secrets", "engine", "advanced"]},
     "rag": {"name": "Flintbox RAG", "exe": "Flintbox RAG.exe", "port": 7870, "views": ["chat", "knowledge"],
             "settings": ["models", "secrets"]},
     "dataprep": {"name": "Flintbox Data Prep", "exe": "Flintbox Data Prep.exe", "port": 7900, "views": ["dataprep"],

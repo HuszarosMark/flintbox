@@ -15,6 +15,7 @@ environment variable or setting that points elsewhere, for the same reason. Ever
       "mcp": {"allowed": ["github"]},                    // MCP servers by name; false = none
       "plugins": false,                                  // no plugin or skill installs from marketplaces
       "hub_downloads": false,                            // no model downloads from Hugging Face
+      "model_sharing": false,                            // models are not shared on the network
       "audit": {"enabled": true, "dir": "\\\\\\\\fileserver\\\\flintbox-audit"}  // the audit log is always on
     }
 
@@ -129,6 +130,11 @@ def hub_allowed() -> bool:
     return get().get("hub_downloads", True) is not False
 
 
+def sharing_allowed() -> bool:
+    """May this computer share its models on the network? Not when the policy file cannot be read either."""
+    return get().get("model_sharing", "_error" not in get()) is not False
+
+
 def audit_forced() -> bool:
     return bool((get().get("audit") or {}).get("enabled"))
 
@@ -146,4 +152,5 @@ def public() -> dict:
             "permission_modes": [m for m in (p.get("permission_modes") or MODES) if m in MODES],
             "file_scope": p.get("file_scope"), "web_access": web_allowed(), "injection_guard": p.get("injection_guard"),
             "providers_limited": p.get("allowed_providers") is not None, "mcp_limited": p.get("mcp", True) is not True,
-            "plugins": plugins_allowed(), "hub_downloads": hub_allowed(), "audit": audit_forced()}
+            "plugins": plugins_allowed(), "hub_downloads": hub_allowed(),
+            "model_sharing": sharing_allowed(), "audit": audit_forced()}

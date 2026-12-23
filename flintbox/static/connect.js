@@ -7,6 +7,7 @@ window.Conn = (() => {
     { kind: "vllm", name: "vLLM", url: "http://127.0.0.1:8000/v1", local: true, hint: "vllm serve <model>" },
     { kind: "jan", name: "Jan", url: "http://127.0.0.1:1337/v1", local: true, hint: "Local API Server" },
     { kind: "koboldcpp", name: "KoboldCpp", url: "http://127.0.0.1:5001/v1", local: true, hint: "OpenAI-compatible API" },
+    { kind: "flintbox", name: "Flintbox on another computer", url: "", key: "from there", hint: "Address and key: Settings › Network sharing there" },
     { kind: "openrouter", name: "OpenRouter", url: "https://openrouter.ai/api/v1", key: true, hint: "Hundreds of models with one key" },
     { kind: "openai", name: "OpenAI", url: "https://api.openai.com/v1", key: true },
     { kind: "anthropic", name: "Anthropic", url: "https://api.anthropic.com/v1", key: true, hint: "OpenAI-compatible endpoint" },
@@ -95,7 +96,7 @@ window.Conn = (() => {
     const c = body.querySelector("#cwz");
     const pr = preset(p.kind), isNew = !p.id;
     let models = [...(p.models || [])], chosen = new Set(p.models || []), def = p.models?.[0] || "";
-    c.innerHTML = `<h2>${isNew ? "Set up the connection" : "Edit the connection"}</h2><p class="lead">${pr.local ? "Local server – usually no API key needed." : "Enter the API key; it is stored only on your machine, in Flintbox's settings."}</p>
+    c.innerHTML = `<h2>${isNew ? "Set up the connection" : "Edit the connection"}</h2><p class="lead">${pr.kind === "flintbox" ? "Copy the address and the API key from the other computer: Flintbox there, Settings › Network sharing." : pr.local ? "Local server – usually no API key needed." : "Enter the API key; it is stored only on your machine, in Flintbox's settings."}</p>
       <div class="grid2"><div class="field"><label>Type</label><select class="inp" id="cwKind">${PRESETS.map(x => `<option value="${x.kind}" ${x.kind === p.kind ? "selected" : ""}>${esc(x.name)}</option>`).join("")}</select></div>
       <div class="field"><label>Display name</label><input class="inp" id="cwName" value="${esc(p.name || "")}" placeholder="e.g. Home Qwen"></div></div>
       <div class="field"><label>API URL</label><input class="inp mono" id="cwUrl" value="${esc(p.base_url || "")}" placeholder="http://127.0.0.1:8080/v1"><div class="faint" style="margin-top:3px">Host and port are enough – Flintbox adds the <code>/v1</code> suffix.</div></div>
