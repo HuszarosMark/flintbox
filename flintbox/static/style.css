@@ -298,8 +298,10 @@ select.inp { padding: 6px 8px; }
 .inp.sm { width: 70px; padding: 4px 8px; }
 .page-inner.wide { max-width: 1240px; }
 .qtable { display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 9px; overflow: hidden; }
-.qrow { display: grid; grid-template-columns: 1.4fr .8fr .9fr auto auto; gap: 8px; align-items: center; padding: 5px 8px 5px 10px; border-top: 1px solid var(--line); font-size: 13px; }
-.qrow:first-child { border-top: 0; } .qrow.hl { background: var(--raised); }
+.qtable .qrow { display: grid; grid-template-columns: minmax(0, 1fr) auto auto auto auto; gap: 6px; align-items: center; padding: 5px 8px 5px 10px; border-top: 1px solid var(--line); font-size: 13px; }
+.quick { margin-top: 12px; padding: 12px; border: 1px solid var(--line2); border-radius: 10px; background: var(--raised); } .quick .btn + .faint { margin-top: 7px; }
+.tile.own { width: 100%; border-color: var(--line2); } .tile.own b { display: flex; align-items: center; gap: 6px; }
+.qtable .qrow:first-child { border-top: 0; } .qrow.hl { background: var(--raised); }
 .dlrow { padding: 8px 0 4px; border-top: 1px solid var(--line); margin-top: 8px; font-size: 13px; }
 .bar { height: 5px; border-radius: 9px; background: var(--line); overflow: hidden; margin-top: 6px; }
 .bar i { display: block; height: 100%; background: var(--accent); transition: width .4s; }

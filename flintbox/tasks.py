@@ -22,6 +22,7 @@ class Task:
         self.result: dict = {}
         self.started, self.ended = time.time(), None
         self.cancelled = False
+        self.to_engine = False  # downloads: add the GGUF to the Flintbox engine when it is there
         self._task: asyncio.Task | None = None
 
     def progress(self, done=None, total=None, detail=None):

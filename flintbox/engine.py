@@ -197,6 +197,10 @@ def _slug(name: str) -> str:
     return re.sub(r"[^a-z0-9._\-]+", "-", name.lower()).strip("-") or "model"
 
 
+def provider_id(eid: str) -> str:
+    return f"flintbox-engine-{eid}"
+
+
 def upsert(spec: dict) -> dict:
     """Create or update an engine model and its connection (provider) in the shared config."""
     cfg = config.load()
@@ -216,7 +220,7 @@ def upsert(spec: dict) -> dict:
     cur.setdefault("listed", True)
     cur.setdefault("key", secrets.token_urlsafe(24))
     cur["alias"] = _slug(cur.get("name") or cur["id"])
-    pid = f"flintbox-engine-{cur['id']}"
+    pid = provider_id(cur["id"])
     # "listed": shown in Flintbox's model picker. Models from training runs start unlisted – the user adds them by hand.
     if cur["listed"]:
         prov = next((p for p in cfg["providers"] if p["id"] == pid), None)
@@ -243,7 +247,7 @@ def remove(eid: str, delete_files: bool = False):
     cfg = config.load()
     m = next((x for x in cfg.get("engines", []) if x["id"] == eid), None)
     cfg["engines"] = [x for x in cfg.get("engines", []) if x["id"] != eid]
-    _drop_provider(cfg, f"flintbox-engine-{eid}")
+    _drop_provider(cfg, provider_id(eid))
     config.save(cfg)
     if delete_files and m:
         for lp in m.get("loras") or []:
@@ -664,10 +668,23 @@ def start_export(jid: str, quant: str = "Q6_K", name: str = "", ctx: int = 8192)
     return job
 
 
-def add_gguf(path: str, name: str = "", ctx: int = 8192, draft: str = "", ncmoe: int = 0, kv: str = "auto") -> dict:
-    """Any GGUF file (downloaded from the hub, …) as an engine model."""
+def default_ctx(path: str) -> int:
+    """16k tokens – enough for agent work and still small in memory – or less when the model was trained for less."""
+    try:
+        return min(16384, memplan.profile(path)["ctx_train"] or 16384)
+    except Exception:  # noqa: BLE001 – an unreadable header: llama-server will say what is wrong
+        return 16384
+
+
+def add_gguf(path: str, name: str = "", ctx: int = 0, draft: str = "", ncmoe: int = 0, kv: str = "auto") -> dict:
+    """Any GGUF file (downloaded from the hub, …) as an engine model. A file that already is one keeps its settings.
+    ctx 0: default_ctx."""
     p = Path(path)
     if not p.exists() or p.suffix.lower() != ".gguf":
         raise RuntimeError("Give an existing .gguf file")
     p = Path(re.sub(r"-\d{5}-of-(\d{5})\.gguf$", r"-00001-of-\1.gguf", str(p))) if re.search(r"-\d{5}-of-\d{5}\.gguf$", p.name) else p
-    return upsert({"name": name or p.stem, "gguf": str(p), "ctx": ctx, "draft": draft, "ncmoe": ncmoe, "kv": kv})
+    cur = next((m for m in models() if not m.get("loras") and not m.get("job") and Path(m.get("gguf") or "") == p), None)
+    if cur:
+        return upsert({"id": cur["id"], "listed": True, **({"name": name} if name else {}), **({"ctx": ctx} if ctx else {})})
+    stem = re.sub(r"-00001-of-\d{5}$", "", p.stem)
+    return upsert({"name": name or stem, "gguf": str(p), "ctx": ctx or default_ctx(str(p)), "draft": draft, "ncmoe": ncmoe, "kv": kv})

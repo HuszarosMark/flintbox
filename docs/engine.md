@@ -5,6 +5,7 @@ model in Flintbox. It is the default runtime for models adapted and built in Fli
 run any downloaded GGUF.
 
 - [Which models run](#which-models-run)
+- [Adding a model](#adding-a-model)
 - [Finding llama-server](#finding-llama-server)
 - [Deployment modes](#deployment-modes)
 - [Launch](#launch)
@@ -36,6 +37,20 @@ What the engine does *for* a model depends on the hardware:
 | NVIDIA with a CUDA llama-server (comes with Ollama) | yes | yes: the cache for MoE models that do not fit, drafting when the GGUF has a prediction layer and the cache is in use |
 | NVIDIA with the bundled Vulkan build | yes | no (slower there) |
 | AMD, Intel | llama.cpp's own `--fit` | no |
+
+## Adding a model
+
+- **Quick download** on the Models page (`POST /api/hub/download` with `"engine": true`) downloads a GGUF and registers it.
+  The registration is part of the download task on the server, so it does not depend on the open page.
+- ***New model connection* › Flintbox engine** lists the registered models and the downloaded files, and takes a path.
+- ***Settings › Engine › Add a GGUF***, and *My models* in Model Builder.
+
+A file is registered once: adding it again returns the existing model with its settings. The context is 16,384 tokens,
+or the trained length when that is shorter. The model starts when it is chosen in the picker of the app, or with the
+first request (VS Code, other Flintbox programs).
+
+Quick download picks the largest quantization from Q4 to Q8 of at most 80% of the video memory. If there is none, it takes
+Q4_K_M, then other Q4 variants, within VRAM + 70% of RAM, then larger ones, and below Q4 only when nothing else fits.
 
 ## Finding llama-server
 
@@ -91,7 +106,7 @@ flintbox plan: MoE split: experts of 40 layers in RAM · context 16384 · KV f16
 | Setting | Flag | Default | Notes |
 |---|---|---|---|
 | Memory | see [Memory](#memory) | Automatic | *Manual* gives the choice back to llama.cpp's `--fit` and the fields below |
-| Context | `-c` | 8192 | Capped at the context the model was trained for |
+| Context | `-c` | 16384 (8192 for models from Model Builder) | Capped at the context the model was trained for |
 | KV cache | `-ctk` / `-ctv` | auto | `auto`: f16, or q8_0 when that is what makes the model fit; `q8_0` halves the KV cache with negligible loss; `q4_0` cuts it to under a third |
 | MoE experts on CPU | `--n-cpu-moe` | planned | Manual memory only: keeps the expert weights of the first *n* layers in RAM |
 | LoRA | `--lora`, `--lora-scaled` | scale 1 | Base + adapter mode |

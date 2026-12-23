@@ -1,8 +1,8 @@
 // Models view: Hugging Face browser (trending / latest) with parameter-count and quantization filters,
-// one-click Ollama pulls and GGUF downloads.
+// quick download (a GGUF that then runs with the Flintbox engine), Ollama pulls and plain GGUF downloads.
 window.Hub = (() => {
   const H = { q: "", sort: "trending", task: "text-generation", psize: "", pmin: "", pmax: "", fmt: "", quant: "", fit: "",
-    results: null, sel: null, sys: null, loading: false, timer: null, reqId: 0 };
+    results: null, sel: null, sys: null, loading: false, timer: null, running: new Set(), reqId: 0 };
   const SORTS = { trending: "Trending", new: "Newest", downloads: "Downloads", likes: "Likes", updated: "Updated" };
   const TASKS = { "text-generation": "Text (LLM)", "image-text-to-text": "Image + text", "feature-extraction": "Embedding (for RAG)", "": "All" };
   const PSIZES = { "": "All", "0-1.5": "≤ 1.5B", "1.5-4.5": "2–4B", "4.5-9.5": "7–9B", "9.5-16": "10–15B", "16-40": "16–40B", "40-0": "40B+" };
@@ -20,13 +20,27 @@ window.Hub = (() => {
     if (gb <= v + r * 0.7) return { c: "warn", t: v ? "GPU + RAM (slower)" : "runs in RAM (CPU)" };
     return { c: "err", t: "too large for this machine" };
   }
+  const fmtName = f => f === "safetensors" ? "original" : f === "adapter" ? "LoRA adapter" : f.toUpperCase();
   const fitBadge = gb => { const f = fit(gb); return f ? `<span class="badge ${f.c}" title="${f.t}">${f.c === "ok" ? "GPU" : f.c === "warn" ? "GPU+RAM" : "too large"}</span>` : ""; };
+
+  // The quantization for quick download: the best one that fits the graphics card (with room for the context); else
+  // around Q4_K_M, the usual balance of quality and size, shared between GPU and RAM; below Q4 only when nothing else fits.
+  function pickQuant(quants, sys) {
+    const v = sys?.gpu?.vram_gb || 0, r = sys?.ram_gb || 0;
+    const bits = q => +(/Q(\d)/.exec(q.quant)?.[1] || (/F16/.test(q.quant) ? 16 : /F32/.test(q.quant) ? 32 : 4));
+    const all = (quants || []).filter(q => bits(q) <= 8).sort((a, b) => a.size_gb - b.size_gb);
+    const onGpu = all.filter(q => bits(q) >= 4 && q.size_gb <= v * 0.8);
+    if (onGpu.length) return onGpu[onGpu.length - 1];
+    const fits = v || r ? all.filter(q => q.size_gb <= v + r * 0.7) : all;
+    for (const want of [/^(UD-)?Q4_K_M$/, /^(UD-)?Q4_K/, /^(UD-)?I?Q4/, /MXFP4/]) { const q = fits.find(x => want.test(x.quant)); if (q) return q; }
+    return fits.find(q => bits(q) > 4) || fits[fits.length - 1] || null;
+  }
 
   async function render() {
     const r = root();
     if (!r.dataset.init) {
       r.dataset.init = 1;
-      r.innerHTML = `<div class="row"><div class="grow"><h1>Models</h1><p class="lead">Trending and fresh open models from Hugging Face – filter by size and quantization, download into Ollama or as GGUF in one click.</p></div></div>
+      r.innerHTML = `<div class="row"><div class="grow"><h1>Models</h1><p class="lead">Trending and fresh open models from Hugging Face – filter by size and quantization. Quick download fetches a model and puts it into the model picker, run by the Flintbox engine.</p></div></div>
         <div class="sysbar" id="hSys"><span class="muted">Checking this machine…</span></div>
         <div id="hDl"></div>
         <div class="filters">
@@ -94,7 +108,7 @@ window.Hub = (() => {
       const size = m.match ? m.match.size_gb : m.est_gb;
       const li = el("div", "li" + (H.sel === m.id ? " on" : ""), `<div class="ico">${esc(m.author.slice(0, 2))}</div><div class="grow" style="min-width:0">
         <div class="nm" style="overflow:hidden;text-overflow:ellipsis">${esc(m.name)} <span class="faint" style="font-weight:400">· ${esc(m.author)}</span></div>
-        <div class="meta">${pLabel(m) ? `<span class="badge">${pLabel(m)}</span>` : ""}<span class="badge">${m.format === "safetensors" ? "original" : m.format.toUpperCase()}</span>
+        <div class="meta">${pLabel(m) ? `<span class="badge">${pLabel(m)}</span>` : ""}<span class="badge">${fmtName(m.format)}</span>
         ${m.match ? `<span class="badge">${esc(m.match.quant)} · ${m.match.size_gb} GB</span>` : size ? `<span class="badge" title="estimate">~${size} GB</span>` : ""}${fitBadge(size)}
         ${m.gated ? '<span class="badge" title="Needs acceptance and an HF token">gated</span>' : ""}
         <span class="faint">↓ ${fmtN(m.downloads)} · ♥ ${fmtN(m.likes)} · ${isoAgo(m.updated)}</span></div></div>`);
@@ -114,45 +128,74 @@ window.Hub = (() => {
     const trainable = m.format === "safetensors" && m.params_b && m.params_b <= 15 && ["text-generation", "image-text-to-text", ""].includes(m.task);
     d.innerHTML = `<h3 style="word-break:break-word">${esc(m.id.split("/")[1])}</h3><div class="faint">${esc(m.id.split("/")[0])}</div>
       <div class="btns"><a class="btn sm" href="${esc(m.url)}" target="_blank" rel="noopener">${icon("external", 14)} Hugging Face page</a>${trainable && hasView("training") ? `<button class="btn sm" id="hTrain">${icon("activity", 14)} Train as base model</button>` : ""}</div>
-      <div class="kv" style="margin-top:12px">${pLabel(m) ? `<span>Parameters</span><span>${pLabel(m)}</span>` : ""}<span>Format</span><span>${m.format === "safetensors" ? "original weights (safetensors)" : m.format.toUpperCase()}</span>
-        ${m.weights_gb ? `<span>Weights size</span><span>${m.weights_gb} GB ${fitBadge(m.weights_gb)}</span>` : ""}${m.context_length ? `<span>Context</span><span>${m.context_length.toLocaleString()} token</span>` : ""}
-        ${m.license ? `<span>Licenc</span><span>${esc(m.license)}</span>` : ""}${m.task ? `<span>Feladat</span><span>${esc(m.task)}</span>` : ""}
+      <div id="hQuick"></div>
+      <div class="kv" style="margin-top:12px">${pLabel(m) ? `<span>Parameters</span><span>${pLabel(m)}</span>` : ""}<span>Format</span><span>${m.format === "safetensors" ? "original weights (safetensors)" : fmtName(m.format)}</span>
+        ${m.weights_gb ? `<span>Weights size</span><span>${m.weights_gb} GB ${fitBadge(m.weights_gb)}</span>` : ""}${m.context_length ? `<span>Context</span><span>${m.context_length.toLocaleString()} tokens</span>` : ""}
+        ${m.license ? `<span>License</span><span>${esc(m.license)}</span>` : ""}${m.task ? `<span>Task</span><span>${esc(m.task)}</span>` : ""}
         <span>Popularity</span><span>↓ ${fmtN(m.downloads)} · ♥ ${fmtN(m.likes)}</span><span>Updated</span><span>${isoAgo(m.updated)}</span></div>
       ${m.gated ? `<div class="note" style="margin-top:10px">Gated model: accept the terms on the Hugging Face page and add an HF token (Settings › Keys & web).</div>` : ""}
       ${quants.length ? `<div class="sec"><h4>Quantizations</h4><div class="qtable" id="hQt"></div>
-        <div class="faint" style="margin-top:6px">The download button (↓) saves it to the Flintbox folder, then use “Run with llama.cpp” – Flintbox's own engine (GPU, MoE offload, KV quantization). ${o.running ? "Ollama button: downloads into Ollama." : ""}</div></div>` : ""}
-      ${!quants.length && m.format === "safetensors" ? `<div class="sec"><h4>Usage</h4><div class="faint">Original weights: for training in Flintbox Model Builder (Adapt a model) or vLLM. To run locally, look for a GGUF version: <a href="#" id="hFindGguf">Find GGUF</a></div></div>` : ""}
+        <div class="faint" style="margin-top:6px"><b>Flintbox</b>: downloads it and adds it to the model picker, run by the Flintbox engine. ${o.running ? "<b>Ollama</b>: downloads into Ollama, which then runs it. " : ""}↓ only saves the file.</div></div>` : ""}
+      ${!quants.length && m.format === "safetensors" ? `<div class="sec"><h4>Usage</h4><div class="faint">Original weights: for training in Flintbox Model Builder (Adapt a model) or vLLM. To run it locally you need a GGUF version: <a href="#" id="hFindGguf">search by name</a></div></div>` : ""}
       <div class="readme md" id="hReadme"></div>`;
     const qt = d.querySelector("#hQt");
     if (qt) {
       for (const q of quants) {
         const f = fit(q.size_gb);
-        const row = el("div", "qrow" + (H.quant && q.quant.replace("UD-", "").startsWith(H.quant) ? " hl" : ""), `<span class="mono">${esc(q.quant)}</span><span>${q.size_gb} GB</span><span>${f ? `<span class="badge ${f.c}">${f.c === "ok" ? "GPU" : f.c === "warn" ? "GPU+RAM" : "too large"}</span>` : ""}</span>`);
+        const row = el("div", "qrow" + (H.quant && q.quant.replace("UD-", "").startsWith(H.quant) ? " hl" : ""), `<span class="mono">${esc(q.quant)}</span><span class="badge ${f?.c || ""}" title="${f?.t || ""}">${q.size_gb} GB</span>`);
+        const fb = el("button", "btn sm", "Flintbox"); fb.title = "Download it and add it to the model picker, run by the Flintbox engine";
+        fb.onclick = () => download(m.id, q.files, true);
         const ob = el("button", "btn sm", "Ollama"); ob.disabled = !o.running; ob.title = `ollama pull hf.co/${m.id}:${q.quant}`;
         ob.onclick = () => pull({ repo: m.id, quant: q.quant });
-        const db = el("button", "ibtn", icon("download", 15)); db.title = `Download GGUF (${q.files.length} files) to the Flintbox model folder`;
+        const db = el("button", "ibtn", icon("download", 15)); db.title = `Only save the file (${q.files.length > 1 ? q.files.length + " parts" : "GGUF"}) in the Flintbox model folder`;
         db.onclick = () => download(m.id, q.files);
-        row.append(ob, db); qt.append(row);
+        row.append(fb, ob, db); qt.append(row);
       }
     }
+    quick(m, d.querySelector("#hQuick"));
     d.querySelector("#hTrain")?.addEventListener("click", () => { showView("training"); window.Train?.useBase(m.id); });
     d.querySelector("#hFindGguf")?.addEventListener("click", e => { e.preventDefault(); $("#hQ").value = H.q = m.id.split("/")[1]; H.fmt = "gguf"; $("#hFmt").value = "gguf"; search(); });
     $("#hReadme").innerHTML = m.readme ? MD.render(m.readme.slice(0, 20000).replace(/<!--[\s\S]*?-->/g, "").replace(/<\/?[a-zA-Z][^>]*>/g, "").replace(/\n{3,}/g, "\n\n")) : '<span class="faint">No description.</span>';
     $("#hReadme").querySelectorAll("a").forEach(a => { a.target = "_blank"; a.rel = "noopener"; });
   }
 
+  // the main button: this model, or its GGUF version from another repository, for the Flintbox engine
+  async function quick(m, box) {
+    if (m.task === "feature-extraction") return;  // embedding models belong to a RAG connection, not to the chat
+    let src = { id: m.id, quants: m.quants || [] };
+    if (!src.quants.length) {
+      box.innerHTML = '<div class="quick"><span class="muted">Looking for a version that runs here (GGUF)…</span></div>';
+      const vs = await api(`/api/hub/gguf?id=${encodeURIComponent(m.id)}`).catch(() => []);
+      if (!box.isConnected) return;
+      src = vs[0];
+      if (!src) {
+        const adapter = m.format === "adapter";
+        box.innerHTML = `<div class="quick"><span class="faint">${adapter ? `This is a LoRA adapter: an addition to ${m.base?.id ? `<a href="#" id="hBase">${esc(m.base.id)}</a>` : "a base model"}, not a model that runs by itself. Nobody has published a merged GGUF of it.` : "No GGUF version of this model has been published yet, so it cannot be downloaded for use here."}</span></div>`;
+        box.querySelector("#hBase")?.addEventListener("click", e => { e.preventDefault(); H.sel = m.base.id; detail(m.base.id); });
+        return;
+      }
+    }
+    const q = pickQuant(src.quants, H.sys);
+    if (!q) { box.innerHTML = '<div class="quick"><span class="faint">Every version of this model is too large for this computer.</span></div>'; return; }
+    box.innerHTML = `<div class="quick"><button class="btn pri">${icon("download", 14)} Quick download · ${esc(q.quant)} · ${q.size_gb} GB</button>
+      <div class="faint">${src.id !== m.id ? `GGUF version from <b>${esc(src.id)}</b>. ` : ""}Appears in the model picker when it has arrived and runs with the Flintbox engine${fit(q.size_gb)?.c === "warn" ? " (GPU + RAM)" : ""}.</div></div>`;
+    box.querySelector("button").onclick = () => download(src.id, q.files, true);
+  }
+
   async function pull(body) {
     try { await api("/api/hub/ollama-pull", { method: "POST", body }); toast("Downloading into Ollama"); drawDownloads(); }
     catch (e) { toast(e.message, 5000); }
   }
-  async function download(repo, files) {
-    try { await api("/api/hub/download", { method: "POST", body: { repo, files } }); toast("Download started"); drawDownloads(); }
+  async function download(repo, files, engine = false) {
+    try { await api("/api/hub/download", { method: "POST", body: { repo, files, engine } }); toast(engine ? "Downloading – it will appear in the model picker" : "Download started", 4000); await drawDownloads(); $("#hDl")?.scrollIntoView({ behavior: "smooth", block: "nearest" }); }
     catch (e) { toast(e.message, 5000); }
   }
 
   async function drawDownloads() {
+    const ts = await api("/api/tasks?kind=download").catch(() => null);
+    if (!ts) return;  // the server is busy: the timer asks again
+    await watchTasks(ts);
     const box = $("#hDl"); if (!box) return;
-    const ts = await api("/api/tasks?kind=download").catch(() => []);
     const show = ts.filter(t => t.status === "running" || Date.now() / 1000 - (t.ended || 0) < 900);
     box.innerHTML = show.length ? `<div class="card" style="margin-bottom:14px"><b>Downloads</b><div id="hDlList"></div></div>` : "";
     for (const t of show) {
@@ -161,17 +204,39 @@ window.Hub = (() => {
       const r = el("div", "dlrow", `<div class="row"><span class="dot ${t.status}"></span><span class="grow">${esc(t.title)}</span><span class="faint">${t.status === "running" ? (t.total ? `${gb(t.done)} / ${gb(t.total)} GB · ${pct.toFixed(0)}%` : esc(t.detail)) : t.status === "done" ? "done" : esc(t.error || t.status)}</span></div>
         ${t.status === "running" ? `<div class="bar"><i style="width:${pct}%"></i></div>` : ""}${t.status === "done" && t.result?.path ? `<div class="faint mono" style="font-size:12px">${esc(t.result.path)}</div>` : ""}${t.status === "done" && t.result?.model ? `<div class="faint">Available in the model picker: <span class="mono">${esc(t.result.model)}</span></div>` : ""}`);
       if (t.status === "done" && /\.gguf$/i.test(t.result?.path || "")) {
-        const e = el("button", "btn sm", `${icon("cube", 14)} Run with llama.cpp`);
-        e.onclick = async () => { try { const m = await api("/api/engine/models", { method: "POST", body: { gguf: t.result.path } }); S.cfg = await api("/api/config"); renderModels(); toast(`Ready: llama.cpp · ${m.name} – in the model picker`, 5000); e.disabled = true; } catch (er) { toast(er.message, 6000); } };
+        const added = !!t.result.engine;
+        if (added) r.append(el("div", "faint", `In the model picker: <span class="mono">llama.cpp · ${esc(t.result.name)}</span>`));
+        const e = el("button", "btn sm pri", `${icon("cube", 14)} ${added ? "Use now" : "Add and use"}`);
+        e.title = "Run it with the Flintbox engine";
+        e.onclick = async () => {
+          e.disabled = true;
+          try {
+            const m = added ? { id: t.result.engine, alias: t.result.alias } : await api("/api/engine/models", { method: "POST", body: { gguf: t.result.path } });
+            await chooseModel(`flintbox-engine-${m.id}`, m.alias); showView("chat");
+          } catch (er) { e.disabled = false; toast(er.message, 6000); }
+        };
         r.querySelector(".row").append(e);
       }
       if (t.status === "running") { const s = el("button", "btn sm ghost", "Cancel"); s.onclick = async () => { await api(`/api/tasks/${t.id}/stop`, { method: "POST" }); drawDownloads(); }; r.querySelector(".row").append(s); }
       box.querySelector("#hDlList").append(r);
     }
-    const running = ts.some(t => t.status === "running");
-    if (running && !H.timer) H.timer = setInterval(() => { if (S.view === "hub") drawDownloads(); }, 1500);
-    if (!running && H.timer) { clearInterval(H.timer); H.timer = null; S.cfg = await api("/api/config"); renderModels(); H.sys = await api("/api/hub/system").catch(() => H.sys); drawSys(); }
   }
 
-  return { render };
+  // follows the downloads in every view: a finished model shows up in the picker while you chat
+  async function watchTasks(ts) {
+    const now = ts.filter(t => t.status === "running").map(t => t.id);
+    const ended = ts.filter(t => H.running.has(t.id) && t.status !== "running");
+    H.running = new Set(now);
+    if (now.length && !H.timer) H.timer = setInterval(drawDownloads, 1500);
+    if (!now.length && H.timer) { clearInterval(H.timer); H.timer = null; }
+    if (!ended.length) return;
+    S.cfg = await api("/api/config"); renderModels();
+    for (const t of ended) {
+      if (t.status === "done") toast(t.result?.name ? `${t.result.name} is ready – choose it in the model picker` : `Finished: ${t.title}`, 7000);
+      else if (t.status === "failed") toast(`${t.title}: ${t.error}`, 9000);
+    }
+    if ($("#hSys")) { H.sys = await api("/api/hub/system").catch(() => H.sys); drawSys(); }
+  }
+
+  return { render, watch: drawDownloads, pickQuant };
 })();

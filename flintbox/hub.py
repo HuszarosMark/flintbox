@@ -39,7 +39,16 @@ BITS = {"IQ1": 1.8, "IQ2": 2.5, "IQ3": 3.4, "IQ4": 4.4, "Q2": 3.0, "Q3": 3.9, "Q
         "Q8": 8.5, "TQ1": 1.7, "TQ2": 2.1, "MXFP4": 4.3, "BF16": 16, "F16": 16, "F32": 32}
 
 
+def is_adapter(mid: str, tags: list[str]) -> bool:
+    """A LoRA adapter repository (a small addition to a base model, not a model). Repositories with GGUF in their name
+    are left out: converters keep the adapter tags on the merged, complete GGUFs."""
+    return "gguf" not in mid.lower() and (any(t.startswith("base_model:adapter:") for t in tags) or
+                                          any(t in ("lora", "peft") for t in tags))
+
+
 def _fmt(mid: str, tags: list[str]) -> str:
+    if is_adapter(mid, tags):
+        return "adapter"
     for k, fn in FORMATS.items():
         if fn(mid, tags):
             return k
@@ -71,7 +80,7 @@ def quant_of(filename: str) -> str | None:
 
 
 def est_size_gb(params_b: float | None, fmt: str, quant: str | None = None) -> float | None:
-    if not params_b:
+    if not params_b or fmt == "adapter":  # an adapter's size does not follow from the base model's
         return None
     if quant:
         q = quant.replace("UD-", "")
@@ -293,12 +302,55 @@ async def model_info(repo: str) -> dict:
     st_size = sum((x.get("lfs") or {}).get("size") or x.get("size") or 0 for x in files
                   if x["path"].endswith((".safetensors", ".bin")))
     card = m.get("cardData") or {}
-    return {"id": repo, "format": f, **pp, "downloads": m.get("downloads", 0), "likes": m.get("likes", 0),
+    quants = gguf_quants(files)
+    if quants:  # complete GGUF models inside, whatever the tags say
+        f = "gguf"
+    return {"id": repo, "format": f, "base": _parent(tags), **pp, "downloads": m.get("downloads", 0), "likes": m.get("likes", 0),
             "task": m.get("pipeline_tag", ""), "gated": bool(m.get("gated")), "updated": m.get("lastModified"),
             "license": card.get("license") or next((t.split(":", 1)[1] for t in tags if t.startswith("license:")), ""),
             "context_length": (m.get("gguf") or {}).get("context_length"),
-            "tags": tags[:40], "quants": gguf_quants(files), "weights_gb": round(st_size / 1e9, 2) if st_size else None,
+            "tags": tags[:40], "quants": quants, "weights_gb": round(st_size / 1e9, 2) if st_size else None,
             "n_files": len(files), "readme": readme, "url": f"{HF}/{repo}"}
+
+
+def _parent(tags: list[str]) -> dict:
+    """The model a repository was made from: {"id", "relation": quantized | adapter | finetune | merge}."""
+    for t in tags:
+        p = t.split(":", 2)
+        if len(p) == 3 and p[0] == "base_model" and "/" in p[2]:
+            return {"id": p[2], "relation": p[1]}
+    return {}
+
+
+async def gguf_versions(repo: str, limit: int = 4) -> list[dict]:
+    """GGUF versions of a model that is not published as GGUF itself, most downloaded first, with their files.
+    Only conversions of the same model count (Hugging Face's "quantized" relation), not fine-tunes of it."""
+    async with httpx.AsyncClient(timeout=25, follow_redirects=True) as c:
+        async def tagged(relation: str, of: str) -> list[str]:
+            r = await c.get(f"{HF}/api/models", headers=_headers(), params=[
+                ("filter", f"base_model:{relation}:{of}"), ("filter", "gguf"), ("sort", "downloads"), ("direction", "-1"),
+                ("limit", "12")])
+            r.raise_for_status()
+            return [m["id"] for m in r.json() if m["id"] != repo]
+
+        ids = await tagged("quantized", repo)
+        if not ids:
+            r = await c.get(f"{HF}/api/models/{repo}", headers=_headers(), params=[("expand[]", "tags")])
+            r.raise_for_status()
+            tags = r.json().get("tags") or []
+            base = _parent(tags)
+            if is_adapter(repo, tags):  # a merged GGUF of the adapter keeps the adapter relation
+                ids = [i for i in await tagged("adapter", repo) if "gguf" in i.lower()]
+            elif base.get("relation") == "quantized":  # MLX, AWQ, GPTQ…: the GGUFs of the same original
+                ids = await tagged("quantized", base["id"])
+        out = []
+        for i in ids:
+            q = gguf_quants(await _tree(c, i))
+            if q:
+                out.append({"id": i, "quants": q})
+            if len(out) >= limit:
+                break
+    return out
 
 
 # ------------------------------------------------------------------ downloads
@@ -336,13 +388,23 @@ def start_ollama_pull(name: str) -> tasks.Task:
     return tasks.start("download", f"Ollama: {name}", run, ref=name)
 
 
-def start_file_download(repo: str, files: list[str]) -> tasks.Task:
+def start_file_download(repo: str, files: list[str], to_engine: bool = False) -> tasks.Task:
+    """Download files of a repository into the model folder. to_engine: the GGUF then becomes a Flintbox engine model,
+    ready in the model picker – done here, not in the page, so it also happens when the window shows something else."""
+    if not files:
+        raise ValueError("No files to download")
     if not re.fullmatch(r"[\w.-]+/[\w.-]+", repo or "") or ".." in repo:
         raise ValueError(f"Not a Hugging Face repository id: {repo}")
     dest = MODELS_DIR / repo.replace("/", "__")
     for f in files:  # file names come from the repository: keep them inside its folder
         if (dest / f).resolve().parent != dest.resolve() and dest.resolve() not in (dest / f).resolve().parents:
             raise ValueError(f"Unsafe file name: {f}")
+    title = f"Download: {repo.split('/')[-1]} {Path(files[0]).name}"
+    same = next((t for t in tasks.TASKS.values() if t.kind == "download" and t.status == "running"
+                 and t.ref == repo and t.title == title), None)
+    if same:  # a second click must not write the same .part file twice
+        same.to_engine = same.to_engine or to_engine
+        return same
 
     async def run(t: tasks.Task):
         t.unit = "B"
@@ -352,6 +414,12 @@ def start_file_download(repo: str, files: list[str]) -> tasks.Task:
                 h = await c.head(f"{HF}/{repo}/resolve/main/{f}", headers=_headers())
                 sizes[f] = int(h.headers.get("x-linked-size") or h.headers.get("content-length") or 0)
             t.progress(0, sum(sizes.values()))
+            dest.mkdir(parents=True, exist_ok=True)
+            have_b = sum(p.stat().st_size for f in files for p in (dest / f, dest / (f + ".part")) if p.exists())
+            free, need = shutil.disk_usage(dest).free, sum(sizes.values()) - have_b
+            if need > 0 and free < need + 1e9:
+                raise RuntimeError(f"Not enough disk space: {need / 1e9:.1f} GB more needed, {free / 1e9:.1f} GB free on "
+                                   f"{dest.anchor or dest}")
             done = 0
             for f in files:
                 out = dest / f
@@ -376,15 +444,26 @@ def start_file_download(repo: str, files: list[str]) -> tasks.Task:
                             done += len(b)
                             t.progress(done, detail=Path(f).name)
                 part.replace(out)
-        return {"path": str(dest / files[0]), "dir": str(dest)}
+        res = {"path": str(dest / files[0]), "dir": str(dest)}
+        if t.to_engine and files[0].lower().endswith(".gguf"):
+            from . import engine
+            m = await asyncio.to_thread(engine.add_gguf, res["path"])
+            res.update(engine=m["id"], provider=engine.provider_id(m["id"]), alias=m["alias"], name=m["name"])
+        return res
 
-    return tasks.start("download", f"Download: {repo.split('/')[-1]} {Path(files[0]).name}", run, ref=repo)
+    t = tasks.start("download", title, run, ref=repo)
+    t.to_engine = to_engine
+    return t
 
 
 def local_models() -> list[dict]:
     out = []
     if MODELS_DIR.exists():
-        for f in MODELS_DIR.rglob("*.gguf"):
+        for f in sorted(MODELS_DIR.rglob("*.gguf")):
+            part = re.search(r"-(\d{5})-of-\d{5}\.gguf$", f.name)
+            if "mmproj" in f.name.lower() or part and part.group(1) != "00001":  # not models of their own
+                continue
+            size = sum(s.stat().st_size for s in (f.parent.glob(f.name.replace("-00001-of-", "-*-of-")) if part else [f]))
             out.append({"path": str(f), "repo": f.relative_to(MODELS_DIR).parts[0].replace("__", "/"),
-                        "size_gb": round(f.stat().st_size / 1e9, 2)})
+                        "size_gb": round(size / 1e9, 2)})
     return out

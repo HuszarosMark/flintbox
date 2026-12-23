@@ -443,8 +443,26 @@ function renderModels() {
 $("#modelSel").onchange = async e => {
   if (e.target.value === "__add__") { renderModels(); Conn.open(null); return; }
   const [provider, model] = e.target.value.split("::");
-  S.cfg.active = { provider, model }; S.cfg = await api("/api/config", { method: "PUT", body: S.cfg }); toast(`Model: ${model || provider}`);
+  S.cfg.active = { provider, model }; S.cfg = await api("/api/config", { method: "PUT", body: S.cfg });
+  if (!warmUp(provider)) toast(`Model: ${model || provider}`);
 };
+// A Flintbox engine model starts as soon as it is chosen, so the first message does not wait for the loading.
+function warmUp(pid) {
+  const p = S.cfg.providers.find(x => x.id === pid);
+  if (!p?.engine) return false;
+  const name = p.name.replace("llama.cpp · ", "");
+  toast(`Starting ${name}… a large model takes up to a minute or two`, 5000);
+  api(`/api/engine/models/${p.engine}/start`, { method: "POST" })
+    .then(() => { if (S.cfg.active.provider === pid) toast(`${name} is ready`, 4000); })
+    .catch(e => toast(`${name} did not start: ${e.message.slice(0, 400)}`, 10000));
+  return true;
+}
+async function chooseModel(provider, model) {
+  S.cfg = await api("/api/config");  // the model may be newer than this page's copy
+  S.cfg.active = { provider, model };
+  await saveCfg(true);
+  if (!warmUp(provider)) toast(`Model: ${model || provider}`);
+}
 $("#togglePanel").onclick = () => $("#right").classList.toggle("hidden");
 $("#newSession").onclick = () => newSession();
 document.addEventListener("keydown", e => { if (!SOLO.includes(APP) && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") { e.preventDefault(); newSession(); } });
@@ -720,6 +738,7 @@ window.addEventListener("focus", async () => { try { S.cfg = await api("/api/con
   S.cfg = await api("/api/config");
   if (SOLO.includes(APP)) { showView(APP_VIEWS[0]); return; }
   renderModels(); setWs(S.cfg.default_workspace); renderMode();
+  if (hasView("hub")) window.Hub?.watch();  // a download may still be running from before
   await loadSessions();
   const last = localStorage.getItem(`flintbox.sid.${APP}`) || (APP === "core" ? localStorage.getItem("flintbox.sid") : null);
   if (last && S.sessions.find(s => s.id === last)) await openSession(last); else showEmpty();

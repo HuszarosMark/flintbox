@@ -261,6 +261,15 @@ def hub_search(page: Page, q: str = "Qwen/Qwen3"):
       if (/abliterat|uncensor|heretic/i.test(e.textContent) && e.textContent.length < 400) e.remove(); })""")
 
 
+def hub_quick(page: Page, repo: str = "Qwen/Qwen3-8B-GGUF"):
+    """One model opened, with the quick download button and the quantizations. Nothing is downloaded."""
+    page.locator("#hQ").fill(repo)
+    page.wait_for_timeout(3000)
+    page.locator("#hList .li", has_text="GGUF").first.click()
+    page.locator("#hQuick .btn").wait_for(timeout=30000)
+    page.locator("#hReadme").evaluate("e => e.remove()")  # the model's own page, not part of Flintbox
+
+
 def scroll_to(page: Page, text: str):
     """Scroll the page so that the first element with this text is at the top."""
     page.get_by_text(text, exact=False).first.evaluate("e => e.scrollIntoView({block: 'start'})")
@@ -337,6 +346,8 @@ def core(ctx):
     shot(p, "core-extensions")
     step("hub", hub_search, p)
     shot(p, "core-hub")
+    step("hub quick", hub_quick, p)
+    shot(p, "core-hub-quick", "#hDetail")
     p.close()
 
 

@@ -32,8 +32,10 @@ window.Conn = (() => {
   async function pick(body, done) {
     const c = body.querySelector("#cwz");
     c.innerHTML = `<h2>New model connection</h2><p class="lead">Choose where the model runs. Flintbox also finds local servers by itself.</p>
-      <label class="lbl">Local servers found</label><div class="list" id="cwFound"><div class="li"><span class="muted">Scanning this machine…</span></div></div>
+      <button class="tile own" id="cwOwn"><b>${icon("cube", 15)} Flintbox engine</b><span>Built in: downloads and runs GGUF models itself, no other program or address needed</span></button>
+      <label class="lbl" style="margin-top:16px">Local servers found</label><div class="list" id="cwFound"><div class="li"><span class="muted">Scanning this machine…</span></div></div>
       <label class="lbl" style="margin-top:16px">Type</label><div class="tiles" id="cwTiles"></div>`;
+    c.querySelector("#cwOwn").onclick = () => ownEngine(body, done);
     const tiles = c.querySelector("#cwTiles");
     for (const p of PRESETS) {
       const t = el("button", "tile", `<b>${esc(p.name)}</b><span>${esc(p.hint || (p.local ? "local" : "cloud · API key"))}</span>`);
@@ -53,6 +55,40 @@ window.Conn = (() => {
       b.onclick = () => form(body, { kind: f.kind, name: f.name, base_url: f.base_url, api_key: "", models: f.models, context_length: 0 }, done, true);
       li.append(b); box.append(li);
     }
+  }
+
+  // the Flintbox engine: nothing to connect to – choose a model that is on this computer, or get one
+  async function ownEngine(body, done) {
+    const c = body.querySelector("#cwz");
+    c.innerHTML = `<h2>Flintbox engine</h2><p class="lead">Runs GGUF models on this computer with llama.cpp and plans the memory for your graphics card. A model starts when you choose it and stops when it is idle.</p><span class="muted">Loading…</span>`;
+    let d;
+    try { d = await api("/api/engine"); } catch (e) { c.querySelector(".muted").outerHTML = `<div class="errbox">${esc(e.message)}</div>`; return; }
+    if (!c.isConnected) return;
+    const same = p => String(p || "").replace(/\\/g, "/").toLowerCase();
+    const mine = (d.models || []).filter(m => m.listed !== false), have = new Set(mine.map(m => same(m.gguf)));
+    const files = (d.local_gguf || []).filter(f => !have.has(same(f.path)));
+    c.querySelector(".muted").outerHTML = `${d.found?.server ? "" : '<div class="errbox">No llama-server found. Install Ollama (it ships one), or set a llama.cpp folder in Settings › Engine.</div>'}
+      ${hasView("hub") ? `<div class="btns"><button class="btn pri" id="ceGet">${icon("download", 14)} Download a model</button><span class="faint">from Hugging Face, ready to use when it has arrived</span></div>` : ""}
+      <label class="lbl" style="margin-top:14px">Models on this computer</label><div class="list" id="ceList"></div>
+      <label class="lbl" style="margin-top:16px">A GGUF file somewhere else</label><div class="row" style="gap:6px"><input class="inp mono" id="cePath" placeholder="full path, e.g. D:\\models\\model.gguf"><button class="btn" id="ceAdd">Add and use</button></div>`;
+    const list = c.querySelector("#ceList");
+    const use = async (btn, gguf, m) => {
+      btn.disabled = true;
+      try {
+        m = m || await api("/api/engine/models", { method: "POST", body: { gguf } });
+        const pid = `flintbox-engine-${m.id}`;
+        await chooseModel(pid, m.alias); done(pid);
+      } catch (e) { btn.disabled = false; toast(e.message, 6000); }
+    };
+    const row = (name, info, label, fn) => {
+      const li = el("div", "li", `<div class="grow" style="min-width:0"><div class="nm" style="overflow-wrap:anywhere">${esc(name)}</div><div class="faint">${info}</div></div>`);
+      const b = el("button", "btn sm pri", label); b.onclick = () => fn(b); li.append(b); list.append(li);
+    };
+    for (const m of mine) row(m.name || m.alias, `${m.size_gb != null ? m.size_gb + " GB" : "missing file"} · context ${(m.ctx || 0).toLocaleString()}${m.running ? " · running" : ""}`, "Use", b => use(b, "", m));
+    for (const f of files) row(f.path.split(/[\\/]/).pop(), `${f.size_gb} GB · downloaded, not added yet`, "Add and use", b => use(b, f.path));
+    if (!mine.length && !files.length) list.append(el("div", "li", '<span class="muted">None yet.</span>'));
+    c.querySelector("#ceGet")?.addEventListener("click", () => { $("#modalRoot").innerHTML = ""; showView("hub"); });
+    c.querySelector("#ceAdd").onclick = e => { const p = c.querySelector("#cePath").value.trim(); if (p) use(e.target, p); else toast("Enter the path of a .gguf file"); };
   }
 
   function form(body, p, done, autoConnect) {
@@ -184,7 +220,7 @@ window.Conn = (() => {
         const bt = el("div", "row", ""); bt.style.gap = "4px";
         const ed = el("button", "btn sm", "Edit"); ed.onclick = () => open(p, () => openSettings("models"));
         const us = el("button", "btn sm", "Use"); us.disabled = act;
-        us.onclick = async () => { S.cfg.active = { provider: p.id, model: (p.models || [])[0] || "" }; await saveCfg(true); draw(); };
+        us.onclick = async () => { await chooseModel(p.id, (p.models || [])[0] || ""); draw(); };
         const del = el("button", "ibtn", icon("trash", 15)); del.title = "Delete";
         del.onclick = async () => { if (!confirm(`Delete ${p.name}?`)) return; S.cfg.providers.splice(i, 1); if (act && S.cfg.providers[0]) S.cfg.active = { provider: S.cfg.providers[0].id, model: S.cfg.providers[0].models?.[0] || "" }; await saveCfg(true); draw(); };
         bt.append(ed, us, del); li.append(bt); list.append(li);

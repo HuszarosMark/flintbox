@@ -3,8 +3,20 @@
 Versions follow `MAJOR.MINOR.PATCH`. Patch builds are not published as separate releases. Their changes are listed
 under the minor version they belong to, and they are included in the next published release.
 
-## Unreleased
+## 0.17.1 – unreleased
 
+- **Quick download** on the Models page: one button fetches a model from Hugging Face, in the quantization that suits
+  the graphics card and memory, and puts it into the model picker, run by the Flintbox engine. For a model that is not
+  published as GGUF, Flintbox looks for its GGUF version and names the repository it comes from. The other quantizations,
+  Ollama and saving only the file are still there.
+- **Flintbox engine in the *New model connection* window:** the models on this computer, a file from any folder, and the
+  way to the downloads.
+- **Engine models start when you choose them** in the model picker, not with the first message. New ones get a context
+  of 16,384 tokens (8,192 before), or less when the model was trained for less.
+- A download that ends while you chat shows up in the picker by itself. An older open page can no longer remove a model
+  that was added meanwhile when it saves its settings.
+- LoRA adapters are labelled as adapters in the model list, no longer as GGUF models with the base model's size.
+- Downloads check the free disk space first, and a second click no longer starts the same download twice.
 - **Fixed: setting up the WSL training environment failed with `WSL_E_DISTRO_NOT_FOUND`** when Flintbox's own
   distribution was already there: the page sent the label of the list (“FlintboxTrain (Flintbox's own)”) instead of the
   name. A label saved this way is corrected by itself.

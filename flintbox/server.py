@@ -964,7 +964,7 @@ def _pub_engine(m: dict) -> dict:
 @app.post("/api/engine/models")
 async def engine_add(body: dict = Body(...)):
     try:
-        return _pub_engine(engine.add_gguf(body.get("gguf", ""), body.get("name", ""), int(body.get("ctx") or 8192),
+        return _pub_engine(await asyncio.to_thread(engine.add_gguf, body.get("gguf", ""), body.get("name", ""), int(body.get("ctx") or 0),
                                            body.get("draft", ""), int(body.get("ncmoe") or 0), body.get("kv", "auto")))
     except Exception as e:
         raise HTTPException(400, str(e))
@@ -1228,6 +1228,15 @@ async def hub_model(id: str):
         raise HTTPException(502, f"Hugging Face: {e}")
 
 
+@app.get("/api/hub/gguf")
+async def hub_gguf(id: str):
+    """GGUF versions of a model whose own repository has none."""
+    try:
+        return await hub.gguf_versions(id)
+    except Exception as e:
+        raise HTTPException(502, f"Hugging Face: {e}")
+
+
 @app.post("/api/hub/ollama-pull")
 async def hub_ollama_pull(body: dict = Body(...)):
     _hub_policy()
@@ -1246,7 +1255,10 @@ async def hub_download(body: dict = Body(...)):
     _hub_policy()
     from . import audit
     audit.log("model_download", repo=body.get("repo"), files=body.get("files"))
-    return hub.start_file_download(body["repo"], body["files"]).info()
+    try:
+        return hub.start_file_download(body["repo"], body["files"], bool(body.get("engine"))).info()
+    except ValueError as e:
+        raise HTTPException(400, str(e))
 
 
 @app.get("/api/hub/local")

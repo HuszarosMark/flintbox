@@ -317,8 +317,22 @@ def unmask(new: dict, old: dict) -> dict:
     for k, v in list(new.get("secrets", {}).items()):
         if v == MASK:
             new["secrets"][k] = old.get("secrets", {}).get(k, "")
-    olde = {e.get("id"): e for e in old.get("engines") or []}
-    for e in new.get("engines") or []:
-        if e.get("key") == MASK:
-            e["key"] = olde.get(e.get("id"), {}).get("key", "")
+    return keep_engines(new, old)
+
+
+def keep_engines(new: dict, old: dict) -> dict:
+    """Engine models change only through their own endpoints. A page saves the whole config, maybe an older copy: a
+    model that was added meanwhile (a finished download) must not disappear, a removed one must not come back."""
+    seen = {e.get("id") for e in new.get("engines") or []}
+    now = {e.get("id") for e in old.get("engines") or []}
+    provs = [p for p in new.get("providers", []) if not p.get("engine") or p["engine"] in now]
+    ids = {p["id"] for p in provs}
+    provs += [p for p in old.get("providers", []) if p.get("engine") in now - seen and p["id"] not in ids]
+    if "providers" in new:
+        new["providers"] = provs
+        active = (new.get("active") or {}).get("provider")
+        if active not in {p["id"] for p in provs} and active and (old.get("active") or {}).get("provider") in {p["id"] for p in provs}:
+            new["active"] = old["active"]
+    if "engines" in new or "engines" in old:
+        new["engines"] = old.get("engines") or []
     return new

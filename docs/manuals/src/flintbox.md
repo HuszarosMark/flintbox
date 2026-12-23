@@ -410,6 +410,9 @@ Click **New connection**.
 [[fig:core-connect-wizard|The connection wizard. Local servers that are running are listed at the top with their
 models; below are the presets for the common servers and cloud services.]]
 
+**Flintbox engine.** The tile at the top needs no server: Flintbox runs the model itself. Choose a model that is on this
+computer, enter the path of a GGUF file, or go to the downloads. See chapter *Flintbox engine*.
+
 **A local server that Flintbox found.** Click **Add** next to it. Done.
 
 **Another type.** Click its tile. The wizard fills in the usual address. Then:
@@ -507,12 +510,17 @@ Flintbox takes the first one that can use your graphics card:
 
 ## Adding and starting a model
 
-1. Download a GGUF on the *Models* page, or have one on your disk.
-2. *Settings › Engine › Add a GGUF*: choose it from the list, or enter its full path, and press **Add**.
-3. Set the **context**. 16,384 tokens are a sensible minimum for agent work, 32,768 are comfortable.
-4. Press **Show the memory plan** to see where the parts of the model will go. Nothing is started yet.
-5. Choose the model in the model picker (*llama.cpp · …*) and write. It starts with the first message; a large model
-    takes up to a minute or two to load.
+The short way: open **Models**, choose a model and press **Quick download**. When it has arrived it is in the model
+picker as *llama.cpp · …*. Choose it there and it starts; a large model takes up to a minute or two to load.
+
+A GGUF that is already on your disk: *New model connection* (the last entry of the model picker) › **Flintbox engine**.
+The window lists the models on this computer; for a file in another folder enter its full path and press **Add and use**.
+
+To fine-tune a model, open *Settings › Engine*:
+
+1. Set the **context**. 16,384 tokens are a sensible minimum for agent work, 32,768 are comfortable.
+2. Press **Show the memory plan** to see where the parts of the model will go. Nothing is started yet.
+3. **Save**. The change applies from the next start.
 
 Models trained or built in Flintbox Model Builder are added from its *My models* page.
 
@@ -521,7 +529,7 @@ Models trained or built in Flintbox Model Builder are added from its *My models*
 | Setting | Default | Meaning |
 |---|---|---|
 | **Memory** | Automatic | *Automatic*: Flintbox plans before each start. *Manual*: llama.cpp's own fitting and the fields below decide |
-| **Context** | 8192 | How many tokens the model can take into account. More context needs more video memory |
+| **Context** | 16,384 (less if the model was trained for less) | How many tokens the model can take into account. More context needs more video memory |
 | **KV cache** | auto | The format of the context's memory. *auto* keeps it exact (f16) and halves it (q8_0) only when that makes the model fit |
 | **MoE experts on CPU** | 0 | Only with manual memory: the experts of this many layers stay in main memory |
 | **LoRA scale** | 1 | The strength of an adapter: 0 = the base model, 1 = as trained |
@@ -689,12 +697,36 @@ Open **Models** in the sidebar to find and download open models.
   **file size**.
 - Each model shows its size, format and a badge that compares it with your hardware: **GPU** (fits in video memory),
   **GPU+RAM** (runs, partly in system memory, slower) or **too large**.
-- Open a model to see its files. Download a GGUF into Ollama (`ollama pull`) or as a file for the Flintbox engine.
+- **LoRA adapter** marks a small addition to another model. It does not run by itself.
+
+## Quick download
+
+Click a model, then **Quick download**. Flintbox fetches it, adds it to the model picker and runs it with its own engine.
+You can go on working meanwhile; a message tells you when the model is ready. Choose it in the picker and it starts.
+
+[[fig:core-hub-quick|A model with the quick download button; below it every quantization with its own buttons.]]
+
+The button shows the quantization and the size it will download:
+
+- the best quantization that fits on your graphics card, with room for the context;
+- for a larger model *Q4_K_M*, the usual balance of quality and size, shared between video memory and RAM;
+- a smaller one only when nothing else fits into this computer.
+
+If the model is not published as GGUF, Flintbox looks for a GGUF version of the same model and shows the repository it
+comes from. These are often made by other people: check the name before you download.
+
+To decide yourself, use the list *Quantizations* below:
+
+| Button | What it does |
+|---|---|
+| **Flintbox** | Downloads this quantization and adds it to the model picker, run by the Flintbox engine |
+| **Ollama** | Downloads it into Ollama (`ollama pull`), which then runs it |
+| **↓** | Only saves the file in the Flintbox model folder |
 
 ### Example: choosing a model for a 6 GB GPU
 
-Filter *Parameters* to **7–9B** and *Format* to **GGUF**. Pick a model with the **GPU+RAM** badge and the *Q4_K_M*
-quantization, or a **4B** model with the **GPU** badge if speed matters more than quality.
+Filter *Parameters* to **7–9B** and *Format* to **GGUF**. Pick a model with the **GPU+RAM** badge, or a **4B** model with
+the **GPU** badge if speed matters more than quality, and press **Quick download**.
 
 # More worked examples
 
