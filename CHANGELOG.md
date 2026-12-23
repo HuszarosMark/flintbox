@@ -1,9 +1,9 @@
 # Changelog
 
-Versions follow `MAJOR.MINOR.PATCH`. Patch builds are not published as separate releases. Their changes are listed
+Versions follow `MAJOR.MINOR.PATCH`. Patch builds are usually not published separately: their changes are then listed
 under the minor version they belong to, and they are included in the next published release.
 
-## 0.17.1 – unreleased
+## 0.17.1 – 2026-12-23
 
 - **Network sharing** (*Settings › Network sharing*): other computers on the local network can use the models that run
   here, whichever program runs them (Flintbox engine, Ollama, LM Studio, vLLM …), at one address:
