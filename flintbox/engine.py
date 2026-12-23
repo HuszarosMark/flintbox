@@ -550,10 +550,12 @@ async def _wait_up(m: dict, p: subprocess.Popen, timeout: float, plan: dict | No
 async def idle_loop(period: float = 30):
     """Stop engine models that have not been used for engine.idle_unload_min minutes (per model: idle_min), so
     their VRAM and RAM go back to the computer. The next request starts them again."""
+    from . import rerank
     while True:
         await asyncio.sleep(period)
         try:
             await idle_check()
+            rerank.idle_check()
         except Exception as e:  # noqa: BLE001
             log.warning("idle check: %s", e)
 
@@ -605,6 +607,8 @@ async def status() -> list[dict]:
 
 
 def shutdown():
+    from . import rerank
+    rerank.stop()
     for eid in list(PROCS):
         stop(eid)
 

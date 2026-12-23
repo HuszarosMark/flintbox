@@ -18,12 +18,30 @@ window.KB = (() => {
       r.dataset.init = 1;
       r.innerHTML = `<div class="row"><div class="grow"><h1>Knowledge bases</h1><p class="lead">Your own documents (PDF, Word, PowerPoint, Excel, Markdown, code, websites) organized into searchable knowledge bases. In the chat the model answers from them with sources – works well even with small models.</p></div>
         <button class="btn pri" id="kbNew" data-ic="plus">New knowledge base</button></div>
-        <div id="kbEmb"></div><div class="ext" id="kbBody"><div id="kbList"></div><div class="detail" id="kbDetail" style="display:none"></div></div>`;
+        <div id="kbEmb"></div><div id="kbRank"></div><div class="ext" id="kbBody"><div id="kbList"></div><div class="detail" id="kbDetail" style="display:none"></div></div>`;
       hydrateIcons(r);
       $("#kbNew").onclick = create;
     }
     drawEmbHint();
+    drawRank();
     await load();
+  }
+
+  // the ranking model: download, then on or off
+  async function drawRank() {
+    const s = await api("/api/rag/rerank").catch(() => null), b = $("#kbRank");
+    if (!s || !b) return;
+    const set = async body => { try { await api("/api/rag/rerank", { method: "POST", body }); } catch (e) { toast(e.message, 6000); } drawRank(); };
+    if (s.task) {
+      b.innerHTML = `<div class="note" style="margin-bottom:14px">Downloading the ranking model… ${s.task.total ? Math.round(100 * s.task.done / s.task.total) + "%" : ""}</div>`;
+      clearTimeout(K.rank); K.rank = setTimeout(drawRank, 1500);
+    } else if (!s.installed) {
+      b.innerHTML = s.allowed ? `<div class="note" style="margin-bottom:14px">More accurate answers: a small ranking model reads the first results again and puts the best ones on top. It runs on the processor (a few seconds per question) and leaves the graphics card free. <a href="#">Download</a> (${s.size_mb} MB)</div>` : "";
+      b.querySelector("a")?.addEventListener("click", e => { e.preventDefault(); set({ download: true }); });
+    } else {
+      b.innerHTML = `<div style="margin-bottom:14px"><label class="switch"><input type="checkbox" ${s.enabled ? "checked" : ""}><span class="tr"></span>Rank the results again with a small model (more accurate, a few seconds more per question)</label></div>`;
+      b.querySelector("input").onchange = e => set({ enabled: e.target.checked });
+    }
   }
 
   function drawEmbHint() {
@@ -108,7 +126,7 @@ window.KB = (() => {
           <div class="btns"><button class="btn sm pri" id="kWgo">Crawl and index</button><button class="btn sm ghost" id="kWx">Cancel</button></div></div>
         <div class="btns"><button class="btn sm" id="kIdx">${icon("refresh", 14)} Refresh</button><button class="btn sm ghost" id="kFull">Full re-index</button>
           <span class="faint">${c.indexed ? "last: " + ago(c.indexed) : "not indexed yet"}</span></div>
-        <div style="margin-top:8px"><label class="switch" title="Flintbox notices when files in the folders, drives or files above change and re-indexes only those – new files are added, deleted ones removed. Websites are not watched; refresh them by hand."><input type="checkbox" id="kWatch" ${c.watch ? "checked" : ""}><span class="tr"></span>Watch for changes and update automatically</label>
+        ${c.outdated && !c.task ? `<div class="note" style="margin-top:8px">This version of Flintbox reads documents better: headings and page numbers, tables with their column names, scanned PDFs. <a href="#" id="kNew">Rebuild this knowledge base</a> once to use it.</div>` : ""}<div style="margin-top:8px"><label class="switch" title="Flintbox notices when files in the folders, drives or files above change and re-indexes only those – new files are added, deleted ones removed. Websites are not watched; refresh them by hand."><input type="checkbox" id="kWatch" ${c.watch ? "checked" : ""}><span class="tr"></span>Watch for changes and update automatically</label>
           <div class="faint" style="font-size:12px;margin-top:3px">${watchInfo(c)}</div></div>${prog(c.task)}</div>
       <div class="sec"><h4>Ask this knowledge base <span class="faint" style="font-weight:400">· ${esc(S.cfg?.active?.model || S.cfg?.active?.provider || "no model")}</span></h4><div class="row" style="gap:6px"><input class="inp" id="kQ" placeholder="Ask something about the documents…"><button class="btn sm pri" id="kAsk" title="Opens a chat: the model reasons, searches this knowledge base (and the web) and answers with sources">Ask in chat</button><button class="btn sm" id="kGo" title="Only the relevant excerpts, without a model">Search</button></div><div id="kAns"></div><div id="kRes"></div></div>
       <div class="sec"><div class="faint">In the Flintbox agent chat you can attach this knowledge base to a conversation on the <b>Context</b> tab of the right panel. <a href="#" id="kOpenFlintbox">Open Flintbox</a></div></div>
@@ -152,6 +170,7 @@ window.KB = (() => {
       await api(`/api/rag/collections/${id}/index`, { method: "POST" }); toast(`${files.length} files uploaded – indexing starts`); load();
     };
     d.querySelector("#kIdx").onclick = async () => { await api(`/api/rag/collections/${id}/index`, { method: "POST" }); load(); };
+    d.querySelector("#kNew")?.addEventListener("click", e => { e.preventDefault(); d.querySelector("#kFull").click(); });
     d.querySelector("#kFull").onclick = async () => { await api(`/api/rag/collections/${id}/index`, { method: "POST", body: { full: true } }); load(); };
     d.querySelector("#kWatch").onchange = async e => {
       await api(`/api/rag/collections/${id}`, { method: "PATCH", body: { watch: e.target.checked } });

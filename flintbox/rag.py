@@ -7,20 +7,21 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import math
 import re
 import sqlite3
 import threading
 import time
-import zipfile
 from array import array
 from pathlib import Path
 
 import httpx
 
-from . import tasks
+from . import doctext, rerank, tasks
 from .config import DATA_DIR, get_provider, load
 
+log = logging.getLogger("flintbox.rag")
 RAG_DIR = DATA_DIR / "rag"
 DB_PATH = RAG_DIR / "rag.db"
 TEXT_EXT = {
@@ -32,6 +33,9 @@ TEXT_EXT = {
 SKIP_DIRS = {".git", "node_modules", ".venv", "venv", "__pycache__", ".idea", ".vscode", "dist", "build", ".next",
              ".cache", "target", ".flintbox_uploads", "site-packages"}
 MAX_FILE = 30 * 1024 * 1024
+MAX_PDF = 200 * 1024 * 1024  # scanned documents are big
+CHUNK = 800     # characters: short enough for exact hits and quick re-ranking
+FORMAT = 2      # how documents are read and cut; knowledge bases made with an older one should be rebuilt once
 
 _lock = threading.RLock()
 _conn: sqlite3.Connection | None = None
@@ -64,7 +68,9 @@ def db() -> sqlite3.Connection:
             """)
             for ddl in ("ALTER TABLE collections ADD COLUMN web TEXT DEFAULT '{}'",
                         "ALTER TABLE docs ADD COLUMN hash TEXT DEFAULT ''",
-                        "ALTER TABLE collections ADD COLUMN watch INTEGER DEFAULT 0"):
+                        "ALTER TABLE collections ADD COLUMN watch INTEGER DEFAULT 0",
+                        "ALTER TABLE collections ADD COLUMN rev INTEGER DEFAULT 0",
+                        "ALTER TABLE collections ADD COLUMN format INTEGER DEFAULT 1"):
                 try:
                     c.execute(ddl)
                 except sqlite3.OperationalError:
@@ -72,6 +78,11 @@ def db() -> sqlite3.Connection:
             c.commit()
             _conn = c
         return _conn
+
+
+def _changed(cid: str):
+    """The chunks of a collection changed: vectors kept in memory (also by the other Flintbox programs) are out of date."""
+    db().execute("UPDATE collections SET rev=COALESCE(rev,0)+1 WHERE id=?", (cid,))
 
 
 def _slug(name: str) -> str:
@@ -93,6 +104,7 @@ def list_collections() -> list[dict]:
         d["sources"] = json.loads(d["sources"] or "[]")
         d["web"] = json.loads(d.get("web") or "{}")
         d["watch"] = bool(d.get("watch"))
+        d["outdated"] = bool(d["n_docs"]) and (d.get("format") or 1) < FORMAT
         d["watching"] = watch_state(d["id"]) if d["watch"] else None
         t = tasks.running("index", d["id"])
         d["task"] = t.info() if t else None
@@ -107,8 +119,9 @@ def get_collection(cid: str) -> dict | None:
 def create_collection(name: str, description: str = "", embed_provider: str = "", embed_model: str = "") -> dict:
     cid = _slug(name)
     with _lock:
-        db().execute("INSERT INTO collections(id,name,description,embed_provider,embed_model,created) VALUES(?,?,?,?,?,?)",
-                     (cid, name.strip() or cid, description, embed_provider, embed_model, time.time()))
+        db().execute("INSERT INTO collections(id,name,description,embed_provider,embed_model,created,chunk_chars,format) "
+                     "VALUES(?,?,?,?,?,?,?,?)",
+                     (cid, name.strip() or cid, description, embed_provider, embed_model, time.time(), CHUNK, FORMAT))
         db().commit()
     return get_collection(cid)
 
@@ -127,6 +140,7 @@ def update_collection(cid: str, **kw) -> dict:
             if ("embed_model" in sets and sets["embed_model"] != old["embed_model"]) or \
                ("embed_provider" in sets and sets["embed_provider"] != old["embed_provider"]):
                 db().execute("UPDATE chunks SET vec=NULL WHERE coll=?", (cid,))
+                _changed(cid)
                 # force re-embed on next index: files by mtime, web pages by content hash
                 db().execute("UPDATE docs SET mtime=0, hash='' WHERE coll=?", (cid,))
             db().commit()
@@ -173,6 +187,7 @@ def set_sources(cid: str, add: list[str] = (), remove: list[str] = (), web: dict
                     db().execute("DELETE FROM chunks WHERE doc IN (SELECT id FROM docs WHERE coll=? AND (path=? OR path LIKE ?))",
                                  (cid, r, pat))
                     db().execute("DELETE FROM docs WHERE coll=? AND (path=? OR path LIKE ?)", (cid, r, pat))
+            _changed(cid)
         db().commit()
     return get_collection(cid)
 
@@ -193,90 +208,126 @@ def docs(cid: str) -> list[dict]:
 
 
 # ------------------------------------------------------------------ text extraction
-def _xml_text(xml: str, para_tag: str, text_tag: str) -> str:
-    xml = re.sub(rf"</{para_tag}>", "\n", xml)
-    parts = re.findall(rf"<{text_tag}(?:\s[^>]*)?>([^<]*)</{text_tag}>|(\n)", xml)
-    s = "".join(a or b for a, b in parts)
-    import html
-    return html.unescape(re.sub(r"\n{3,}", "\n\n", s))
-
-
 def extract_text(p: Path) -> str:
-    ext = p.suffix.lower()
-    if ext == ".pdf":
-        from pypdf import PdfReader
-        r = PdfReader(str(p))
-        return "\n\n".join(f"[page {i + 1}]\n" + (pg.extract_text() or "") for i, pg in enumerate(r.pages))
-    if ext in (".docx", ".odt"):
-        with zipfile.ZipFile(p) as z:
-            if ext == ".docx":
-                return _xml_text(z.read("word/document.xml").decode("utf-8", "replace"), "w:p", "w:t")
-            return _xml_text(z.read("content.xml").decode("utf-8", "replace"), "text:p", "text:span")
-    if ext == ".pptx":
-        with zipfile.ZipFile(p) as z:
-            names = sorted((n for n in z.namelist() if re.match(r"ppt/slides/slide\d+\.xml$", n)),
-                           key=lambda n: int(re.findall(r"\d+", n)[-1]))
-            return "\n\n".join(f"[slide {i + 1}]\n" + _xml_text(z.read(n).decode("utf-8", "replace"), "a:p", "a:t")
-                               for i, n in enumerate(names))
-    if ext == ".xlsx":
-        with zipfile.ZipFile(p) as z:
-            shared = []
-            if "xl/sharedStrings.xml" in z.namelist():
-                shared = re.findall(r"<t[^>]*>([^<]*)</t>", z.read("xl/sharedStrings.xml").decode("utf-8", "replace"))
-            rows = []
-            for n in sorted(x for x in z.namelist() if x.startswith("xl/worksheets/sheet")):
-                x = z.read(n).decode("utf-8", "replace")
-                for row in re.findall(r"<row[^>]*>(.*?)</row>", x, re.S):
-                    cells = []
-                    for attrs, val in re.findall(r"<c([^>]*)>(?:<f>[^<]*</f>)?<v>([^<]*)</v>", row):
-                        cells.append(shared[int(val)] if 't="s"' in attrs and val.isdigit() and int(val) < len(shared) else val)
-                    if cells:
-                        rows.append("\t".join(cells))
-            return "\n".join(rows)
-    if ext == ".ipynb":
-        nb = json.loads(p.read_text(encoding="utf-8", errors="replace"))
-        return "\n\n".join("".join(c.get("source", [])) for c in nb.get("cells", []))
-    raw = p.read_bytes()
-    txt = raw.decode("utf-8", errors="replace")
-    if ext in (".html", ".htm"):
-        from .tools.web import _Text
-        t = _Text(str(p))
-        t.feed(txt)
-        return t.text()
-    return txt
+    return doctext.extract(p)[0]
 
 
-def chunk_text(text: str, size: int = 1600, overlap: int = 200) -> list[str]:
-    text = re.sub(r"\r\n?", "\n", text).strip()
-    if not text:
-        return []
-    paras = re.split(r"\n\s*\n", text)
-    pieces: list[str] = []
-    for p in paras:  # split oversized paragraphs on lines, then sentences, then hard
-        if len(p) <= size:
-            pieces.append(p)
-            continue
-        for line in p.split("\n"):
-            if len(line) <= size:
-                pieces.append(line)
-                continue
-            sents = re.split(r"(?<=[.!?])\s+", line)
-            for s in sents:
-                while len(s) > size:
-                    pieces.append(s[:size])
-                    s = s[size - overlap:]
-                pieces.append(s)
-    chunks, cur = [], ""
-    for piece in pieces:
-        if cur and len(cur) + len(piece) + 2 > size:
-            chunks.append(cur.strip())
-            tail = cur[-overlap:] if overlap else ""
-            cur = (tail[tail.find(" ") + 1:] if " " in tail else tail) + "\n\n" + piece
+# ------------------------------------------------------------------ chunks
+PLACE = re.compile(r"\[(page|slide|sheet) [^\]\n]*\]")
+HEADING = re.compile(r"(#{1,6})\s+(\S.*)")
+
+
+def _split(text: str, size: int, overlap: int) -> list[str]:
+    """A paragraph as pieces of at most `size`: on lines, then sentences, then hard."""
+    if len(text) <= size:
+        return [text]
+    pieces = []
+    for line in text.split("\n"):
+        for s in [line] if len(line) <= size else re.split(r"(?<=[.!?])\s+", line):
+            while len(s) > size:
+                pieces.append(s[:size])
+                s = s[size - overlap:]
+            pieces.append(s)
+    return pieces
+
+
+def _blocks(text: str, headings: bool) -> list[tuple[str, str, str, str]]:
+    """(place, headings above it, kind, text) of every paragraph, heading and table."""
+    out: list[tuple[str, str, str, str]] = []
+    stack: list[tuple[int, str]] = []
+    place, fence = "", False
+    para: list[str] = []
+    kind = "text"
+    above = lambda: " › ".join(t for _, t in stack)
+
+    def flush():
+        t = "\n".join(para).strip()
+        if t:
+            out.append((place, above(), kind, t))
+        para.clear()
+
+    for line in text.split("\n"):
+        bare = line.strip()
+        row = bare.startswith("|") and bare.endswith("|") and len(bare) > 2 and not fence
+        if (kind == "table") != row or not bare and not fence:
+            flush()
+            kind = "table" if row else "text"
+        if headings and bare.startswith("```"):
+            fence = not fence
+        if not fence and PLACE.fullmatch(bare):
+            flush()
+            place = bare
+        elif headings and not fence and (m := HEADING.fullmatch(bare)):
+            flush()
+            level = len(m.group(1))
+            while stack and stack[-1][0] >= level:
+                stack.pop()
+            out.append((place, above(), "heading", bare))
+            stack.append((level, m.group(2).strip()[:80]))
         else:
+            para.append(line)
+    flush()
+    return out
+
+
+def chunk_text(text: str, size: int = CHUNK, overlap: int = 100, headings: bool = False) -> list[str]:
+    """Cut a text into chunks of about `size` characters. A chunk starts at a heading where possible, and its first line
+    says where it is from ("[page 3] Travel rules › Hotels"). A table that is cut keeps its column names in every chunk."""
+    text = re.sub(r"\r\n?", "\n", text).strip()
+    chunks: list[str] = []
+    cur, start = "", ("", "")
+
+    def close():
+        nonlocal cur
+        body = cur.strip()
+        where = " ".join(filter(None, start))
+        if len(body) > 20:
+            chunks.append(f"{where}\n{body}" if where else body)
+        cur = ""
+
+    fresh = False  # cur holds only the end of the chunk before
+    for place, above, kind, t in _blocks(text, headings):
+        if cur and (place != start[0] and len(cur) > size // 3 or kind == "heading" and len(cur) > size // 3):
+            if fresh:
+                cur = ""
+            else:
+                close()
+        if kind == "table" and len(t) > size:
+            head, *rows = t.split("\n")
+            if rows and re.fullmatch(r"[|\s:\-]+", rows[0]):  # Markdown's line below the column names
+                rows = rows[1:]
+            head = head[:size // 2]
+            if len(cur) + len(head) > size // 2:
+                if not fresh:
+                    close()
+                cur = ""
+            if not cur:
+                start = (place, above)
+            cur = f"{cur}\n\n{head}" if cur else head
+            n = 0
+            for r in (x for row in rows for x in _split(row, size, 0)):
+                if n and len(cur) + len(r) > size:
+                    close()
+                    start, cur = (place, above), head
+                cur += "\n" + r
+                n += 1
+            close()
+            fresh = False
+            continue
+        for piece in _split(t, size, overlap):
+            if cur and len(cur) + len(piece) + 2 > size:
+                tail = cur[-overlap:] if overlap and kind == "text" and not fresh else ""
+                if not fresh:
+                    close()
+                cur = tail[tail.find(" ") + 1:] if " " in tail else tail
+                start, fresh = (place, above), bool(cur)
+            if not cur:
+                start = (place, above)
             cur = f"{cur}\n\n{piece}" if cur else piece
-    if cur.strip():
-        chunks.append(cur.strip())
-    return [c for c in chunks if len(c) > 20]
+            fresh = False
+    if not fresh:
+        close()
+    return chunks
 
 
 # ------------------------------------------------------------------ embeddings
@@ -325,7 +376,7 @@ def _wanted(f: Path, root: Path | None = None) -> bool:
     if root is not None and root != f and any(part in SKIP_DIRS for part in f.relative_to(root).parts[:-1]):
         return False
     try:
-        return f.is_file() and f.stat().st_size <= MAX_FILE
+        return f.is_file() and f.stat().st_size <= (MAX_PDF if f.suffix.lower() == ".pdf" else MAX_FILE)
     except OSError:
         return False
 
@@ -617,6 +668,7 @@ def _store_doc(cid: str, path: str, title: str, mtime: float, size: int, chunks:
                             (cid, path, title, mtime, size, len(chunks), h)).lastrowid
         c.executemany("INSERT INTO chunks(coll,doc,ord,text,vec) VALUES(?,?,?,?,?)",
                       [(cid, did, i, t, _pack(vecs[i]) if vecs else None) for i, t in enumerate(chunks)])
+        _changed(cid)
         c.commit()
 
 
@@ -676,10 +728,13 @@ def start_index(cid: str, full: bool = False, paths: set[str] | None = None) -> 
         seen: set[str] = set()
         stats = {"chunks": 0, "pages": 0, "unchanged": 0}
         emb = (coll["embed_provider"], coll["embed_model"]) if coll["embed_model"] else None
-        size = int(coll.get("chunk_chars") or 1600)
+        size = int(coll.get("chunk_chars") or CHUNK)
+        if full and paths is None and size == 1600 and (coll.get("format") or 1) < FORMAT:  # the old default
+            size = CHUNK
+            update_collection(cid, chunk_chars=size)
 
-        async def store(path: str, title: str, text: str, mtime: float, fsize: int, h: str = ""):
-            chunks = chunk_text(text, size, size // 8)
+        async def store(path: str, title: str, text: str, mtime: float, fsize: int, h: str = "", headings: bool = True):
+            chunks = chunk_text(text, size, size // 10, headings)
             vecs = None
             if emb and chunks:
                 vecs = []
@@ -704,8 +759,10 @@ def start_index(cid: str, full: bool = False, paths: set[str] | None = None) -> 
                 st = f.stat()
                 if not full and path in known and abs(known[path]["mtime"] - st.st_mtime) < 1:
                     continue
-                text = await asyncio.to_thread(extract_text, f)
-                await store(path, f.name, text, st.st_mtime, st.st_size)
+                text, missing = await asyncio.to_thread(doctext.extract, f)
+                if missing:
+                    errors.append(f"{f.name}: {missing}")
+                await store(path, f.name, text, st.st_mtime, st.st_size, headings=f.suffix.lower() in doctext.HEADED)
             except asyncio.CancelledError:
                 raise
             except Exception as e:  # noqa: BLE001
@@ -750,7 +807,10 @@ def start_index(cid: str, full: bool = False, paths: set[str] | None = None) -> 
             for gone in gone_all:
                 db().execute("DELETE FROM chunks WHERE doc=?", (known[gone]["id"],))
                 db().execute("DELETE FROM docs WHERE id=?", (known[gone]["id"],))
+            _changed(cid)
             db().execute("UPDATE collections SET indexed=? WHERE id=?", (time.time(), cid))
+            if full and paths is None and not keep:
+                db().execute("UPDATE collections SET format=? WHERE id=?", (FORMAT, cid))
             db().commit()
         task.progress(base + stats["pages"], base + stats["pages"], detail="Done")
         return {"files": len(files), "pages": stats["pages"], "unchanged_pages": stats["unchanged"],
@@ -767,10 +827,13 @@ the a an and or but of to in on at for with is are was be been how what which wh
 should would will it this that these those my your from by as into about""".split())
 
 
+CODE = re.compile(r"\b(?=[\w./-]*\d)[^\W_]+(?:[-./][^\W_]+)*\b")  # part numbers, error codes, versions: E12, KX-40, 3.11
+
+
 def _fts_query(q: str) -> str:
     toks = []
     for t in re.findall(r"\w+", q.lower()):
-        if len(t) < 3 or t in STOP or t.isdigit() and len(t) < 2:
+        if len(t) < 3 or t in STOP:
             continue
         # crude stemming for agglutinative languages: long words match on their first part
         term = f'"{t[:max(5, len(t) - 3)]}"*' if len(t) >= 7 else (f'"{t}"*' if len(t) >= 5 else f'"{t}"')
@@ -779,8 +842,13 @@ def _fts_query(q: str) -> str:
     return " OR ".join(toks[:16])
 
 
-def _keyword(cids: list[str], q: str, n: int) -> list[int]:
-    fq = _fts_query(q)
+def _code_query(q: str) -> str:
+    """The identifiers in a question, each as a phrase that has to match exactly."""
+    found = (re.sub(r"(?<=\d)-[a-záéíóöőúüű]+$", "", t) for t in CODE.findall(q)[:8])  # "E21-es", "KX-75-höz"
+    return " OR ".join(dict.fromkeys(f'"{t}"' for t in found if len(t) > 1))
+
+
+def _keyword(cids: list[str], fq: str, n: int) -> list[int]:
     if not fq:
         return []
     marks = ",".join("?" * len(cids))
@@ -791,32 +859,65 @@ def _keyword(cids: list[str], q: str, n: int) -> list[int]:
     return [r["id"] for r in rows]
 
 
-def _vector(cid: str, qv: list[float], n: int) -> list[int]:
-    q = array("f", [x for x in qv])
-    norm = math.sqrt(sum(x * x for x in q)) or 1.0
+# Vectors in memory. Up to EXACT bytes a collection is kept as it is and compared exactly. A bigger one is kept as one bit
+# per number (1/32 of the size): that finds candidates, which are then compared exactly with their vectors from the disk.
+EXACT = 256 * 1024 * 1024
+KEEP = 1024 * 1024 * 1024  # all collections together
+_vectors: dict[str, dict] = {}
+_vlock = threading.Lock()
+
+
+def _load_vectors(cid: str, dim: int) -> dict:
+    """{"ids", "m": the vectors or None, "bits": their signs or None}, read again only when the collection changed."""
+    import numpy as np
     with _lock:
-        rows = db().execute("SELECT id, vec FROM chunks WHERE coll=? AND vec IS NOT NULL", (cid,)).fetchall()
-    if not rows:
+        row = db().execute("SELECT rev, created FROM collections WHERE id=?", (cid,)).fetchone()
+    rev = tuple(row) if row else None  # created: a deleted one can come back under the same id
+    with _vlock:
+        have = _vectors.pop(cid, None)
+        if not have or (have["rev"], have["dim"]) != (rev, dim):
+            have = None
+            ids, parts = [], []
+            c = sqlite3.connect(DB_PATH)  # its own connection: indexing and other searches go on meanwhile
+            try:
+                n = c.execute("SELECT COUNT(*) FROM chunks WHERE coll=? AND length(vec)=?", (cid, dim * 4)).fetchone()[0]
+                exact = n * dim * 4 <= EXACT
+                cur = c.execute("SELECT id, vec FROM chunks WHERE coll=? AND length(vec)=?", (cid, dim * 4))
+                while rows := cur.fetchmany(4096):
+                    ids += [r[0] for r in rows]
+                    m = np.frombuffer(b"".join(r[1] for r in rows), dtype=np.float32).reshape(len(rows), dim)
+                    parts.append(m if exact else np.packbits(m > 0, axis=1))
+            finally:
+                c.close()
+            data = np.concatenate(parts) if parts else np.zeros((0, dim), np.float32)
+            have = {"rev": rev, "dim": dim, "ids": np.asarray(ids, dtype=np.int64), "m": data if exact else None,
+                    "bits": None if exact else data, "size": data.nbytes}
+        _vectors[cid] = have  # last = used most recently
+        while len(_vectors) > 1 and sum(v["size"] for v in _vectors.values()) > KEEP:
+            _vectors.pop(next(iter(_vectors)))
+    return have
+
+
+def _vector(cid: str, qv: list[float], n: int) -> list[int]:
+    import numpy as np
+    q = np.asarray(qv, dtype=np.float32)
+    q = q / (float(np.linalg.norm(q)) or 1.0)
+    v = _load_vectors(cid, len(q))
+    ids, m = v["ids"], v["m"]
+    if not len(ids):
         return []
-    try:
-        import numpy as np
-        m = np.frombuffer(b"".join(r["vec"] for r in rows), dtype=np.float32).reshape(len(rows), -1)
-        qa = np.asarray(q, dtype=np.float32) / norm
-        if m.shape[1] != qa.shape[0]:
+    if m is None:
+        far = np.bitwise_count(v["bits"] ^ np.packbits(q > 0)).sum(axis=1, dtype=np.int32)
+        near = np.argpartition(far, min(n * 20, len(ids)) - 1)[:n * 20]
+        marks = ",".join("?" * len(near))
+        with _lock:
+            rows = db().execute(f"SELECT id, vec FROM chunks WHERE id IN ({marks}) AND length(vec)=?",
+                                (*(int(i) for i in ids[near]), len(q) * 4)).fetchall()
+        if not rows:
             return []
-        sims = m @ qa
-        top = np.argsort(-sims)[:n]
-        return [rows[i]["id"] for i in top]
-    except ImportError:
-        qn = [x / norm for x in q]
-        scored = []
-        for r in rows:
-            v = array("f")
-            v.frombytes(r["vec"])
-            if len(v) == len(qn):
-                scored.append((sum(a * b for a, b in zip(v, qn)), r["id"]))
-        scored.sort(reverse=True)
-        return [i for _, i in scored[:n]]
+        ids = np.asarray([r["id"] for r in rows], dtype=np.int64)
+        m = np.frombuffer(b"".join(r["vec"] for r in rows), dtype=np.float32).reshape(len(rows), -1)
+    return [int(i) for i in ids[np.argsort(-(m @ q))[:n]]]
 
 
 async def search(query: str, collections: list[str] | None = None, k: int = 5) -> list[dict]:
@@ -825,17 +926,25 @@ async def search(query: str, collections: list[str] | None = None, k: int = 5) -
         return []
     cids = [c["id"] for c in colls]
     ranks: dict[int, float] = {}
-    for r, i in enumerate(await asyncio.to_thread(_keyword, cids, query, 40)):
-        ranks[i] = ranks.get(i, 0) + 1 / (60 + r)
+
+    def add(found: list[int], weight: float = 1.0):
+        for r, i in enumerate(found):
+            ranks[i] = ranks.get(i, 0) + weight / (60 + r)
+    add(await asyncio.to_thread(_keyword, cids, _fts_query(query), 40))
+    add(await asyncio.to_thread(_keyword, cids, _code_query(query), 10), 2)
+    vecs: dict[tuple[str, str], list[float] | None] = {}
     for c in colls:
         if c["embed_model"]:
+            key = (c["embed_provider"], c["embed_model"])
             try:
-                qv = (await embed(c["embed_provider"], c["embed_model"], [query], "query"))[0]
-                for r, i in enumerate(await asyncio.to_thread(_vector, c["id"], qv, 40)):
-                    ranks[i] = ranks.get(i, 0) + 1 / (60 + r)
-            except Exception:  # noqa: BLE001 — embedding server down: keyword results still work
-                pass
-    best = sorted(ranks.items(), key=lambda x: -x[1])[:k]
+                if key not in vecs:
+                    vecs[key] = None
+                    vecs[key] = (await embed(*key, [query], "query"))[0]
+                if vecs[key]:
+                    add(await asyncio.to_thread(_vector, c["id"], vecs[key], 40), 1.5)
+            except Exception as e:  # noqa: BLE001 — embedding server down: keyword results still work
+                log.warning("no search by meaning in %s: %s", c["id"], e)
+    best = sorted(ranks.items(), key=lambda x: -x[1])[:max(k, rerank.FIRST)]
     if not best:
         return []
     names = {c["id"]: c["name"] for c in colls}
@@ -843,8 +952,12 @@ async def search(query: str, collections: list[str] | None = None, k: int = 5) -
         rows = {r["id"]: r for r in db().execute(
             f"""SELECT k.id, k.text, k.ord, k.coll, d.path, d.title, d.n_chunks FROM chunks k JOIN docs d ON d.id=k.doc
                 WHERE k.id IN ({','.join('?' * len(best))})""", [i for i, _ in best]).fetchall()}
+    best = [(i, score) for i, score in best if i in rows]
+    first = best[:rerank.FIRST]
+    if order := await rerank.order(query, [f"{rows[i]['title']}\n{rows[i]['text']}" for i, _ in first]):
+        best = [first[n] for n in order] + best[rerank.FIRST:]
     out = []
-    for i, score in best:
+    for i, score in best[:k]:
         r = rows.get(i)
         if r:
             out.append({"text": r["text"], "path": r["path"], "title": r["title"], "part": r["ord"] + 1,

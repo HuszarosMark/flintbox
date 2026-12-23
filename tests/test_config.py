@@ -76,3 +76,12 @@ def test_home_variable_sets_the_data_folder(tmp_path):
     r = subprocess.run([sys.executable, "-c", "from flintbox import config; print(config.DATA_DIR)"], env=env,
                        capture_output=True, text=True, cwd=ROOT)
     assert r.stdout.strip() == str(tmp_path / "custom")
+
+
+def test_the_old_default_number_of_excerpts_is_raised_once(monkeypatch):
+    before = config.load()
+    for rag, k in (({"k": 5, "max_chars": 9000}, 8), ({"k": 3}, 3), ({"k": 5, "rerank": True}, 5)):
+        monkeypatch.setattr(config, "_config", None)
+        monkeypatch.setattr(config, "_read_user", lambda rag=rag: {"rag": rag})
+        assert config.load()["rag"]["k"] == k
+    config._config = before

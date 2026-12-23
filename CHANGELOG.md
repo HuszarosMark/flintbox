@@ -5,6 +5,15 @@ under the minor version they belong to, and they are included in the next publis
 
 ## Unreleased
 
+- **Knowledge bases find the right passage more often** (measured with `scripts/rag_eval`: the answer is the first result
+  for 67 % instead of 48 % of the questions, with the ranking model):
+  - Optional **ranking model** that reads the first results again. It runs on the processor, about 3 seconds per question.
+  - **Scanned PDFs** are read with the text recognition built into Windows, offline.
+  - Chunks follow the headings and say which page and section they are from. Tables keep their column names; Word and
+    PowerPoint tables, sheet names, Excel dates, speaker notes and footnotes are kept.
+  - Part numbers and error codes such as `E12` or `KX-40` are searched exactly.
+  - Vectors stay in memory: about 1.3 s less per search with 150,000 chunks.
+  - Existing knowledge bases keep working; rebuild them once to use the new reading of documents.
 - **Fixed: the PolyStrata panel in *New model connection* kept showing "installing…", "Downloading…" or "Setting up…"
   after the work was done.** Only the one on the Models page was updated.
 - **Fixed: changing the permission mode while the agent waits for an answer.** Approval cards that the new mode allows

@@ -212,7 +212,9 @@ flintbox/
   importers.py      import from Goose, Claude Desktop, Claude Code, Cursor, VS Code
   connect.py        model connection wizard: discovery, test, context detection
   share.py          network sharing: this computer's models at http://<IP>:<port>/v1 for others
-  rag.py            knowledge bases: extraction, chunking, crawler, FTS5 + vector search
+  rag.py            knowledge bases: chunking, crawler, FTS5 + vector search
+  doctext.py        text of PDF, Office and other documents; winocr.py reads scanned pages with Windows' OCR
+  rerank.py         the ranking model that sorts search results again
   hub.py            Hugging Face browser, Ollama pull, GGUF download
   engine.py         Flintbox engine: llama-server discovery and lifecycle, GGUF export
   polystrata.py     PolyStrata: install, update, recommend and run its models

@@ -59,7 +59,7 @@ DEFAULT_CONFIG: dict = {
     "compact_at": 0.78,  # fraction of context window
     "default_workspace": str(Path.home()),
     "secrets": {"GITHUB_TOKEN": "", "BRAVE_API_KEY": "", "TAVILY_API_KEY": "", "HF_TOKEN": ""},
-    "rag": {"k": 5, "max_chars": 9000},
+    "rag": {"k": 8, "max_chars": 9000, "rerank": True},
     # injection_guard: strict (guarded actions ask in every mode) | standard (not in YOLO) | off;
     # require_token: the local API needs the access token; audit: keep the audit log; protect_secrets: encrypt keys
     # in this file with Windows DPAPI (only this Windows account can read them)
@@ -157,7 +157,11 @@ def load() -> dict:
             ensure_dirs()
             first_run = not CONFIG_PATH.exists()
             if not first_run:
-                _config = _merge(DEFAULT_CONFIG, _read_user())
+                user = _read_user()
+                _config = _merge(DEFAULT_CONFIG, user)
+                old = user.get("rag") or {}
+                if old.get("k") == 5 and "rerank" not in old:  # the default before 0.18, when excerpts were twice as long
+                    _config["rag"]["k"] = DEFAULT_CONFIG["rag"]["k"]
             else:
                 _config = copy.deepcopy(DEFAULT_CONFIG)
                 try:  # first run: pull providers from Goose so local models work out of the box

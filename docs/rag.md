@@ -21,11 +21,12 @@ them (right panel › Context), and Flintbox Data Prep can turn them into traini
 
 ```
 sources ──► text extraction ──► chunking ──► FTS5 index (always)
- files,        PDF, Office,      1600 chars,   └► embedding vectors (when the knowledge base has a model)
- folders,      HTML, code…       200 overlap
+ files,        PDF (+ OCR),      800 chars,   └► embedding vectors (when the knowledge base has a model)
+ folders,      Office, HTML…     by headings
  websites
-                                    query ──► BM25 top 40 ─┐
-                                          └─► vector top 40 ├─► reciprocal rank fusion ─► top k excerpts
+                                 question ──► keywords, top 40 ────┐
+                                          ├─► identifiers, top 10 ─┼─► rank fusion ─► ranking model ─► top k excerpts
+                                          └─► vectors, top 40 ─────┘                  (optional)
 ```
 
 ## Sources
@@ -34,7 +35,7 @@ A knowledge base has any number of sources:
 
 | Source | What is indexed |
 |---|---|
-| File | One file of a supported type, up to 30 MB |
+| File | One file of a supported type, up to 30 MB (PDF: 200 MB) |
 | Folder | Every supported file below it, recursively. These folders are skipped: `.git`, `node_modules`, `.venv`, `venv`, `__pycache__`, `.idea`, `.vscode`, `dist`, `build`, `.next`, `.cache`, `target`, `site-packages` |
 | Upload | Files dropped into the window, stored in the knowledge base's upload folder |
 | Website | Every page below an address, see [Website crawler](#website-crawler) |
@@ -47,10 +48,16 @@ A knowledge base has any number of sources:
 - notebooks: `.ipynb`;
 - source code: `.py .js .ts .tsx .jsx .java .kt .c .h .cpp .hpp .cs .go .rs .rb .php .swift .scala .sql .sh .ps1 .bat .lua .r .m`.
 
-How the text is extracted:
-- PDFs with `pypdf`.
-- Office formats from their XML: paragraphs in Word and ODT, slides in PowerPoint, cell values in Excel.
-- HTML is reduced to its readable text, without scripts, styles and navigation markup.
+How the text is extracted (`doctext.py`):
+- **PDF** with `pypdf`, page by page; headers and footers that repeat on most pages are left out. Pages without text
+  (scans) are read with the **text recognition built into Windows**: offline, nothing to install, in the languages
+  whose Windows language pack includes it; at most 300 scanned pages per file. If it is not available, the index run
+  says which file is incomplete.
+- **Word and OpenDocument:** paragraphs, headings (recognised by their outline level, in any language), tables,
+  footnotes (Word). **PowerPoint:** slides with titles, tables and speaker notes. **Excel:** every sheet as a table with
+  its name; dates as dates.
+- **CSV / TSV** as tables. **HTML** is reduced to its readable text, without scripts, styles and navigation markup.
+- Text files that are not UTF-8 are read as UTF-16 (with a byte order mark) or Windows-1250.
 
 ## Website crawler
 
@@ -69,17 +76,19 @@ example, `https://example.com/docs/` covers `/docs/…` but not `/blog/…`.
 
 ## Chunking
 
-Documents are split into **chunks of about 1600 characters**, with **200 characters of overlap** between neighbours.
-You can change the size per knowledge base (`chunk_chars`); the overlap is always one eighth of it.
+Documents are split into **chunks of about 800 characters**. You can change the size per knowledge base
+(`chunk_chars`); where running text has to be cut, neighbours overlap by a tenth of it.
 
-The splitter respects structure:
-1. It packs whole paragraphs into a chunk.
-2. A paragraph that is too long is split at line breaks, then at sentence ends.
-3. Only a single sentence longer than a chunk is cut hard.
-4. Fragments of 20 characters or less are dropped.
+1. A chunk starts at a heading or a new page where possible; very short sections are kept together.
+2. Its first line says where it is from: `[page 3] Travel rules › Hotels`. Search and the model both see it.
+3. A table that is longer than a chunk is cut between rows, and **every part repeats the column names**.
+4. A paragraph that is too long is split at line breaks, then at sentence ends, and only then hard.
+5. Fragments of 20 characters or less are dropped.
 
-When embeddings are computed, every chunk is prefixed with its document title. A chunk without its file name often
-loses what it is about.
+When embeddings are computed, every chunk is also prefixed with its document title.
+
+Knowledge bases made before version 0.18 keep working. Their page offers **Rebuild this knowledge base** once: that reads
+and embeds every document again in the new way.
 
 ## Embeddings
 
@@ -112,10 +121,39 @@ with no setup. With one, every chunk gets a vector and search also finds passage
    - Up to 16 terms are combined with `OR`.
 
    The top **40** chunks are taken.
-2. **Vector:** for every selected knowledge base that has an embedding model, the query is embedded and the **40**
+2. **Identifiers:** words with digits, such as `E12`, `KX-40` or `3.11`, are also searched as they are. Their matches count double.
+3. **Vector:** for every selected knowledge base that has an embedding model, the query is embedded and the **40**
    nearest chunks by cosine similarity are taken.
-3. **Fusion:** every chunk scores `Σ 1 / (60 + rank)` over the lists it appears in. The best **k** win (default 5,
-   `rag.k` in the config).
+4. **Fusion:** every chunk scores `Σ weight / (60 + rank)` over the lists it appears in (weight 1, identifiers 2, vectors 1.5).
+5. **Ranking model** (optional, below): reads the first 12 again and sorts them.
+
+The best **k** win (default 8, `rag.k` in the config).
+
+The vectors of a knowledge base are kept **in memory** after the first search and read again only when it changed. Up to
+256 MB they are compared exactly. Larger ones are kept as one bit per number (1/32 of the size); these find 800
+candidates, which are then compared exactly.
+
+### Ranking model
+
+*Knowledge bases › Download* gets [bge-reranker-v2-m3](https://huggingface.co/gpustack/bge-reranker-v2-m3-GGUF)
+(438 MB, Apache-2.0, multilingual; its checksum is fixed in Flintbox). It reads the question together with each excerpt,
+which is slower but more accurate than comparing vectors. It runs in its own `llama-server` on the **processor**, so
+the graphics card stays free for the chat model, answers only this computer, and stops after 10 idle minutes. If it
+fails, the order of step 4 is used.
+
+### How good is it?
+
+`scripts/rag_eval/run.py` asks 66 questions about invented Hungarian company documents, tables and Flintbox's own
+documentation, and checks whether the passage with the answer is found. With `bge-m3`, on an Intel i7-11800H:
+
+| | Answer is the first result | among the first 3 | among the first 5 | Tables and identifiers, first 5 | Search time |
+|---|---|---|---|---|---|
+| 0.17.3 | 48 % | 73 % | 82 % | 83 % | 0.3 s |
+| now, without the ranking model | 55 % | 71 % | 80 % | 100 % | 0.3 s |
+| now, with the ranking model | **67 %** | **83 %** | **88 %** | **100 %** | 2.9 s |
+
+The excerpts are half as long as before, and by default eight of them are used instead of five. The set is small, so
+differences of a few percent mean little; try your own questions.
 
 The results go to the model with:
 - the knowledge base, the document title and path;
@@ -184,7 +222,7 @@ All knowledge bases live in one SQLite database: `~/.flintbox/rag/rag.db` (WAL m
 
 | Table | Columns | Meaning |
 |---|---|---|
-| `collections` | `id, name, description, embed_provider, embed_model, sources (JSON), web (JSON: per-site depth and limit), chunk_chars, created, indexed` | One row per knowledge base |
+| `collections` | `id, name, description, embed_provider, embed_model, sources (JSON), web (JSON: per-site depth and limit), chunk_chars, created, indexed, rev, format` | One row per knowledge base |
 | `docs` | `id, coll, path, title, mtime, size, n_chunks, hash` | One row per file or web page; `path` is the file path or URL; `hash` is set for web pages |
 | `chunks` | `id, coll, doc, ord, text, vec` | One row per chunk; `ord` is its position in the document; `vec` is the normalised float32 vector (NULL without an embedding model) |
 | `chunks_fts` | `text` | FTS5 index over `chunks.text`, kept in sync by triggers |
@@ -237,7 +275,7 @@ Both recommended models can be pulled from Flintbox RAG with one click, or found
 
 ## Limits
 
-- Vector search is an exact scan over all vectors of a knowledge base: one matrix–vector product in NumPy. It is
-  fast enough for typical personal knowledge bases (tens of thousands of chunks), but it grows linearly with their number: there is no approximate index.
-- Scanned PDFs without a text layer give no text (there is no OCR).
+- Text recognition needs Windows. It reads printed text; handwriting and poor scans give errors, and tables in scans or
+  PDFs lose their columns.
+- Scanned PDFs: images inside otherwise readable pages are not read.
 - Pages that render their content only with JavaScript give little or no text.

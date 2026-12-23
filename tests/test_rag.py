@@ -37,14 +37,14 @@ def _zip(path, files: dict):
 
 def test_extract_docx(tmp_path):
     p = _zip(tmp_path / "a.docx", {"word/document.xml":
-             "<w:document><w:body><w:p><w:r><w:t>Hello</w:t></w:r></w:p><w:p><w:r><w:t>World</w:t></w:r></w:p>"
+             "<w:document xmlns:w='w'><w:body><w:p><w:r><w:t>Hello</w:t></w:r></w:p><w:p><w:r><w:t>World</w:t></w:r></w:p>"
              "</w:body></w:document>"})
     text = rag.extract_text(p)
     assert "Hello" in text and "World" in text
 
 
 def test_extract_pptx_marks_slides_in_order(tmp_path):
-    slide = "<p:sld><a:p><a:r><a:t>{}</a:t></a:r></a:p></p:sld>"
+    slide = "<p:sld xmlns:p='p' xmlns:a='a'><a:p><a:r><a:t>{}</a:t></a:r></a:p></p:sld>"
     p = _zip(tmp_path / "a.pptx", {"ppt/slides/slide2.xml": slide.format("Second"),
                                    "ppt/slides/slide10.xml": slide.format("Tenth"),
                                    "ppt/slides/slide1.xml": slide.format("First")})
@@ -58,7 +58,7 @@ def test_extract_xlsx_with_shared_strings(tmp_path):
         "xl/sharedStrings.xml": "<sst><si><t>Name</t></si><si><t>Alice</t></si></sst>",
         "xl/worksheets/sheet1.xml": '<worksheet><sheetData><row r="1"><c t="s"><v>0</v></c><c><v>42</v></c></row>'
                                     '<row r="2"><c t="s"><v>1</v></c></row></sheetData></worksheet>'})
-    assert rag.extract_text(p).split("\n") == ["Name\t42", "Alice"]
+    assert rag.extract_text(p).split("\n") == ["| Name | 42 |", "| Alice |  |"]
 
 
 def test_extract_notebook_and_html(tmp_path):
@@ -81,11 +81,101 @@ def test_chunks_respect_the_size_and_overlap():
     assert rag.chunk_text("") == [] and rag.chunk_text("tiny") == []
 
 
+def test_a_chunk_starts_at_a_heading_and_says_where_it_is_from():
+    text = "[page 3]\n# Travel\n\n## Hotels\n\n" + "Up to 140 euro per night. " * 12 + "\n\n## Car\n\n" + "85 forint per kilometre. " * 12
+    a, b = rag.chunk_text(text, 400, 40, headings=True)
+    assert a.startswith("[page 3]\n# Travel") and "Hotels" in a and "kilometre" not in a
+    assert b.startswith("[page 3] Travel\n## Car") and "euro" not in b
+    more = rag.chunk_text("# A\n\n## B\n\n" + "One more sentence here. " * 60, 400, 40, headings=True)
+    assert len(more) > 3 and all(c.startswith("A › B\n") for c in more[1:])
+
+
+def test_hash_signs_are_headings_only_in_documents():
+    code = "# set up\n" + "x = 1\n" * 100 + "```\n# comment\n```"
+    assert not any("›" in c or c.startswith("set up") for c in rag.chunk_text(code, 200, 0))
+    assert not any(c.startswith("comment") for c in rag.chunk_text("```\n# comment\n```\n\n" + "Text. " * 100, 200, 0, headings=True))
+
+
+def test_a_cut_table_keeps_its_column_names_and_every_row():
+    rows = [f"| KX-{n} | {n * 7} |" for n in range(100)]
+    chunks = rag.chunk_text("Prices of this year.\n\n| Type | Price |\n|---|---|\n" + "\n".join(rows), 400, 40, headings=True)
+    tables = [c for c in chunks if "KX-" in c]
+    assert len(tables) > 3 and all("| Type | Price |" in c for c in tables)
+    assert [r for c in chunks for r in c.split("\n") if r.startswith("| KX")] == rows
+
+
+def test_nothing_is_lost_between_chunks():
+    words = [f"word{n}" for n in range(900)]
+    text = "\n\n".join(("## H%d\n\n" % i if i % 3 == 0 else "") + " ".join(words[i * 30:i * 30 + 30]) for i in range(30))
+    for size in (200, 500, 5000):
+        assert set(words) <= set(" ".join(rag.chunk_text(text, size, 50, headings=True)).split())
+
+
+W = "xmlns:w='http://schemas.openxmlformats.org/wordprocessingml/2006/main'"
+
+
+def test_word_headings_in_any_language_and_tables(tmp_path):
+    cell = lambda t: f"<w:tc><w:p><w:r><w:t>{t}</w:t></w:r></w:p></w:tc>"
+    p = _zip(tmp_path / "a.docx", {
+        "word/styles.xml": f"<w:styles {W}><w:style w:styleId='Cmsor2'><w:name w:val='heading 2'/></w:style></w:styles>",
+        "word/document.xml": f"<w:document {W}><w:body><w:p><w:pPr><w:pStyle w:val='Cmsor2'/></w:pPr><w:r><w:t>Árak</w:t></w:r></w:p>"
+        f"<w:tbl><w:tr>{cell('Típus')}{cell('Ár')}</w:tr><w:tr>{cell('A|1')}{cell('5')}</w:tr></w:tbl></w:body></w:document>"})
+    assert rag.extract_text(p) == "## Árak\n\n| Típus | Ár |\n| A/1 | 5 |"
+
+
+def test_excel_dates_empty_cells_and_sheet_names(tmp_path):
+    p = _zip(tmp_path / "a.xlsx", {
+        "xl/workbook.xml": "<workbook><sheets><sheet name='Orders' sheetId='1'/></sheets></workbook>",
+        "xl/styles.xml": "<styleSheet><cellXfs><xf numFmtId='0'/><xf numFmtId='14'/></cellXfs></styleSheet>",
+        "xl/worksheets/sheet1.xml": "<worksheet><sheetData><row><c r='A1' t='inlineStr'><is><t>Orders 2026</t></is></c></row>"
+        "<row><c r='A2' t='inlineStr'><is><t>Day</t></is></c><c r='B2' t='inlineStr'><is><t>Note</t></is></c><c r='C2' t='inlineStr'><is><t>Pieces</t></is></c></row>"
+        "<row><c r='A3' s='1'><v>46023</v></c><c r='C3'><v>7</v></c></row></sheetData></worksheet>"})
+    assert rag.extract_text(p) == "[sheet Orders]\n\nOrders 2026\n\n| Day | Note | Pieces |\n| 2026-01-01 |  | 7 |"
+
+
+def test_a_hostile_office_file_is_refused(tmp_path):
+    p = _zip(tmp_path / "a.docx", {"word/document.xml": "<!DOCTYPE x [<!ENTITY a 'aaaa'>]><x>&a;</x>"})
+    with pytest.raises(ValueError, match="type definition"):
+        rag.extract_text(p)
+
+
+def test_old_windows_text_and_csv(tmp_path):
+    (tmp_path / "a.txt").write_bytes("Árvíztűrő tükörfúrógép".encode("cp1250"))
+    assert rag.extract_text(tmp_path / "a.txt") == "Árvíztűrő tükörfúrógép"
+    (tmp_path / "a.csv").write_text("name;price\npump;12\nvalve;7\n", encoding="utf-8")
+    assert rag.extract_text(tmp_path / "a.csv") == "| name | price |\n| pump | 12 |\n| valve | 7 |"
+
+
+def test_scanned_pages_are_read_and_running_headers_dropped(tmp_path, monkeypatch):
+    import pypdf
+
+    from flintbox import doctext, winocr
+    pages = [f"ACME report\nReal text of page number {n} that is long enough\nPage {n} of 5" for n in range(1, 5)] + [""]
+    page = lambda t: type("P", (), {"extract_text": lambda self: t})()
+    monkeypatch.setattr(pypdf, "PdfReader", lambda p: type("R", (), {"pages": [page(t) for t in pages]})())
+    monkeypatch.setattr(winocr, "pdf_pages", lambda p, n: {i: "Recognized words" for i in n})
+    text, missing = doctext.extract(tmp_path / "a.pdf")
+    assert doctext._without_running_lines([f"Invoice {n}\nx" for n in range(1001, 1007)])[0].startswith("Invoice 1001")
+    assert "[page 5]\nRecognized words" in text and "ACME" not in text and "of 5" not in text and not missing
+
+    def no(p, n):
+        raise RuntimeError("no language")
+    monkeypatch.setattr(winocr, "pdf_pages", no)
+    text, missing = doctext.extract(tmp_path / "a.pdf")
+    assert "Real text of page number 2" in text and "1 of 5 pages have no text" in missing
+
+
 def test_fts_query_drops_stop_words_and_uses_prefixes():
     q = rag._fts_query("How does the cooling system work?")
     # word endings are trimmed so inflected forms match too ("cooling" -> cooli*); stop words are left out
     assert '"cooli"*' in q and '"system"*' in q and '"how"' not in q.lower() and " OR " in q
     assert rag._fts_query("the") == ""
+
+
+def test_identifiers_are_looked_for_exactly():
+    assert rag._code_query("Mit jelent az E12 hiba a KX-40 gépen?") == '"E12" OR "KX-40"'
+    assert rag._code_query("Milyen szelep kell a KX-75-höz, ha E21-es a hiba?") == '"KX-75" OR "E21"'
+    assert rag._code_query("What does it cost?") == ""
 
 
 def test_url_helpers():
@@ -201,3 +291,71 @@ def test_collection_settings_and_watch_flag(kb):
     assert c["description"] == "new" and c["watch"] is True and "bogus" not in c
     with pytest.raises(KeyError):
         rag.update_collection("no-such-collection", name="x")
+
+
+# ---------------------------------------------------------------- vectors and ranking
+@pytest.fixture
+def vectors(tmp_path):
+    """A collection with 600 random vectors; near(i) is a query close to the i-th."""
+    import numpy as np
+    rng = np.random.default_rng(3)
+    m = rng.normal(size=(600, 64))
+    c = rag.create_collection(f"Vec {tmp_path.name}")["id"]
+    rag._store_doc(c, "a", "a", 0, 0, [f"chunk {i}" for i in range(600)], m.tolist())
+    ids = [r["id"] for r in rag.db().execute("SELECT id FROM chunks WHERE coll=? ORDER BY ord", (c,))]
+    yield c, ids, lambda i: (m[i] + rng.normal(size=64) * 0.2).tolist()
+    rag.delete_collection(c)
+
+
+@pytest.mark.parametrize("exact", [True, False])
+def test_vector_search_in_memory(vectors, monkeypatch, exact):
+    c, ids, near = vectors
+    if not exact:
+        monkeypatch.setattr(rag, "EXACT", 0)
+    assert [rag._vector(c, near(i), 5)[0] for i in (0, 299, 599)] == [ids[0], ids[299], ids[599]]
+    assert (rag._vectors[c]["m"] is None) is not exact
+    assert rag._vector(c, [1.0] * 32, 5) == []  # another embedding model's length
+
+
+def test_vectors_in_memory_follow_changes(vectors):
+    c, ids, near = vectors
+    kept = rag._load_vectors(c, 64)
+    assert rag._load_vectors(c, 64) is kept
+    q = near(7)
+    rag._store_doc(c, "b", "b", 0, 0, ["new"], [q])
+    new = rag.db().execute("SELECT id FROM chunks WHERE coll=? AND text='new'", (c,)).fetchone()["id"]
+    assert rag._vector(c, q, 2) == [new, ids[7]]
+    rag.set_sources(c, remove=["b"])
+    assert rag._vector(c, q, 1) == [ids[7]]
+
+
+def test_the_ranking_model_decides_the_order_and_may_fail(kb, run, monkeypatch):
+    from flintbox import rerank
+    cid, src = kb
+    (src / "both.md").write_text(LONG.format("valves and pumps") * 3, encoding="utf-8")
+    run(_index(cid))
+    before = [h["title"] for h in run(rag.search("pumps valves", [cid], k=3))]
+    assert len(before) == 3
+
+    async def reverse(q, passages):
+        return list(range(len(passages)))[::-1]
+    monkeypatch.setattr(rerank, "order", reverse)
+    assert [h["title"] for h in run(rag.search("pumps valves", [cid], k=3))] == before[::-1]
+    assert len(run(rag.search("pumps valves", [cid], k=1))) == 1
+    monkeypatch.undo()
+    monkeypatch.setattr(rerank, "_s", {**rerank._s, "url": "http://127.0.0.1:9", "off_until": 0.0})
+    assert [h["title"] for h in run(rag.search("pumps valves", [cid], k=3))] == before
+    assert rerank._s["off_until"] > 0
+
+
+def test_an_older_knowledge_base_asks_for_one_rebuild(kb, run):
+    cid, _ = kb
+    run(_index(cid))
+    assert not rag.get_collection(cid)["outdated"]
+    rag.db().execute("UPDATE collections SET format=1, chunk_chars=1600 WHERE id=?", (cid,))
+    assert rag.get_collection(cid)["outdated"]
+    run(_index(cid))
+    assert rag.get_collection(cid)["outdated"]
+    run(_index(cid, full=True))
+    c = rag.get_collection(cid)
+    assert not c["outdated"] and c["chunk_chars"] == rag.CHUNK

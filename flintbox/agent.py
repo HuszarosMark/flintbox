@@ -368,7 +368,7 @@ class Agent:
         try:
             await self.emit({"type": "status", "text": "Searching the knowledge base…"})
             rc = self.cfg.get("rag") or {}
-            hits = await rag.search(query, collections, k=int(rc.get("k", 5)))
+            hits = await rag.search(query, collections, k=int(rc.get("k", 8)))
         except Exception as e:  # noqa: BLE001
             await self.emit({"type": "rag", "hits": [], "error": str(e)})
             return

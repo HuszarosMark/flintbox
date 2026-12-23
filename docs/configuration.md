@@ -23,8 +23,9 @@ time changes. Keys you leave out take their default values.
 | `compact_at` | 0.78 | Fraction of the context window that triggers trimming and compaction |
 | `default_workspace` | your home folder | Working folder for new sessions |
 | `secrets{}` | `GITHUB_TOKEN`, `BRAVE_API_KEY`, `TAVILY_API_KEY`, `HF_TOKEN` | Referenced as `${NAME}` in headers and MCP configurations |
-| `rag.k` | 5 | Excerpts returned per knowledge search |
+| `rag.k` | 8 | Excerpts returned per knowledge search |
 | `rag.max_chars` | 9000 | Characters of excerpts passed to the model |
+| `rag.rerank` | `true` | Sort the first results again with the ranking model, once it is downloaded. See [Flintbox RAG](rag.md#ranking-model) |
 | `web.engine` | `auto` | `auto`, `tavily`, `brave`, `searxng`, `duckduckgo` |
 | `web.searxng_url` | `""` | Your SearXNG instance |
 | `skill_dirs[]` | `~/.claude/skills` | Extra folders scanned for skills |

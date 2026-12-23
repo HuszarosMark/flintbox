@@ -883,6 +883,29 @@ async def rag_index(cid: str, body: dict = Body(default={})):
     return rag.start_index(cid, full=bool(body.get("full"))).info()
 
 
+@app.get("/api/rag/rerank")
+async def rag_rerank():
+    from . import rerank
+    return rerank.status()
+
+
+@app.post("/api/rag/rerank")
+async def rag_rerank_set(body: dict = Body(...)):
+    """{"download": true} gets the ranking model; {"enabled": bool} switches it on or off."""
+    from . import policy, rerank
+    if body.get("download"):
+        if not policy.hub_allowed():
+            raise HTTPException(403, "Your organization's policy does not allow downloading models.")
+        rerank.start_download()
+    if "enabled" in body:
+        cfg = config.load()
+        cfg["rag"] = {**(cfg.get("rag") or {}), "rerank": bool(body["enabled"])}
+        config.save(cfg)
+        if not body["enabled"]:
+            rerank.stop()
+    return rerank.status()
+
+
 @app.post("/api/rag/search")
 async def rag_search(body: dict = Body(...)):
     return await rag.search(body.get("query", ""), body.get("collections") or None, int(body.get("k", 6)))
