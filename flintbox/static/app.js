@@ -610,9 +610,9 @@ const GUARD = [
   ["standard", "Standard", "The same, but Fully automatic is not interrupted. Only reading credential files, commands with keys and changes to Flintbox's own data still ask there."],
   ["off", "Off", "No guard: outside content is not checked or marked, nothing asks because of it, and keys are not kept from being sent to the web. Only the permission mode decides."],
 ];
-const SECTIONS = { models: "Models", share: "Network sharing", soul: "Identity and memory", personas: "Personas", secrets: "Keys and web", engine: "Engine (llama.cpp)", advanced: "Advanced" };
+const SECTIONS = { models: "Models", share: "Network sharing", soul: "Identity and memory", personas: "Personas", secrets: "Keys and web", engine: "Engine (llama.cpp)", data: "Data and backups", advanced: "Advanced" };
 function openSettings(sec = "models") {
-  const allowed = { core: Object.keys(SECTIONS), rag: ["models", "secrets"], lora: ["models", "engine", "secrets"], dataprep: ["models", "secrets"], modelbuilder: ["models", "engine", "secrets"], serve: ["models", "engine", "secrets"] }[APP];
+  const allowed = { core: Object.keys(SECTIONS), rag: ["models", "secrets", "data"], lora: ["models", "engine", "secrets", "data"], dataprep: ["models", "secrets", "data"], modelbuilder: ["models", "engine", "secrets", "data"], serve: ["models", "engine", "secrets", "data"] }[APP];
   if (!allowed.includes(sec)) sec = allowed[0];
   const nav = `<nav><h3>Settings</h3>${Object.entries(SECTIONS).filter(([k]) => allowed.includes(k)).map(([k, v]) => `<button data-s="${k}">${v}</button>`).join("")}</nav>`;
   const { root } = modal("", nav);
@@ -741,6 +741,41 @@ const SET = {
       list.append(b);
     }
   },
+  async data(c) {
+    const size = b => b >= 1e9 ? `${(b / 1e9).toFixed(1)} GB` : b >= 1e6 ? `${(b / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1e3))} KB`;
+    const why = { daily: "daily", upgrade: "before an update", restore: "before a restore", manual: "made by you", damaged: "damaged file, kept for recovery" };
+    const run = fn => async e => { const b = e.currentTarget; b.disabled = true; try { await fn(); } catch (er) { toast(er.message, 9000); } if (c.isConnected) SET.data(c); };
+    const d = await api("/api/data").catch(e => { c.innerHTML = `<div class="errbox">${esc(e.message)}</div>`; });
+    if (!d) return;
+    c.innerHTML = `<h2>Data and backups</h2><p class="lead">Conversations, knowledge bases and settings are files on this computer. Flintbox copies them before an update changes them and once a day, so that a damaged file or a mistake costs little.</p>
+      ${d.notices.map(n => `<div class="${n.level === "error" ? "errbox" : "note"}" style="margin-bottom:8px">${esc(n.text)}</div>`).join("")}
+      <div class="field"><label class="switch"><input type="checkbox" id="dDaily" ${d.daily ? "checked" : ""}><span class="tr"></span>Back up once a day (the last three are kept)</label></div>
+      <button class="btn" id="dNow">Back up now</button>
+      <div id="dList" style="margin-top:14px"></div>
+      <p class="faint">A conversation you delete stays in the backups made before, until they are replaced; delete the backups to remove it completely. Incognito conversations are never in a backup. Folder: <span class="mono">${esc(d.folder)}</span></p>`;
+    $("#dDaily").onchange = run(() => api("/api/data", { method: "PUT", body: { daily: $("#dDaily").checked } }));
+    $("#dNow").onclick = run(async () => { const r = await api("/api/data/backup", { method: "POST", body: {} }); toast(`${r.made.length} files backed up`); });
+    for (const f of d.files) {
+      const mine = d.backups.filter(b => b.key === f.key); if (!f.exists && !mine.length) continue;
+      const box = el("div", "", `<label class="lbl">${esc(f.name)}${f.exists ? ` <span class="faint">${size(f.size)}</span>` : ""}</label><div class="list"></div>`); box.style.marginBottom = "14px"; const list = box.querySelector(".list");
+      if (!mine.length) list.append(el("div", "li", '<span class="muted">No backup yet</span>'));
+      for (const b of mine) {
+        const r = el("div", "li", `<div class="grow"><div class="nm">${new Date(b.time * 1000).toLocaleString()}</div><div class="faint">${why[b.reason]} · ${size(b.size)}</div></div>`);
+        if (b.reason !== "damaged") {
+          const use = el("button", "btn sm", "Restore");
+          use.onclick = run(async () => {
+            if (!confirm(`Replace ${f.name.toLowerCase()} with the backup of ${new Date(b.time * 1000).toLocaleString()}? What is there now is backed up first, so you can go back.`)) return;
+            await api("/api/data/restore", { method: "POST", body: { file: b.file } }); toast("Restored"); setTimeout(() => location.reload(), 900);
+          });
+          r.append(use);
+        }
+        const del = el("button", "ibtn", icon("trash", 15)); del.title = "Delete this backup";
+        del.onclick = run(async () => { if (confirm("Delete this backup? This cannot be undone.")) await api(`/api/data/backups/${encodeURIComponent(b.file)}`, { method: "DELETE" }); });
+        r.append(del); list.append(r);
+      }
+      $("#dList").append(box);
+    }
+  },
   advanced(c) {
     const cfg = S.cfg, guard = cfg.security?.injection_guard || "strict";
     const f = (k, label, step = "1") => `<div class="field"><label>${label}</label><input class="inp" data-k="${k}" type="number" step="${step}" value="${esc(cfg[k])}"></div>`;
@@ -819,6 +854,7 @@ window.addEventListener("focus", async () => { try { S.cfg = await api("/api/con
   setupApp(await api("/api/app").catch(() => null));
   hydrateIcons(); setTheme(document.documentElement.dataset.theme); setRunning(false);
   S.cfg = await api("/api/config");
+  api("/api/data").then(d => d.notices.filter(n => n.level === "error").forEach(n => toast(n.text, 20000))).catch(() => {});  // a damaged file was replaced
   window.Hub?.watch();  // a download may still be running from before
   if (SOLO.includes(APP)) { showView(APP_VIEWS[0]); return; }
   Perf.apply();

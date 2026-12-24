@@ -71,11 +71,25 @@ When one program saves `config.json`, the others notice the new modification tim
   train-env/             Python 3.12 virtual environment for training and inspection
   tools/                 llama.cpp converter sources, an optional llama.cpp binary folder
   serve/                 Flintbox Serve: usage.db (figures), server.crt and server.key (certificate made here)
+  backups/               copies of flintbox.db, rag.db, usage.db and config.json (see below)
   logs/                  program and llama-server logs
 ```
 
 Training and build results can be written to a folder you choose (Model Builder › Adapt a model › Output; New model ›
 Output). Job metadata always stays under `train/jobs`, so *My models* finds every result.
+
+### Database changes, backups and recovery
+
+`flintbox/datafiles.py` is the only place that opens the three SQLite files.
+
+- **Migrations.** `store.py`, `rag.py` and `serve.py` each have a list `MIGRATIONS`; the file's `PRAGMA user_version` says how
+  many of them it has. Opening a file with fewer runs the missing ones in one transaction, after a backup: all of them take
+  effect or none. Several programs may start at once; one migrates, the others wait. A file made by a newer Flintbox is
+  refused with a message instead of being changed.
+- **Backups.** Made with SQLite's backup function, so a copy taken while a program writes is complete. Reasons: `upgrade`,
+  `daily`, `manual`, `restore` (what was there before a restore) and `damaged`; the last few of each are kept.
+- **Recovery.** A file that fails SQLite's check at the start is renamed and kept, and the newest good backup takes its place;
+  the window says so. `config.json` is handled the same way.
 
 ## Runtimes
 

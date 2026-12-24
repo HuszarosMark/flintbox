@@ -12,6 +12,14 @@ which is also shown in the job view. Start there.
 | A second window does not open | Each program allows one instance | The running window is restored and brought to the front instead |
 | Port already in use | Another program holds 7860/7870/7880/7900 | Flintbox picks a free port automatically; set `FLINTBOX_PORT` to choose one |
 
+## Data and backups
+
+| Symptom | Cause | Fix |
+|---|---|---|
+| "… was damaged and has been replaced by the backup of …" | The file failed its check at the start, for example after a power cut | Nothing to do. The damaged file is kept in `~/.flintbox/backups`; what changed after the backup is missing |
+| "… was made by a newer version of Flintbox" | An older Flintbox was installed over a newer one | Install the newer version again, or restore the backup marked *before an update* in *Settings › Data and backups* |
+| Settings or conversations should be as they were yesterday | | *Settings › Data and backups › Restore*; the present state is backed up first |
+
 ## Models and connections
 
 | Symptom | Cause | Fix |

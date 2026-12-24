@@ -54,6 +54,7 @@ time changes. Keys you leave out take their default values.
 | `train.output_dir` | `""` | Default output folder for trainings and builds; empty means `~/.flintbox/train/jobs` |
 | `train.backend` | `"windows"` | Where Model Builder trains: `windows` (`~/.flintbox/train-env`) or `wsl` (an environment inside WSL 2) |
 | `train.wsl_distro` | `""` | The WSL distribution for `wsl`; empty means the first one `wsl -l` lists |
+| `backups.daily` | true | Copy conversations, knowledge bases, usage figures and settings once a day; the last three are kept |
 | `theme` | `dark` | `dark` or `light` |
 
 ## Example: a llama.cpp server and an MCP server
@@ -83,6 +84,7 @@ time changes. Keys you leave out take their default values.
 | `train/datasets/*.jsonl` | One `{"messages": [...]}` object per line | Training datasets kept from Flintbox LoRA |
 | `dataprep/projects.json`, `dataprep/folders.json` | JSON | Flintbox Data Prep: saved setups and finished folders |
 | `train/jobs/<id>/job.json` | JSON | A job's configuration, state and outputs |
+| `backups/*.db`, `backups/settings-*.json` | SQLite, JSON | Backups; restore them in *Settings › Data and backups* |
 | `.api-token` | text | The local API's access token (readable only by your account) |
 | `logs/audit/audit-YYYY-MM.jsonl` | JSON lines with a hash chain | The audit log; check it with `python -m flintbox --verify-audit <file>` |
 | `logs/engine-<id>.log` | text | An engine model's command line, memory plan and llama-server output |

@@ -74,6 +74,7 @@ DEFAULT_CONFIG: dict = {
     ],
     "plugins": {},
     "theme": "dark",
+    "backups": {"daily": True},  # a copy of the day of conversations, knowledge bases and settings (datafiles.py)
     "perf_bar": True,  # speed, graphics memory, RAM and processor above the chat
     "train": {"llama_cpp_dir": ""},
     "mcpServers": {
@@ -248,9 +249,12 @@ def _read_user() -> dict:
     for i in range(20):
         try:
             return unprotect(json.loads(CONFIG_PATH.read_text(encoding="utf-8")))
-        except (PermissionError, json.JSONDecodeError):
+        except (PermissionError, ValueError) as e:  # ValueError: not JSON, or not even text
             if i == 19:
-                raise
+                if isinstance(e, PermissionError):
+                    raise
+                from . import datafiles
+                return unprotect(datafiles.recover_settings())
             time.sleep(0.05)
     return {}
 
@@ -262,7 +266,10 @@ def save(cfg: dict) -> None:
         DATA_DIR.mkdir(parents=True, exist_ok=True)
         # own temporary file per process: two programs saving at once must not share (and steal) one
         tmp = CONFIG_PATH.with_name(f"config.{os.getpid()}.tmp")
-        tmp.write_text(json.dumps(protect(cfg), indent=2, ensure_ascii=False), encoding="utf-8")
+        with open(tmp, "w", encoding="utf-8") as fh:
+            fh.write(json.dumps(protect(cfg), indent=2, ensure_ascii=False))
+            fh.flush()
+            os.fsync(fh.fileno())  # on the disk before it takes the old one's place: a power cut must not leave an empty file
         for i in range(40):  # Windows refuses the replace while another program has the file open to read it
             try:
                 tmp.replace(CONFIG_PATH)

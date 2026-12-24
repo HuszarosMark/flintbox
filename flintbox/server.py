@@ -12,12 +12,13 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import Body, FastAPI, HTTPException, Query, Response, WebSocket, WebSocketDisconnect
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from . import apps, auth, config, importers, incognito, logos, plugins, ragwatch, store
 from .agent import Agent
 from .config import DATA_DIR, MEMORY_DIR, PERSONAS_DIR
+from .datafiles import DataError
 from .llm import LLM
 from .mcp_manager import MANAGER
 from .tools import REGISTRY, load_builtin
@@ -119,6 +120,15 @@ def runner(sid: str) -> Runner:
 async def lifespan(app):
     load_builtin()
     config.load()
+    from . import datafiles
+    await asyncio.to_thread(datafiles.startup)  # migrations and damaged files: known now, not in the middle of a request
+
+    async def copies():
+        await asyncio.sleep(60)
+        while True:
+            await asyncio.to_thread(datafiles.daily)
+            await asyncio.sleep(6 * 3600)
+    keep = asyncio.create_task(copies())
     incognito.quiet_logs()
     # MCP servers belong to the agent (Flintbox); Flintbox RAG / Flintbox LoRA don't start them
     task = asyncio.create_task(MANAGER.sync() if apps.APP == "core" else asyncio.sleep(0))
@@ -131,6 +141,7 @@ async def lifespan(app):
     await share.apply()  # models for other computers on the network, when switched on
     aside = asyncio.create_task(share.step_aside() if apps.APP == "core" and share.AVAILABLE else asyncio.sleep(0))
     yield
+    keep.cancel()
     aside.cancel()
     await share.shutdown()
     if serve.on():
@@ -144,6 +155,11 @@ async def lifespan(app):
 
 
 app = FastAPI(title="Flintbox", lifespan=lifespan)
+
+
+@app.exception_handler(DataError)
+async def data_error(_req, e: DataError):
+    return JSONResponse({"detail": str(e)}, 409)
 
 # The VS Code chat panel runs in a webview whose origin is vscode-webview://…; let it (and only it) call the API.
 # Other web pages stay locked out: the API takes JSON, so browsers preflight their requests and refuse them.
@@ -480,6 +496,58 @@ async def perf_now():
     """Readings for the performance bar (perf.py)."""
     from . import perf
     return await asyncio.to_thread(perf.snapshot)
+
+
+# ---------------- the user's data: backups and restoring them ----------------
+def _data(fn, *a):
+    import sqlite3
+
+    from . import datafiles
+    try:
+        return fn(*a)
+    except (datafiles.DataError, BlockingIOError) as e:
+        raise HTTPException(409, str(e)) from None
+    except (OSError, sqlite3.Error) as e:
+        raise HTTPException(500, str(e)) from None
+
+
+@app.get("/api/data")
+async def data_info():
+    from . import datafiles
+    return await asyncio.to_thread(datafiles.info)
+
+
+@app.put("/api/data")
+async def data_settings(body: dict = Body(...)):
+    from . import datafiles
+    config.save({**config.load(), "backups": {"daily": bool(body.get("daily"))}})
+    return await asyncio.to_thread(datafiles.info)
+
+
+@app.post("/api/data/backup")
+async def data_backup(body: dict = Body(default={})):
+    from . import datafiles
+    keys = [body["key"]] if body.get("key") else [k for k, (p, _) in datafiles.FILES.items() if p.exists()]
+    if any(k not in datafiles.FILES for k in keys):
+        raise HTTPException(400, "Unknown data")
+    return {"made": [await asyncio.to_thread(_data, datafiles.backup, k) for k in keys]}
+
+
+@app.post("/api/data/restore")
+async def data_restore(body: dict = Body(...)):
+    from . import audit, datafiles, tasks
+    if any(t.status == "running" and t.kind == "index" for t in tasks.TASKS.values()):
+        raise HTTPException(409, "A knowledge base is being indexed. Wait until it has finished.")
+    r = await asyncio.to_thread(_data, datafiles.restore, str(body.get("file") or ""))
+    audit.log("data_restore", file=body.get("file"), undo=r["undo"])
+    return r
+
+
+@app.delete("/api/data/backups/{file}")
+async def data_backup_delete(file: str):
+    from . import datafiles
+    await asyncio.to_thread(_data, datafiles.delete, file)
+    return {"ok": True}
 
 
 # ---------------- workspace helpers ----------------

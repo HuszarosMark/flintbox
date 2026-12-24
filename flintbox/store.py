@@ -11,6 +11,7 @@ import time
 import uuid
 from pathlib import Path
 
+from . import datafiles
 from .config import DB_PATH
 
 _local = threading.local()
@@ -32,6 +33,17 @@ CREATE TABLE IF NOT EXISTS checkpoints(
   id INTEGER PRIMARY KEY AUTOINCREMENT, session_id TEXT, turn INTEGER, path TEXT, existed INTEGER, content BLOB
 );
 """
+
+
+
+def _baseline(c: sqlite3.Connection):
+    """Migration 1: the tables, also for a database of Flintbox 0.20 or older, which had no version number."""
+    for sql in SCHEMA.split(";"):
+        if sql.strip():
+            c.execute(sql)
+
+
+MIGRATIONS = [_baseline]  # append only: a database remembers how many of them it has
 
 DEFAULT_META = {
     "instructions": "",      # per-session system instructions
@@ -62,13 +74,16 @@ def db(sid: str = "") -> sqlite3.Connection:
         return _private[sid]  # KeyError: it was ended
     c = getattr(_local, "conn", None)
     if c is None:
-        Path(DB_PATH).parent.mkdir(parents=True, exist_ok=True)
-        c = sqlite3.connect(DB_PATH, check_same_thread=False)
-        c.row_factory = sqlite3.Row
-        c.execute("PRAGMA journal_mode=WAL")
-        c.executescript(SCHEMA)
-        _local.conn = c
+        c = _local.conn = datafiles.open_db("conversations", DB_PATH, MIGRATIONS)
     return c
+
+
+def forget_connection():
+    """This thread opens the database again with its next call."""
+    c = getattr(_local, "conn", None)
+    if c is not None:
+        c.close()
+        _local.conn = None
 
 
 def _row(r) -> dict:

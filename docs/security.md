@@ -228,6 +228,9 @@ forget*, or closing Flintbox, removes it. Nothing is deleted from the disk after
 - Windows can move memory to its page file or hibernation file, or write a crash dump. Use BitLocker.
 - Other programs with your account's rights can read the memory of a running conversation.
 
+Backups never contain incognito conversations. An ordinary conversation you delete stays in the backups made before, until
+newer ones replace them: delete those in *Settings › Data and backups* to remove it completely.
+
 An organization can forbid it (`"incognito": false`), and where the audit log is mandatory it is not available.
 
 ## Organization policy

@@ -5,6 +5,11 @@ under the minor version they belong to, and they are included in the next publis
 
 ## Unreleased
 
+- **Backups:** Flintbox copies conversations, knowledge bases, usage figures and settings once a day and before an update
+  changes them. *Settings › Data and backups* restores a copy, also while the programs are open; what was there is backed up
+  first. A damaged database or settings file is set aside and the newest good copy takes its place.
+- **Database versions:** a change of the database happens completely or not at all, also when several Flintbox programs start
+  at the same moment. Before, any error while adding a column, such as a busy database, counted as "already there".
 - **Fixed:** the changelog had no heading for 0.20.3. Tests now compare the version in every file.
 
 ## 0.20.3 – 2026-12-24

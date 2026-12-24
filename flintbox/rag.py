@@ -18,7 +18,7 @@ from pathlib import Path
 
 import httpx
 
-from . import doctext, rerank, tasks
+from . import datafiles, doctext, rerank, tasks
 from .config import DATA_DIR, get_provider, load
 
 log = logging.getLogger("flintbox.rag")
@@ -41,43 +41,48 @@ _lock = threading.RLock()
 _conn: sqlite3.Connection | None = None
 
 
+def _baseline(c: sqlite3.Connection):
+    """Migration 1: the tables, also for a database of Flintbox 0.20 or older, which had no version number."""
+    for sql in ("""CREATE TABLE IF NOT EXISTS collections(id TEXT PRIMARY KEY, name TEXT, description TEXT,
+                   embed_provider TEXT DEFAULT '', embed_model TEXT DEFAULT '', sources TEXT DEFAULT '[]',
+                   chunk_chars INTEGER DEFAULT 1600, created REAL, indexed REAL)""",
+                """CREATE TABLE IF NOT EXISTS docs(id INTEGER PRIMARY KEY, coll TEXT, path TEXT, title TEXT, mtime REAL,
+                   size INTEGER, n_chunks INTEGER, UNIQUE(coll, path))""",
+                "CREATE TABLE IF NOT EXISTS chunks(id INTEGER PRIMARY KEY, coll TEXT, doc INTEGER, ord INTEGER, text TEXT, vec BLOB)",
+                "CREATE INDEX IF NOT EXISTS chunks_coll ON chunks(coll)",
+                "CREATE INDEX IF NOT EXISTS chunks_doc ON chunks(doc)",
+                """CREATE VIRTUAL TABLE IF NOT EXISTS chunks_fts USING fts5(text, content='chunks', content_rowid='id',
+                   tokenize='unicode61 remove_diacritics 2')""",
+                """CREATE TRIGGER IF NOT EXISTS chunks_ai AFTER INSERT ON chunks BEGIN
+                   INSERT INTO chunks_fts(rowid, text) VALUES (new.id, new.text); END""",
+                """CREATE TRIGGER IF NOT EXISTS chunks_ad AFTER DELETE ON chunks BEGIN
+                   INSERT INTO chunks_fts(chunks_fts, rowid, text) VALUES('delete', old.id, old.text); END"""):
+        c.execute(sql)
+    datafiles.add_columns(c, "collections", {"web": "TEXT DEFAULT '{}'", "watch": "INTEGER DEFAULT 0", "rev": "INTEGER DEFAULT 0",
+                                             "format": "INTEGER DEFAULT 1"})
+    datafiles.add_columns(c, "docs", {"hash": "TEXT DEFAULT ''"})
+
+
+MIGRATIONS = [_baseline]  # append only: a database remembers how many of them it has
+
+
 def db() -> sqlite3.Connection:
     global _conn
     with _lock:
         if _conn is None:
-            RAG_DIR.mkdir(parents=True, exist_ok=True)
-            c = sqlite3.connect(DB_PATH, check_same_thread=False)
-            c.row_factory = sqlite3.Row
-            c.executescript("""
-            PRAGMA journal_mode=WAL;
-            CREATE TABLE IF NOT EXISTS collections(id TEXT PRIMARY KEY, name TEXT, description TEXT,
-              embed_provider TEXT DEFAULT '', embed_model TEXT DEFAULT '', sources TEXT DEFAULT '[]',
-              chunk_chars INTEGER DEFAULT 1600, created REAL, indexed REAL);
-            CREATE TABLE IF NOT EXISTS docs(id INTEGER PRIMARY KEY, coll TEXT, path TEXT, title TEXT, mtime REAL,
-              size INTEGER, n_chunks INTEGER, UNIQUE(coll, path));
-            CREATE TABLE IF NOT EXISTS chunks(id INTEGER PRIMARY KEY, coll TEXT, doc INTEGER, ord INTEGER, text TEXT,
-              vec BLOB);
-            CREATE INDEX IF NOT EXISTS chunks_coll ON chunks(coll);
-            CREATE INDEX IF NOT EXISTS chunks_doc ON chunks(doc);
-            CREATE VIRTUAL TABLE IF NOT EXISTS chunks_fts USING fts5(text, content='chunks', content_rowid='id',
-              tokenize='unicode61 remove_diacritics 2');
-            CREATE TRIGGER IF NOT EXISTS chunks_ai AFTER INSERT ON chunks BEGIN
-              INSERT INTO chunks_fts(rowid, text) VALUES (new.id, new.text); END;
-            CREATE TRIGGER IF NOT EXISTS chunks_ad AFTER DELETE ON chunks BEGIN
-              INSERT INTO chunks_fts(chunks_fts, rowid, text) VALUES('delete', old.id, old.text); END;
-            """)
-            for ddl in ("ALTER TABLE collections ADD COLUMN web TEXT DEFAULT '{}'",
-                        "ALTER TABLE docs ADD COLUMN hash TEXT DEFAULT ''",
-                        "ALTER TABLE collections ADD COLUMN watch INTEGER DEFAULT 0",
-                        "ALTER TABLE collections ADD COLUMN rev INTEGER DEFAULT 0",
-                        "ALTER TABLE collections ADD COLUMN format INTEGER DEFAULT 1"):
-                try:
-                    c.execute(ddl)
-                except sqlite3.OperationalError:
-                    pass  # already there
-            c.commit()
-            _conn = c
+            _conn = datafiles.open_db("knowledge", DB_PATH, MIGRATIONS)
         return _conn
+
+
+def reopen():
+    """The database was restored from a backup: nothing that was read from it before is true any more."""
+    global _conn
+    with _lock:
+        if _conn is not None:
+            _conn.close()
+            _conn = None
+        db().execute("UPDATE collections SET rev=?", (int(time.time()),))  # vectors and graphs in memory, in every program
+        db().commit()
 
 
 def _changed(cid: str):

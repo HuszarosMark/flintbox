@@ -485,16 +485,22 @@ _db: sqlite3.Connection | None = None
 COLS = ("ts", "key", "key_name", "ip", "model", "kind", "status", "prompt", "completion", "wait_ms", "first_ms", "total_ms")
 
 
+def _baseline(c: sqlite3.Connection):
+    c.execute("""CREATE TABLE IF NOT EXISTS usage(ts REAL, key TEXT, key_name TEXT, ip TEXT, model TEXT, kind TEXT, status INTEGER,
+                 prompt INTEGER, completion INTEGER, wait_ms INTEGER, first_ms INTEGER, total_ms INTEGER)""")
+    c.execute("CREATE INDEX IF NOT EXISTS usage_ts ON usage(ts)")
+    c.execute("CREATE INDEX IF NOT EXISTS usage_key ON usage(key, ts)")
+
+
+MIGRATIONS = [_baseline]  # append only: a database remembers how many of them it has
+
+
 def db() -> sqlite3.Connection:
     global _db
     if _db is None:
-        DIR.mkdir(parents=True, exist_ok=True)
-        _db = sqlite3.connect(DIR / "usage.db", check_same_thread=False, timeout=5)
-        _db.row_factory = sqlite3.Row
-        _db.executescript("""PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL;
-            CREATE TABLE IF NOT EXISTS usage(ts REAL, key TEXT, key_name TEXT, ip TEXT, model TEXT, kind TEXT, status INTEGER,
-              prompt INTEGER, completion INTEGER, wait_ms INTEGER, first_ms INTEGER, total_ms INTEGER);
-            CREATE INDEX IF NOT EXISTS usage_ts ON usage(ts); CREATE INDEX IF NOT EXISTS usage_key ON usage(key, ts);""")
+        from . import datafiles
+        _db = datafiles.open_db("usage", DIR / "usage.db", MIGRATIONS, timeout=5)
+        _db.execute("PRAGMA synchronous=NORMAL")
     return _db
 
 
