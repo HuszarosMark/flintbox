@@ -3,7 +3,7 @@
 Versions follow `MAJOR.MINOR.PATCH`. Patch builds are usually not published separately: their changes are then listed
 under the minor version they belong to, and they are included in the next published release.
 
-## Unreleased
+## 0.20.1 – 2026-12-24
 
 - **Fixed: the pages of Flintbox Serve stayed empty for many seconds** when several models of the Flintbox engine were set
   up but not running: each was asked in turn, 2 seconds per model. *Settings › Engine* of the other programs was slow for
