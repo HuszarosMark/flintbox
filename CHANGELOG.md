@@ -3,7 +3,7 @@
 Versions follow `MAJOR.MINOR.PATCH`. Patch builds are usually not published separately: their changes are then listed
 under the minor version they belong to, and they are included in the next published release.
 
-## Unreleased
+## 0.20.2 – 2026-12-24
 
 - **Fixed: a model download stopped at the first lost connection,** and one that hung could stay at 0% for minutes. Flintbox
   now connects again by itself and continues where it stopped; the download says so. A download that failed or was
