@@ -745,8 +745,10 @@ three thousand, among them many fine-tunes.
 
 - **The filter** works while you type. It takes words of the name and sizes: `gemma q4_k_m` shows the Gemma models that
   have a Q4_K_M file, with that size selected.
-- **The order** – *Best models first*, *Fastest first*, *Most downloaded first* – only sorts; no model disappears.
-  What does not run well on your computer always comes last.
+- **The order** never removes a model. *Best models first* shows each one in its most exact size that still writes
+  comfortably fast; *Fastest first* shows each in its fastest size, which is usually a less exact one. What does not run
+  well on your computer comes last, and so do 1-bit sizes, which lose too much of what the model knows.
+- **Size** limits the download, for example to at most 20 GB. Leave a field empty for no limit.
 - **The size list** of a model holds its quantizations. The one selected at first suits your computer.
 - **Search Hugging Face** also looks for models outside the list and says why PolyStrata cannot run the others.
 - **A GGUF file on this computer** is used where it is, not copied.
@@ -870,6 +872,9 @@ Open **Models** in the sidebar to find and download open models.
 
 Click a model, then **Quick download**. Flintbox fetches it, adds it to the model picker and runs it with its own engine.
 You can go on working meanwhile; a message tells you when the model is ready. Choose it in the picker and it starts.
+
+If the connection breaks off, Flintbox tries again by itself and continues where it stopped. If it gives up or you cancel,
+press **Continue** next to the download.
 
 [[fig:core-hub-quick|A model with the quick download button; below it every quantization with its own buttons.]]
 

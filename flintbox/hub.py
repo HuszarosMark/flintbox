@@ -5,6 +5,7 @@ import asyncio
 import ctypes
 import hashlib
 import json
+import logging
 import os
 import re
 import shutil
@@ -15,6 +16,8 @@ import httpx
 
 from . import tasks
 from .config import DATA_DIR, IS_WIN, load, save
+
+log = logging.getLogger("flintbox.hub")
 
 HF = "https://huggingface.co"
 MODELS_DIR = DATA_DIR / "models"
@@ -389,6 +392,76 @@ def start_ollama_pull(name: str) -> tasks.Task:
     return tasks.start("download", f"Ollama: {name}", run, ref=name)
 
 
+STALL = 45.0  # seconds without a byte: the connection hangs, a new one mostly works at once
+RETRIES = 10  # connections in a row that bring nothing
+
+
+async def _again(t: tasks.Task, tries: int, e: Exception):
+    """Wait before the next try, or give up."""
+    log.warning("download %s: %s %s (%d)", t.title, type(e).__name__, e, tries)
+    if tries > RETRIES:
+        raise RuntimeError("The connection to Hugging Face keeps breaking off. What has arrived is kept: start the download "
+                           "again and it continues there.") from e
+    wait = min(60, 2 ** tries)
+    t.note = f"Connection lost, trying again in {wait} s"
+    await asyncio.sleep(wait)
+    t.note = "Connecting again"
+
+
+async def _size(c: httpx.AsyncClient, url: str, t: tasks.Task) -> int:
+    tries = 0
+    while True:
+        try:
+            h = await c.head(url, headers=_headers(), timeout=30)
+            if h.status_code in (401, 403):
+                raise RuntimeError("Access denied – gated model: set HF_TOKEN")
+            if h.status_code == 429 or h.status_code >= 500:
+                raise httpx.RemoteProtocolError(f"HTTP {h.status_code}")
+            h.raise_for_status()
+            t.note = ""
+            return int(h.headers.get("x-linked-size") or h.headers.get("content-length") or 0)
+        except httpx.TransportError as e:
+            tries += 1
+            await _again(t, tries, e)
+
+
+async def _get(c: httpx.AsyncClient, url: str, part: Path, size: int, t: tasks.Task, report):
+    """Download into `part`, continuing what is there. A connection that breaks or hangs is made again: with files of many
+    GB that is normal, and no reason to give up. report(bytes of this file that are there)."""
+    tries = 0
+    while True:
+        have = part.stat().st_size if part.exists() else 0
+        if size and have > size:
+            have = 0
+        if size and have == size:
+            return report(have)
+        start = have
+        try:
+            hdr = {**_headers(), "Accept-Encoding": "identity", **({"Range": f"bytes={have}-"} if have else {})}
+            async with c.stream("GET", url, headers=hdr, timeout=httpx.Timeout(30, read=STALL)) as r:
+                if r.status_code in (401, 403):
+                    raise RuntimeError("Access denied – gated model: set HF_TOKEN")
+                if r.status_code == 429 or r.status_code >= 500:
+                    raise httpx.RemoteProtocolError(f"HTTP {r.status_code}")
+                r.raise_for_status()
+                if r.status_code == 200:  # from the beginning
+                    have = start = 0
+                report(have)
+                with open(part, "ab" if have else "wb") as fh:
+                    async for b in r.aiter_bytes():  # as it comes: nothing waits in a buffer when the connection breaks
+                        t.check()
+                        fh.write(b)
+                        have += len(b)
+                        t.note = ""
+                        report(have)
+            if not size or have >= size:
+                return None
+            raise httpx.RemoteProtocolError("the answer ended early")
+        except httpx.TransportError as e:
+            tries = 1 if have - start >= 1 << 20 else tries + 1
+            await _again(t, tries, e)
+
+
 async def fetch(t: tasks.Task, files: list[tuple[str, dict, Path]]):
     """Download (repository, its entry in _tree(), where to), continuing what is there, and compare each file with the
     SHA-256 Hugging Face publishes. A file that differs is deleted."""
@@ -406,26 +479,9 @@ async def fetch(t: tasks.Task, files: list[tuple[str, dict, Path]]):
     async with httpx.AsyncClient(timeout=httpx.Timeout(60, read=300), follow_redirects=True) as c:
         for repo, f, out in todo:
             tmp = part(out)
-            have = tmp.stat().st_size if tmp.exists() else 0
-            if have > size(f):
-                have = 0
-            if have < size(f):
-                hdr = {**_headers(), **({"Range": f"bytes={have}-"} if have else {})}
-                async with c.stream("GET", f"{HF}/{repo}/resolve/main/{f['path']}", headers=hdr) as r:
-                    if r.status_code in (401, 403):
-                        raise RuntimeError("Access denied – gated model: set HF_TOKEN")
-                    r.raise_for_status()
-                    if r.status_code == 200:
-                        have = 0
-                    done += have
-                    with open(tmp, "ab" if have else "wb") as fh:
-                        async for b in r.aiter_bytes(1 << 20):
-                            t.check()
-                            fh.write(b)
-                            done += len(b)
-                            t.progress(done, total, out.name)
-            else:
-                done += have
+            await _get(c, f"{HF}/{repo}/resolve/main/{f['path']}", tmp, size(f), t,
+                       lambda n, before=done, name=out.name: t.progress(before + n, total, name))
+            done += size(f)
             t.progress(done, total, f"Checking {out.name}")
             want = (f.get("lfs") or {}).get("oid")
             if tmp.stat().st_size != size(f) or want and await asyncio.to_thread(_sha256, tmp, t) != want:
@@ -466,8 +522,7 @@ def start_file_download(repo: str, files: list[str], to_engine: bool = False) ->
         async with httpx.AsyncClient(timeout=httpx.Timeout(60, read=300), follow_redirects=True) as c:
             sizes = {}
             for f in files:
-                h = await c.head(f"{HF}/{repo}/resolve/main/{f}", headers=_headers())
-                sizes[f] = int(h.headers.get("x-linked-size") or h.headers.get("content-length") or 0)
+                sizes[f] = await _size(c, f"{HF}/{repo}/resolve/main/{f}", t)
             t.progress(0, sum(sizes.values()))
             dest.mkdir(parents=True, exist_ok=True)
             have_b = sum(p.stat().st_size for f in files for p in (dest / f, dest / (f + ".part")) if p.exists())
@@ -483,21 +538,9 @@ def start_file_download(repo: str, files: list[str], to_engine: bool = False) ->
                 if out.exists() and out.stat().st_size == sizes[f]:
                     done += sizes[f]
                     continue
-                have = part.stat().st_size if part.exists() else 0
-                hdr = {**_headers(), **({"Range": f"bytes={have}-"} if have else {})}
-                async with c.stream("GET", f"{HF}/{repo}/resolve/main/{f}", headers=hdr) as r:
-                    if r.status_code == 401 or r.status_code == 403:
-                        raise RuntimeError("Access denied – gated model: set HF_TOKEN")
-                    r.raise_for_status()
-                    if r.status_code == 200:
-                        have = 0
-                    done += have
-                    with open(part, "ab" if have else "wb") as fh:
-                        async for b in r.aiter_bytes(1 << 20):
-                            t.check()
-                            fh.write(b)
-                            done += len(b)
-                            t.progress(done, detail=Path(f).name)
+                await _get(c, f"{HF}/{repo}/resolve/main/{f}", part, sizes[f], t,
+                           lambda n, before=done, name=Path(f).name: t.progress(before + n, detail=name))
+                done += part.stat().st_size
                 part.replace(out)
         res = {"path": str(dest / files[0]), "dir": str(dest)}
         if t.to_engine and files[0].lower().endswith(".gguf"):
@@ -506,8 +549,11 @@ def start_file_download(repo: str, files: list[str], to_engine: bool = False) ->
             res.update(engine=m["id"], provider=engine.provider_id(m["id"]), alias=m["alias"], name=m["name"])
         return res
 
+    for k in [k for k, v in tasks.TASKS.items() if v.kind == "download" and v.title == title and v.ref == repo and v.status in ("failed", "stopped")]:
+        del tasks.TASKS[k]  # this one takes its place in the list
     t = tasks.start("download", title, run, ref=repo)
     t.to_engine = to_engine
+    t.again = {"repo": repo, "files": files, "engine": to_engine}
     return t
 
 

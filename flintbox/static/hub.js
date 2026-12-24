@@ -219,7 +219,7 @@ window.Hub = (() => {
       const pct = t.total ? Math.min(100, t.done / t.total * 100) : 0;
       const gb = x => (x / 1e9).toFixed(2);
       const r = el("div", "dlrow", `<div class="row"><span class="dot ${t.status}"></span><span class="grow">${esc(t.title)}</span><span class="faint">${t.status === "running" ? (t.total ? `${t.kind === "polystrata" && t.detail ? esc(t.detail) + " · " : ""}${gb(t.done)} / ${gb(t.total)} GB · ${pct.toFixed(0)}%` : esc(t.detail)) : t.status === "done" ? "done" : esc(t.error || t.status)}</span></div>
-        ${t.status === "running" ? `<div class="bar"><i style="width:${pct}%"></i></div>` : ""}${t.status === "done" && t.result?.path ? `<div class="faint mono" style="font-size:12px">${esc(t.result.path)}</div>` : ""}${t.status === "done" && t.result?.model ? `<div class="faint">Available in the model picker: <span class="mono">${esc(t.result.model)}</span></div>` : ""}`);
+        ${t.status === "running" && t.note ? `<div class="faint">${esc(t.note)}</div>` : ""}${t.status === "running" ? `<div class="bar"><i style="width:${pct}%"></i></div>` : ""}${t.status === "done" && t.result?.path ? `<div class="faint mono" style="font-size:12px">${esc(t.result.path)}</div>` : ""}${t.status === "done" && t.result?.model ? `<div class="faint">Available in the model picker: <span class="mono">${esc(t.result.model)}</span></div>` : ""}`);
       if (t.status === "done" && (t.result?.engine || /\.gguf$/i.test(t.result?.path || ""))) {
         const added = !!t.result.engine, poly = t.kind === "polystrata";
         if (added) r.append(el("div", "faint", `In the model picker: <span class="mono">${poly ? "PolyStrata" : "llama.cpp"} · ${esc(t.result.name)}</span>`));
@@ -234,6 +234,7 @@ window.Hub = (() => {
         };
         r.querySelector(".row").append(e);
       }
+      if (t.again && ["failed", "stopped"].includes(t.status)) { const s = el("button", "btn sm", "Continue"); s.title = "What has arrived is kept"; s.onclick = () => { s.disabled = true; download(t.again.repo, t.again.files, t.again.engine); }; r.querySelector(".row").append(s); }
       if (t.status === "running") { const s = el("button", "btn sm ghost", "Cancel"); s.onclick = async () => { await api(`/api/tasks/${t.id}/stop`, { method: "POST" }); drawDownloads(); }; r.querySelector(".row").append(s); }
       box.querySelector("#hDlList").append(r);
     }

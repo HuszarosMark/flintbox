@@ -261,8 +261,10 @@ every file's SHA-256, and puts the model into the model picker as `PolyStrata ·
   If something fails, the old version stays in use.
 - **Trust:** the release is fetched over HTTPS at the commit its tag names. For the release Flintbox was tested with
   the content is also compared with a stored hash; for newer ones you rely on the PolyStrata project and GitHub.
-- **Order:** *Best models first*, *Fastest first* and *Most downloaded first* only sort: each shows the same models with the
-  same suggested sizes. What does not run well on this computer is last in all of them.
+- **Order:** every order has the same models. *Best models first* shows each in its most exact size that still writes
+  comfortably fast (40 tokens/s), *Fastest first* in its fastest size, and sorts by that. With a size in the filter
+  (`q4_k_m`) the speed of that size counts. What does not run well on this computer, and 1-bit sizes, come last.
+- **Size:** only downloads of so many GB, for example up to 20. A model stays when one of its sizes is in the range.
 - **Two programs never install at the same time:** the second one waits for the first.
 - **Qwen4 on a card that does not hold it** gets `--kv q8_0 --tail-skip 4 --defer-rank 4`, the settings PolyStrata measured
   small cards with. They skip or defer the least important experts of a token, a small loss of accuracy for speed;

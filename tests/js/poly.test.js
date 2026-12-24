@@ -8,7 +8,7 @@ const vm = require("node:vm");
 
 const window = {};
 vm.runInNewContext(fs.readFileSync(path.resolve(__dirname, "../../flintbox/static/poly.js"), "utf8"), { window });
-const { expand, sorted, filtered, chosen, wanted, speed } = window.Poly;
+const { expand, sized, sorted, filtered, chosen, wanted, speed } = window.Poly;
 const fam = (family, fit, tps = 50) => ({ family, title: family, by: "x", sizes: [{ model: "Q2", ref: family + "/Q2", fit, tps }, { model: "Q4", ref: family + "/Q4", fit: "disk", tps: 9 }] });
 const names = l => Array.from(l, f => f.family).join();
 const more = () => expand({
@@ -16,14 +16,36 @@ const more = () => expand({
   repos: [["ann/Big-GGUF", 900, "q", "Q4_K_M", [["a.Q2_K", "Q2_K"], ["a.Q4_K_M", "Q4_K_M"]]], ["bob/Small-abliterated-GGUF", 20, "q", "Q2_K", [["b.Q2_K", "Q2_K"]]],
     ["cy/Huge-GGUF", 5000, "q", "Q8_0", [["c.Q8_0", "Q8_0"]]]] });
 
-test("every order has the same models with the same suggested sizes", () => {
+test("every order has the same models", () => {
   const list = [fam("a", "mix", 60), fam("b", "gpu", 95), fam("v", "vram", 0), ...more()];
-  const set = by => Array.from(sorted(list, by), f => f.family + f.sizes[0].model).sort().join();
+  const order = by => names(sorted(sized(list, by), by));
+  const set = by => order(by).split(",").sort().join();
   assert.equal(set("speed"), set("best"));
   assert.equal(set("downloads"), set("best"));
-  assert.equal(names(sorted(list, "best")), "a,b,ann/Big-GGUF,bob/Small-abliterated-GGUF,cy/Huge-GGUF,v");  // the server's order, then by downloads
-  assert.equal(names(sorted(list, "speed")), "b,bob/Small-abliterated-GGUF,a,ann/Big-GGUF,cy/Huge-GGUF,v");
-  assert.equal(names(sorted(list, "downloads")), "ann/Big-GGUF,bob/Small-abliterated-GGUF,a,b,cy/Huge-GGUF,v");  // what runs badly here stays last
+  assert.equal(order("best"), "a,b,ann/Big-GGUF,bob/Small-abliterated-GGUF,cy/Huge-GGUF,v");  // the server's order, then by downloads
+  assert.equal(order("speed"), "b,ann/Big-GGUF,bob/Small-abliterated-GGUF,a,v,cy/Huge-GGUF");  // v: a size that is slow comes before one that does not start
+  assert.equal(order("downloads"), "ann/Big-GGUF,bob/Small-abliterated-GGUF,a,b,cy/Huge-GGUF,v");  // what runs badly here stays last
+});
+const size = (model, download_gb, tps, fit = "mix", held = 30) => ({ model, ref: model, download_gb, tps, fit, held });
+const one = (sizes, by, ...range) => { const [f] = sized([{ family: "m", sizes }], by, ...range); return f && chosen(f).model; };
+test("fastest shows each model in its fastest size, best in the most exact comfortable one", () => {
+  const s = [size("Q5_K_M", 24, 45), size("IQ1_S", 8, 99), size("Q2_K", 12, 90), size("Q3_K_M", 16, 90), size("Q8_0", 38, 20), size("IQ2_XXS", 11, 95, "tight")];
+  assert.equal(one(s, "best"), "Q5_K_M");
+  assert.equal(one(s, "speed"), "Q3_K_M");  // as fast as Q2_K, but more exact; no 1-bit size, none that may not start
+  assert.equal(one([size("IQ1_S", 8, 99)], "speed"), "IQ1_S");
+});
+test("the size filter leaves sizes in its range and suggests one of them", () => {
+  const s = [size("Q5_K_M", 24, 45), size("Q2_K", 12, 90), size("Q3_K_M", 16, 80), size("Q8_0", 38, 20)];
+  assert.equal(one(s, "best", 0, 20), "Q3_K_M");
+  assert.equal(one(s, "speed", 14, 0), "Q3_K_M");
+  assert.equal(one(s, "best", 30, 0), "Q8_0");
+  assert.equal(one(s, "best", 50, 60), undefined);
+  assert.equal(sized([{ sizes: s }], "best", 10, 20)[0].sizes.length, 2);
+});
+test("with a size in the filter, the order follows the speed of that size", () => {
+  const list = [{ family: "a", title: "a", by: "", sizes: [size("Q2_K", 10, 99), size("Q4_K_M", 20, 40)] }, { family: "b", title: "b", by: "", sizes: [size("Q2_K", 10, 70), size("Q4_K_M", 20, 60)] }];
+  assert.equal(names(sorted(filtered(sized(list, "speed"), ""), "speed")), "a,b");
+  assert.equal(names(sorted(filtered(sized(list, "speed"), "q4_k_m"), "speed")), "b,a");
 });
 test("a model of the compatible list can be installed like a search result", () => {
   const f = more()[0];

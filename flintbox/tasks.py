@@ -18,6 +18,8 @@ class Task:
         self.done, self.total = 0, 0
         self.unit = ""  # "" (items) or "B" (bytes)
         self.detail = ""
+        self.note = ""  # what is wrong at the moment, e.g. a connection that is being tried again
+        self.again: dict | None = None  # downloads: what to ask for to continue it
         self.error = ""
         self.result: dict = {}
         self.started, self.ended = time.time(), None
@@ -39,7 +41,7 @@ class Task:
 
     def info(self) -> dict:
         return {"id": self.id, "kind": self.kind, "title": self.title, "ref": self.ref, "status": self.status,
-                "done": self.done, "total": self.total, "unit": self.unit, "detail": self.detail,
+                "done": self.done, "total": self.total, "unit": self.unit, "detail": self.detail, "note": self.note, "again": self.again,
                 "error": self.error, "result": self.result, "started": self.started, "ended": self.ended}
 
 

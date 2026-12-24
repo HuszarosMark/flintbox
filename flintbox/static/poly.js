@@ -1,7 +1,7 @@
 // PolyStrata: install it, get a model it can run and use it. Shown on the Models page and in the New model connection window
 // of every Flintbox program.
 window.Poly = (() => {
-  const P = { ctx: 32768, vision: false, open: null, pick: {}, where: null, by: "best", q: "", found: null, file: "", top: 0, more: null };
+  const P = { ctx: 32768, vision: false, open: null, pick: {}, where: null, by: "best", lo: "", hi: "", q: "", found: null, file: "", top: 0, more: null };
   const FIT = {
     gpu: ["ok", "GPU", "The graphics card holds the whole model"],
     mix: ["warn", "GPU+RAM", "Larger than the graphics card: the most used parts are on it, the rest is in RAM"],
@@ -25,16 +25,38 @@ window.Poly = (() => {
       return { family: id, title, by, like: fam.title, downloads, url: "https://huggingface.co/" + id, license: "", vision: fam.vision, vision_gb: fam.vision_gb, sizes };
     });
   }
-  // the order of the list – and nothing but the order: every order has the same models with the same suggested sizes.
-  // What does not run well on this computer is last in each of them.
-  const RANK = { gpu: 0, mix: 0, tight: 1, disk: 2, vram: 3 };
+  // Which models the list has does not depend on the order; the order decides which of a model's sizes is shown first: the
+  // most exact one that writes comfortably fast, or its fastest one. lo, hi: only sizes of so many GB (0: no limit).
+  const RANK = { gpu: 0, mix: 0, tight: 1, disk: 2, vram: 3 }, COMFORTABLE = 40;
+  // with 1 bit per weight little is left of what a model knows: never suggested when there is another size
+  const oneBit = s => /(^|[-_.])(I?Q1|TQ[12])(_|$)/i.test(s.model);
+  const place = s => RANK[s.fit] * 2 + (oneBit(s) ? 1 : 0);
+  function first(sizes, by, usual) {
+    // of two equally fast sizes the bigger one, which is more exact
+    const quick = sizes.reduce((a, s) => (place(s) - place(a) || a.tps - s.tps || a.download_gb - s.download_gb) < 0 ? s : a);
+    if (by === "speed") return quick;
+    if (usual && !oneBit(usual)) return usual;
+    const good = sizes.filter(s => place(s) === 0 && s.tps >= COMFORTABLE && !(s.held < 10));
+    return good.length ? good.reduce((a, s) => s.download_gb > a.download_gb ? s : a) : quick;
+  }
+  function sized(list, by, lo = 0, hi = 0) {
+    const out = [];
+    for (const f of list) {
+      const sizes = lo || hi ? f.sizes.filter(s => s.download_gb >= lo && (!hi || s.download_gb <= hi)) : f.sizes;
+      if (!sizes.length) continue;
+      const top = first(sizes, by, sizes.includes(f.sizes[0]) && f.sizes[0]);
+      out.push({ ...f, sizes: [top, ...sizes.filter(s => s !== top)] });
+    }
+    return out;
+  }
+  // by the size that is shown (a filter such as "q4_k_m" names it); what does not run well on this computer is last
   function sorted(list, by) {
     const key = {
-      best: (f, i) => [RANK[f.sizes[0].fit], f.like ? 1 : 0, f.like ? -f.downloads : i],
-      speed: (f, i) => [RANK[f.sizes[0].fit], -f.sizes[0].tps, f.like ? 1 : 0, f.like ? -f.downloads : i],
-      downloads: (f, i) => [RANK[f.sizes[0].fit], -(f.downloads || 0), i],
+      best: (f, s, i) => [place(s), f.like ? 1 : 0, f.like ? -f.downloads : i],
+      speed: (f, s, i) => [place(s), -s.tps, f.like ? 1 : 0, f.like ? -f.downloads : i],
+      downloads: (f, s, i) => [place(s), -(f.downloads || 0), i],
     }[by];
-    return list.map((f, i) => [key(f, i), f]).sort(([a], [b]) => { for (let k = 0; k < a.length; k++) if (a[k] !== b[k]) return a[k] - b[k]; return 0; }).map(x => x[1]);
+    return list.map((f, i) => [key(f, chosen(f), i), f]).sort(([a], [b]) => { for (let k = 0; k < a.length; k++) if (a[k] !== b[k]) return a[k] - b[k]; return 0; }).map(x => x[1]);
   }
   // what the filter leaves: every word is in the model's name, or names one of its sizes, which is then the one shown
   function filtered(list, q) {
@@ -76,7 +98,7 @@ window.Poly = (() => {
     at.innerHTML = "";
     for (const t of now) {
       const pct = t.total ? Math.min(100, t.done / t.total * 100) : 0, gb = x => (x / 1e9).toFixed(2);
-      const r = el("div", "dlrow", `<div class="row"><span class="dot running"></span><span class="grow">${esc(t.title)}</span><span class="faint">${t.total ? `${t.detail ? esc(t.detail) + " · " : ""}${gb(t.done)} / ${gb(t.total)} GB · ${pct.toFixed(0)}%` : esc(t.detail)}</span></div><div class="bar"><i style="width:${pct}%"></i></div>`);
+      const r = el("div", "dlrow", `<div class="row"><span class="dot running"></span><span class="grow">${esc(t.title)}</span><span class="faint">${t.total ? `${t.detail ? esc(t.detail) + " · " : ""}${gb(t.done)} / ${gb(t.total)} GB · ${pct.toFixed(0)}%` : esc(t.detail)}</span></div>${t.note ? `<div class="faint">${esc(t.note)}</div>` : ""}<div class="bar"><i style="width:${pct}%"></i></div>`);
       const s = el("button", "btn sm ghost", "Cancel"); s.onclick = async () => { s.disabled = true; await api(`/api/tasks/${t.id}/stop`, { method: "POST" }).catch(() => {}); window.Hub?.watch(); };
       r.querySelector(".row").append(s); at.append(r);
     }
@@ -156,8 +178,10 @@ window.Poly = (() => {
       <div class="row pyopt"><b class="grow" id="pyCount"></b>
         <select class="inp" id="pyBy" aria-label="Order">${[["best", "Best models first"], ["speed", "Fastest first"], ["downloads", "Most downloaded first"]].map(([k, l]) => `<option value="${k}" ${P.by === k ? "selected" : ""}>${l}</option>`).join("")}</select>
         <span class="fgrp"><span class="faint">Context</span><select class="inp" id="pyCtx">${d.contexts.map(c => `<option value="${c}" ${c === P.ctx ? "selected" : ""}>${c / 1024}K tokens${c === 32768 ? " (recommended)" : ""}</option>`).join("")}</select></span>
+        <span class="fgrp"><span class="faint">Size</span><input class="inp sm" type="number" min="0" id="pyLo" value="${esc(P.lo)}" placeholder="min" aria-label="Smallest download in GB"><span class="faint">–</span><input class="inp sm" type="number" min="0" id="pyHi" value="${esc(P.hi)}" placeholder="max" aria-label="Largest download in GB"><span class="faint">GB</span></span>
         <label class="row" style="gap:6px"><input type="checkbox" id="pyVis" ${P.vision ? "checked" : ""}> Read images</label></div>
       <div class="row pyfind" style="margin-top:10px"><input class="inp grow" id="pyQ" value="${esc(P.q)}" aria-label="Filter the models" placeholder="Filter by name or size, for example: qwen4 abliterated q4_k_m"><button class="btn" id="pyGo" title="Asks Hugging Face, also for models that are not in the list, and says why PolyStrata cannot run the others">${icon("search", 14)} Search Hugging Face</button></div>
+      <div class="faint" id="pyHow"></div>
       <div id="pyFound"></div>
       <div id="pyList" tabindex="0" role="region" aria-label="Models for PolyStrata"></div>
       <div class="row" style="margin-top:8px"><span class="faint grow">Estimated writing speed on ${esc(g.name)} (${g.vram_gb} GB) with ${Math.round(d.machine.ram_gb)} GB of RAM${d.machine.ram_mts ? ` at ${d.machine.ram_mts} MT/s` : ""}, carried over from PolyStrata's own measurements. Yours can differ.${g.vram_gb < 7.5 ? " PolyStrata recommends 8 GB of graphics memory or more; close programs that use the card." : ""}</span></div>
@@ -193,9 +217,10 @@ window.Poly = (() => {
     const drawList = (top = 0) => {
       const own = d.catalog.map(f => ({ ...f, downloads: P.more?.downloads?.[f.url.split("huggingface.co/")[1]] || 0 }));
       const all = [...own, ...(P.more?.list || [])];
-      rows = filtered(sorted(all, P.by), P.q); made = 0; list.innerHTML = "";
-      count.textContent = `${P.q.trim() ? `${rows.length.toLocaleString("en-US")} of ` : ""}${all.length.toLocaleString("en-US")} compatible models`;
-      if (!rows.length) list.append(el("div", "faint pynone", "No model in the list has all these words. <b>Search Hugging Face</b> looks further."));
+      rows = sorted(filtered(sized(all, P.by, +P.lo || 0, +P.hi || 0), P.q), P.by); made = 0; list.innerHTML = "";
+      main.querySelector("#pyHow").textContent = rows.some(f => f.want) ? { best: "The size your filter names, the strongest models first.", speed: "The size your filter names, the fastest first.", downloads: "The size your filter names, the most used models first." }[P.by] : { best: "Each model in its most exact size that still writes comfortably fast here, the strongest first.", speed: "Each model in its fastest size, which is usually a less exact one. 1-bit sizes come last.", downloads: "The most used on Hugging Face first." }[P.by];
+      count.textContent = `${rows.length < all.length ? `${rows.length.toLocaleString("en-US")} of ` : ""}${all.length.toLocaleString("en-US")} compatible models`;
+      if (!rows.length) list.append(el("div", "faint pynone", P.lo || P.hi ? "No model in the list fits the filter and this size." : "No model in the list has all these words. <b>Search Hugging Face</b> looks further."));
       fill();
       while (made < rows.length && list.scrollHeight < top + list.clientHeight) { const n = made; list.append(...rows.slice(made, made + 25).map(row)); made += 25; if (made === n) break; }
       list.scrollTop = top;
@@ -218,8 +243,10 @@ window.Poly = (() => {
     const show = () => {
       const x = P.found; out.innerHTML = "";
       if (!x) return;
-      if (!x.found.length) out.append(el("div", "faint", `Nothing found that PolyStrata can run. It runs ${esc(x.runs)}.`));
-      else out.append(el("div", "faint", "Their structure fits PolyStrata, but PolyStrata has not tested these files. Flintbox compares each download with the checksum on Hugging Face."), ...x.found.map(row));
+      const hits = sized(x.found, P.by, +P.lo || 0, +P.hi || 0);
+      if (x.found.length && !hits.length) out.append(el("div", "faint", "What was found is outside the chosen size."));
+      else if (!x.found.length) out.append(el("div", "faint", `Nothing found that PolyStrata can run. It runs ${esc(x.runs)}.`));
+      else out.append(el("div", "faint", "Their structure fits PolyStrata, but PolyStrata has not tested these files. Flintbox compares each download with the checksum on Hugging Face."), ...hits.map(row));
       if (x.other.length) out.append(el("details", "faint pyoth", `<summary>${x.other.length} found that PolyStrata cannot run</summary>${x.other.map(o => `<div><span class="mono">${esc(o.id)}</span>: ${esc(o.why)}</div>`).join("")}`));
     };
     const search = async () => {
@@ -242,12 +269,13 @@ window.Poly = (() => {
     main.querySelector("#pyGet")?.addEventListener("click", e => install({}, e.currentTarget));
     main.querySelector("#pyWhere")?.addEventListener("input", e => { P.where = e.target.value; });
     main.querySelector("#pyCtx").onchange = e => { P.ctx = +e.target.value; draw(box, after, open).then(() => P.found && box.querySelector("#pyGo")?.click()); };
-    main.querySelector("#pyBy").onchange = e => { P.by = e.target.value; P.top = 0; drawList(); };
+    main.querySelector("#pyBy").onchange = e => { P.by = e.target.value; P.top = 0; drawList(); if (P.found) show(); };
+    for (const [id, k] of [["#pyLo", "lo"], ["#pyHi", "hi"]]) main.querySelector(id).oninput = e => { P[k] = e.target.value; P.top = 0; clearTimeout(typing); typing = setTimeout(() => { drawList(); if (P.found) show(); }, 250); };
     main.querySelector("#pyVis").onchange = e => { P.vision = e.target.checked; draw(box, after, open); };
     progress(box, ts);
     const field = at && box.querySelector("#" + at);  // drawn again while the user was typing
-    if (field) { field.focus({ preventScroll: true }); if (caret != null) field.setSelectionRange(caret, caret); }
+    if (field) { field.focus({ preventScroll: true }); if (caret != null) { try { field.setSelectionRange(caret, caret); } catch { /* a number field has none */ } } }
   }
 
-  return { draw, refresh, expand, sorted, filtered, chosen, wanted, speed };
+  return { draw, refresh, expand, sized, sorted, filtered, chosen, wanted, speed };
 })();

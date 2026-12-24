@@ -3,6 +3,16 @@
 Versions follow `MAJOR.MINOR.PATCH`. Patch builds are usually not published separately: their changes are then listed
 under the minor version they belong to, and they are included in the next published release.
 
+## Unreleased
+
+- **Fixed: a model download stopped at the first lost connection,** and one that hung could stay at 0% for minutes. Flintbox
+  now connects again by itself and continues where it stopped; the download says so. A download that failed or was
+  cancelled has a *Continue* button.
+- **PolyStrata models: filter by size,** for example downloads of up to 20 GB.
+- **Fixed: *Fastest first* sorted by the speed of the suggested size,** not of a model's fastest one, and ignored a size
+  named in the filter. It now shows each model in its fastest size and sorts by that. 1-bit sizes are never suggested when a
+  model has others.
+
 ## 0.20.2 – 2026-12-24
 
 - **Flintbox Serve shows every model on this computer** on its *Server* page: what runs it (PolyStrata, llama.cpp, or

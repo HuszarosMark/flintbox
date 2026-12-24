@@ -12,6 +12,7 @@ from flintbox import config, engine, hub, tasks
 
 DATA = b"GGUF" + b"x" * 5000
 REPO = "someone/Tiny-1B-GGUF"
+_REAL = httpx.AsyncClient
 
 
 @pytest.fixture
@@ -139,3 +140,76 @@ def test_a_connection_deleted_in_settings_stays_deleted(hf):
 
 def test_the_download_task_registry_is_clean():
     assert not [t for t in tasks.TASKS.values() if t.kind == "download" and t.status == "running"]
+
+
+class Broken(httpx.AsyncByteStream):
+    """Sends some of the file, then the connection breaks."""
+    def __init__(self, data):
+        self.data = data
+
+    async def __aiter__(self):
+        yield self.data
+        raise httpx.RemoteProtocolError("peer closed connection without sending complete message body")
+
+
+@pytest.fixture
+def shaky(hf, monkeypatch):
+    """A server whose first answers break off. `plan`: how many bytes each answer brings (None: all of the rest)."""
+    plan, asked = [], []
+
+    def handler(req):
+        if req.method == "HEAD":
+            return httpx.Response(200, headers={"x-linked-size": str(len(DATA))})
+        start = int((req.headers.get("range") or "bytes=0-")[6:-1])
+        asked.append(start)
+        n = plan.pop(0) if plan else None
+        rest = DATA[start:]
+        if isinstance(n, type):
+            raise n("no connection")
+        return httpx.Response(206 if start else 200, **({"content": rest} if n is None else {"stream": Broken(rest[:n])}))
+
+    monkeypatch.setattr(hub.httpx, "AsyncClient", lambda **kw: _REAL(transport=httpx.MockTransport(handler), **kw))
+    waits, sleep = [], asyncio.sleep
+
+    async def nap(s):
+        waits.append(s)
+        await sleep(0)
+    monkeypatch.setattr(hub.asyncio, "sleep", nap)
+    return plan, asked, waits
+
+
+def test_a_broken_connection_is_continued_where_it_ended(shaky, tmp_path):
+    plan, asked, waits = shaky
+    plan += [1000, httpx.ConnectError, httpx.ReadTimeout, 2000]
+    t = download(["Tiny-1B-Q4_K_M.gguf"])
+    assert t.status == "done", t.error
+    assert asked == [0, 1000, 1000, 1000, 3000] and waits == [2, 4, 8, 16]
+    assert (tmp_path / "models" / "someone__Tiny-1B-GGUF" / "Tiny-1B-Q4_K_M.gguf").read_bytes() == DATA
+    assert t.done == t.total == len(DATA) and t.note == ""
+
+
+def test_it_gives_up_when_nothing_arrives_and_can_be_continued(shaky, tmp_path):
+    plan, asked, _ = shaky
+    plan += [1000] + [httpx.ConnectError] * hub.RETRIES
+    t = download(["Tiny-1B-Q4_K_M.gguf"], to_engine=True)
+    assert t.status == "failed" and "What has arrived is kept" in t.error
+    assert t.info()["again"] == {"repo": REPO, "files": ["Tiny-1B-Q4_K_M.gguf"], "engine": True}
+    asked.clear()
+    t2 = download(["Tiny-1B-Q4_K_M.gguf"], to_engine=True)
+    assert t2.status == "done" and asked == [1000]
+    assert t.id not in tasks.TASKS  # the failed one is not listed next to it
+
+
+def test_a_checked_download_continues_too(shaky, tmp_path):
+    import hashlib
+    plan, asked, _ = shaky
+    plan += [1500]
+    f = {"path": "m.gguf", "lfs": {"size": len(DATA), "oid": hashlib.sha256(DATA).hexdigest()}}
+
+    async def go():
+        t = tasks.start("test", "x", lambda t: hub.fetch(t, [(REPO, f, tmp_path / "m.gguf")]))
+        await asyncio.wait({t._task})
+        return t
+    t = asyncio.run(go())
+    assert t.status == "done", t.error
+    assert asked == [0, 1500] and (tmp_path / "m.gguf").read_bytes() == DATA and t.done == len(DATA)
