@@ -17,6 +17,8 @@ under the minor version they belong to, and they are included in the next publis
   or its own backups, documents and logs. Names such as `run.ps1.`, `.env::$DATA` and `\\?\C:\…` are judged like the file
   they open. More files that run code later are guarded, and searches leave out matches in files that hold keys.
 - Links on a web page reach the model in full, so it no longer has to guess addresses.
+- **Search benchmark:** 30 more questions (no accents, English documents, questions no document answers), an optional
+  check of the model's answers, and a test that fails when keyword search gets worse.
 - **Fixed:** the changelog had no heading for 0.20.3. Tests now compare the version in every file.
 
 ## 0.20.3 – 2026-12-24

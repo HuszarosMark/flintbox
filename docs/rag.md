@@ -156,6 +156,22 @@ documentation, and checks whether the passage with the answer is found. With `bg
 The excerpts are half as long as before, and by default eight of them are used instead of five. The set is small, so
 differences of a few percent mean little; try your own questions.
 
+The set has since grown to 96 questions: Hungarian questions typed without accents, English questions about invented
+English documents, Hungarian questions about English documents, and six questions that no document answers. With
+`--answer <chat server> --chat <model>` the script also lets a model answer from the results and checks the answer; for the
+unanswerable questions it has to say that the answer is not in the knowledge base. Keyword search alone (no model) on the
+documents that never change:
+
+| Group | Questions | Among the first 5 |
+|---|---|---|
+| Hungarian, worded differently from the document | 34 | 47 % |
+| Tables and identifiers | 12 | 100 % |
+| Hungarian without accents | 8 | 100 % |
+| English | 14 | 93 % |
+
+Keyword search finds little when the question uses other words than the document; that is what search by meaning is
+for. `tests/test_rag_eval.py` runs this on every change and fails when a group falls below its limit.
+
 The results go to the model with:
 - the knowledge base, the document title and path;
 - the chunk's position in the document (`part 3/12`).

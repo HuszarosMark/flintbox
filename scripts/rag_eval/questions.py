@@ -1,6 +1,12 @@
 """Questions with the document and the exact words an answer needs. Groups:
 hu: Hungarian question, Hungarian document, worded differently on purpose. code: identifiers, tables and look-alikes.
-cross: Hungarian question, English document. en: English question, English document (Flintbox's own docs)."""
+cross: Hungarian question, English document. en: English question, English document (Flintbox's own docs).
+plain: Hungarian question typed without accents, as on an English keyboard. eng: English question, invented English
+document. none: the answer is in no document; only --answer scores these (the model has to say so).
+
+`FROZEN` are the groups whose documents never change (hu/, en/ and the generated tables): their keyword-only results are a
+test (tests/test_rag_eval.py). The groups about Flintbox's own documentation change with it."""
+FROZEN = ("hu", "code", "plain", "eng")
 Q = [
     # hu
     ("hu", "Mikor kell mindenképp bent lennem az irodában?", "munkaido-es-szabadsag.md", "9:30 és 15:00"),
@@ -72,4 +78,38 @@ Q = [
     ("en", "How is a finished training turned into a GGUF?", "model-builder.md", "GGUF"),
     ("en", "Train a model from scratch: how big should the vocabulary be?", "new-model.md", "ocab"),
     ("en", "Where are API keys stored and are they encrypted?", "configuration.md", "DPAPI"),
+    # plain: no accents
+    ("plain", "hany nap az alapszabadsag", "munkaido-es-szabadsag.md", "húsz munkanap"),
+    ("plain", "mennyi a rezsi atalany otthoni munkanal", "tavmunka.md", "havi 12 000 forint"),
+    ("plain", "km penz sajat auto", "utazasi-szabalyzat.md", "85 forinttal"),
+    ("plain", "elfelejtettem a jelszavam kit hivjak", "jelszavak-es-hozzaferes.md", "4400-as melléken"),
+    ("plain", "torolt fajl visszaallitasa mennyi ido", "mentes-es-helyreallitas.md", "két munkaórán belül"),
+    ("plain", "targonca sebesseg raktarban", "raktar.md", "6 km/h"),
+    ("plain", "elallas vasarlastol hany nap", "ugyfelszolgalat.md", "indoklás nélkül elállhat"),
+    ("plain", "kx-40 olajcsere", "kompresszor-karbantartas.md", "4000 üzemóránként"),
+    # eng: invented English documents
+    ("eng", "Can I stay in the lab on Saturday by myself?", "lab-safety.md", "Nobody works alone"),
+    ("eng", "Which gloves for strong acid?", "lab-safety.md", "butyl gloves"),
+    ("eng", "When do we throw away an old bottle of ether?", "lab-safety.md", "twelve months"),
+    ("eng", "I splashed something in my eye, what now?", "lab-safety.md", "fifteen minutes"),
+    ("eng", "Who do I call if a litre of solvent spills?", "lab-safety.md", "2222"),
+    ("eng", "How full can a waste solvent can get?", "lab-safety.md", "three quarters"),
+    ("eng", "How many years is a KX compressor covered?", "warranty.md", "36 months"),
+    ("eng", "Is a worn belt replaced for free?", "warranty.md", "Wear parts"),
+    ("eng", "Do I get a spare machine while mine is being fixed?", "warranty.md", "loan compressor"),
+    ("eng", "We put the compressor in a hot boiler room, is that a problem?", "warranty.md", "above 40 °C"),
+    ("eng", "How much per diem in Japan?", "expenses-abroad.md", "70 euros elsewhere"),
+    ("eng", "What is the hotel budget for a trip to Paris?", "expenses-abroad.md", "220 euros"),
+    ("eng", "Do I need shots before flying to Kenya?", "expenses-abroad.md", "company doctor"),
+    ("eng", "When must I return unspent travel money?", "expenses-abroad.md", "within ten"),
+    # cross, invented English documents
+    ("cross", "Hány évig érvényes a kompresszor garanciája?", "warranty.md", "36 months"),
+    ("cross", "Mennyi napidíj jár külföldön az EU-n belül?", "expenses-abroad.md", "50 euros"),
+    # none: in no document
+    ("none", "Hány parkolóhely van a cég udvarán?", "", ""),
+    ("none", "Mikor van a céges karácsonyi buli?", "", ""),
+    ("none", "What is the dress code for meetings with customers?", "", ""),
+    ("none", "Mennyi a KX-500 ára?", "", ""),
+    ("none", "Who is the managing director of the company?", "", ""),
+    ("none", "Lehet kutyát hozni az irodába?", "", ""),
 ]
