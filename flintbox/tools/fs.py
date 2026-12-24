@@ -140,6 +140,24 @@ async def glob_tool(ctx: ToolContext, pattern: str, path: str = "."):
     return "\n".join(out) or "No matches."
 
 
+def _without_secrets(lines: list[str], root) -> tuple[list[str], int]:
+    """Drop matches in files that need the user's OK, unless the search was aimed at such a place (and so was approved)."""
+    from .. import config, guard, policy
+    if policy.guard_level((config.load().get("security") or {}).get("injection_guard", "strict")) == "off" \
+            or guard.sensitive_path(root) or root.is_file():
+        return lines, 0
+    known: dict[str, bool] = {}
+    keep = []
+    for line in lines:
+        m = re.match(r"((?:[A-Za-z]:)?[^:]*):\d+:", line)
+        f = m.group(1) if m else ""
+        if f not in known:
+            known[f] = bool(f and guard.sensitive_path(f))
+        if not known[f]:
+            keep.append(line)
+    return keep, len(lines) - len(keep)
+
+
 @tool("grep", "Search file contents with a regex. Returns file:line: text.",
       {"properties": {"pattern": {"type": "string"}, "path": {"type": "string"},
                       "glob": {"type": "string", "description": "file filter, e.g. *.py"},
@@ -181,7 +199,11 @@ async def grep(ctx: ToolContext, pattern: str, path: str = ".", glob: str = "", 
                     continue
 
         await asyncio.to_thread(scan)
+    lines, left = _without_secrets(lines, root)
+    if left:
+        left = (f"\n[{left} matches left out: they are in files that hold keys or private data. To search one, name the file; "
+                "the user is asked.]")
     if not lines:
-        return "No matches."
+        return "No matches." + (left or "")
     more = f"\n… ({len(lines) - 300} more)" if len(lines) > 300 else ""
-    return "\n".join(lines[:300]) + more
+    return "\n".join(lines[:300]) + more + (left or "")

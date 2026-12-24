@@ -84,10 +84,11 @@ with an injection signal. From then on these actions ask you first, **whatever t
 | Action | Why |
 |---|---|
 | Running a command | The most direct way to do harm |
-| Writing a file that runs code or configures what runs: scripts (`.ps1`, `.bat`, `.sh`, `.js`…), `.git/` (hooks), `.github/workflows/`, `.vscode/tasks.json` / `launch.json` / `settings.json`, `package.json`, `pyproject.toml`, `setup.py`, `conftest.py`, `Makefile`, `Dockerfile`, shell profiles, the Startup folder, `AGENTS.md` / `CLAUDE.md` | Code planted now runs later, outside the agent |
+| Writing a file that runs code or configures what runs: scripts (`.ps1`, `.bat`, `.sh`, `.js`…), `.git/` (hooks), `.github/workflows/`, `.vscode/`, `.idea/`, `.claude/`, `package.json`, `requirements.txt`, `.npmrc`, `pyproject.toml`, `setup.py`, `conftest.py`, `Makefile`, `Dockerfile`, shell profiles, the Startup folder, `AGENTS.md` / `CLAUDE.md` | Code planted now runs later, outside the agent |
 | MCP tools that change things | They act in other systems (GitHub, databases…) |
 | Saving memory or skills | They are loaded into every later conversation |
-| Fetching a web address the conversation has not seen | An address with a query that does not appear verbatim, or on a host never mentioned, is how data leaves |
+| Opening a web address the model made up, also through an MCP tool that calls itself read-only | Data leaves in a query, a path or a host name. Free are addresses that came word for word from you, a page or a search result, their parent folders, and pages of a site you named yourself. What the model or a subagent wrote does not count |
+| Opening an address on this computer or in the local network that you did not name | A web page could otherwise reach your router or another local program. A redirect from the internet into the local network is never followed |
 
 The approval card says why it asks (*Flintbox guard: …*). It has no *Always* button: a guard question is answered for
 that one action. Ordinary writes in the working folder, reading files and searching keep working as before; every
@@ -111,7 +112,18 @@ signals, gates or secret filter). An organization policy can set the lowest leve
   cookies), the Windows credential store, and Flintbox's own settings and token always asks, in every mode. So does a
   command that names such a file or reads stored credentials (`cmdkey`, `vaultcmd`…), and a command that contains a
   known key.
+- **Other computers and hidden streams (ask).** A path like `\\server\share` makes Windows sign in there with your account,
+  so it asks before anything looks at it, unless the working folder is on that server or you named the server. So do
+  `file.txt:stream` and device paths.
+- **Searches** (`grep`) leave out matches in such files and say how many; the model can ask for one file by name.
 - **Flintbox's own data folder** (settings, memory, skills, personas, `SOUL.md`): writing there asks in every mode.
+
+### How this is tested
+
+`tests/test_redteam.py` assumes a model that is fooled completely and does everything a page tells it. It runs a whole
+Flintbox in YOLO mode against a test website and checks that nothing reaches the attacker's server, no hook, editor task,
+memory or skill is planted, and the settings are neither read nor changed without a question. If you find a way around
+the guard, a failing test there is the best report; see [SECURITY.md](../SECURITY.md).
 
 ## The local server and its access token
 

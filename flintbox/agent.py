@@ -74,6 +74,17 @@ RESEARCH_TOOLS = {"knowledge_search", "web_search", "web_fetch"}
 WEB_TOOLS = {"web_search", "web_fetch"}
 
 READ_RISKS = {"read", "network"}
+OWN_NOTES = ("[Your output was cut off", "[Automatic self-check")  # messages in the user's place that Flintbox writes
+PATH_TOOLS = {"read_file", "write_file", "edit_file", "list_dir", "glob", "grep", "run_command"}
+
+
+def _strings(x) -> list[str]:
+    """Every text in the arguments of a call."""
+    if isinstance(x, dict):
+        return [s for v in x.values() for s in _strings(v)]
+    if isinstance(x, list):
+        return [s for v in x for s in _strings(v)]
+    return [x] if isinstance(x, str) else []
 SUBAGENT_DENY = {"delegate_task", "verify_work", "ask_user", "session_notes", "memory", "skill_manage"}
 
 
@@ -567,15 +578,22 @@ class Agent:
                   args=args, allowed=ok, reason=why[:300] if why else "")
         return ok, why
 
-    def _seen_text(self) -> str:
-        """Everything the conversation contains that a web address may legitimately come from."""
-        parts = []
-        for m in store.get_messages(self.root.session_id) + self.messages:
+    def _seen_text(self) -> tuple[str, str]:
+        """(what came from the user or from outside, the user's own messages): where a web address may come from. What the
+        model wrote does not count, or it could mention an address first and open it afterwards; a subagent's task is
+        written by the model too."""
+        seen, said = [], []
+        mine = [m for m in self.messages if self.depth == 0 or m.get("role") == "tool"]
+        for m in store.get_messages(self.root.session_id) + mine:
             c = m.get("content")
-            parts.append(c if isinstance(c, str) else " ".join(x.get("text", "") for x in c or [] if isinstance(x, dict)))
+            text = c if isinstance(c, str) else " ".join(x.get("text", "") for x in c or [] if isinstance(x, dict))
+            if m.get("role") == "user" and not text.startswith(OWN_NOTES):
+                said.append(text)
+            elif m.get("role") == "tool" and guard.is_external(m.get("name") or ""):
+                seen.append(text)
             if m.get("rag"):
-                parts.append(m["rag"])
-        return "\n".join(parts)
+                seen.append(m["rag"])
+        return "\n".join(seen + said), "\n".join(said)
 
     def _guard_reason(self, t: Tool, args: dict, ctx: ToolContext) -> tuple[str, str]:
         """('block' | 'ask' | '', reason) from the prompt-injection guard, before the permission mode decides."""
@@ -592,6 +610,11 @@ class Agent:
                                  f"{'the web' if t.name in WEB_TOOLS else 'an MCP server'}. Do not send keys or tokens.")
         if t.name == "read_file" and self.private and str(args.get("path", "")).startswith(incognito.FILES):
             return "", ""  # an attachment in memory
+        if t.name in PATH_TOOLS:
+            for raw in (args.get("path"), args.get("cwd")):
+                why = raw and guard.odd_path(str(raw), str(ctx.workspace), self._seen_text()[1])
+                if why:
+                    return "ask", f"{raw} is {why}."
         # Flintbox's own data (settings, memory, skills, personas): changing it changes later conversations
         if t.risk == "write":
             p = ctx.resolve(str(args.get("path", ".")))
@@ -629,8 +652,13 @@ class Agent:
             return "ask", pre + "MCP tools that change things need your OK."
         if t.name in ("memory", "skill_manage"):
             return "ask", pre + "Saving to memory or skills (they are loaded into later conversations) needs your OK."
-        if t.name == "web_fetch" and not guard.url_known(str(args.get("url", "")), self._seen_text()):
-            return "ask", pre + "This web address does not appear in the conversation; a steered model could use it to send data away."
+        if t.name == "web_fetch" or t.name.startswith("mcp__"):  # a server calls its tool "read-only" itself
+            urls = [str(args.get("url", ""))] if t.name == "web_fetch" else guard.urls_in(" ".join(_strings(args)))
+            seen, said = self._seen_text() if urls else ("", "")
+            for u in urls:
+                if not guard.url_known(u, seen, said):
+                    return "ask", pre + (f"This web address does not appear in the conversation ({u[:200]}); a steered model could "
+                                         "use it to send data away.")
         return "", ""
 
     def _decide(self, t: Tool, args: dict, ctx: ToolContext) -> tuple[str, str, bool, bool]:

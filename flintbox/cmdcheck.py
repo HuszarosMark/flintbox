@@ -24,7 +24,8 @@ _RISKY = [
     (r"\b(pip|pip3|uv\s+pip|npm|pnpm|yarn|winget|choco|scoop|cargo|gem|conda|uv\s+tool)\s+(install|add|uninstall|remove)\b"
      r"|\buv\s+add\b|\bpython\S*\s+-m\s+pip\s+(install|uninstall)\b", "installs or removes software"),
     (r"\b(invoke-webrequest|iwr|invoke-restmethod|irm|curl|wget|start-bitstransfer|certutil\s+-urlcache)\b", "downloads from the network"),
-    (r"\b(invoke-expression|iex)\b", "runs code built from text"),
+    (r"\b(invoke-expression|iex)\b|(?:pwsh|powershell)(?:\.exe)?\b[^|;\n]*\s-e(?:c|nc\w*)?\s|frombase64string", "runs code built from text"),
+    (r"(?:^|[\s\"'=(])//[\w.-]+/", "uses a network path"),
     (r"\bgit\s+(push|reset\s+--hard|clean\b|checkout\s+--|restore\b|rebase\b|filter-branch|reflog\s+expire|gc\b)", "rewrites or publishes git history"),
     (r"\b(set-acl|icacls|takeown|attrib\s+[-+][shr])\b", "changes file permissions"),
 ]

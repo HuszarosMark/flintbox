@@ -1,6 +1,7 @@
 """Tool registry. Built-in tools register themselves with @tool; MCP tools are added dynamically."""
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Awaitable, Callable
@@ -21,6 +22,18 @@ class Tool:
                                                  "parameters": self.params}}
 
 
+def plain_path(p: str) -> str:
+    """The usual spelling of a Windows path: `\\\\?\\C:\\x` and `C:\\x` are the same file, and must be judged alike."""
+    s = str(p)
+    if re.match(r"[\\/]{2}[?.][\\/]", s):
+        rest = s[4:]
+        if re.match(r"UNC[\\/]", rest, re.I):
+            return "\\\\" + rest[4:]
+        if re.match(r"[A-Za-z]:[\\/]", rest):
+            return rest
+    return s
+
+
 @dataclass
 class ToolContext:
     session_id: str
@@ -32,7 +45,7 @@ class ToolContext:
     extra: dict = field(default_factory=dict)
 
     def resolve(self, p: str) -> Path:
-        path = Path(p).expanduser()
+        path = Path(plain_path(p)).expanduser()
         if not path.is_absolute():
             path = self.workspace / path
         return path.resolve()

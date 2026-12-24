@@ -1,15 +1,18 @@
 """Internet access: web_search (DuckDuckGo / SearXNG / Brave / Tavily) and web_fetch (HTML -> readable text)."""
 from __future__ import annotations
 
+import asyncio
 import html
 import re
+import socket
 from html.parser import HTMLParser
-from urllib.parse import parse_qs, unquote, urlparse
+from urllib.parse import parse_qs, unquote, urljoin, urlparse
 
 import httpx
 
 from . import ToolContext, ToolError, tool
 from .. import config
+from ..guard import private_host
 
 UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36"
 
@@ -159,7 +162,10 @@ class _Text(HTMLParser):
             if tag == "li":
                 self.out.append("- ")
         elif tag == "a":
-            self.href = dict(attrs).get("href")
+            try:  # in full, so that the model need not guess (and the guard can recognize) the address
+                self.href = urljoin(self.base, dict(attrs).get("href") or "")
+            except ValueError:
+                self.href = None
 
     def handle_endtag(self, tag):
         if tag in self.SKIP and self.skip:
@@ -185,6 +191,34 @@ class _Text(HTMLParser):
         return t.strip()
 
 
+async def _local(host: str) -> bool:
+    """Does this name lead to this computer or the local network?"""
+    if private_host(host):
+        return True
+    try:
+        found = await asyncio.get_running_loop().getaddrinfo(host, None, type=socket.SOCK_STREAM)
+    except OSError:
+        return False
+    return any(private_host(x[4][0]) for x in found)
+
+
+async def _get(url: str) -> httpx.Response:
+    """Fetch, following redirects, but never from the internet into the local network: a page could otherwise make the
+    agent talk to the router or to a program on this computer."""
+    async with httpx.AsyncClient(timeout=30, headers={"User-Agent": UA}, follow_redirects=False) as c:
+        r = await c.get(url)
+        for _ in range(10):
+            if not r.has_redirect_location:
+                return r
+            here, there = r.url, r.url.join(r.headers["location"])
+            if there.scheme not in ("http", "https"):
+                raise ToolError(f"{here} redirects to {there.scheme}:, which is not a web page")
+            if there.host != here.host and await _local(there.host) and not await _local(here.host):
+                raise ToolError(f"{here.host} redirects to {there.host} in your local network. Not followed.")
+            r = await c.get(there)
+    raise ToolError(f"Too many redirects for {url}")
+
+
 @tool("web_fetch", "Fetch a URL and return readable text (HTML converted). Use offset to page through long pages.",
       {"properties": {"url": {"type": "string"}, "offset": {"type": "integer"},
                       "max_chars": {"type": "integer", "description": "default 8000"}}, "required": ["url"]},
@@ -192,13 +226,12 @@ class _Text(HTMLParser):
 async def web_fetch(ctx: ToolContext, url: str, offset: int = 0, max_chars: int = 8000):
     if not url.startswith(("http://", "https://")):
         url = "https://" + url
-    async with httpx.AsyncClient(timeout=30, headers={"User-Agent": UA}, follow_redirects=True) as c:
-        r = await c.get(url)
+    r = await _get(url)
     ct = r.headers.get("content-type", "")
     if r.status_code >= 400:
         raise ToolError(f"HTTP {r.status_code} for {url}")
     if "html" in ct:
-        p = _Text(url)
+        p = _Text(str(r.url))
         p.feed(r.text)
         body, title = p.text(), p.title.strip()
     elif "json" in ct or "text" in ct or "xml" in ct:

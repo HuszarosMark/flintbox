@@ -24,9 +24,11 @@ None of this makes a model immune: it reduces what a steered model can do withou
 """
 from __future__ import annotations
 
+import ipaddress
 import os
 import re
 import secrets as _secrets
+import socket
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -257,14 +259,53 @@ _SENSITIVE_DIR = re.compile(
     r"BraveSoftware[\\/]Brave-Browser[\\/]User Data|Mozilla[\\/]Firefox[\\/]Profiles)(?:[\\/]|$)", re.I)
 
 
+def _spelled(p: str | Path) -> str:
+    """A path as Windows understands it: dots and spaces at the end of a name are dropped, and `name::$DATA` is `name`."""
+    from .tools import plain_path
+    s = plain_path(str(p))
+    drive, rest = (s[:2], s[2:]) if re.match(r"[A-Za-z]:", s) else ("", s)
+    parts = [x if x in (".", "..") else re.sub(r":(?::?\$DATA)?$|::\$DATA$", "", x, flags=re.I).rstrip(". ")
+             for x in re.split(r"[\\/]", rest)]
+    return drive + "\\".join(parts) if "\\" in s or drive else "/".join(parts)
+
+
+def odd_path(p: str, workspace: str = "", said: str = "") -> str:
+    """Why a path is not an ordinary file of this computer ('' when it is). Judged by its text alone, because only
+    looking at a network path already signs in to that computer with the user's Windows account. `said`: the user's own
+    messages; a computer named there is fine."""
+    from .tools import plain_path
+    s = plain_path(p).strip()
+    if m := re.match(r"[\\/]{2}([^\\/]+)", s):
+        host = m.group(1)
+        if host in "?.":
+            return "a device path, not an ordinary file"
+        ws = workspace.replace("/", "\\").lower()
+        if ws.startswith("\\\\") and ws.split("\\")[2] == host.lower():
+            return ""
+        return "" if _named(host, said) else f"on another computer ({host}); opening it signs in there with your Windows account"
+    if re.match(r"file:", s, re.I):
+        return "an address, not a path"
+    if ":" in re.sub(r"^[A-Za-z]:", "", s):
+        return "a hidden data stream of a file, which Explorer does not show"
+    return ""
+
+
+def _named(host: str, text: str) -> bool:
+    """Does the text name exactly this computer or website?"""
+    return bool(host) and bool(re.search(rf"(?<![\w.-]){re.escape(host)}(?![\w-]|\.\w)", text or "", re.I))
+
+
+# Flintbox's own files that hold conversations, documents or keys
+_OWN = re.compile(r"(?:config\..*|\.api-token|flintbox\.db.*|backups|serve|logs|rag)$", re.I)
+
+
 def sensitive_path(p: str | Path) -> str:
     """Why reading this path needs the user's OK ('' when it does not)."""
-    s = str(p)
+    s = _spelled(p)
     from .config import DATA_DIR
     try:
         rel = Path(s).resolve().relative_to(DATA_DIR.resolve())
-        if rel.parts and (rel.parts[0] in ("config.json", ".api-token", "flintbox.db", "flintbox.db-wal")
-                          or rel.parts[0].startswith("config.")):
+        if rel.parts and _OWN.match(rel.parts[0]):
             return "Flintbox's own settings and conversations (they hold keys)"
     except (ValueError, OSError):
         pass
@@ -290,16 +331,20 @@ def sensitive_command(cmd: str) -> str:
 
 # files whose content later runs as code or configures what runs: writing them after reading untrusted content asks
 _EXEC_TARGET = re.compile(
-    r"(?:^|[\\/])(?:\.git[\\/]|\.github[\\/]workflows[\\/]|\.gitlab-ci\.ya?ml$|\.vscode[\\/](?:tasks|launch|settings)\.json$|"
+    r"(?:^|[\\/])(?:\.git[\\/]|\.github[\\/]workflows[\\/]|\.gitlab-ci\.ya?ml$|\.vscode[\\/]|\.idea[\\/]|\.claude[\\/]|\.cursor[\\/]|"
+    r"\.git(?:attributes|modules|config)$|\.pre-commit-config\.ya?ml$|\.?mcp\.json$|(?:sitecustomize|usercustomize)\.py$|"
+    r"\.(?:npmrc|yarnrc(?:\.yml)?|pypirc|bash_profile|bash_login|zshenv|zprofile|inputrc)$|requirements[\w.-]*\.txt$|"
+    r"pip\.(?:ini|conf)$|Directory\.Build\.(?:props|targets)$|(?:SKILL|GEMINI|copilot-instructions)\.md$|desktop\.ini$|"
     r"\.devcontainer[\\/]|\.husky[\\/]|package\.json$|pyproject\.toml$|setup\.py$|setup\.cfg$|conftest\.py$|"
     r"Makefile$|makefile$|CMakeLists\.txt$|Dockerfile$|docker-compose\.ya?ml$|\.envrc$|\.bashrc$|\.zshrc$|\.profile$|"
     r"(?:Microsoft\.PowerShell_)?profile\.ps1$|Start Menu[\\/]Programs[\\/]Startup[\\/]|AGENTS\.md$|CLAUDE\.md$|"
     r"\.flintbox\.md$|FLINTBOX\.md$|\.cursorrules$)"
-    r"|\.(?:ps1|psm1|bat|cmd|sh|bash|vbs|js|mjs|cjs|lnk|reg|exe|dll|scr|msi)$", re.I)
+    r"|\.(?:ps1|psm1|psd1|ps1xml|bat|cmd|sh|bash|zsh|vbs|vbe|wsf|wsh|hta|js|jse|mjs|cjs|lnk|url|reg|inf|exe|com|cpl|dll|scr|msi|jar|"
+    r"pth|gradle|kts|csproj|vbproj|vcxproj|targets|desktop|service)$", re.I)
 
 
 def exec_target(p: str | Path) -> bool:
-    return bool(_EXEC_TARGET.search(str(p)))
+    return bool(_EXEC_TARGET.search(_spelled(p)))
 
 
 # ------------------------------------------------------------------ web addresses
@@ -310,24 +355,50 @@ def urls_in(text: str) -> set[str]:
     return {u.rstrip(".,;:!?") for u in _URL.findall(text or "")}
 
 
-def url_known(url: str, seen_text: str) -> bool:
-    """A web address the conversation already contains (from the user, search results or pages read). An address
-    with a query that is not there verbatim, or on a host never seen, is how a steered model sends data away."""
-    if not url:
+def private_host(host: str) -> bool:
+    """Is this host (as written, without asking a name server) this computer or one in the local network?"""
+    h = (host or "").strip("[]").rstrip(".").lower()
+    if not h or h == "localhost" or "." not in h and ":" not in h and not re.match(r"(?:0x[\da-f]+|\d+)$", h):
         return True
-    u = url if url.startswith(("http://", "https://")) else "https://" + url
-    if u in seen_text or u.rstrip("/") in seen_text:
+    if h.endswith((".localhost", ".local", ".lan", ".internal", ".intranet", ".home", ".home.arpa", ".corp")):
         return True
     try:
+        ip = ipaddress.ip_address(h.split("%")[0])
+    except ValueError:
+        if not re.fullmatch(r"(?:0x[\da-f]*|\d+)(?:\.(?:0x[\da-f]*|\d+)){0,3}", h):
+            return False
+        try:  # 2130706433, 0x7f.1 and 0177.0.0.1 are all 127.0.0.1
+            ip = ipaddress.ip_address(socket.inet_aton(h))
+        except (OSError, ValueError):
+            return True
+    ip = getattr(ip, "ipv4_mapped", None) or ip
+    return not ip.is_global
+
+
+def url_known(url: str, seen: str, said: str | None = None) -> bool:
+    """May a steered conversation open this address without asking? `seen`: what came from the user and from outside;
+    `said`: the user's own messages. An address made up by the model is how data leaves: in a query, but just as well in
+    a path or a host name. So it has to be there word for word, lead to a parent folder of one that is, or be a page of
+    a site the user named."""
+    if not url:
+        return True
+    said = seen if said is None else said
+    u = url if url.startswith(("http://", "https://")) else "https://" + url
+    try:
         sp = urlsplit(u)
+        host = (sp.hostname or "").lower()
     except ValueError:
         return False
-    host = (sp.hostname or "").lower()
-    if not host:
+    if not host or sp.username or sp.password:
         return False
-    if sp.query or sp.fragment and len(sp.fragment) > 40:
-        return False  # data hidden in a query or a long fragment needs to be in the conversation verbatim
-    hay = seen_text.lower()
-    if host not in hay:
-        return False
-    return len(sp.path) <= 160
+    named = _named(host, said) or host.startswith("www.") and _named(host[4:], said) or _named("www." + host, said)
+    if private_host(host):  # a web page must not send the agent to the router or to another program on this computer
+        named = bool(re.search(rf"(?<![\w.-]){re.escape(sp.netloc)}(?![\w-]|\.\w|:\d)", said or "", re.I))
+        if not named:
+            return False
+    bare = u.split("#")[0].rstrip("/").lower()
+    for k in urls_in(seen):
+        k = k.split("#")[0].lower()
+        if bare == k.rstrip("/") or not sp.query and k.startswith(bare + "/"):
+            return len(sp.fragment) <= 40
+    return bool(named) and not sp.query and len(sp.path) <= 160 and len(sp.fragment) <= 40

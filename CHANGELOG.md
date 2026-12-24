@@ -10,6 +10,13 @@ under the minor version they belong to, and they are included in the next publis
   first. A damaged database or settings file is set aside and the newest good copy takes its place.
 - **Database versions:** a change of the database happens completely or not at all, also when several Flintbox programs start
   at the same moment. Before, any error while adding a column, such as a busy database, counted as "already there".
+- **Security: the agent's guard was tested with a model that obeys every injected order,** and these ways around it are
+  closed. After reading outside content, Flintbox now asks before the agent opens an address the model put together (also in
+  a path, and also when the model or a subagent wrote it down first), or one on this computer or in the local network;
+  redirects into the local network are not followed. It asks before touching another computer's share, a hidden file stream,
+  or its own backups, documents and logs. Names such as `run.ps1.`, `.env::$DATA` and `\\?\C:\…` are judged like the file
+  they open. More files that run code later are guarded, and searches leave out matches in files that hold keys.
+- Links on a web page reach the model in full, so it no longer has to guess addresses.
 - **Fixed:** the changelog had no heading for 0.20.3. Tests now compare the version in every file.
 
 ## 0.20.3 – 2026-12-24
