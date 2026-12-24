@@ -177,12 +177,14 @@ def test_best_is_the_strongest_model_that_writes_comfortably_fast():
     assert big["family"] == "qwen4" and big["sizes"][0]["model"] == "UD-Q8_K_XL"  # room for the most exact size
 
 
-def test_the_fastest_that_runs_well_comes_first_and_the_rest_stays_selectable():
-    cat = polystrata.recommend(PC, by="speed")
+def test_what_runs_well_comes_first_and_the_rest_stays_selectable():
+    cat = polystrata.recommend(PC)
     assert len(cat) == len(MODELS) and sum(len(f["sizes"]) for f in cat) == sum(len(f["sizes"]) for f in MODELS.values())
     good = [f["sizes"][0] for f in cat if f["sizes"][0]["fit"] in ("gpu", "mix")]
     assert good == [f["sizes"][0] for f in cat][:len(good)] and len(good) >= 5
-    assert [s["tps"] for s in good] == sorted((s["tps"] for s in good), reverse=True)
+    for f in cat:  # after the suggested size the others, the fastest first
+        rest = [s["tps"] for s in f["sizes"][1:] if s["fit"] in ("gpu", "mix")]
+        assert rest == sorted(rest, reverse=True)
     assert cat[-1]["sizes"][0]["fit"] == "vram"  # a 122B model on 6 GB: listed, last
     assert all(s["fit"] != "gpu" for f in cat for s in f["sizes"])
 

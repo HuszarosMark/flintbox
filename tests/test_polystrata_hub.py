@@ -14,7 +14,7 @@ from pathlib import Path
 import httpx
 import pytest
 
-from flintbox import engine, hub, insight, polystrata, polystrata_hub
+from flintbox import engine, hub, insight, polystrata, polystrata_hub, tasks
 from tests.test_polystrata import NEWER, PC, install, poly, source_zip  # noqa: F401 - poly is a fixture
 
 QWEN4 = {"general.architecture": "qwen4exp", "qwen4exp.block_count": 41, "qwen4exp.embedding_length": 2048,
@@ -68,6 +68,12 @@ def test_what_the_engine_refuses_is_known_before_the_download(tmp_path, change, 
     (tmp_path / "m.gguf").write_bytes(gguf(tensors=tensors))
     with pytest.raises(ValueError, match=why):
         polystrata_hub.local(str(tmp_path / "m.gguf"))
+
+
+def test_small_helper_values_beside_the_experts_do_not_count(tmp_path):
+    """Gemma 4 and Inkling 2 have a few unquantized numbers named like experts."""
+    (tmp_path / "m.gguf").write_bytes(gguf(tensors={**EXPERTS, "blk.0.ffn_down_exps.scale": "F32", "blk.0.ffn_gate_up_exps.scale": "F32"}))
+    assert polystrata_hub.local(str(tmp_path / "m.gguf"))["family"] == "qwen4"
 
 
 def test_a_file_of_ones_own_is_checked(tmp_path):
@@ -281,3 +287,103 @@ def test_an_update_keeps_a_fine_tune(hf, poly, run):  # noqa: F811
     polystrata.delete_model(m["strata"])
     assert not Path(was).exists()
     assert asyncio.run(polystrata.info())["models"] == []
+
+
+# ------------------------------------------------------------------ the list of every compatible model
+def repo(name, downloads, arch="qwen4exp", total=56.4, files=("M-Q4_K_M.gguf", "M-Q2_K.gguf", "mmproj-F16.gguf", "M-BF16.gguf"), **more):
+    return {"id": name, "downloads": downloads, "gguf": {"architecture": arch, "total": total * 1e9},
+            "siblings": [{"rfilename": f} for f in files], **more}
+
+
+def test_the_list_keeps_what_is_built_like_polystratas_models():
+    got = polystrata_hub.listed([
+        repo("a/Small", 5), repo("b/Popular", 900), repo("b/Popular", 900),  # found by two searches
+        repo("c/Other-size", 99, total=20.5), repo("d/Other-arch", 99, arch="llama"), repo("e/Closed", 99, gated="manual"),
+        repo("f/Only-draft", 99, files=("mtp-M-Q8_0.gguf",)), repo("g/No-info", 99) | {"gguf": None},
+        repo("h/Shards", 7, "gemma4", 25.2, ("x/M-UD-Q4_K_M-00001-of-00002.gguf", "x/M-UD-Q4_K_M-00002-of-00002.gguf"))])
+    assert [(r["id"], r["family"]) for r in got] == [("b/Popular", "qwen4"), ("h/Shards", "gemma4"), ("a/Small", "qwen4")]
+    assert got[0]["files"] == [["M-Q2_K", "Q2_K"], ["M-Q4_K_M", "Q4_K_M"]] and got[1]["files"] == [["x/M-UD-Q4_K_M", "UD-Q4_K_M"]]
+
+
+def test_a_file_size_is_estimated_from_the_other_sizes():
+    known = {"Q2_K": 12.0, "Q4_K_M": 20.0}
+    assert polystrata_hub.guess_gb("Q4_K_M", known) == 20
+    assert 12 < polystrata_hub.guess_gb("Q3_K_M", known) < 20 < polystrata_hub.guess_gb("Q8_0", known) < 40
+    assert polystrata_hub.guess_gb("IQ1_S", known) < 12
+
+
+@pytest.fixture
+def listing(monkeypatch, tmp_path):
+    """listing(answer): the pages of Hugging Face's model search; returns the list of searches made."""
+    asked = []
+
+    def start(answer):
+        async def pages(c, q):
+            asked.append(q)
+            return answer(q)
+        monkeypatch.setattr(polystrata_hub, "_all_pages", pages)
+        return asked
+    monkeypatch.setattr(polystrata_hub, "INDEX", tmp_path / "cache" / "models.json")
+    monkeypatch.setattr(polystrata_hub, "_index_lock", None)
+    return start
+
+
+def test_the_list_is_kept_and_survives_a_missing_network(run, listing, monkeypatch):
+    asked = listing(lambda q: [repo("a/M", 1)])
+    assert [r["id"] for r in run(polystrata_hub.index())["repos"]] == ["a/M"]
+    monkeypatch.setattr(polystrata_hub, "_index_lock", None)
+    run(polystrata_hub.index())
+    assert len(asked) == len(polystrata_hub.QUERIES)  # not asked again
+
+    def offline(q):
+        raise httpx.ConnectError("offline")
+    listing(offline)
+    for keep, ok in ((0, True), (0, False)):  # old, then none at all
+        monkeypatch.setattr(polystrata_hub, "INDEX_KEEP", keep)
+        monkeypatch.setattr(polystrata_hub, "_index_lock", None)
+        if ok:
+            assert run(polystrata_hub.index())["repos"]
+            polystrata_hub.INDEX.unlink()
+        else:
+            with pytest.raises(httpx.ConnectError):
+                run(polystrata_hub.index())
+
+
+def test_an_incomplete_list_is_used_but_not_kept(run, listing):
+    def some(q):
+        if q == polystrata_hub.QUERIES[0]:
+            raise httpx.ReadTimeout("slow")
+        return [repo("a/M", 1)]
+    listing(some)
+    assert run(polystrata_hub.index())["repos"] and not polystrata_hub.INDEX.exists()
+
+
+def test_every_compatible_model_gets_estimates_and_a_suggested_size(run, listing, monkeypatch):
+    listing(lambda q: [repo("a/M", 9), repo("unsloth/Qwen4-35B-A3B-GGUF", 1000), repo("b/Big", 3, files=("M-Q8_0.gguf",))])
+
+    async def no_more(models):
+        return {}
+    monkeypatch.setattr(polystrata_hub, "more_sizes", no_more)
+    monkeypatch.setattr(polystrata, "machine", lambda: PC)
+    d = run(polystrata.compatible())
+    assert [r[:3] for r in d["repos"]] == [["a/M", 9, "qwen4"], ["b/Big", 3, "qwen4"]]  # PolyStrata's own is in its list already
+    assert d["downloads"] == {"unsloth/Qwen4-35B-A3B-GGUF": 1000}
+    sizes = d["families"]["qwen4"]["sizes"]
+    assert set(sizes) == {"Q2_K", "Q4_K_M", "Q8_0"} and all(r[3] in {q for _, q in r[4]} for r in d["repos"])
+    assert sizes["Q2_K"]["tps"] >= sizes["Q4_K_M"]["tps"] >= sizes["Q8_0"]["tps"]
+
+
+def test_two_programs_do_not_install_at_once(run, tmp_path):
+    import subprocess
+    import sys
+    code = ("import sys,time; from flintbox import polystrata as p; f=open(sys.argv[1],'a+b'); p._lock_file(f,True); "
+            "print('has it',flush=True); time.sleep(1.5)")
+    p = subprocess.Popen([sys.executable, "-c", code, str(tmp_path / "installing.lock")], stdout=subprocess.PIPE, text=True)
+    assert p.stdout.readline().strip() == "has it"
+    t = tasks.Task("polystrata", "x")
+
+    async def go():
+        async with polystrata._only_here(t, tmp_path / "installing.lock"):
+            return p.poll()
+    assert run(go()) == 0 and "another Flintbox program" in t.detail  # only after the other one ended
+    p.stdout.close()

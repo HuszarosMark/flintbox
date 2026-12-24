@@ -8,15 +8,39 @@ const vm = require("node:vm");
 
 const window = {};
 vm.runInNewContext(fs.readFileSync(path.resolve(__dirname, "../../flintbox/static/poly.js"), "utf8"), { window });
-const { shortList, chosen, wanted, speed } = window.Poly;
-const fam = (family, fit, tps = 50) => ({ family, sizes: [{ model: "Q2", ref: family + "/Q2", fit, tps }, { model: "Q4", ref: family + "/Q4", fit: "disk", tps: 9 }] });
+const { expand, sorted, filtered, chosen, wanted, speed } = window.Poly;
+const fam = (family, fit, tps = 50) => ({ family, title: family, by: "x", sizes: [{ model: "Q2", ref: family + "/Q2", fit, tps }, { model: "Q4", ref: family + "/Q4", fit: "disk", tps: 9 }] });
 const names = l => Array.from(l, f => f.family).join();
+const more = () => expand({
+  families: { q: { title: "Qwen", vision: true, vision_gb: 1, sizes: { Q2_K: { model: "Q2_K", fit: "mix", tps: 90 }, Q4_K_M: { model: "Q4_K_M", fit: "mix", tps: 40 }, Q8_0: { model: "Q8_0", fit: "disk", tps: 3 } } } },
+  repos: [["ann/Big-GGUF", 900, "q", "Q4_K_M", [["a.Q2_K", "Q2_K"], ["a.Q4_K_M", "Q4_K_M"]]], ["bob/Small-abliterated-GGUF", 20, "q", "Q2_K", [["b.Q2_K", "Q2_K"]]],
+    ["cy/Huge-GGUF", 5000, "q", "Q8_0", [["c.Q8_0", "Q8_0"]]]] });
 
-test("the short list keeps the server's order and only what runs well", () => {
-  assert.equal(names(shortList([fam("a", "mix"), fam("b", "gpu"), fam("c", "tight"), fam("d", "vram")])), "a,b");
-  assert.equal(shortList(Array.from({ length: 9 }, (_, i) => fam("m" + i, "mix"))).length, 5);
+test("every order has the same models with the same suggested sizes", () => {
+  const list = [fam("a", "mix", 60), fam("b", "gpu", 95), fam("v", "vram", 0), ...more()];
+  const set = by => Array.from(sorted(list, by), f => f.family + f.sizes[0].model).sort().join();
+  assert.equal(set("speed"), set("best"));
+  assert.equal(set("downloads"), set("best"));
+  assert.equal(names(sorted(list, "best")), "a,b,ann/Big-GGUF,bob/Small-abliterated-GGUF,cy/Huge-GGUF,v");  // the server's order, then by downloads
+  assert.equal(names(sorted(list, "speed")), "b,bob/Small-abliterated-GGUF,a,ann/Big-GGUF,cy/Huge-GGUF,v");
+  assert.equal(names(sorted(list, "downloads")), "ann/Big-GGUF,bob/Small-abliterated-GGUF,a,b,cy/Huge-GGUF,v");  // what runs badly here stays last
 });
-test("nothing runs well: still something to choose from", () => assert.equal(names(shortList([fam("a", "disk"), fam("b", "vram")])), "a,b"));
+test("a model of the compatible list can be installed like a search result", () => {
+  const f = more()[0];
+  assert.equal(f.sizes[0].model, "Q4_K_M");
+  assert.equal(f.sizes[0].ref, "hf:ann/Big-GGUF:a.Q4_K_M");
+  assert.deepEqual({ ...wanted(f, f.sizes[0]) }, { repo: "ann/Big-GGUF", name: "a.Q4_K_M" });
+});
+test("the filter takes names and sizes, and shows the size it names", () => {
+  const list = [fam("a", "mix"), ...more()];
+  assert.equal(names(filtered(list, "")), names(list));
+  assert.equal(names(filtered(list, "abliterated")), "bob/Small-abliterated-GGUF");
+  const [big, small] = filtered(list, "qwen Q2_K");
+  assert.equal(chosen(big).model + chosen(small).model, "Q2_KQ2_K");
+  assert.equal(chosen(big, "hf:ann/Big-GGUF:a.Q4_K_M").model, "Q4_K_M");  // the user's own choice wins
+  assert.equal(names(filtered(list, "qwen nothing")), "");
+  assert.equal(chosen(filtered(list, "big")[0]).model, "Q4_K_M");  // the earlier filter is forgotten
+});
 test("the user's size, else the recommended one", () => {
   assert.equal(chosen(fam("a", "mix"), "a/Q4").model, "Q4");
   assert.equal(chosen(fam("a", "mix"), "gone").model, "Q2");
@@ -45,7 +69,7 @@ test("every open panel is drawn again when an installation starts or ends, and o
   };
   vm.createContext(ctx);
   for (const f of ["poly.js", "hub.js"]) vm.runInContext(fs.readFileSync(path.resolve(__dirname, "../../flintbox/static", f), "utf8"), ctx);
-  const page = { isConnected: true }, dialog = { isConnected: true };
+  const box = () => ({ isConnected: true, querySelector: () => null }), page = box(), dialog = box();
   const drawn = async f => { draws = 0; await f(); await new Promise(r => setImmediate(r)); return draws; };
   const task = status => ({ id: "t1", kind: "polystrata", title: "PolyStrata", status, result: {} });
   assert.equal(await drawn(async () => { await w.Poly.draw(page); await w.Poly.draw(dialog, null, true); }), 2);

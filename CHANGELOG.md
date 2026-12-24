@@ -5,6 +5,15 @@ under the minor version they belong to, and they are included in the next publis
 
 ## Unreleased
 
+- **PolyStrata: every compatible model in one list,** about 2,900 at the time of writing: PolyStrata's own and all on
+  Hugging Face that are built like them, each with its sizes and an estimated speed on this computer.
+  - The order (*Best models*, *Fastest*, *Most downloaded*) only sorts. Before, only the first five were shown, so
+    another order showed other models, and it also changed the suggested sizes.
+  - The filter works while you type and also takes a size, for example `gemma abliterated q4_k_m`.
+- **PolyStrata in Flintbox RAG, Data Prep and Model Builder:** *New model connection* offers it there too, with the
+  progress of the download. Two programs never install at the same time.
+- **Fixed: Gemma 4 and Inkling 2 files were refused** for PolyStrata ("its experts are not quantized") when they were not
+  from its own list.
 - **Fixed: nothing could be typed into the search field of *Extensions › Connectors*,** nor into the *Your own answer*
   field when the agent asks a question.
 - **Pictures from MCP servers reach the model,** for example a screenshot of the design from a CAD program. Models that

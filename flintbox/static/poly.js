@@ -1,7 +1,7 @@
-// PolyStrata: install it, get its models (the fastest on this computer first) and use them. Shown on the Models page and in
-// the New model connection window.
+// PolyStrata: install it, get a model it can run and use it. Shown on the Models page and in the New model connection window
+// of every Flintbox program.
 window.Poly = (() => {
-  const P = { ctx: 32768, vision: false, all: false, open: null, pick: {}, where: null, by: "best", q: "", found: null, file: "" };
+  const P = { ctx: 32768, vision: false, open: null, pick: {}, where: null, by: "best", q: "", found: null, file: "", top: 0, more: null };
   const FIT = {
     gpu: ["ok", "GPU", "The graphics card holds the whole model"],
     mix: ["warn", "GPU+RAM", "Larger than the graphics card: the most used parts are on it, the rest is in RAM"],
@@ -10,14 +10,42 @@ window.Poly = (() => {
     vram: ["err", "too large", "It takes more graphics memory than this card has: it will most likely not start"],
   };
   const speed = s => s.tps ? `~${s.tps} tokens/s` : "–";
-  // the size shown for a family: the one the user chose, else the first (the server sorts them, best first)
-  const chosen = (f, pick) => f.sizes.find(s => s.ref === pick) || f.sizes[0];
+  // the size shown for a model: the one the user chose, else one the filter names, else the suggested one, which is the first
+  const chosen = (f, pick) => f.sizes.find(s => s.ref === pick) || f.sizes.find(s => f.want && s.model.toLowerCase().includes(f.want)) || f.sizes[0];
   // what the server needs to install a size: one of PolyStrata's own, or a file of a Hugging Face repository
   const wanted = (f, s) => s.repo ? { repo: s.repo, name: s.name } : { family: f.family, model: s.model };
-  // the short list: what runs well here; when nothing does, the first few anyway
-  function shortList(catalog, n = 5) {
-    const good = catalog.filter(f => ["gpu", "mix"].includes(f.sizes[0].fit));
-    return (good.length ? good : catalog).slice(0, n);
+
+  // the answer of /api/polystrata/compatible as models like those of PolyStrata's own list
+  function expand(d) {
+    return d.repos.map(([id, downloads, family, first, files]) => {
+      const fam = d.families[family], [by, title] = id.split("/");
+      const sizes = files.map(([name, quant]) => ({ ...fam.sizes[quant], ref: `hf:${id}:${name}`, repo: id, name, about: "" }));
+      const i = sizes.findIndex(s => s.model === first);
+      if (i > 0) sizes.unshift(...sizes.splice(i, 1));
+      return { family: id, title, by, like: fam.title, downloads, url: "https://huggingface.co/" + id, license: "", vision: fam.vision, vision_gb: fam.vision_gb, sizes };
+    });
+  }
+  // the order of the list – and nothing but the order: every order has the same models with the same suggested sizes.
+  // What does not run well on this computer is last in each of them.
+  const RANK = { gpu: 0, mix: 0, tight: 1, disk: 2, vram: 3 };
+  function sorted(list, by) {
+    const key = {
+      best: (f, i) => [RANK[f.sizes[0].fit], f.like ? 1 : 0, f.like ? -f.downloads : i],
+      speed: (f, i) => [RANK[f.sizes[0].fit], -f.sizes[0].tps, f.like ? 1 : 0, f.like ? -f.downloads : i],
+      downloads: (f, i) => [RANK[f.sizes[0].fit], -(f.downloads || 0), i],
+    }[by];
+    return list.map((f, i) => [key(f, i), f]).sort(([a], [b]) => { for (let k = 0; k < a.length; k++) if (a[k] !== b[k]) return a[k] - b[k]; return 0; }).map(x => x[1]);
+  }
+  // what the filter leaves: every word is in the model's name, or names one of its sizes, which is then the one shown
+  function filtered(list, q) {
+    const words = q.toLowerCase().split(/\s+/).filter(Boolean), out = [];
+    for (const f of list) {
+      const hay = `${f.title} ${f.by} ${f.like || ""} ${f.family}`.toLowerCase(); let want = "";
+      const all = words.every(w => hay.includes(w) || f.sizes.some(s => s.model.toLowerCase().includes(w)) && (want = w));
+      f.want = all ? want : "";
+      if (all) out.push(f);
+    }
+    return out;
   }
 
   async function use(btn, config, after) {
@@ -38,6 +66,19 @@ window.Poly = (() => {
     for (const [box, p] of panels) {
       if (!box.isConnected) panels.delete(box);
       else if (p.busy !== now) { p.busy = now; draw(box, p.after, p.open); }
+      else progress(box, ts);
+    }
+  }
+  // the Models page has its own list of downloads; elsewhere the panel shows them
+  function progress(box, ts) {
+    const at = box.querySelector("#pyDl"); if (!at) return;
+    const now = $("#hDl")?.offsetParent && !box.closest(".modal") ? [] : ts.filter(t => t.kind === "polystrata" && t.status === "running");
+    at.innerHTML = "";
+    for (const t of now) {
+      const pct = t.total ? Math.min(100, t.done / t.total * 100) : 0, gb = x => (x / 1e9).toFixed(2);
+      const r = el("div", "dlrow", `<div class="row"><span class="dot running"></span><span class="grow">${esc(t.title)}</span><span class="faint">${t.total ? `${t.detail ? esc(t.detail) + " · " : ""}${gb(t.done)} / ${gb(t.total)} GB · ${pct.toFixed(0)}%` : esc(t.detail)}</span></div><div class="bar"><i style="width:${pct}%"></i></div>`);
+      const s = el("button", "btn sm ghost", "Cancel"); s.onclick = async () => { s.disabled = true; await api(`/api/tasks/${t.id}/stop`, { method: "POST" }).catch(() => {}); window.Hub?.watch(); };
+      r.querySelector(".row").append(s); at.append(r);
     }
   }
 
@@ -48,14 +89,15 @@ window.Poly = (() => {
     const late = () => !box.isConnected || panels.get(box)?.n !== n;  // closed, or drawn again meanwhile
     let d, ts;
     try {  // the tasks first: a task that ends in between is then only shown as running, and refresh() corrects that
-      ts = await api("/api/tasks?kind=polystrata"); d = await api(`/api/polystrata?ctx=${P.ctx}&by=${P.by}`);
+      ts = await api("/api/tasks?kind=polystrata"); d = await api(`/api/polystrata?ctx=${P.ctx}`);
     } catch (e) { if (!late()) box.innerHTML = `<div class="errbox">${esc(e.message)}</div>`; return; }
     if (late()) return;
     panels.get(box).busy = running(ts);
     const at = box.contains(document.activeElement) && document.activeElement.id, caret = at && document.activeElement.selectionStart;
     const busy = Object.fromEntries(ts.filter(t => t.status === "running").map(t => [t.ref, t]));
-    const g = d.machine.gpu, shown = P.all ? d.catalog : shortList(d.catalog);
-    const own = new Set(shown.map(f => d.ready[chosen(f, P.pick[f.family]).ref]));  // these have their button in the list
+    const g = d.machine.gpu;
+    if (P.more?.ctx !== P.ctx) P.more = null;
+    const own = new Set(d.catalog.map(f => d.ready[chosen(f, P.pick[f.family]).ref]));  // these have their button in the list
     const known = Object.fromEntries([...d.models, ...d.external.flatMap(x => x.models)].map(m => [m.config, m]));
     const other = d.models.filter(m => !own.has(m.config));
     if (P.open == null) P.open = !d.machine.problem && localStorage.getItem("polyOpen") !== "0";  // closed by the user: stays closed
@@ -110,16 +152,15 @@ window.Poly = (() => {
     main.innerHTML = `${d.installed ? (d.update ? `<div class="quick"><button class="btn pri" id="pyGet" ${busy.program ? "disabled" : ""}>${icon("download", 14)} Update to ${esc(d.newest)}</button><div class="faint">Your models are kept and not downloaded again. The next model you download updates PolyStrata too.</div></div>` : "") : `<div class="quick"><button class="btn pri" id="pyGet" ${busy.program ? "disabled" : ""}>${icon("download", 14)} Install PolyStrata</button>
         <div class="faint">Downloads the newest PolyStrata, ${esc(d.newest)} (open source, MIT license) from GitHub and sets it up in its own folder. Choosing a model below does this too.</div>
         <div class="field" style="margin:10px 0 0"><label>Folder for PolyStrata and its models (${d.program_gb} GB, plus 10–60 GB for each model)</label><input class="inp mono" id="pyWhere" value="${esc(P.where ?? d.home)}"></div></div>`}
-      <div class="row pyopt"><b class="grow">${P.all ? "All models" : "For this computer"}</b>
-        <select class="inp" id="pyBy" aria-label="Order"><option value="best">Best models first</option><option value="speed" ${P.by === "speed" ? "selected" : ""}>Fastest first</option></select>
+      <div id="pyDl"></div>
+      <div class="row pyopt"><b class="grow" id="pyCount"></b>
+        <select class="inp" id="pyBy" aria-label="Order">${[["best", "Best models first"], ["speed", "Fastest first"], ["downloads", "Most downloaded first"]].map(([k, l]) => `<option value="${k}" ${P.by === k ? "selected" : ""}>${l}</option>`).join("")}</select>
         <span class="fgrp"><span class="faint">Context</span><select class="inp" id="pyCtx">${d.contexts.map(c => `<option value="${c}" ${c === P.ctx ? "selected" : ""}>${c / 1024}K tokens${c === 32768 ? " (recommended)" : ""}</option>`).join("")}</select></span>
         <label class="row" style="gap:6px"><input type="checkbox" id="pyVis" ${P.vision ? "checked" : ""}> Read images</label></div>
-      <div id="pyList"></div>
-      <div class="row" style="margin-top:8px"><span class="faint grow">Estimated writing speed on ${esc(g.name)} (${g.vram_gb} GB) with ${Math.round(d.machine.ram_gb)} GB of RAM${d.machine.ram_mts ? ` at ${d.machine.ram_mts} MT/s` : ""}, carried over from PolyStrata's own measurements. Yours can differ.${g.vram_gb < 7.5 ? " PolyStrata recommends 8 GB of graphics memory or more; close programs that use the card." : ""}</span>
-        <button class="btn sm" id="pyAll">${P.all ? "Show fewer" : `Show all ${d.catalog.length} models`}</button></div>
-      <label class="lbl" for="pyQ">More models from Hugging Face</label>
-      <div class="row pyfind"><input class="inp grow" id="pyQ" value="${esc(P.q)}" placeholder="For example: qwen4 abliterated q4_k_m"><button class="btn" id="pyGo">${icon("search", 14)} Search</button></div>
+      <div class="row pyfind" style="margin-top:10px"><input class="inp grow" id="pyQ" value="${esc(P.q)}" aria-label="Filter the models" placeholder="Filter by name or size, for example: qwen4 abliterated q4_k_m"><button class="btn" id="pyGo" title="Asks Hugging Face, also for models that are not in the list, and says why PolyStrata cannot run the others">${icon("search", 14)} Search Hugging Face</button></div>
       <div id="pyFound"></div>
+      <div id="pyList" tabindex="0" role="region" aria-label="Models for PolyStrata"></div>
+      <div class="row" style="margin-top:8px"><span class="faint grow">Estimated writing speed on ${esc(g.name)} (${g.vram_gb} GB) with ${Math.round(d.machine.ram_gb)} GB of RAM${d.machine.ram_mts ? ` at ${d.machine.ram_mts} MT/s` : ""}, carried over from PolyStrata's own measurements. Yours can differ.${g.vram_gb < 7.5 ? " PolyStrata recommends 8 GB of graphics memory or more; close programs that use the card." : ""}</span></div>
       <label class="lbl" for="pyFile">A GGUF file on this computer</label>
       <div class="row pyfind"><input class="inp mono grow" id="pyFile" value="${esc(P.file)}" placeholder="Full path of the .gguf file (of several parts, any one)"><button class="btn" id="pyPick">Browse…</button><button class="btn" id="pyOwn">Use this file</button></div>
       <div class="faint">It is used where it is, not copied.</div>`;
@@ -130,7 +171,7 @@ window.Poly = (() => {
         const s = chosen(f, P.pick[f.family]), [c, label, why] = FIT[s.fit], conf = d.ready[s.ref], t = busy[s.ref];
         const see = P.vision && f.vision, gb = Math.round(s.download_gb + (see ? f.vision_gb : 0));
         r.innerHTML = `<div class="grow"><b>${esc(f.title)}</b> <a class="faint" href="${esc(f.url)}" target="_blank" rel="noopener" title="Hugging Face page">${icon("external", 12)}</a>
-            <div class="faint">${f.like ? `by ${esc(f.by)} · built like ${esc(f.like)}` : esc(s.about) + (f.vision ? " · can read images" : "")}</div>${f.license ? `<div class="faint">${esc(f.license)}</div>` : ""}</div>
+            <div class="faint">${f.like ? `by ${esc(f.by)} · built like ${esc(f.like)}${f.downloads ? ` · ${f.downloads.toLocaleString("en-US")} downloads` : ""}` : esc(s.about) + (f.vision ? " · can read images" : "")}</div>${f.license ? `<div class="faint">${esc(f.license)}</div>` : ""}</div>
           <div class="pyspd"><b>${speed(s)}</b><span class="badge ${c}" title="${why}">${label}</span></div>
           <select class="inp" aria-label="Size">${f.sizes.map(x => `<option value="${esc(x.ref)}" ${x === s ? "selected" : ""}>${esc(x.model)} · ${x.download_gb} GB · ${x.tps ? `~${x.tps} tok/s` : FIT[x.fit][1]}</option>`).join("")}</select>`;
         r.querySelector("select").onchange = e => { P.pick[f.family] = e.target.value; paint(); };
@@ -145,7 +186,32 @@ window.Poly = (() => {
       paint();
       return r;
     };
-    main.querySelector("#pyList").append(...shown.map(row));
+    // the list: PolyStrata's own models and every one on Hugging Face built like them; rows are made as they come into view
+    const list = main.querySelector("#pyList"), count = main.querySelector("#pyCount");
+    let rows = [], made = 0;
+    const fill = () => { while (made < rows.length && list.scrollHeight < list.scrollTop + list.clientHeight + 600) { list.append(...rows.slice(made, made + 25).map(row)); made += 25; } };
+    const drawList = (top = 0) => {
+      const own = d.catalog.map(f => ({ ...f, downloads: P.more?.downloads?.[f.url.split("huggingface.co/")[1]] || 0 }));
+      const all = [...own, ...(P.more?.list || [])];
+      rows = filtered(sorted(all, P.by), P.q); made = 0; list.innerHTML = "";
+      count.textContent = `${P.q.trim() ? `${rows.length.toLocaleString("en-US")} of ` : ""}${all.length.toLocaleString("en-US")} compatible models`;
+      if (!rows.length) list.append(el("div", "faint pynone", "No model in the list has all these words. <b>Search Hugging Face</b> looks further."));
+      fill();
+      while (made < rows.length && list.scrollHeight < top + list.clientHeight) { const n = made; list.append(...rows.slice(made, made + 25).map(row)); made += 25; if (made === n) break; }
+      list.scrollTop = top;
+      if (!P.more) list.append(el("div", "faint pynone", "Loading the models from Hugging Face…"));
+      else if (P.more.error) list.append(el("div", "faint pynone", `The other models could not be loaded: ${esc(P.more.error)}`));
+    };
+    list.onscroll = () => { P.top = list.scrollTop; fill(); };
+    drawList(P.top);
+    if (!P.more) {
+      const ctx = P.ctx;
+      api(`/api/polystrata/compatible?ctx=${ctx}`).then(x => ({ list: expand(x), downloads: x.downloads }), e => ({ list: [], error: e.message })).then(x => {
+        if (P.ctx !== ctx) return;
+        P.more = { ...x, ctx };
+        if (list.isConnected) drawList(list.scrollTop);
+      });
+    }
 
     // more models: search Hugging Face, or a file on this computer
     const out = main.querySelector("#pyFound"), go = main.querySelector("#pyGo"), q = main.querySelector("#pyQ");
@@ -165,7 +231,8 @@ window.Poly = (() => {
       go.disabled = false;
     };
     show();
-    go.onclick = search; q.onkeydown = e => { if (e.key === "Enter") search(); }; q.oninput = () => { P.q = q.value; };
+    go.onclick = search; q.onkeydown = e => { if (e.key === "Enter") search(); };
+    let typing; q.oninput = () => { P.q = q.value; P.top = 0; clearTimeout(typing); typing = setTimeout(() => drawList(), 120); };
     const file = main.querySelector("#pyFile");
     file.oninput = () => { P.file = file.value; };
     main.querySelector("#pyPick").onclick = async () => {
@@ -175,12 +242,12 @@ window.Poly = (() => {
     main.querySelector("#pyGet")?.addEventListener("click", e => install({}, e.currentTarget));
     main.querySelector("#pyWhere")?.addEventListener("input", e => { P.where = e.target.value; });
     main.querySelector("#pyCtx").onchange = e => { P.ctx = +e.target.value; draw(box, after, open).then(() => P.found && box.querySelector("#pyGo")?.click()); };
-    main.querySelector("#pyBy").onchange = e => { P.by = e.target.value; P.pick = {}; draw(box, after, open); };
+    main.querySelector("#pyBy").onchange = e => { P.by = e.target.value; P.top = 0; drawList(); };
     main.querySelector("#pyVis").onchange = e => { P.vision = e.target.checked; draw(box, after, open); };
-    main.querySelector("#pyAll").onclick = () => { P.all = !P.all; draw(box, after, open); };
+    progress(box, ts);
     const field = at && box.querySelector("#" + at);  // drawn again while the user was typing
     if (field) { field.focus({ preventScroll: true }); if (caret != null) field.setSelectionRange(caret, caret); }
   }
 
-  return { draw, refresh, shortList, chosen, wanted, speed };
+  return { draw, refresh, expand, sorted, filtered, chosen, wanted, speed };
 })();

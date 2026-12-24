@@ -18,6 +18,7 @@ from pathlib import Path
 import httpx
 
 from . import hub, insight
+from .config import DATA_DIR
 
 log = logging.getLogger("flintbox.polystrata")
 
@@ -33,6 +34,22 @@ MARK = "flintbox-source.json"  # beside a downloaded model: where it came from
 APART = "its n-gram table is in a file of its own"
 QWEN4_MIN_GB = 18  # with its n-gram table, which some repositories keep in a file of its own
 _checked: dict[str, tuple[float, dict]] = {}
+
+# The list of every compatible model: what Hugging Face says about a repository's GGUF file (architecture -> family and the
+# billions of parameters its models have). It is quick, one request for a hundred repositories, but coarser than a header.
+SIZES_B = {"qwen4exp": ("qwen4", 54, 58), "qwen35moe": ("qwen36", 33.5, 36.5), "gemma4": ("gemma4", 25, 26.6),
+           "lfm2moe": ("lfm25", 23.5, 24.5), "flint": ("flint", 39, 41), "inkling2": ("inkling", 25.5, 26.8),
+           "inkling2_loop": ("inkling", 25.5, 26.8)}
+QUERIES = ("Qwen4 35B", "Qwen3.6 35B", "35B A3B", "gemma 4 26B", "26B A4B", "LFM2.5 24B", "24B A2B", "Flint", "Inkling")
+INDEX, INDEX_KEEP, INDEX_PAGES = DATA_DIR / "cache" / "polystrata-models.json", 12 * 3600, 12
+_index_lock: asyncio.Lock | None = None
+# bits per weight of the usual quantizations, to estimate a file's size from its name
+QUANT_BITS = {"IQ1_S": 1.75, "IQ1_M": 1.9, "IQ2_XXS": 2.2, "IQ2_XS": 2.4, "IQ2_S": 2.55, "IQ2_M": 2.75, "Q2_K_S": 2.9, "Q2_K": 3.1,
+              "Q2_K_L": 3.2, "Q2_K_XL": 3.2, "IQ3_XXS": 3.2, "IQ3_XS": 3.4, "IQ3_S": 3.5, "Q3_K_S": 3.55, "IQ3_M": 3.65, "Q3_K": 3.9,
+              "Q3_K_M": 3.9, "Q3_K_L": 4.2, "Q3_K_XL": 4.2, "MXFP4": 4.4, "MXFP4_MOE": 4.4, "IQ4_XS": 4.4, "Q4_0": 4.55, "IQ4_NL": 4.6,
+              "Q4_K_S": 4.65, "Q4_K": 4.9, "Q4_K_M": 4.9, "Q4_1": 5.0, "Q4_K_L": 5.0, "Q4_K_XL": 5.1, "Q5_K_S": 5.55, "Q5_0": 5.55,
+              "Q5_K": 5.7, "Q5_K_M": 5.7, "Q5_1": 6.0, "Q5_K_L": 5.8, "Q5_K_XL": 5.9, "Q6_K": 6.6, "Q6_K_L": 6.7, "Q6_K_XL": 6.9,
+              "Q8_0": 8.5, "Q8_K": 8.5, "Q8_K_XL": 9.0}
 
 
 # ------------------------------------------------------------------ what a file is
@@ -78,7 +95,7 @@ def inspect(sources: list[insight.Source]) -> dict:
         meta = {**m, **meta}
         for t in tensors:
             ngram = ngram or t["name"].startswith("per_layer_token_embd")
-            if "_exps." in t["name"]:
+            if t["name"].endswith("_exps.weight"):  # Gemma 4 and Inkling also have small unquantized "_exps.scale" tensors
                 types[t["name"]] = t["type"]
                 arena += math.prod(t["shape"]) * insight.BPW.get(t["type"], 16) / 8 / 1e9
     out = {**classify(meta), "arena_gb": round(arena, 1)}
@@ -215,6 +232,80 @@ async def search(q: str, limit: int = 12) -> dict:
         rows = await asyncio.gather(*(look(m) for m in repos))
     return {"quant": quant, "found": [r for r in rows if r["family"]],
             "other": [{"id": r["id"], "why": r["why"]} for r in rows if not r["family"]]}
+
+
+async def _all_pages(c: httpx.AsyncClient, q: str) -> list[dict]:
+    url, params = f"{hub.HF}/api/models", [("search", q), ("filter", "gguf"), ("sort", "downloads"), ("direction", "-1"),
+                                          ("limit", "100"), *(("expand[]", x) for x in ("downloads", "gguf", "siblings", "gated"))]
+    out = []
+    for _ in range(INDEX_PAGES):
+        r = await c.get(url, params=params, headers=hub._headers())
+        r.raise_for_status()
+        out += r.json()
+        url, params = r.links.get("next", {}).get("url"), None
+        if not url or not url.startswith(hub.HF + "/"):
+            break
+    return out
+
+
+def listed(repos: list[dict]) -> list[dict]:
+    """The compatible ones: [{"id", "downloads", "family", "files": [[name, quant]]}], most downloaded first."""
+    out = {}
+    for m in repos:
+        g = m.get("gguf") or {}
+        fam, low, high = SIZES_B.get(g.get("architecture"), ("", 0, 0))
+        if not fam or not low <= (g.get("total") or 0) / 1e9 <= high or m.get("gated") or m["id"] in out:
+            continue
+        # no sizes in this answer: anything that is no small extra file by its name
+        vs = variants([{"path": s["rfilename"], "size": 9e9} for s in m.get("siblings") or []])
+        files = [[v["name"], v["quant"]] for v in vs if v["quant"].removeprefix("UD-") in QUANT_BITS]
+        if files:
+            files.sort(key=lambda f: (QUANT_BITS[f[1].removeprefix("UD-")], f[0]))
+            out[m["id"]] = {"id": m["id"], "downloads": m.get("downloads") or 0, "family": fam, "files": files}
+    return sorted(out.values(), key=lambda r: -r["downloads"])
+
+
+async def index() -> dict:
+    """{"time", "repos": listed()} of Hugging Face, kept for half a day. Without a network: the last one."""
+    global _index_lock
+    _index_lock = _index_lock or asyncio.Lock()
+    async with _index_lock:
+        try:
+            old = json.loads(INDEX.read_text(encoding="utf-8"))
+            if time.time() - old["time"] < INDEX_KEEP:
+                return old
+        except (OSError, ValueError, KeyError, TypeError):
+            old = None
+        async with httpx.AsyncClient(timeout=30, follow_redirects=True) as c:
+            got = await asyncio.gather(*(_all_pages(c, q) for q in QUERIES), return_exceptions=True)
+        failed = [x for x in got if isinstance(x, BaseException)]
+        if failed:
+            log.info("the list of PolyStrata models is incomplete: %r", failed[0])
+        repos = listed([m for x in got if not isinstance(x, BaseException) for m in x])
+        if failed and (old or not repos):
+            if old:
+                return old
+            raise failed[0]
+        new = {"time": time.time(), "repos": repos}
+        if not failed:
+            INDEX.parent.mkdir(parents=True, exist_ok=True)
+            tmp = INDEX.with_suffix(".tmp")
+            tmp.write_text(json.dumps(new), encoding="utf-8")
+            tmp.replace(INDEX)
+        return new
+
+
+def guess_gb(quant: str, known: dict[str, float]) -> float:
+    """The file size of a quantization, from the sizes of others of the same model."""
+    if quant in known:
+        return known[quant]
+    bits = QUANT_BITS[quant.removeprefix("UD-")]
+    pts = sorted((QUANT_BITS[k.removeprefix("UD-")], gb) for k, gb in known.items() if k.removeprefix("UD-") in QUANT_BITS)
+    lo, hi = max((p for p in pts if p[0] <= bits), default=None), min((p for p in pts if p[0] >= bits), default=None)
+    if lo and hi:
+        return lo[1] + (hi[1] - lo[1]) * ((bits - lo[0]) / (hi[0] - lo[0]) if hi[0] > lo[0] else 0)
+    near = lo or hi
+    return near[1] * bits / near[0]
 
 
 async def more_sizes(models: dict) -> dict[str, list[dict]]:

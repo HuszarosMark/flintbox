@@ -369,15 +369,47 @@ async def search(q: str, ctx: int = 32768) -> dict:
             continue
         sizes = rate(m, x["family"], [{**v, "repo": x["id"]} for v in x["variants"]], ctx, models)
         sizes.sort(key=lambda s: (_ORDER[s["fit"]], -s["tps"], s["download_gb"]))
-        called = lambda q: next((s for s in sizes if q and s["model"].upper().removeprefix("UD-") == q.removeprefix("UD-")), None)
-        usual = called("Q4_K_M")  # the usual balance of exactness and size, unless it does not run well here
-        first = called(r["quant"]) or (usual if usual and _ORDER[usual["fit"]] == 0 else None) or \
-            _best_size(sizes, {s["model"]: s for s in sizes})
+        first = _suggest(sizes, r["quant"])
         fam = models[x["family"]]
         found.append({"family": x["id"], "title": x["id"].split("/")[1], "by": x["id"].split("/")[0], "like": fam["title"],
                       "downloads": x["downloads"], "url": f"https://huggingface.co/{x['id']}", "license": "", "vision": fam["vision"],
                       "vision_gb": fam["vision_gb"], "sizes": [first] + [s for s in sizes if s is not first]})
     return {"found": found, "other": r["other"], "runs": polystrata_hub.RUNS}
+
+
+def _suggest(sizes: list[dict], quant: str = "") -> dict:
+    """The size of a repository to show first: the one asked for, else Q4_K_M, the usual balance of exactness and size,
+    unless it does not run well here."""
+    called = lambda q: next((s for s in sizes if q and s["model"].upper().removeprefix("UD-") == q.removeprefix("UD-")), None)
+    usual = called("Q4_K_M")
+    return called(quant) or (usual if usual and _ORDER[usual["fit"]] == 0 else None) or _best_size(sizes, {s["model"]: s for s in sizes})
+
+
+async def compatible(ctx: int = 32768) -> dict:
+    """Every model on Hugging Face built like one PolyStrata runs: {"families": {key: {"title", "vision", "vision_gb",
+    "sizes": {quantization: estimates}}}, "repos": [[id, downloads, family, suggested quantization, [[name, quantization]]]]}.
+    The estimates are the same for one quantization of a family, so they are sent once."""
+    models = catalog()
+    m, idx, more = await asyncio.gather(asyncio.to_thread(machine), polystrata_hub.index(), polystrata_hub.more_sizes(models))
+    own = {f["url"].split("huggingface.co/")[-1] for f in models.values()}  # these are in PolyStrata's list already
+    repos = [r for r in idx["repos"] if r["family"] in models and r["id"] not in own]
+    fams = {}
+    for key in {r["family"] for r in repos}:
+        known = {**{v["quant"]: v["gb"] for v in more.get(key) or []}, **{q: d["download_gb"] for q, d in models[key]["sizes"].items()}}
+        qs = sorted({q for r in repos if r["family"] == key for _, q in r["files"]})
+        rated = rate(m, key, [{"name": q, "quant": q, "repo": "", "gb": polystrata_hub.guess_gb(q, known)} for q in qs], ctx, models)
+        fams[key] = {**{k: models[key][k] for k in ("title", "vision", "vision_gb")}, "sizes": {
+            s["model"]: {k: s[k] for k in ("model", "download_gb", "arena_gb", "ram_gb", "tps", "fit", "held")} for s in rated}}
+    first = {}  # many repositories have the same set of quantizations
+
+    def suggested(r):
+        qs = tuple(dict.fromkeys(q for _, q in r["files"]))
+        if (r["family"], qs) not in first:
+            sizes = sorted((fams[r["family"]]["sizes"][q] for q in qs), key=lambda s: (_ORDER[s["fit"]], -s["tps"], s["download_gb"]))
+            first[r["family"], qs] = _suggest(sizes)["model"]
+        return first[r["family"], qs]
+    return {"families": fams, "repos": [[r["id"], r["downloads"], r["family"], suggested(r), r["files"]] for r in repos],
+            "downloads": {r["id"]: r["downloads"] for r in idx["repos"] if r["id"] in own}, "time": idx["time"]}
 
 
 def _best_size(sizes: list[dict], arena: dict) -> dict:
@@ -386,10 +418,11 @@ def _best_size(sizes: list[dict], arena: dict) -> dict:
     return max(good, key=lambda s: arena[s["model"]]["arena_gb"]) if good else sizes[0]
 
 
-def recommend(m: dict, ctx: int = 32768, by: str = "best", more: dict | None = None) -> list[dict]:
-    """Every family with its sizes, the one to take first. by "best": the strongest models that write comfortably fast
-    here, in their most exact such size; by "speed": the fastest. What may not run well comes last. more: further sizes of a
-    family (polystrata_hub.more_sizes); they can be chosen, but a size PolyStrata tested is the one suggested."""
+def recommend(m: dict, ctx: int = 32768, more: dict | None = None) -> list[dict]:
+    """Every family with its sizes, the one to take first: the strongest models that write comfortably fast here, in their
+    most exact such size. What may not run well comes last. The page can put them in another order; which models and which
+    suggested sizes there are does not depend on it. more: further sizes of a family (polystrata_hub.more_sizes); they can
+    be chosen, but a size PolyStrata tested is the one suggested."""
     models = catalog()
     g = m["gpu"] or {"name": "", "vram_gb": 0}
     out = []
@@ -399,14 +432,13 @@ def recommend(m: dict, ctx: int = 32768, by: str = "best", more: dict | None = N
                   **estimate(key, s, g["vram_gb"], m["ram_gb"], bandwidth(g["name"]), ctx, m.get("ram_mts") or 0, models)}
                  for s, d in fam["sizes"].items()]
         sizes.sort(key=lambda s: (_ORDER[s["fit"]], -s["tps"], s["download_gb"]))
-        if by == "best":
-            first = _best_size(sizes, fam["sizes"])
-            sizes = [first] + [s for s in sizes if s is not first]
+        first = _best_size(sizes, fam["sizes"])
+        sizes = [first] + [s for s in sizes if s is not first]
         if extra := rate(m, key, (more or {}).get(key) or [], ctx, models):
             sizes = sizes[:1] + sorted(sizes[1:] + extra, key=lambda s: (_ORDER[s["fit"]], -s["tps"], s["download_gb"]))
         out.append({"family": key, **{k: fam[k] for k in ("title", "by", "vision", "vision_gb", "license", "url")}, "sizes": sizes})
-    rank = {f: i for i, f in enumerate(BEST)} if by == "best" else {}
-    out.sort(key=lambda f: (_ORDER[f["sizes"][0]["fit"]], bool(rank) and f["sizes"][0]["tps"] < 0.75 * COMFORTABLE,
+    rank = {f: i for i, f in enumerate(BEST)}
+    out.sort(key=lambda f: (_ORDER[f["sizes"][0]["fit"]], f["sizes"][0]["tps"] < 0.75 * COMFORTABLE,
                             rank.get(f["family"], len(rank)), -f["sizes"][0]["tps"]))
     return out
 
@@ -554,7 +586,7 @@ def ready(prog: Path | None = None) -> dict[str, str]:
     return out
 
 
-async def info(ctx: int = 32768, by: str = "best") -> dict:
+async def info(ctx: int = 32768) -> dict:
     from . import policy
     m, new, more = await asyncio.gather(asyncio.to_thread(machine), newest(),
                                         polystrata_hub.more_sizes(catalog()) if policy.hub_allowed() else asyncio.sleep(0, {}))
@@ -572,7 +604,7 @@ async def info(ctx: int = 32768, by: str = "best") -> dict:
             "update": installed() and _key(new) > _key(version()), "installed": installed(), "home": str(home()), "contexts": CONTEXTS,
             "models": [pub(c) for c in own], "external": [{**x, "models": [{**pub(c), "adopted": same(c["gguf"]) in files}
                                                                          for c in x["models"]]} for x in external()],
-            "catalog": recommend(m, ctx, by, more), "program_gb": PROGRAM_GB,
+            "catalog": recommend(m, ctx, more), "program_gb": PROGRAM_GB,
             "ready": {**ready(), **fetched}}
 
 
@@ -776,6 +808,34 @@ def tuned(family: str, size: dict, ctx: int) -> str:
     return TUNED.get(family, "") if fit["fit"] != "gpu" else ""
 
 
+@contextlib.asynccontextmanager
+async def _only_here(t: tasks.Task, lock: Path):
+    """Installations of the other Flintbox programs wait for each other too. Windows frees the lock when a program ends."""
+    with open(lock, "a+b") as fh:
+        while True:
+            try:
+                _lock_file(fh, True)
+                break
+            except OSError:
+                t.progress(0, 0, "Waiting for an installation in another Flintbox program")
+                await asyncio.sleep(1)
+        try:
+            yield
+        finally:
+            with contextlib.suppress(OSError):
+                _lock_file(fh, False)
+
+
+def _lock_file(fh, on: bool):
+    if os.name == "nt":
+        import msvcrt
+        fh.seek(0)
+        msvcrt.locking(fh.fileno(), msvcrt.LK_NBLCK if on else msvcrt.LK_UNLCK, 1)
+    else:
+        import fcntl
+        fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB if on else fcntl.LOCK_UN)
+
+
 def start_install(family: str = "", model: str = "", ctx: int = 32768, vision: bool = False, where: str = "",
                   adopt: str = "", repo: str = "", name: str = "", gguf: str = "") -> tasks.Task:
     """Install or update PolyStrata and, with a family and a size, that model; it is in the picker afterwards.
@@ -804,7 +864,7 @@ def start_install(family: str = "", model: str = "", ctx: int = 32768, vision: b
         t.unit = "B"
         if _install_lock.locked():
             t.progress(0, 0, "Waiting for the other installation")
-        async with _install_lock:
+        async with _install_lock, _only_here(t, DATA_DIR / "polystrata-install.lock"):
             if repo:  # before anything big is downloaded: can it run at all?
                 t.progress(0, 0, "Reading the model's header")
                 files, v = await polystrata_hub.find(repo, name)

@@ -34,11 +34,11 @@ window.Conn = (() => {
     const c = body.querySelector("#cwz");
     c.innerHTML = `<h2>New model connection</h2><p class="lead">Choose where the model runs. Flintbox also finds local servers by itself.</p>
       <button class="tile own" id="cwOwn"><b>${icon("cube", 15)} Flintbox engine</b><span>Built in: downloads and runs GGUF models itself, no other program or address needed</span></button>
-      ${hasView("hub") ? `<button class="tile own" id="cwPoly" style="margin-top:8px"><b>${icon("activity", 15)} PolyStrata</b><span>The fastest engine for large mixture-of-experts models, also beyond the graphics memory: installs it and its models</span></button>` : ""}
+      <button class="tile own" id="cwPoly" style="margin-top:8px"><b>${icon("activity", 15)} PolyStrata</b><span>The fastest engine for large mixture-of-experts models, also beyond the graphics memory: installs it and its models</span></button>
       <label class="lbl" style="margin-top:16px">Local servers found</label><div class="list" id="cwFound"><div class="li"><span class="muted">Scanning this machine…</span></div></div>
       <label class="lbl" style="margin-top:16px">Type</label><div class="tiles" id="cwTiles"></div>`;
     c.querySelector("#cwOwn").onclick = () => ownEngine(body, done);
-    c.querySelector("#cwPoly")?.addEventListener("click", () => { c.innerHTML = "<div></div>"; Poly.draw(c.firstElementChild, done, true); });
+    c.querySelector("#cwPoly").addEventListener("click", () => { c.innerHTML = "<div></div>"; Poly.draw(c.firstElementChild, done, true); });
     const tiles = c.querySelector("#cwTiles");
     for (const p of PRESETS) {
       const t = el("button", "tile", `<b>${esc(p.name)}</b><span>${esc(p.hint || (p.local ? "local" : "cloud · API key"))}</span>`);

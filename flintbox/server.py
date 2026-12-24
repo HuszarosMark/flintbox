@@ -1342,9 +1342,22 @@ async def hub_download(body: dict = Body(...)):
 
 # ---------------- PolyStrata ----------------
 @app.get("/api/polystrata")
-async def polystrata_info(ctx: int = 32768, by: str = "best"):
+async def polystrata_info(ctx: int = 32768):
     from . import polystrata
-    return await polystrata.info(ctx if ctx in polystrata.CONTEXTS else 32768, by)
+    return await polystrata.info(ctx if ctx in polystrata.CONTEXTS else 32768)
+
+
+@app.get("/api/polystrata/compatible")
+async def polystrata_compatible(ctx: int = 32768):
+    """Every model on Hugging Face that is built like the ones PolyStrata runs."""
+    import httpx
+
+    from . import polystrata
+    _hub_policy()
+    try:
+        return await polystrata.compatible(ctx if ctx in polystrata.CONTEXTS else 32768)
+    except (httpx.HTTPError, ValueError) as e:
+        raise HTTPException(502, f"Hugging Face: {e}")
 
 
 @app.get("/api/polystrata/search")

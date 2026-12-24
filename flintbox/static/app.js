@@ -781,9 +781,9 @@ window.addEventListener("focus", async () => { try { S.cfg = await api("/api/con
   setupApp(await api("/api/app").catch(() => null));
   hydrateIcons(); setTheme(document.documentElement.dataset.theme); setRunning(false);
   S.cfg = await api("/api/config");
+  window.Hub?.watch();  // a download may still be running from before
   if (SOLO.includes(APP)) { showView(APP_VIEWS[0]); return; }
   renderModels(); setWs(S.cfg.default_workspace); renderMode();
-  if (hasView("hub")) window.Hub?.watch();  // a download may still be running from before
   await loadSessions();
   const last = localStorage.getItem(`flintbox.sid.${APP}`) || (APP === "core" ? localStorage.getItem("flintbox.sid") : null);
   if (last && S.sessions.find(s => s.id === last)) await openSession(last); else showEmpty();
