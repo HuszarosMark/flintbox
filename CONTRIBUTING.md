@@ -60,6 +60,13 @@ Rules for tests:
   - no HTML from models or files is rendered;
   - ids from the API never leave their folders.
 
+## Database changes
+
+The functions in `MIGRATIONS` (`store.py`, `rag.py`, `serve.py`) are applied in order and counted in the file. Append a new one;
+never change, reorder or remove one that was released. Use `datafiles.add_columns` for new columns. A migration must not
+commit: it runs inside a transaction that also raises the version. Add a test that starts from the old layout
+(`tests/test_datafiles.py`).
+
 ## Documentation
 
 | What | Where |
@@ -73,7 +80,7 @@ Update the guide when you change behaviour. Update the manual when the change is
 ## Commits and pull requests
 
 - One topic per pull request. Write commit subjects in the imperative ("Add folder watching", "Fix …").
-- Add user-visible changes to [CHANGELOG.md](CHANGELOG.md) under the next version.
+- Add user-visible changes to [CHANGELOG.md](CHANGELOG.md) under *Unreleased*.
 - Fill in the pull request template.
 
 ## Releases
@@ -81,9 +88,11 @@ Update the guide when you change behaviour. Update the manual when the change is
 Maintainers release by pushing a `v<version>` tag that matches `version` in `pyproject.toml` and
 `vscode/package.json`. The steps:
 
-1. The [release workflow](.github/workflows/release.yml) builds the installer and the `.vsix` and creates a draft
+1. `python scripts/set_version.py X.Y.Z` writes the version into every file and dates the changelog's *Unreleased* heading;
+   `tests/test_release.py` checks that they agree. Commit and tag.
+2. The [release workflow](.github/workflows/release.yml) builds the installer and the `.vsix` and creates a draft
    release with `SHA256SUMS.txt`.
-2. Publishing the release runs the [marketplace workflow](.github/workflows/marketplace.yml). It checks the `.vsix`
+3. Publishing the release runs the [marketplace workflow](.github/workflows/marketplace.yml). It checks the `.vsix`
    against the checksums and publishes it to the Visual Studio Marketplace with Trusted Publishing.
 
 The details are in [docs/signing.md](docs/signing.md) and [docs/vscode.md](docs/vscode.md#publishing).

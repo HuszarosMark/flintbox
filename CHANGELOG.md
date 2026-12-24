@@ -3,7 +3,11 @@
 Versions follow `MAJOR.MINOR.PATCH`. Patch builds are usually not published separately: their changes are then listed
 under the minor version they belong to, and they are included in the next published release.
 
-## 0.20.2 – 2026-12-24
+## Unreleased
+
+- **Fixed:** the changelog had no heading for 0.20.3. Tests now compare the version in every file.
+
+## 0.20.3 – 2026-12-24
 
 - **Fixed: a model download stopped at the first lost connection,** and one that hung could stay at 0% for minutes. Flintbox
   now connects again by itself and continues where it stopped; the download says so. A download that failed or was
@@ -554,7 +558,7 @@ extension 0.16 and older does not send.
   - [architecture](docs/architecture.md)
   - [Flintbox](docs/flintbox.md)
   - [Flintbox RAG](docs/rag.md)
-  - [Flintbox LoRA](docs/lora.md)
+  - Flintbox LoRA (`docs/lora.md`, now part of [Model Builder](docs/model-builder.md))
   - [Flintbox engine](docs/engine.md)
   - [configuration](docs/configuration.md)
   - [troubleshooting](docs/troubleshooting.md)
