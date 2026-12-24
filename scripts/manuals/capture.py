@@ -289,8 +289,10 @@ def serve_state() -> dict:
             "live": [{"key": "Design department", "ip": "192.168.1.52", "model": "company-chat", "state": "running", "seconds": 14, "pieces": 611},
                      {"key": "Build server", "ip": "10.20.0.15", "model": "company-chat", "state": "running", "seconds": 9, "pieces": 342},
                      {"key": "Maintenance laptop", "ip": "192.168.1.61", "model": "company-chat", "state": "waiting", "seconds": 2, "pieces": 0}],
-            "engines": [{"id": "e1", "name": "Qwen4-35B-A3B", "alias": "qwen4-35b-a3b", "running": True, "size_gb": 19.4, "poly": False, "parallel": 2, "keep": True, "ctx": 65536, "error": ""},
-                        {"id": "e2", "name": "Qwen3-8B-Instruct", "alias": "qwen3-8b-instruct", "running": False, "size_gb": 5.0, "poly": False, "parallel": 4, "keep": False, "ctx": 32768, "error": ""}],
+            "engines": [{"id": "e1", "name": "Qwen4-35B-A3B", "alias": "qwen4-35b-a3b", "running": True, "size_gb": 19.4, "poly": False, "listed": True, "shared": True, "port": 8190, "parallel": 2, "keep": True, "ctx": 65536, "error": ""},
+                        {"id": "e2", "name": "Qwen3-8B-Instruct", "alias": "qwen3-8b-instruct", "running": False, "size_gb": 5.0, "poly": False, "listed": True, "shared": True, "port": 8191, "parallel": 4, "keep": False, "ctx": 32768, "error": ""},
+                        {"id": "e3", "name": "Qwen4-35B-A3B-Q3_K_XL", "alias": "qwen4-35b-a3b-q3_k_xl", "running": False, "size_gb": 30.9, "poly": True, "listed": True, "shared": False, "port": 8192, "parallel": 1, "keep": False, "ctx": 32768, "error": ""}],
+            "programs": [{"id": "o", "name": "Ollama", "shared": True, "running": True, "models": ["qwen3-coder:30b", "bge-m3"]}],
             "cert": {"names": ["MODEL-SERVER", "model-server.example.com", "192.168.1.40"], "until": time.time() + 700 * 86400,
                      "fingerprint": ":".join(f"{(i * 37 + 91) % 256:02X}" for i in range(32))},
             "commands": {"boot": "$c = Get-Credential …", "firewall": "New-NetFirewallRule -DisplayName 'Flintbox Serve' -Direction Inbound -Protocol TCP -LocalPort 7850 "

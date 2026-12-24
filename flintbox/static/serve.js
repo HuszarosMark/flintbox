@@ -38,7 +38,7 @@ window.Serve = (() => {
       <div class="sv-stats" id="svStats"></div>
       ${steps(d)}
       <h2>Now</h2><div id="svLive"></div>
-      <h2>Models of the Flintbox engine</h2><div id="svEng"></div>
+      <h2>Models on this computer</h2><p class="faint" style="margin:-4px 0 10px">Other computers can use the ones that are offered. <a href="#" data-go="offered">Choose what is offered</a></p><div id="svEng"></div>
       <p class="faint" style="margin-top:22px">The server keeps running when this window is closed. <a href="#" id="svQuit">Quit the server</a></p>`;
     const on = async b => { if (await put(b)) server(); };
     $("#svOn")?.addEventListener("click", async e => { e.target.disabled = true; await share({ enabled: true }); });
@@ -50,7 +50,7 @@ window.Serve = (() => {
       if (!confirm("Quit the server?\n\nOther computers can no longer use the models until Flintbox Serve is started again.")) return;
       try { await api("/api/serve/quit", { method: "POST" }); clearTimeout(V.timer); c.innerHTML = '<h1>The server has stopped</h1><p class="lead">Close this window. Opening Flintbox Serve again starts it.</p>'; V.view = ""; } catch (er) { toast(er.message, 7000); }
     };
-    c.querySelectorAll("[data-go]").forEach(b => b.onclick = () => showView(b.dataset.go));
+    c.querySelectorAll("[data-go]").forEach(b => b.onclick = e => { e.preventDefault(); showView(b.dataset.go); });
     live();
   }
   async function share(body) {  // on/off, port and the shared key belong to Network sharing, which has the same settings
@@ -74,9 +74,21 @@ window.Serve = (() => {
       .map(([v, l, x]) => `<div class="sv-stat"><b>${v}</b><span>${l}${x ? ` · ${x}` : ""}</span></div>`).join("");
     $("#svLive").innerHTML = d.live.length ? table(["Who", "Model", "State", ">Time", ">Tokens"], d.live.map(x => [`${esc(x.key)} <span class="faint">${esc(x.ip)}</span>`, `<span class="m">${esc(x.model)}</span>`, `<span class="badge ${x.state === "running" ? "ok" : "warn"}">${x.state === "running" ? "answering" : "waiting"}</span>`, `${x.seconds} s`, x.pieces ? num(x.pieces) : "–"]))
       : `<div class="muted">${d.running ? "No request at the moment." : "The server is off."}</div>`;
-    $("#svEng").innerHTML = d.engines.length ? table(["Model", "State", ">At once", ">Size"], d.engines.map(e => [`<span class="m">${esc(e.name)}</span>${e.error ? `<div class="faint" style="color:var(--err)">${esc(e.error)}</div>` : ""}`,
-      `<span class="badge ${e.running ? "ok" : ""}">${e.running ? "loaded" : "loads on the first request"}</span>${e.keep ? ' <span class="badge">stays loaded</span>' : ""}`, e.parallel, e.size_gb != null ? `${e.size_gb} GB` : "–"]))
-      : '<div class="muted">None. Models of other programs on this computer (Ollama, LM Studio …) are offered when they are connected.</div>';
+    const rows = onThisPc(d);
+    $("#svEng").innerHTML = rows.length ? table(["Model", "Runs with", "State", ">At once", ">Size"], rows.map(r => [`${r.names.map(n => `<span class="m">${esc(n)}</span>`).join("<br>")}${r.note ? `<div class="faint">${esc(r.note)}</div>` : ""}${r.error ? `<div class="faint" style="color:var(--err)">${esc(r.error)}</div>` : ""}`,
+      esc(r.by), r.state.map(([cls, t]) => `<span class="badge ${cls}">${t}</span>`).join(" "), r.atOnce, r.size != null ? `${r.size} GB` : "–"]), rows.map(r => r.offered ? "" : "dim"))
+      : '<div class="muted">None yet. Download one under <b>Models</b>, or connect a program that runs here already (Ollama, LM Studio …) in the settings.</div>';
+  }
+  // what tells two engine models of the same name apart; "" when the name is enough
+  const twin = (e, all) => all.some(x => x !== e && x.name === e.name) ? `${e.ctx ? `context ${num(e.ctx)} · ` : ""}port ${e.port}` : "";
+  // every model on this computer: the ones Flintbox runs, then the other programs with theirs
+  function onThisPc(d) {
+    const off = ["", "not offered"];
+    return [...d.engines.map(e => ({ names: [e.name], by: e.poly ? "PolyStrata" : "llama.cpp", offered: e.shared, error: e.error, size: e.size_gb, atOnce: e.parallel,
+      note: [twin(e, d.engines), e.listed ? "" : "from a training; add it to Flintbox in the Model Builder to offer it"].filter(Boolean).join(" · "),
+      state: [...(e.running ? [["ok", "loaded"]] : e.shared ? [["", "loads on the first request"]] : []), ...(e.shared ? [] : [off]), ...(e.keep ? [["", "stays loaded"]] : [])] })),
+    ...(d.programs || []).map(p => ({ names: p.models.length ? p.models.slice(0, 3) : ["–"], by: p.name, offered: p.shared, atOnce: d.serve.max_parallel, note: p.models.length > 3 ? `and ${p.models.length - 3} more` : "",
+      state: [p.running == null ? ["", "checking …"] : p.running ? ["ok", "running"] : ["warn", "not running"], ...(p.shared ? [] : [off])] }))];
   }
   // ">" before a heading: numbers, on the right
   const table = (heads, rows, cls = []) => `<div class="sv-wrap"><table class="sv-tab"><thead><tr>${heads.map(h => `<th class="${h[0] === ">" ? "n" : ""}">${h.replace(/^>/, "")}</th>`).join("")}</tr></thead><tbody>${rows.map((r, i) => `<tr class="${cls[i] || ""}">${r.map((x, j) => `<td class="${heads[j][0] === ">" ? "n" : j === heads.length - 1 && !heads[j] ? "act" : ""}">${x}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
@@ -93,10 +105,10 @@ window.Serve = (() => {
         <div id="svAl"></div><button class="btn sm" id="svAlAdd">${icon("plus", 13)} Add a name</button>
         ${names.length ? `<label class="switch" style="margin-top:14px"><input type="checkbox" id="svOnly" ${s.aliases_only ? "checked" : ""}><span class="tr"></span>Offer only these names</label>` : ""}</div>
       <div class="sv-sec"><h2>Connections</h2><p>Where the models come from. Cloud connections are off at first: others would use them with your API key, at your cost.</p>
-        <div class="mpick" id="svProv">${d.providers.map(p => `<label><input type="checkbox" value="${esc(p.id)}" ${p.shared ? "checked" : ""}><span>${esc(p.name)}</span> <span class="faint">${p.local ? "this computer" : "not on this computer"}</span></label>`).join("") || '<span class="muted">No model connections yet.</span>'}</div>
+        <div class="mpick" id="svProv">${d.providers.map(p => `<label><input type="checkbox" value="${esc(p.id)}" ${p.shared ? "checked" : ""}><span>${esc(p.name)}</span> <span class="faint">${(e => e && twin(e, d.engines) ? `${esc(twin(e, d.engines))} · ` : "")(d.engines.find(e => p.id === `flintbox-engine-${e.id}`))}${p.local ? "this computer" : "not on this computer"}</span></label>`).join("") || '<span class="muted">No model connections yet.</span>'}</div>
         <button class="btn sm" id="svConn" style="margin-top:8px">${icon("plug", 13)} Model connections</button></div>
       ${d.engines.length ? `<div class="sv-sec"><h2>Flintbox engine</h2><p>A model that stays loaded answers at once and is started again if it stops; the others load on the first request. Answering several requests at the same time splits the context and the speed between them.</p>
-        ${table(["Model", "Stays loaded", "Requests at once"], d.engines.map(e => [`<span class="m">${esc(e.name)}</span>`, `<label class="switch"><input type="checkbox" data-keep="${esc(e.id)}" ${e.keep ? "checked" : ""}><span class="tr"></span></label>`,
+        ${table(["Model", "Stays loaded", "Requests at once"], d.engines.map(e => [`<span class="m">${esc(e.name)}</span>${twin(e, d.engines) ? `<div class="faint">${esc(twin(e, d.engines))}</div>` : ""}`, `<label class="switch"><input type="checkbox" data-keep="${esc(e.id)}" ${e.keep ? "checked" : ""}><span class="tr"></span></label>`,
           e.poly ? '<span class="faint">one (PolyStrata)</span>' : `<select class="inp" data-par="${esc(e.id)}" style="width:90px" aria-label="Requests at once">${[1, 2, 3, 4, 6, 8, 12, 16, 32].map(n => `<option ${n === e.parallel ? "selected" : ""}>${n}</option>`).join("")}</select>`]))}</div>` : ""}`;
     const again = async b => { if (await put(b)) offered(); };
     const al = $("#svAl");
@@ -278,5 +290,5 @@ window.Serve = (() => {
     if (V.view !== v) return;
     await PAGES[v](); if (v === "server") pulse();
   }
-  return { show, state, limits, bars, short };
+  return { show, state, limits, bars, short, onThisPc };
 })();

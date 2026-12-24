@@ -3,6 +3,13 @@
 Versions follow `MAJOR.MINOR.PATCH`. Patch builds are usually not published separately: their changes are then listed
 under the minor version they belong to, and they are included in the next published release.
 
+## Unreleased
+
+- **Flintbox Serve shows every model on this computer** on its *Server* page: what runs it (PolyStrata, llama.cpp, or
+  another program such as Ollama), whether that program runs, and whether the model is offered. Before, it listed only the
+  models of the Flintbox engine, without saying which of them the others could use. Models of the same name can be told
+  apart by context and port.
+
 ## 0.20.1 – 2026-12-24
 
 - **Fixed: the pages of Flintbox Serve stayed empty for many seconds** when several models of the Flintbox engine were set

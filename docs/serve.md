@@ -24,7 +24,8 @@ its own, with what a server for many people needs. A dedicated server needs only
    switch on encryption.
 
 The server is a process of its own in the background. It keeps running when the window is closed; *Quit the server* on
-the *Server* page ends it. The window shows what is being answered at the moment, and by whom.
+the *Server* page ends it. The window shows what is being answered at the moment, and by whom,
+and every model on this computer: what runs it (PolyStrata, llama.cpp or another program) and whether it is offered.
 
 **Coming from Network sharing.** Port, shared key and shared connections are the same settings, so computers that are
 connected already keep working. While Flintbox Serve runs, the Flintbox window on the same computer hands the sharing

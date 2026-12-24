@@ -532,3 +532,43 @@ def test_a_job_that_nobody_may_leave_does_not_stop_the_start(monkeypatch):
     monkeypatch.setattr(apps.subprocess, "Popen", popen)
     apps.start_detached(["x.exe"])
     assert len(tried) == 2 and not tried[1] & 0x01000000
+
+
+def test_other_programs_are_asked_in_the_background(monkeypatch):
+    """The Server page shows whether Ollama & co. run, without waiting for one that does not."""
+    calls = []
+
+    async def ask(p):
+        calls.append(p["id"])
+        await asyncio.sleep(0.06)
+        return None if p["id"] == "b" else ["m1", "x"]
+
+    async def go():
+        monkeypatch.setattr(share, "provider_models", ask)
+        serve._programs.clear()
+        first = serve.programs({"a"})
+        serve.programs({"a"})  # not asked again while the first question is open
+        await asyncio.gather(*serve._asking)
+        return first, serve.programs({"a"})
+
+    first, then = asyncio.run(go())
+    serve._programs.clear()
+    assert [p["running"] for p in first] == [None, None] and first[0]["models"] == ["m1"]
+    assert calls == ["a", "b"]
+    assert [(p["id"], p["running"], p["shared"], p["models"]) for p in then] == [("a", True, True, ["m1", "x"]), ("b", False, False, ["m2"])]
+
+
+def test_the_status_says_what_runs_a_model_and_whether_it_is_offered():
+    cfg = config.load()
+    ids = [engine.upsert({"name": "Twin", "gguf": "x.gguf", "ctx": 4096, "kind": k, "listed": li})["id"]
+           for k, li in (("polystrata", True), ("llama", True), ("llama", False))]
+    c = config.load()
+    c["share"]["providers"] = [engine.provider_id(ids[0])]
+    config.save(c)
+    try:
+        es = asyncio.run(serve.status())["engines"]
+        assert [(e["poly"], e["shared"], e["listed"]) for e in es if e["id"] in ids] == [(True, True, True), (False, False, True), (False, False, False)]
+        assert len({e["port"] for e in es if e["id"] in ids}) == 3
+    finally:
+        serve._programs.clear()
+        config.save(cfg)

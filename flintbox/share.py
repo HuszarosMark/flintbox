@@ -133,7 +133,11 @@ def _headers(p: dict) -> dict:
 
 
 async def _provider_models(p: dict) -> list[str]:
-    """The models of a connection: the ones in the picker, else all the server has. [] when it does not run.
+    return await provider_models(p) or []
+
+
+async def provider_models(p: dict) -> list[str] | None:
+    """The models of a connection: the ones in the picker, else all the server has. None when it does not run.
     An engine model needs no check: Flintbox starts it on the first request."""
     if p.get("engine"):
         return list(p.get("models") or [])
@@ -144,7 +148,7 @@ async def _provider_models(p: dict) -> list[str]:
             return list(p.get("models") or [])  # it runs, but has no list
         live = [m["id"] for m in r.json().get("data") or [] if isinstance(m, dict) and m.get("id")]
     except (httpx.HTTPError, ValueError, AttributeError):
-        return []
+        return None
     return list(p.get("models") or []) or live
 
 

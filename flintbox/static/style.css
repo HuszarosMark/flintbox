@@ -604,7 +604,7 @@ html[data-app="dataprep"] .side-apps { margin-top: auto; }
 .sv-tab { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; } .sv-wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
 .sv-tab th { text-align: left; font-weight: 500; font-size: 12px; color: var(--text3); padding: 8px 12px; border-bottom: 1px solid var(--line); white-space: nowrap; } .sv-tab td { padding: 8px 12px; border-top: 1px solid var(--line); vertical-align: middle; } .sv-tab tbody tr:first-child td { border-top: 0; }
 .sv-tab .n { text-align: right; white-space: nowrap; } .sv-tab .m { font-family: var(--mono); font-size: 12.5px; overflow-wrap: anywhere; } .sv-tab .act { text-align: right; white-space: nowrap; }
-.sv-tab tr.off td:not(.act) { opacity: .5; }
+.sv-tab tr.off td:not(.act) { opacity: .5; } .sv-tab tr.dim td { opacity: .75; }
 .sv-chart { display: block; width: 100%; height: 190px; } .sv-chart rect.b { fill: var(--accent); } .sv-chart .hit { fill: transparent; } .sv-chart g:hover rect.b { opacity: .75; } .sv-chart text { fill: var(--text3); font: 11px var(--sans); } .sv-chart line { stroke: var(--line); }
 .sv-cmd { display: flex; gap: 8px; align-items: flex-start; } .sv-cmd code { flex: 1; min-width: 0; font-family: var(--mono); font-size: 12px; background: var(--code); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; overflow-wrap: anywhere; max-height: 110px; overflow-y: auto; }
 .sv-sec { border-top: 1px solid var(--line); padding: 18px 0 20px; } .sv-sec:first-of-type { border-top: 0; } .sv-sec h2 { margin: 0 0 4px; font-size: 15.5px; } .sv-sec > p { margin: 0 0 12px; color: var(--text2); font-size: 13px; max-width: 72ch; }

@@ -846,11 +846,44 @@ async def shutdown():
     close_db()
 
 
+_programs: dict[str, tuple[float, list[str] | None]] = {}  # connection -> (when it was asked, its models; None: it does not run)
+_asking: set[asyncio.Task] = set()
+_UNKNOWN: list[str] = []  # this very list: not answered yet
+PROGRAMS_TTL = 10.0
+
+
+def programs(shared: set[str]) -> list[dict]:
+    """The other model programs on this computer (Ollama, a PolyStrata of your own ...). They are asked in the background,
+    because one that does not run takes a second to find out: "running" is None until the first answer."""
+    from . import share
+    port = share.settings()["port"]
+    ps = [p for p in config.load()["providers"] if not p.get("engine") and share.is_local(p) and not share._is_self(p, port)]
+
+    async def ask(p: dict):
+        _programs[p["id"]] = (time.monotonic(), await share.provider_models(p))
+
+    for p in ps:
+        t, had = _programs.get(p["id"], (None, None))
+        if t is None or time.monotonic() - t > PROGRAMS_TTL:
+            _programs[p["id"]] = (time.monotonic(), had) if t is not None else (time.monotonic(), _UNKNOWN)
+            job = asyncio.create_task(ask(p))
+            _asking.add(job)
+            job.add_done_callback(_asking.discard)
+    out = []
+    for p in ps:
+        names = _programs[p["id"]][1]
+        out.append({"id": p["id"], "name": p.get("name") or p["id"], "shared": p["id"] in shared,
+                    "running": None if names is _UNKNOWN else names is not None,
+                    "models": list(p.get("models") or []) if names is None or names is _UNKNOWN else names})
+    return out
+
+
 async def status() -> dict:
     from . import engine, share
     s, base = settings(), await share.status()
     now = time.time()
     engines = await engine.status()
+    shared = {p["id"] for p in base["providers"] if p["shared"]}
     files = cert_files() if s["tls"] != "off" else None
     return {**base, "running": base["running"], "holder": bool(_lock_fh),
             "serve": {k: s[k] for k in DEFAULTS if k != "keys"},
@@ -858,8 +891,10 @@ async def status() -> dict:
             "live": [{"key": x["key"], "ip": x["ip"], "model": x["model"], "state": x["state"], "seconds": int(now - x["since"]),
                       "pieces": x["meter"].pieces} for x in list(LIVE.values())],
             "engines": [{"id": e["id"], "name": e.get("name") or e["alias"], "alias": e["alias"], "running": e["running"], "size_gb": e["size_gb"],
-                         "poly": engine.is_poly(e), "parallel": engine.parallel(e), "keep": e["id"] in s["keep"], "ctx": e.get("ctx"),
+                         "poly": engine.is_poly(e), "listed": bool(e.get("listed", True)), "shared": engine.provider_id(e["id"]) in shared,
+                         "port": e["port"], "parallel": engine.parallel(e), "keep": e["id"] in s["keep"], "ctx": e.get("ctx"),
                          "error": _failed.get(e["id"], (0, ""))[1]} for e in engines],
+            "programs": programs(shared),
             "cert": cert_info(files[0]) if files else None, "host": socket.gethostname(),
             "autostart": autostart() if os.name == "nt" else None,
             "commands": {"boot": boot_command(), "firewall": firewall_command(base["port"])}}

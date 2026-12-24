@@ -9,7 +9,7 @@ const vm = require("node:vm");
 const dir = path.resolve(__dirname, "../../flintbox/static");
 const window = {};
 vm.runInNewContext(fs.readFileSync(path.join(dir, "serve.js"), "utf8"), { window, document: {}, esc: s => String(s).replace(/</g, "&lt;"), icon: () => "", $: () => null });
-const { state, limits, bars, short } = window.Serve;
+const { state, limits, bars, short, onThisPc } = window.Serve;
 
 test("the state is what is true, not what was asked for", () => {
   const d = (x, paused = false) => state({ allowed: true, error: "", running: false, enabled: true, serve: { paused }, ...x }).text;
@@ -35,4 +35,17 @@ test("the chart fits its frame, whatever the numbers", () => {
     assert.doesNotMatch(svg, /NaN|Infinity|<b|-\d+(\.\d+)?" height/);
     for (const [, y, h] of svg.matchAll(/class="b"[^>]* y="([\d.-]+)"[^>]* height="([\d.-]+)"/g)) assert.ok(+y >= 0 && +y + +h <= 190);
   }
+});
+
+test("every model says what runs it and whether it is offered", () => {
+  const e = { name: "Twin", poly: true, listed: true, shared: true, running: false, keep: false, error: "", ctx: 4096, port: 8192, parallel: 1, size_gb: 3 };
+  const rows = onThisPc({ serve: { max_parallel: 4 }, engines: [e, { ...e, poly: false, shared: false, running: true, port: 8193 }, { ...e, name: "Own", listed: false, shared: false }],
+    programs: [{ name: "Ollama", shared: false, running: false, models: ["a", "b", "c", "d"] }, { name: "LM Studio", shared: true, running: null, models: [] }] });
+  const text = JSON.parse(JSON.stringify(rows.map(r => [r.by, r.state.map(s => s[1]).join(", "), r.note])));
+  assert.deepEqual(text, [
+    ["PolyStrata", "loads on the first request", "context 4,096 · port 8192"],
+    ["llama.cpp", "loaded, not offered", "context 4,096 · port 8193"],
+    ["PolyStrata", "not offered", "from a training; add it to Flintbox in the Model Builder to offer it"],
+    ["Ollama", "not running, not offered", "and 1 more"],
+    ["LM Studio", "checking …", ""]]);
 });

@@ -43,7 +43,7 @@ The server runs in the background, apart from the window. **Closing the window d
 to look at it, and use **Quit the server** at the bottom of the *Server* page to end it.
 
 [[fig:sv-server|The *Server* page: the address for the other computers, today's figures, the requests of this moment, and the
-models of the Flintbox engine.]]
+models on this computer.]]
 
 | Page | What you do there |
 |---|---|
@@ -53,6 +53,16 @@ models of the Flintbox engine.]]
 | **Usage** | Requests, tokens and speed per key and model |
 | **Network and security** | Port, allowed networks, encryption, waiting line, start with Windows, monitoring |
 | **Models** | Find and download models |
+
+**Models on this computer** lists the models Flintbox runs itself, with PolyStrata or llama.cpp, and the other model programs that
+are connected, such as Ollama or a PolyStrata you start yourself.
+
+| State | Meaning |
+|---|---|
+| *loads on the first request* | Offered. It starts when somebody asks it |
+| *loaded*, *running* | It is ready to answer |
+| *not offered* | The others do not see it. Tick its connection under *Models offered* |
+| *not running* | Another program that has to be started first. Flintbox cannot start it |
 
 **Start serving** and **Stop serving** switch the service for the others on and off. **Pause** is for maintenance: new requests are
 refused with a clear message, and the running ones are finished.
