@@ -220,12 +220,13 @@ function toolCard(parent, id, name, args) {
   const pa = el("pre"); pa.textContent = pretty; d.querySelector(".body").append(pa);
   parent.append(d); S.cards[id] = d; return d;
 }
-function toolResult(id, output, isErr, ms, guard) {
+function toolResult(id, output, isErr, ms, guard, images) {
   const d = S.cards[id]; if (!d) return;
   d.classList.remove("run"); if (isErr) d.classList.add("err");
   if (guard?.signals?.length) { d.classList.add("guarded"); d.title = "Flintbox guard: " + guard.signals.join("; "); }
   d.querySelector(".st").textContent = isErr ? "error" : (ms != null ? (ms > 1000 ? (ms / 1000).toFixed(1) + " s" : ms + " ms") : "");
   const p = el("pre"); p.textContent = output; d.querySelector(".body").append(p);
+  for (const u of images || []) { const i = el("img"); i.src = u; i.alt = "Image from the tool"; d.querySelector(".body").append(i); }
 }
 function renderHistory(msgs) {
   const t = thread(); t.innerHTML = ""; S.cards = {}; S.subs = {}; S.cur = null;
@@ -240,7 +241,7 @@ function renderHistory(msgs) {
       finishSegment(blk, m.content);
       for (const tc of m.tool_calls || []) toolCard(blk.body, tc.id, tc.function.name, tc.function.arguments);
       speedLine(blk, m.speed);
-    } else if (m.role === "tool") toolResult(m.tool_call_id, m.content, m.is_error);
+    } else if (m.role === "tool") toolResult(m.tool_call_id, m.content, m.is_error, null, null, m.images);
   }
   scroll(true);
 }
@@ -312,7 +313,7 @@ function clarifyCard(ev) {
   const answer = v => { send({ type: "clarify", id: ev.id, decision: "answer", text: v }); c.className = "note"; c.textContent = "Answer: " + v; };
   c.querySelectorAll(".opts .btn").forEach(b => b.onclick = () => answer(b.textContent));
   const inp = c.querySelector("input"); c.querySelector(".btn.pri").onclick = () => inp.value && answer(inp.value);
-  inp.onkeydown = e => e.key === "Enter" && inp.value && answer(inp.value);
+  inp.onkeydown = e => { if (e.key === "Enter" && inp.value) answer(inp.value); };
   (S.cur ? S.cur.body : thread()).append(c); scroll(true);
 }
 function handle(ev) {
@@ -324,7 +325,7 @@ function handle(ev) {
     case "text": if (S.cur) addText(S.cur, ev.delta); break;
     case "assistant_end": if (S.cur) { finishSegment(S.cur, ev.content); speedLine(S.cur, S.cur.last); S.cur.last = null; scroll(); } break;
     case "tool_call": toolCard(S.cur.body, ev.id, ev.name, ev.args); statusLine((TOOL_LABEL[ev.name] || ev.name) + "…"); scroll(); break;
-    case "tool_result": toolResult(ev.id, ev.output, ev.is_error, ev.ms, ev.guard); break;
+    case "tool_result": toolResult(ev.id, ev.output, ev.is_error, ev.ms, ev.guard, ev.images); break;
     case "subagent": handleSub(ev); break;
     case "approval": approvalCard(ev); break;
     case "approval_done": approvalDone(ev.id, ev.decision); break;

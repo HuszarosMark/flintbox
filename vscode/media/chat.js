@@ -145,7 +145,7 @@
         const b = assistantBlock();
         if (msg.content) b.text.innerHTML = md(msg.content);
         for (const c of msg.tool_calls || []) toolCard(b, { id: c.id, name: c.function.name, args: c.function.arguments });
-      } else if (msg.role === "tool") toolResult({ id: msg.tool_call_id, output: textOf(msg.content) });
+      } else if (msg.role === "tool") toolResult({ id: msg.tool_call_id, output: textOf(msg.content), images: msg.images });
     }
     if (!(s.messages || []).length) welcome();
     scroll();
@@ -235,6 +235,7 @@
   function toolResult(ev) {
     const c = S.tools.get(ev.id); if (!c) return;
     c.querySelector(".tout").textContent = String(ev.output || "").slice(0, 20000);
+    for (const u of ev.images || []) { const i = el("img", "thumb"); i.src = u; c.querySelector(".tout").append(i); }
     c.classList.remove("running");
     if (!ev.is_error && (ev.name === "write_file" || ev.name === "edit_file") && c.dataset.path && ev.ms != null) tell("changed", { path: c.dataset.path });
     c.querySelector(".tstat").textContent = ev.is_error ? "error" : ev.ms != null ? (ev.ms >= 1000 ? `${(ev.ms / 1000).toFixed(1)} s` : `${ev.ms} ms`) : "";

@@ -11,11 +11,11 @@ import sys
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import Body, FastAPI, HTTPException, WebSocket, WebSocketDisconnect
+from fastapi import Body, FastAPI, HTTPException, Query, Response, WebSocket, WebSocketDisconnect
 from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import apps, auth, config, importers, plugins, ragwatch, store
+from . import apps, auth, config, importers, logos, plugins, ragwatch, store
 from .agent import Agent
 from .config import DATA_DIR, MEMORY_DIR, PERSONAS_DIR
 from .llm import LLM
@@ -682,6 +682,19 @@ async def plugin_readme(id: str):
     return {"readme": readme, "contents": plugins._contents(root) if root else item.get("contents")}
 
 
+@app.get("/api/logo")
+async def logo(r: list[str] = Query(default=[])):
+    """The first of these logos that exists (logos.py)."""
+    try:
+        data = await asyncio.wait_for(logos.first([x[:1000] for x in r[:4]]), 2.5)
+    except asyncio.TimeoutError:  # a slow site must not hold one of the page's few connections: it asks again
+        raise HTTPException(503, "Still loading")
+    if data:
+        return Response(data, media_type=logos.kind(data), headers={
+            "Cache-Control": "private, max-age=86400", "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; sandbox"})
+    raise HTTPException(404, "No logo")
+
+
 @app.get("/api/registry/search")
 async def registry_search(q: str = ""):
     try:
@@ -697,7 +710,8 @@ async def registry_add(body: dict = Body(...)):
     except ValueError as e:
         raise HTTPException(400, str(e))
     cfg = config.load()
-    spec.update(enabled=True, description=body.get("description", "")[:200])
+    spec.update(enabled=True, description=body.get("description", "")[:200],
+                logo=[str(x) for x in (body.get("logo") or [])[:4] if isinstance(x, str)])
     cfg["mcpServers"][name] = spec
     for s in secrets:
         cfg["secrets"].setdefault(s, "")

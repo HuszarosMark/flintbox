@@ -219,6 +219,12 @@ characters each: `AGENTS.md`, `CLAUDE.md`, `.flintbox.md`, `FLINTBOX.md`, `.curs
   in `config.json`.
 - **Import** from Claude Desktop, Claude Code, Cursor, VS Code and Goose in one click. Goose providers are imported
   automatically on first start.
+- **Programs on this computer,** for example Autodesk Fusion (*Preferences › General › API › Fusion MCP Server*): paste
+  `{"fusion": {"type": "http", "url": "http://127.0.0.1:27182/mcp"}}` under *Connectors › Add manually*. The program may
+  be closed, opened again or started later; Flintbox connects it before the next request.
+- **Pictures** in tool results (PNG, JPEG, WebP, GIF; up to 4 per result, 5 MB each) go to models that read images, the
+  newest three of a conversation. llama-server, PolyStrata and Ollama say whether the model does; with other servers
+  Flintbox tries once. The Flintbox engine runs models without their image part.
 - **Built in:** GitHub's official remote MCP server. Set `GITHUB_TOKEN` under Settings › Secrets. The
   `X-MCP-Toolsets` header narrows the tool set; the default is `repos,issues,pull_requests,actions,users`.
 - **Extensions browser:** these sources, with one-click install:

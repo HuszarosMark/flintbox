@@ -2,20 +2,23 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import logging
 import os
 import re
 import shutil
 from contextlib import AsyncExitStack
+from urllib.parse import urlsplit
 
+import httpx
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.sse import sse_client
 from mcp.client.stdio import stdio_client
 from mcp.client.streamable_http import create_mcp_http_client, streamable_http_client
 
-from . import config
+from . import config, logos
 from .config import LOGS_DIR
-from .tools import Tool, ToolContext, ToolError
+from .tools import Output, Tool, ToolContext, ToolError
 
 log = logging.getLogger("flintbox.mcp")
 
@@ -33,6 +36,56 @@ def _safe(s: str) -> str:
     return re.sub(r"[^a-zA-Z0-9_\-]", "_", s)
 
 
+IMAGE_TYPES = {"image/png", "image/jpeg", "image/webp", "image/gif"}
+MAX_IMAGES, MAX_IMAGE_B64 = 4, 7_000_000  # per tool result; about 5 MB each
+
+
+def _base64(data: str) -> bool:
+    try:
+        return bool(base64.b64decode("".join((data or "").split()), validate=True))
+    except ValueError:
+        return False
+
+
+def read_content(content) -> tuple[str, list[str]]:
+    """The parts of a tool result as (text, images as data: URLs). The text says where each image belongs, and why one
+    was left out."""
+    parts, images = [], []
+
+    def image(data, mime):
+        mime = (mime or "").lower().split(";")[0].strip()
+        if mime not in IMAGE_TYPES:
+            parts.append(f"[image left out: type {mime or 'unknown'}]")
+        elif len(data or "") > MAX_IMAGE_B64:
+            parts.append("[image left out: larger than 5 MB]")
+        elif not _base64(data):
+            parts.append("[image left out: damaged]")
+        elif len(images) == MAX_IMAGES:
+            parts.append(f"[image left out: more than {MAX_IMAGES} in one result]")
+        else:
+            images.append(f"data:{mime};base64," + "".join(data.split()))
+            parts.append(f"[image {len(images)}: {mime}]")
+
+    for c in content or []:
+        ct = getattr(c, "type", "")
+        if ct == "text":
+            parts.append(c.text)
+        elif ct == "image":
+            image(c.data, _attr(c, "mime_type", "mimeType"))
+        elif ct == "audio":
+            parts.append(f"[audio {_attr(c, 'mime_type', 'mimeType') or ''}]")
+        elif ct == "resource":
+            res = c.resource
+            mime = _attr(res, "mime_type", "mimeType") or ""
+            if getattr(res, "blob", None) and mime.startswith("image/"):
+                image(res.blob, mime)
+            else:
+                parts.append(getattr(res, "text", None) or f"[resource {getattr(res, 'uri', '')}]")
+        else:
+            parts.append(str(c))
+    return "\n".join(parts), images
+
+
 class Server:
     def __init__(self, name: str, spec: dict):
         self.name, self.spec = name, spec
@@ -43,6 +96,8 @@ class Server:
         self._task: asyncio.Task | None = None
         self._stop = asyncio.Event()
         self._ready = asyncio.Event()
+        self._lock = asyncio.Lock()
+        self.was_connected = False
 
     async def start(self, timeout=45):
         missing = config.missing_vars(self.spec)
@@ -85,7 +140,7 @@ class Server:
                 self.instructions = getattr(init, "instructions", "") or ""
                 self.session = session
                 await self.refresh_tools()
-                self.status = "connected"
+                self.status, self.was_connected = "connected", True
                 self._ready.set()
                 await self._stop.wait()
         except BaseException as e:  # noqa: BLE001 - report any failure to UI
@@ -124,29 +179,54 @@ class Server:
 
     def _caller(self, tname):
         async def call(ctx: ToolContext, **args):
-            if not self.session:
-                raise ToolError(f"MCP server '{self.name}' is not connected")
-            r = await self.session.call_tool(tname, args)
-            parts = []
-            for c in getattr(r, "content", []) or []:
-                ct = getattr(c, "type", "")
-                if ct == "text":
-                    parts.append(c.text)
-                elif ct == "image":
-                    parts.append(f"[image {_attr(c, 'mime_type', 'mimeType') or ''}]")
-                elif ct == "resource":
-                    res = c.resource
-                    parts.append(getattr(res, "text", None) or f"[resource {getattr(res, 'uri', '')}]")
-                else:
-                    parts.append(str(c))
+            if not self.session and (self._stop.is_set() or not await self.reconnect()):
+                raise ToolError(f"MCP server '{self.name}' is not connected" + (f" ({self.error})" if self.error else ""))
+            try:
+                r = await self.session.call_tool(tname, args)
+            except Exception as e:
+                if not self._lost(e):
+                    raise
+                # not repeated by itself: the program may have done it before the connection broke
+                back = await self.reconnect()
+                raise ToolError(f"The connection to MCP server '{self.name}' was lost during this call. " + (
+                    "It is connected again. Check whether the call took effect before repeating it." if back else
+                    "It could not be restored: the program is probably closed.")) from e
+            text, images = read_content(getattr(r, "content", None))
             sc = _attr(r, "structured_content", "structuredContent")
-            if not parts and sc:
-                parts.append(str(sc))
-            text = "\n".join(parts) or "(no output)"
+            text = text or (str(sc) if sc else "(no output)")
             if _attr(r, "is_error", "isError"):
                 raise ToolError(text)
-            return text
+            return Output(text, images)
         return call
+
+    def _lost(self, e: Exception) -> bool:
+        """Did the connection break (the program was closed or restarted), or did the server just refuse the call?"""
+        return self.session is None or type(e).__name__ in ("ClosedResourceError", "BrokenResourceError") or \
+            isinstance(e, httpx.HTTPError) or bool(re.search(r"connection closed|session (not found|terminated)", str(e), re.I))
+
+    async def reconnect(self) -> bool:
+        old = self.session
+        async with self._lock:
+            if self.session is None or self.session is old:  # else another call has just done it
+                await self.stop()
+                if await self._listening():
+                    await self.start(timeout=20)
+                else:
+                    self._stop.clear()  # closed by the other side, not switched off: later calls try again
+                    self.status, self.error = "error", "Nothing answers at its address; is the program running?"
+        return self.status == "connected"
+
+    async def _listening(self) -> bool:
+        """For a program on this computer: is its port open? A refused connection takes seconds on Windows otherwise."""
+        u = urlsplit(self.spec.get("url") or "")
+        if u.hostname not in ("127.0.0.1", "localhost", "::1"):
+            return True
+        try:
+            _, w = await asyncio.wait_for(asyncio.open_connection(u.hostname, u.port or 80), 0.7)
+            w.close()
+            return True
+        except (OSError, asyncio.TimeoutError):
+            return False
 
     async def stop(self):
         self._stop.set()
@@ -194,6 +274,13 @@ class MCPManager:
             await s.stop()
             await s.start()
 
+    async def revive(self):
+        """Before a request: connect programs that were started, or started again, since the last attempt."""
+        again = [s for s in self.servers.values() if s.status in ("error", "stopped") and
+                 (s.was_connected or urlsplit(s.spec.get("url") or "").hostname in ("127.0.0.1", "localhost", "::1"))]
+        if again:
+            await asyncio.gather(*(s.reconnect() for s in again), return_exceptions=True)
+
     async def shutdown(self):
         await asyncio.gather(*(s.stop() for s in self.servers.values()), return_exceptions=True)
 
@@ -209,6 +296,7 @@ class MCPManager:
             out.append({"name": name, "enabled": spec.get("enabled", True), "type": spec.get("type", "stdio"),
                         "description": spec.get("description", ""), "builtin": spec.get("builtin", False), "plugin": spec.get("plugin", ""),
                         "status": s.status if s else "disabled", "error": s.error if s else "",
+                        "logo": spec.get("logo") or logos.refs(name.split(":")[-1], [spec.get("url", "")]),
                         "tools": [{"name": t.name, "description": t.description[:160]} for t in (s.tools if s else [])]})
         return out
 

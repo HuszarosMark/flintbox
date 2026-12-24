@@ -124,6 +124,8 @@ during one. The model inspector runs on the CPU and never competes for the GPU.
   - crawling the websites you add as sources;
   - Hugging Face API calls and downloads;
   - plugin and marketplace downloads from GitHub;
+  - the *Extensions* page: the MCP registry, and the logos of the items on screen (GitHub, DuckDuckGo's icon service, the
+    address a connector names; public addresses only, kept in `~/.flintbox/cache/logos`);
   - remote MCP servers you enable.
 - Secrets and provider API keys live in `config.json`, encrypted with Windows DPAPI, and are referenced as `${NAME}`
   in provider headers and MCP configurations. The settings API returns them masked (`••••••••`). Saving a masked value

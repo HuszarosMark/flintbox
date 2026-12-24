@@ -208,6 +208,7 @@ flintbox/
   audit.py          audit log with a hash chain
   store.py          SQLite: sessions, messages, FTS5 search, checkpoints
   mcp_manager.py    MCP client (stdio / streamable HTTP / SSE)
+  logos.py          logos of plugins, skills and connectors
   plugins.py        plugin and skill marketplaces, MCP registry, slash commands
   importers.py      import from Goose, Claude Desktop, Claude Code, Cursor, VS Code
   connect.py        model connection wizard: discovery, test, context detection
@@ -252,7 +253,8 @@ are folded into the next release's notes. Every release ships one installer that
 Flintbox does not transfer any information to other networked systems unless you specifically ask for it. It has no
 telemetry and no update check. It connects to other systems only for what you set up or start: the model providers
 you configure (which may be on another computer or online), web search and web pages the agent fetches when web
-access is on, MCP servers and plugin marketplaces you add, and downloads you start (models from Hugging Face or
+access is on, MCP servers and plugin marketplaces you add, the *Extensions* page when you open it (the MCP registry, and the logos of
+the items you see: from GitHub, DuckDuckGo's icon service and the address a connector names), and downloads you start (models from Hugging Face or
 Ollama, the training environment from PyPI and pytorch.org, llama.cpp converters from GitHub).
 
 Flintbox can be uninstalled from *Windows Settings › Apps*; your data in `~/.flintbox` is kept unless you delete that folder.

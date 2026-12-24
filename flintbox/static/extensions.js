@@ -6,6 +6,20 @@ window.Ext = (() => {
   const srcLabel = m => m === "claude-directory" ? "Claude directory" : m === "claude-plugins-official" ? "Official" : m === "anthropic-agent-skills" ? "Anthropic skills" : m;
   const initials = n => (n || "?").replace(/[^a-zA-Z0-9]/g, "").slice(0, 2) || "?";
 
+  // the logo covers the letters or the symbol once it has loaded; without one these stay
+  const logoImg = refs => refs?.length ? `<img class="logo" loading="lazy" alt="" src="/api/logo?${refs.map(r => "r=" + encodeURIComponent(r)).join("&")}">` : "";
+  document.addEventListener("load", e => { if (e.target.matches?.("img.logo")) e.target.parentNode.classList.add("haslogo"); }, true);
+  document.addEventListener("error", e => { const i = e.target; if (!i.matches?.("img.logo")) return;
+    const n = +(i.dataset.n || 0) + 1; if (n > 3) return i.remove();
+    i.dataset.n = n; setTimeout(() => { if (i.isConnected) i.src = i.src.replace(/&again=\d$/, "") + "&again=" + n; }, n * 2000);  // slow sites: still loading
+  }, true);
+  // a skill has the logo of its plugin; a skill alone that of the marketplace it is from
+  function skillLogo(s) {
+    const of = (E.catalog || []).filter(p => p.logo?.length), src = s.marketplace ? s : (E.skills || []).find(x => x.name === s.name && !s.plugin) || s;
+    if (src.plugin) return of.find(p => p.name === src.plugin && (!src.marketplace || p.marketplace === src.marketplace))?.logo;
+    return src.marketplace === "anthropic-agent-skills" || src.marketplace === "claude-plugins-official" ? ["gh:anthropics"] : null;
+  }
+
   async function load(force) {
     if (force || !E.catalog) E.catalog = await api("/api/plugins/catalog");
     if (force || !E.skills) E.skills = await api("/api/plugins/skills");
@@ -76,8 +90,8 @@ window.Ext = (() => {
       if (!items.length) list.append(el("div", "li", '<span class="muted">No results.</span>'));
       for (const p of items.slice(0, E.limit)) {
         const c = p.contents;
-        const counts = c ? [c.skills.length && `${c.skills.length} skill`, c.commands.length && `${c.commands.length} parancs`, c.agents.length && `${c.agents.length} agent`, c.mcp.length && `${c.mcp.length} MCP`].filter(Boolean) : [];
-        const li = el("div", "li" + (E.sel === p.id ? " on" : ""), `<div class="ico">${esc(initials(p.title || p.name))}</div><div class="grow"><div class="row"><span class="nm">${esc(p.title || p.name)}</span>${p.installed ? `<span class="badge ok">${p.enabled ? "installed" : "disabled"}</span>` : ""}</div>
+        const counts = c ? [c.skills.length && `${c.skills.length} skill`, c.commands.length && `${c.commands.length} command`, c.agents.length && `${c.agents.length} agent`, c.mcp.length && `${c.mcp.length} MCP`].filter(Boolean) : [];
+        const li = el("div", "li" + (E.sel === p.id ? " on" : ""), `<div class="ico">${esc(initials(p.title || p.name))}${logoImg(p.logo)}</div><div class="grow"><div class="row"><span class="nm">${esc(p.title || p.name)}</span>${p.installed ? `<span class="badge ok">${p.enabled ? "installed" : "disabled"}</span>` : ""}</div>
           <div class="ds">${esc(p.description)}</div><div class="meta"><span class="faint">${esc(srcLabel(p.marketplace))}${p.author ? " · " + esc(p.author) : ""}${p.category ? " · " + esc(p.category) : ""}</span>${counts.map(x => `<span class="badge">${x}</span>`).join("")}</div></div>`);
         li.onclick = () => { E.sel = p.id; $("#extBody .ext").classList.remove("nodetail"); list.querySelectorAll(".li").forEach(x => x.classList.remove("on")); li.classList.add("on"); showDetail(p); };
         list.append(li);
@@ -90,7 +104,7 @@ window.Ext = (() => {
 
   async function showDetail(p) {
     const d = $("#extDetail"); d.hidden = false;
-    d.innerHTML = `<div class="row" style="align-items:flex-start"><div class="ico" style="width:40px;height:40px;border:1px solid var(--line2);border-radius:10px;display:grid;place-items:center;font-weight:600">${esc(initials(p.title || p.name))}</div><div class="grow"><h3>${esc(p.title || p.name)}</h3><div class="faint">${esc(srcLabel(p.marketplace))}${p.author ? " · " + esc(p.author) : ""}${p.reviewed ? " · reviewed" : ""}</div></div><button class="ibtn" id="dClose">${icon("x")}</button></div>
+    d.innerHTML = `<div class="row" style="align-items:flex-start"><div class="ico" style="width:40px;height:40px;border:1px solid var(--line2);border-radius:10px;display:grid;place-items:center;font-weight:600;position:relative;overflow:hidden">${esc(initials(p.title || p.name))}${logoImg(p.logo)}</div><div class="grow"><h3>${esc(p.title || p.name)}</h3><div class="faint">${esc(srcLabel(p.marketplace))}${p.author ? " · " + esc(p.author) : ""}${p.reviewed ? " · reviewed" : ""}</div></div><button class="ibtn" id="dClose">${icon("x")}</button></div>
       <p class="muted" style="margin:12px 0">${esc(p.description)}</p><div class="btns" id="dBtns"></div><div id="dContents"><div class="faint" style="margin-top:14px">Loading details…</div></div>`;
     $("#dClose").onclick = () => { E.sel = null; d.hidden = true; $("#extBody .ext").classList.add("nodetail"); $("#extList .li.on")?.classList.remove("on"); };
     const btns = $("#dBtns");
@@ -132,7 +146,7 @@ window.Ext = (() => {
       $("#skCount").textContent = `${avail.length} skills from the downloaded marketplaces – each can be installed on its own, without its plugin.`;
       const a = $("#skAvail"); a.innerHTML = "";
       for (const s of avail.slice(0, E.limit)) {
-        const li = el("div", "li", `<div class="ico">${icon("book", 15)}</div><div class="grow"><div class="row"><span class="nm">${esc(s.name)}</span>${s.installed ? '<span class="badge ok">installed</span>' : ""}</div><div class="ds">${esc(s.description)}</div><div class="meta"><span class="faint">${esc(srcLabel(s.marketplace))}${s.plugin ? " · " + esc(s.plugin) : ""}</span></div></div>`);
+        const li = el("div", "li", `<div class="ico">${icon("book", 15)}${logoImg(skillLogo(s))}</div><div class="grow"><div class="row"><span class="nm">${esc(s.name)}</span>${s.installed ? '<span class="badge ok">installed</span>' : ""}</div><div class="ds">${esc(s.description)}</div><div class="meta"><span class="faint">${esc(srcLabel(s.marketplace))}${s.plugin ? " · " + esc(s.plugin) : ""}</span></div></div>`);
         const b = el("button", "btn sm", s.installed ? "Reinstall" : "Install");
         b.onclick = async e => { e.stopPropagation(); b.disabled = true; await api("/api/plugins/install", { method: "POST", body: { skill: s.id } }); S.commands = []; toast(`Skill installed: ${s.name}`); await load(true); drawList(); };
         li.append(b); a.append(li);
@@ -142,7 +156,7 @@ window.Ext = (() => {
       const mine = E.mySkills.filter(match), mb = $("#skMine"); mb.innerHTML = "";
       if (!mine.length) mb.append(el("div", "li", '<span class="muted">No skills. The agent can also create its own while working.</span>'));
       for (const s of mine) {
-        const li = el("div", "li", `<div class="ico">${icon("book", 15)}</div><div class="grow"><div class="row"><span class="nm">${esc(s.name)}</span><span class="badge">${s.plugin ? "plugin: " + esc(s.plugin) : s.own ? "own" : "external folder"}</span></div><div class="ds">${esc(s.description)}</div><div class="faint mono" style="font-size:11px">/${esc(s.name)}</div></div>`);
+        const li = el("div", "li", `<div class="ico">${icon("book", 15)}${logoImg(skillLogo(s))}</div><div class="grow"><div class="row"><span class="nm">${esc(s.name)}</span><span class="badge">${s.plugin ? "plugin: " + esc(s.plugin) : s.own ? "own" : "external folder"}</span></div><div class="ds">${esc(s.description)}</div><div class="faint mono" style="font-size:11px">/${esc(s.name)}</div></div>`);
         li.onclick = async () => { const r = await api(`/api/skills/content?path=${encodeURIComponent(s.path)}`); modal(`<h2>${esc(s.name)}</h2><div class="md" style="margin-top:12px">${MD.render(r.content.replace(/^---[\s\S]*?---/, ""))}</div>`); };
         if (s.own) {
           const b = el("button", "ibtn", icon("trash", 15)); b.title = "Delete";
@@ -163,7 +177,7 @@ window.Ext = (() => {
       try { E.regResults = await api(`/api/registry/search?q=${encodeURIComponent(E.q)}`); } catch (e) { box.innerHTML = `<div class="li"><span class="errbox">${esc(e.message)}</span></div>`; return; }
       drawReg();
     };
-    $("#regGo").onclick = go; $("#regQ").onkeydown = e => e.key === "Enter" && go();
+    $("#regGo").onclick = go; $("#regQ").onkeydown = e => { if (e.key === "Enter") go(); };
     const body = $("#extBody");
     body.innerHTML = `<div id="regWrap"><div class="list" id="regRes"></div></div>
       <h2>Connected servers</h2><div class="list" id="mcpList"><div class="li"><span class="muted">Loading…</span></div></div>
@@ -186,7 +200,7 @@ window.Ext = (() => {
     if (!E.regResults.length) box.append(el("div", "li", '<span class="muted">No results.</span>'));
     for (const r of E.regResults) {
       const kind = r.remotes.length ? "remote" : (r.packages[0]?.registryType || "?");
-      const li = el("div", "li", `<div class="ico">${icon("plug", 15)}</div><div class="grow"><div class="row"><span class="nm">${esc(r.name)}</span><span class="badge">${esc(kind)}</span></div><div class="ds">${esc(r.description)}</div>${r.website ? `<div class="meta"><a class="faint" href="${esc(r.website)}" target="_blank">${esc(r.website)}</a></div>` : ""}</div>`);
+      const li = el("div", "li", `<div class="ico">${icon("plug", 15)}${logoImg(r.logo)}</div><div class="grow"><div class="row"><span class="nm">${esc(r.name)}</span><span class="badge">${esc(kind)}</span></div><div class="ds">${esc(r.description)}</div>${r.website ? `<div class="meta"><a class="faint" href="${esc(r.website)}" target="_blank">${esc(r.website)}</a></div>` : ""}</div>`);
       const b = el("button", "btn sm", "Add");
       b.onclick = async () => {
         try { const res = await api("/api/registry/add", { method: "POST", body: r }); S.cfg = await api("/api/config"); toast(res.secrets.length ? `Added. Enter the key: ${res.secrets.join(", ")} (Settings › Keys)` : `Added: ${res.name}`, 6000); setTimeout(drawMcp, 2500); }
@@ -199,7 +213,7 @@ window.Ext = (() => {
     const list = await api("/api/mcp"), box = $("#mcpList"); if (!box) return; box.innerHTML = "";
     const st = { connected: "connected", connecting: "connecting", error: "error", needs_config: "key missing", disabled: "disabled", stopped: "stopped" };
     for (const s of list) {
-      const li = el("div", "li", `<div class="ico">${icon("plug", 15)}</div><div class="grow"><div class="row"><span class="dot ${s.status}"></span><span class="nm">${esc(s.name)}</span><span class="badge">${esc(s.type)}</span>${s.builtin ? '<span class="badge">built-in</span>' : ""}<span class="faint">${s.status === "connected" ? s.tools.length + " tools" : st[s.status] || s.status}</span></div>
+      const li = el("div", "li", `<div class="ico">${icon("plug", 15)}${logoImg(s.plugin ? E.catalog?.find(p => p.name === s.plugin)?.logo || s.logo : s.logo)}</div><div class="grow"><div class="row"><span class="dot ${s.status}"></span><span class="nm">${esc(s.name)}</span><span class="badge">${esc(s.type)}</span>${s.builtin ? '<span class="badge">built-in</span>' : ""}<span class="faint">${s.status === "connected" ? s.tools.length + " tools" : st[s.status] || s.status}</span></div>
         ${s.description ? `<div class="ds">${esc(s.description)}</div>` : ""}${s.error ? `<div class="errbox" style="margin-top:6px;font-size:12px">${esc(s.error)}</div>` : ""}
         ${s.tools.length ? `<details style="margin-top:4px"><summary class="faint" style="cursor:pointer">Tools</summary><div class="faint mono" style="font-size:11px;margin-top:4px">${s.tools.map(t => esc(t.name.split("__").pop())).join(" · ")}</div></details>` : ""}</div>`);
       const ctl = el("div", "row");
@@ -228,7 +242,7 @@ window.Ext = (() => {
     const box = $("#instList");
     if (!inst.length) box.append(el("div", "li", '<span class="muted">No plugin installed yet. Look around on the Plugins tab.</span>'));
     for (const p of inst) {
-      const li = el("div", "li", `<div class="ico">${esc(initials(p.title || p.name))}</div><div class="grow"><div class="nm">${esc(p.title || p.name)}</div><div class="ds">${esc(p.description)}</div></div>`);
+      const li = el("div", "li", `<div class="ico">${esc(initials(p.title || p.name))}${logoImg(p.logo)}</div><div class="grow"><div class="nm">${esc(p.title || p.name)}</div><div class="ds">${esc(p.description)}</div></div>`);
       const t = el("label", "switch", `<input type="checkbox" ${p.enabled ? "checked" : ""}><span class="tr"></span>`);
       t.querySelector("input").onchange = async e => { await api("/api/plugins/enable", { method: "POST", body: { name: p.name, enabled: e.target.checked } }); S.commands = []; await load(true); };
       t.onclick = e => e.stopPropagation();

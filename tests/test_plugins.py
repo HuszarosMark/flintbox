@@ -35,3 +35,9 @@ def test_git_addresses_refused(url):
 def test_front_matter():
     assert plugins._fm("---\nname: x\ndescription: y\n---\nbody") == ({"name": "x", "description": "y"}, "body")
     assert plugins._fm("no front matter")[1] == "no front matter"
+
+
+def test_a_description_over_several_lines():
+    from flintbox import plugins
+    meta, body = plugins._fm("---\nname: x\ndescription: >-\n  First line\n  second: line\n\nlicense: MIT\n---\nBody")
+    assert meta == {"name": "x", "description": "First line second: line", "license": "MIT"} and body == "Body"

@@ -45,6 +45,16 @@ class ToolContext:
             return False
 
 
+class Output(str):
+    """A tool result with pictures (data: URLs), for models that can read images."""
+    images: list[str]
+
+    def __new__(cls, text: str, images: list[str] | None = None):
+        o = super().__new__(cls, text)
+        o.images = images or []
+        return o
+
+
 class ToolError(Exception):
     pass
 

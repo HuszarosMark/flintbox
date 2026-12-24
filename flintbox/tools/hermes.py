@@ -60,15 +60,8 @@ async def memory(ctx: ToolContext, action: str, target: str, content: str = "", 
 
 # ---------------- skills ----------------
 def parse_frontmatter(text: str) -> tuple[dict, str]:
-    m = re.match(r"^---\s*\n(.*?)\n---\s*\n?(.*)$", text, re.S)
-    if not m:
-        return {}, text
-    meta = {}
-    for line in m.group(1).splitlines():
-        if ":" in line and not line.startswith(" "):
-            k, v = line.split(":", 1)
-            meta[k.strip()] = v.strip().strip('"').strip("'")
-    return meta, m.group(2)
+    from ..plugins import _fm
+    return _fm(text)
 
 
 def skill_roots() -> list[tuple[Path, bool]]:

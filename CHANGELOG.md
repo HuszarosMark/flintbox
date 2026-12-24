@@ -3,6 +3,19 @@
 Versions follow `MAJOR.MINOR.PATCH`. Patch builds are usually not published separately: their changes are then listed
 under the minor version they belong to, and they are included in the next published release.
 
+## Unreleased
+
+- **Fixed: nothing could be typed into the search field of *Extensions › Connectors*,** nor into the *Your own answer*
+  field when the agent asks a question.
+- **Pictures from MCP servers reach the model,** for example a screenshot of the design from a CAD program. Models that
+  read images see the newest three; a text model is told that it cannot see them. The chat shows them in the tool's card,
+  also in VS Code.
+- **A program connected over MCP can be closed and opened again,** or started after Flintbox: the next request connects it.
+  A call during which the connection broke is reported to the agent, not repeated.
+- **Logos** of plugins, skills and connectors in *Extensions*.
+- Skill descriptions that span several lines are read completely, not as `>` or `|-`.
+- Pictures in a conversation no longer count as text when Flintbox decides whether to summarize it.
+
 ## 0.18.0 – 2026-12-23
 
 - **Knowledge bases find the right passage more often** (measured with `scripts/rag_eval`: the answer is the first result

@@ -110,6 +110,9 @@ def speed(usage: dict, timings: dict, seconds: float) -> dict:
     return {}
 
 
+_VISION: dict[tuple, tuple[float, bool]] = {}  # (address, model, engine) -> (when, can it read images)
+
+
 class LLM:
     def __init__(self, provider: dict, model: str, timeout: float = 600):
         self.provider = provider
@@ -135,6 +138,34 @@ class LLM:
             r = await c.get(f"{self.base}/models", headers=self.headers)
             r.raise_for_status()
             return [m["id"] for m in r.json().get("data", [])]
+
+    def _vision_key(self) -> tuple:
+        return self.base, self.model, str(self.provider.get("engine") or "")
+
+    def set_vision(self, can: bool):
+        _VISION[self._vision_key()] = (time.monotonic(), can)
+
+    async def vision(self) -> bool | None:
+        """Can the model read images? llama-server and Ollama say so; None: unknown, only trying tells."""
+        known = _VISION.get(self._vision_key())
+        if known and time.monotonic() - known[0] < 600:
+            return known[1]
+        await self._engine()
+        root, can = self.base.removesuffix("/v1"), None
+        try:
+            async with httpx.AsyncClient(timeout=5) as c:
+                r = await c.get(f"{root}/props", headers=self.headers)
+                if r.status_code == 200:
+                    can = (r.json().get("modalities") or {}).get("vision")
+                if can is None:
+                    r = await c.post(f"{root}/api/show", headers=self.headers, json={"model": self.model})
+                    if r.status_code == 200 and isinstance(r.json().get("capabilities"), list):
+                        can = "vision" in r.json()["capabilities"]
+        except (httpx.HTTPError, ValueError, AttributeError):
+            pass
+        if can is not None:
+            self.set_vision(bool(can))
+        return can
 
     async def complete(self, messages, tools=None, temperature=0.6, max_tokens=4096,
                        on_delta: Delta | None = None, stop_event=None, extra: dict | None = None) -> dict:

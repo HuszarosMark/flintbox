@@ -13,7 +13,7 @@ from pathlib import Path
 
 import httpx
 
-from . import config
+from . import config, logos
 from .config import DATA_DIR, SKILLS_DIR
 
 PLUGINS_DIR = DATA_DIR / "plugins"
@@ -30,11 +30,14 @@ def _fm(text: str) -> tuple[dict, str]:
     m = re.match(r"^---\s*\n(.*?)\n---\s*\n?(.*)$", text, re.S)
     if not m:
         return {}, text
-    meta = {}
+    meta, block = {}, None
     for line in m.group(1).splitlines():
         if ":" in line and not line.startswith(" "):
             k, v = line.split(":", 1)
-            meta[k.strip()] = v.strip().strip('"').strip("'")
+            block = k.strip() if re.fullmatch(r"\s*[>|][+-]?\d?\s*", v) else None  # the text follows, indented
+            meta[k.strip()] = "" if block else v.strip().strip('"').strip("'")
+        elif block and line.strip():
+            meta[block] = f"{meta[block]} {line.strip()}".strip()
     return meta, m.group(2)
 
 
@@ -149,6 +152,7 @@ def catalog() -> list[dict]:
                     c["skills"] = [{"name": Path(s).name, "description": _fm(_read(mp / s / "SKILL.md"))[0].get("description", "")}
                                    for s in p["skills"]]
                 entry["contents"] = c
+            entry["logo"] = logos.plugin_refs(entry, mp)
             items.append(entry)
     cache = CLAUDE_PLUGINS / "plugin-directory-cache-v2.json"
     if cache.exists():
@@ -162,7 +166,7 @@ def catalog() -> list[dict]:
             if not repo or not name or name in seen:
                 continue
             seen.add(name)
-            items.append({"id": f"directory/{name}", "name": name, "title": l.get("name"), "marketplace": "claude-directory",
+            items.append({"id": f"directory/{name}", "logo": logos.refs(name, [repo]), "name": name, "title": l.get("name"), "marketplace": "claude-directory",
                           "description": l.get("summary", ""), "category": "", "author": "",
                           "homepage": repo, "source": {"source": "git", "url": repo,
                                                        "commit": ((l.get("source") or {}).get("repository") or {}).get("reviewed_commit")},
@@ -381,6 +385,8 @@ async def registry_search(q: str, limit: int = 40) -> list[dict]:
         out.append({"name": s["name"], "description": s.get("description", ""), "version": s.get("version"),
                     "website": s.get("websiteUrl") or (s.get("repository") or {}).get("url", ""),
                     "remotes": s.get("remotes", []), "packages": s.get("packages", [])})
+        out[-1]["logo"] = logos.refs(icons=s.get("icons"), pages=[
+            s.get("websiteUrl") or "", (s.get("repository") or {}).get("url", ""), *(r.get("url", "") for r in out[-1]["remotes"][:1])])
     return out
 
 
