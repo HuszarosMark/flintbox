@@ -219,6 +219,7 @@ def sse(delta: dict, finish=None, usage=None) -> str:
     d = {"choices": [{"index": 0, "delta": delta, "finish_reason": finish}]}
     if usage:
         d["usage"] = usage
+        d["timings"] = {"predicted_n": usage["completion_tokens"], "predicted_ms": 4260}  # a believable speed
     return "data: " + json.dumps(d) + "\n\n"
 
 

@@ -1,6 +1,6 @@
 """Take the screenshots for the user manuals.
 
-Builds the synthetic demo data, starts the scripted model server and the four programs in browser mode on it, then
+Builds the synthetic demo data, starts the scripted model server and the five programs in browser mode on it, then
 drives them with Playwright in a headless Microsoft Edge and saves PNGs to docs/manuals/images/. Nothing here touches
 the real ~/.flintbox: the programs run with FLINTBOX_HOME pointing at build/manual-demo/home.
 
@@ -29,7 +29,7 @@ REPO = HERE.parents[1]
 DEMO = REPO / "build" / "manual-demo"
 IMG = REPO / "docs" / "manuals" / "images"
 MOCK_PORT = 7990
-PORTS = {"core": 7951, "rag": 7952, "dataprep": 7953, "modelbuilder": 7954}
+PORTS = {"core": 7951, "rag": 7952, "dataprep": 7953, "modelbuilder": 7954, "serve": 7955}
 VIEW = {"width": 1440, "height": 900}
 TOKEN = secrets.token_urlsafe(24)  # access token of the demo servers, given to them in their environment
 
@@ -260,6 +260,79 @@ SHARE = {"enabled": True, "running": True, "error": "", "port": 7850, "allowed":
 SHARE_MODELS = [{"id": "qwen3-8b-instruct", "owner": "Flintbox engine", "ctx": 16384}, {"id": "bge-m3", "owner": "Ollama", "ctx": 8192}]
 
 
+# The performance bar with calm example figures instead of this machine's
+GB = 2 ** 30
+PERF = {"cpu": {"load": 7, "threads": 16}, "gpu": {"name": "NVIDIA GeForce RTX 3060 Laptop GPU", "used": 4.7 * GB, "total": 6 * GB, "load": 24, "temp": 52},
+        "ram": {"used": 18.4 * GB, "total": 32 * GB, "mts": 3200}}
+
+# Flintbox Serve as it looks in use. Nothing is started for it, and nothing listens on the network.
+SERVE_PERF = {"cpu": {"load": 9, "threads": 32}, "gpu": {"name": "NVIDIA RTX A5000", "used": 19.2 * GB, "total": 24 * GB, "load": 81, "temp": 63},
+              "ram": {"used": 41 * GB, "total": 128 * GB, "mts": 5600}}
+
+
+def key(kid: str, name: str, tail: str, today: int, **kw) -> dict:
+    return {"id": kid, "name": name, "tail": tail, "created": time.time() - 30 * 86400, "expires": None, "models": None, "rpm": 0, "tokens_day": 0,
+            "priority": "normal", "monitor": False, "off": False, "expired": False, "today": today, **kw}
+
+
+def serve_state() -> dict:
+    return {**SHARE, "host": "MODEL-SERVER", "urls": ["https://192.168.1.40:7850/v1"], "holder": True, "autostart": True, "by_serve": False,
+            "serve": {"shared_key": False, "aliases": [{"name": "company-chat", "targets": ["qwen4-35b-a3b", "qwen3-8b-instruct"]},
+                                                       {"name": "company-code", "targets": ["qwen3-coder:30b"]}],
+                      "aliases_only": False, "keep": ["e1"], "max_parallel": 4, "max_queue": 50, "queue_s": 300, "networks": ["192.168.1.0/24", "10.20.0.0/16"],
+                      "tls": "self", "cert": "", "cert_key": "", "awake": True, "log_days": 90, "paused": False},
+            "keys": [key("a", "Design department", "w7kq", 812_400, priority="high"),
+                     key("b", "Maintenance laptop", "m3zt", 143_900, models=["company-chat"], tokens_day=500_000, rpm=30),
+                     key("c", "Build server", "c9ha", 1_204_000, priority="low"),
+                     key("d", "Monitoring", "x2pd", 0, monitor=True, rpm=10),
+                     key("e", "Trainee 2026", "f6ne", 0, expires=time.time() - 86400 * 20, expired=True)],
+            "live": [{"key": "Design department", "ip": "192.168.1.52", "model": "company-chat", "state": "running", "seconds": 14, "pieces": 611},
+                     {"key": "Build server", "ip": "10.20.0.15", "model": "company-chat", "state": "running", "seconds": 9, "pieces": 342},
+                     {"key": "Maintenance laptop", "ip": "192.168.1.61", "model": "company-chat", "state": "waiting", "seconds": 2, "pieces": 0}],
+            "engines": [{"id": "e1", "name": "Qwen4-35B-A3B", "alias": "qwen4-35b-a3b", "running": True, "size_gb": 19.4, "poly": False, "parallel": 2, "keep": True, "ctx": 65536, "error": ""},
+                        {"id": "e2", "name": "Qwen3-8B-Instruct", "alias": "qwen3-8b-instruct", "running": False, "size_gb": 5.0, "poly": False, "parallel": 4, "keep": False, "ctx": 32768, "error": ""}],
+            "cert": {"names": ["MODEL-SERVER", "model-server.example.com", "192.168.1.40"], "until": time.time() + 700 * 86400,
+                     "fingerprint": ":".join(f"{(i * 37 + 91) % 256:02X}" for i in range(32))},
+            "commands": {"boot": "$c = Get-Credential …", "firewall": "New-NetFirewallRule -DisplayName 'Flintbox Serve' -Direction Inbound -Protocol TCP -LocalPort 7850 "
+                                                                      "-Action Allow -Profile Domain,Private -RemoteAddress 192.168.1.0/24,10.20.0.0/16"}}
+
+
+def serve_usage(today: bool) -> dict:
+    now = time.time()
+
+    def row(name, n, prompt, completion, speed, errors=0):
+        return {"name": name, "requests": n, "errors": errors, "prompt": prompt, "completion": completion, "wait_ms": 420, "first_ms": 780, "speed": speed}
+    amounts = [980, 1410, 1260, 1720, 1530, 310, 1905]
+    last = [("Design department", "192.168.1.52", "company-chat", 5210, 640, 200), ("Build server", "10.20.0.15", "company-code", 9120, 1310, 200),
+            ("Maintenance laptop", "192.168.1.61", "company-chat", 1840, 215, 200), ("Build server", "10.20.0.15", "company-code", 7730, 0, 499),
+            ("Design department", "192.168.1.52", "company-chat", 6020, 480, 200)]
+    return {"total": row("", 214, 1_905_000, 255_300, 46.2, 2) if today else row("", 1386, 9_115_000, 1_204_000, 45.7, 9),
+            "days": [{"day": time.strftime("%Y-%m-%d", time.localtime(now - (6 - i) * 86400)), "requests": a // 7, "prompt": a * 1000, "completion": a * 130, "errors": 0}
+                     for i, a in enumerate(amounts)],
+            "keys": [row("Build server", 702, 5_020_000, 610_000, 44.1, 6), row("Design department", 511, 3_480_000, 502_000, 47.9, 2),
+                     row("Maintenance laptop", 173, 615_000, 92_000, 48.3, 1)],
+            "models": [row("company-chat", 742, 4_390_000, 640_000, 47.6, 3), row("company-code", 644, 4_725_000, 564_000, 43.2, 6)],
+            "last": [{"ts": now - 60 * i - 20, "key_name": k, "ip": ip, "model": m, "prompt": p, "completion": c, "total_ms": 900 + c * 22, "status": st}
+                     for i, (k, ip, m, p, c, st) in enumerate(last)]}
+
+
+SERVE_MODELS = {"offered": [{"id": "company-chat", "owner": "Flintbox Serve", "ctx": 32768, "targets": ["qwen4-35b-a3b", "qwen3-8b-instruct"]},
+                            {"id": "company-code", "owner": "Flintbox Serve", "ctx": 32768, "targets": ["qwen3-coder:30b"]},
+                            {"id": "qwen4-35b-a3b", "owner": "llama.cpp · Qwen4-35B-A3B", "ctx": 65536, "targets": ["qwen4-35b-a3b"]},
+                            {"id": "qwen3-8b-instruct", "owner": "llama.cpp · Qwen3-8B-Instruct", "ctx": 32768, "targets": ["qwen3-8b-instruct"]},
+                            {"id": "qwen3-coder:30b", "owner": "Ollama", "ctx": 32768, "targets": ["qwen3-coder:30b"]}],
+                "all": [{"id": m, "owner": "", "ctx": 0} for m in ("qwen4-35b-a3b", "qwen3-8b-instruct", "qwen3-coder:30b")]}
+
+
+def serve_route(route):
+    url = route.request.url
+    if route.request.method == "POST":
+        return route.fulfill(json={**key("n", "Design department", "w7kq", 0), "key": "fb-example-key-only-for-the-manual"})
+    if "/usage" in url:
+        return route.fulfill(json=serve_usage("days=1" in url and "days=1" == url.rsplit("?", 1)[-1]))
+    route.fulfill(json=SERVE_MODELS if url.endswith("/models") else serve_state())
+
+
 def close_modal(page: Page):
     if page.locator("#modalRoot .close").count():
         page.click("#modalRoot .close")
@@ -346,6 +419,7 @@ def core(ctx):
     step("allow", lambda: (p.get_by_role("button", name="Allow", exact=True).click(),
                            p.get_by_text("Next step").first.wait_for(timeout=20000), p.wait_for_timeout(800)))
     shot(p, "core-done")
+    shot(p, "core-perf", "#perf", pad=4)
     for tab in ("context", "files", "memory"):
         step(f"tab {tab}", lambda t=tab: (p.click(f'#rtabs [data-t="{t}"]'), p.wait_for_timeout(800)))
         shot(p, f"core-panel-{tab}", "#right")
@@ -357,6 +431,8 @@ def core(ctx):
     shot(p, "core-composer", ".composer-wrap")
 
     step("guard", guard_scene, p)
+    step("incognito", lambda: (p.click("#newIncognito"), p.wait_for_timeout(1800)))
+    shot(p, "core-incognito")
 
     for sec in ("models", "share", "soul", "personas", "secrets", "engine", "advanced"):
         step(f"settings {sec}", settings, p, sec)
@@ -622,13 +698,42 @@ def modelbuilder(ctx):
     p.close()
 
 
+# ------------------------------------------------------------------ Flintbox Serve
+def serve(ctx):
+    print("Flintbox Serve")
+    p = open_app(ctx, "serve")
+    p.route("**/api/perf", lambda r: r.fulfill(json=SERVE_PERF))
+    p.wait_for_timeout(2500)
+    shot(p, "sv-server")
+    step("offered", nav, p, "offered")
+    shot(p, "sv-offered", full=False)
+    step("offered engine", scroll_to, p, "A model that stays loaded")
+    shot(p, "sv-offered-engine")
+    step("keys", nav, p, "keys")
+    shot(p, "sv-keys")
+    step("edit key", lambda: (p.click('[data-edit="b"]'), p.wait_for_timeout(800)))
+    shot(p, "sv-key-edit", "#modalRoot .modal")
+    close_modal(p)
+    step("new key", lambda: (p.click("#svNew"), p.fill("#kName", "Design department"), p.click("#kSave"), p.wait_for_timeout(1200)))
+    shot(p, "sv-key-new", "#modalRoot .modal")
+    close_modal(p)
+    step("usage", nav, p, "usage", 1500)
+    shot(p, "sv-usage")
+    step("network", nav, p, "network")
+    shot(p, "sv-network")
+    step("encryption", scroll_to, p, "Without it, others in the same network")
+    shot(p, "sv-network-2")
+    p.close()
+
+
 def main():
     apps = [a for a in sys.argv[1:] if a in PORTS] or list(PORTS)
     IMG.mkdir(parents=True, exist_ok=True)
     demo_data.build(DEMO, MOCK_PORT)
     procs = start_servers(apps)
     try:
-        seed_knowledge(apps)
+        if set(apps) - {"serve"}:
+            seed_knowledge(apps)
         with sync_playwright() as pw:
             browser = pw.chromium.launch(channel="msedge", headless=True)
             ctx = browser.new_context(viewport=VIEW, device_scale_factor=1.5, color_scheme="dark", locale="en-US")
@@ -636,11 +741,13 @@ def main():
             ctx.route("**/api/**", private_models)
             ctx.route("**/api/train/backend*", backend_route)
             ctx.route("**/api/engine", engine_route)
+            ctx.route("**/api/perf", lambda r: r.fulfill(json=PERF))
+            ctx.route(re.compile(r"/api/serve($|/|\?)"), serve_route)
             ctx.route("**/api/share", lambda r: r.fulfill(json=SHARE))
             ctx.route(re.compile(r"/api/polystrata(/compatible)?\?"), poly_route)
             ctx.route("**/api/share/models", lambda r: r.fulfill(json=SHARE_MODELS))
             for app in apps:
-                {"core": core, "rag": rag, "dataprep": dataprep, "modelbuilder": modelbuilder}[app](ctx)
+                {"core": core, "rag": rag, "dataprep": dataprep, "modelbuilder": modelbuilder, "serve": serve}[app](ctx)
             ctx.unroute_all(behavior="ignoreErrors")
             browser.close()
     finally:

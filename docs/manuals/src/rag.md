@@ -13,7 +13,7 @@ a model on your documents (see the *Flintbox Model Builder User Manual*), RAG ha
 - **It shows its sources.** Every statement can be traced to a document.
 - **It needs no GPU training.** Any model that can chat can answer from a knowledge base.
 
-Flintbox RAG is one of the four Flintbox programs. The knowledge bases are shared: a Flintbox conversation can search
+Flintbox RAG is one of the five Flintbox programs. The knowledge bases are shared: a Flintbox conversation can search
 them, and Flintbox Data Prep can turn them into training data for Flintbox Model Builder.
 
 !!! note "About the examples"

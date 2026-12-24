@@ -150,7 +150,8 @@ settings. You choose whether it may change files only in the open folder or anyw
 [Flintbox](docs/manuals/Flintbox-User-Manual.pdf) ·
 [Flintbox RAG](docs/manuals/Flintbox-RAG-User-Manual.pdf) ·
 [Flintbox Data Prep](docs/manuals/Flintbox-Data-Prep-User-Manual.pdf) ·
-[Flintbox Model Builder](docs/manuals/Flintbox-Model-Builder-User-Manual.pdf)
+[Flintbox Model Builder](docs/manuals/Flintbox-Model-Builder-User-Manual.pdf) ·
+[Flintbox Serve](docs/manuals/Flintbox-Serve-User-Manual.pdf)
 
 Reference guides:
 

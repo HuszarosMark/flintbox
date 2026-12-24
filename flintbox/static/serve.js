@@ -195,7 +195,7 @@ window.Serve = (() => {
   // bars of tokens per day; round steps on the axis, a label under every nth day
   function bars(days, w = 900, h = 190) {
     const val = d => (d.prompt || 0) + (d.completion || 0), top = Math.max(...days.map(val), 1), mag = 10 ** Math.floor(Math.log10(top));
-    const max = [1, 2, 2.5, 5, 10].map(x => x * mag).find(x => x >= top), L = 46, B = 22, T = 8, bw = (w - L) / days.length, gap = Math.max(Math.min(bw * .3, 14), bw - 56);
+    const max = [1, 2, 4, 6, 10].map(x => x * mag).find(x => x >= top), L = 46, B = 22, T = 8, bw = (w - L) / days.length, gap = Math.max(Math.min(bw * .3, 14), bw - 56);
     const y = v => T + (h - T - B) * (1 - v / max), every = Math.ceil(days.length / 10);
     return `<svg class="sv-chart" viewBox="0 0 ${w} ${h}" role="img" aria-label="Tokens per day">${[0, .5, 1].map(f => `<line x1="${L}" x2="${w}" y1="${y(f * max)}" y2="${y(f * max)}"/><text x="${L - 8}" y="${y(f * max) + 4}" text-anchor="end">${short(f * max)}</text>`).join("")}
       ${days.map((d, i) => { const x = L + i * bw, v = val(d); return `<g><title>${esc(d.day)}: ${num(d.requests)} requests, ${num(d.prompt)} tokens read, ${num(d.completion)} written</title><rect class="hit" x="${x}" y="${T}" width="${bw}" height="${h - T - B}"/>${v ? `<rect class="b" x="${x + gap / 2}" y="${y(v)}" width="${bw - gap}" height="${Math.max(1, y(0) - y(v))}" rx="${Math.min(3, (bw - gap) / 2)}"/>` : ""}${i % every === 0 ? `<text x="${x + bw / 2}" y="${h - 6}" text-anchor="middle">${esc(d.day.slice(5))}</text>` : ""}</g>`; }).join("")}</svg>`;

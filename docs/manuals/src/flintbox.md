@@ -8,7 +8,7 @@ This manual explains Flintbox step by step: how to connect a model, how to give 
 control of what it changes, and how to extend it with memory, skills and plugins. Every chapter has screenshots
 from the program and worked examples.
 
-Flintbox is one of four programs that are installed together:
+Flintbox is one of five programs that are installed together:
 
 | Program | What it is for | Manual |
 |---|---|---|
@@ -16,8 +16,9 @@ Flintbox is one of four programs that are installed together:
 | **Flintbox RAG** | Knowledge bases from your documents and websites, and a research chat | *Flintbox RAG User Manual* |
 | **Flintbox Data Prep** | Turning websites, documents and datasets into training data, cleaned by your local model | *Flintbox Data Prep User Manual* |
 | **Flintbox Model Builder** | Adapting existing models to your data (QLoRA and more), building new small models, testing and inspecting them | *Flintbox Model Builder User Manual* |
+| **Flintbox Serve** | A model server for the other computers on your network | *Flintbox Serve User Manual* |
 
-The four programs share one data folder (`%USERPROFILE%\.flintbox`), one list of model connections and one list of
+The programs share one data folder (`%USERPROFILE%\.flintbox`), one list of model connections and one list of
 models. A knowledge base made in Flintbox RAG can be attached to any Flintbox conversation, and a model trained in
 Flintbox Model Builder can be chosen in Flintbox's model picker. The *Programs* list at the bottom of the sidebar opens
 the other programs.
@@ -163,12 +164,16 @@ agent works, the send button turns into a stop button.]]
 
 ## The performance bar
 
+[[fig:core-perf|The performance bar.]]
+
 The bar above the chat shows how fast the model writes, how full the graphics memory and the main memory are, the speed
 the memory runs at (MT/s) and the processor load. While the model writes, the speed has a `~`: it is an estimate, and the
 exact figure replaces it at the end of the answer. A graphics memory meter that turns orange or red means that there is
 little room left for a longer context. The button at the top right hides the bar; then nothing is measured.
 
 ## Incognito chat
+
+[[fig:core-incognito|A new incognito chat says what is switched off and what can still leave a trace. The dashed frame stays as a reminder.]]
 
 *Incognito chat* in the sidebar (`Ctrl+Shift+N`) starts a conversation that is only in memory. *End and forget* removes it
 at once, and so does closing Flintbox: there is no history, search result, log or memory entry. Memory, skills and
@@ -486,6 +491,10 @@ server. A model of the Flintbox engine starts with the first request, so the fir
     The server must stay awake with Flintbox open. The traffic is not encrypted: use it at home or in a trusted office
     network, and do not forward the port in your router. If the client cannot connect, see *Troubleshooting*.
 
+!!! tip "A server for many people"
+    For a dedicated computer, install **Flintbox Serve** there. It uses the same address and key, runs without a window, and adds
+    keys per person, limits, encryption and usage figures. See the *Flintbox Serve User Manual*.
+
 ### Example: a model server without Flintbox
 
 Your workstation runs `llama-server` with a larger model, listening on port 8080, at the address 192.168.1.40.
@@ -703,7 +712,7 @@ With an AMD or Intel card, llama.cpp fits the model itself; the plan is not show
 
 PolyStrata is an open-source engine (MIT license) made for one job: running large mixture-of-experts models that do not
 fit on the graphics card. For those models it is usually faster than llama.cpp. Flintbox installs it, finds models for it and
-starts and stops it like its own engine. You find it on the **Models** page and in *New model connection*, in all four programs.
+starts and stops it like its own engine. You find it on the **Models** page and in *New model connection*, in every program.
 
 [[fig:core-polystrata|The PolyStrata panel before the first installation, filtered with `unsloth q4_k_m`:
 the models with *unsloth* in their name or publisher that have a Q4_K_M file.]]

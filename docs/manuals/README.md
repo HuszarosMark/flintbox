@@ -8,6 +8,7 @@ Illustrated user manuals (PDF, English) for every program of the suite:
 | [Flintbox RAG User Manual](Flintbox-RAG-User-Manual.pdf) | Knowledge bases, research chat with citations, search modes, embeddings, folder watching |
 | [Flintbox Data Prep User Manual](Flintbox-Data-Prep-User-Manual.pdf) | Sources, training types, rule and model cleaning, example writing and its checks, preference pairs, the result, the data assistant, the folder format |
 | [Flintbox Model Builder User Manual](Flintbox-Model-Builder-User-Manual.pdf) | Adapting a model (QLoRA, LoRA, DoRA, full, continued pretraining, DPO, ORPO), base model search, every setting, Windows or WSL, runs, the training assistant, New model, My models, the test bench, Insight, the Inspector |
+| [Flintbox Serve User Manual](Flintbox-Serve-User-Manual.pdf) | Setting up a model server, connecting computers, access keys and limits, names for models, encryption, running without anybody signed in, usage and monitoring |
 
 The reference documentation for developers and power users is in [`docs/`](../README.md).
 
@@ -22,18 +23,18 @@ scripts/manuals/  mock_server.py, demo_data.py, capture.py, render.py
 ```
 
 1. **Screenshots** – `capture.py` creates a demonstration data folder in `build/manual-demo`, starts a scripted
-   OpenAI-compatible model server (`mock_server.py`) and the four programs in browser mode, and drives them with
+   OpenAI-compatible model server (`mock_server.py`) and the five programs in browser mode, and drives them with
    Playwright in Microsoft Edge:
 
    ```
-   PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 uv run --with playwright python scripts/manuals/capture.py [core rag dataprep modelbuilder]
+   PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 uv run --with playwright python scripts/manuals/capture.py [core rag dataprep modelbuilder serve]
    ```
 
 2. **PDFs** – `render.py` turns each Markdown file into HTML (cover, contents, numbered figures, page numbers) and
    prints it to PDF with Edge:
 
    ```
-   PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 uv run --with playwright --with markdown python scripts/manuals/render.py [flintbox rag dataprep modelbuilder]
+   PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 uv run --with playwright --with markdown python scripts/manuals/render.py [flintbox rag dataprep modelbuilder serve]
    ```
 
 ## Privacy

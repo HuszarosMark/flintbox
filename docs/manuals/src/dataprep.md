@@ -15,7 +15,7 @@ with good answers, or pairs of a better and a worse answer. Data Prep does this 
 
 Nothing in Data Prep trains a model or needs the training GPU. While it runs, your local model may use the GPU freely.
 
-Data Prep is one of the four Flintbox programs:
+Data Prep is one of the five Flintbox programs:
 
 | Program | What it is for | Manual |
 |---|---|---|
@@ -23,6 +23,7 @@ Data Prep is one of the four Flintbox programs:
 | **Flintbox RAG** | Knowledge bases from your documents and websites, and a research chat | *Flintbox RAG User Manual* |
 | **Flintbox Data Prep** | Training data from websites, documents and datasets | this manual |
 | **Flintbox Model Builder** | Adapting existing models (QLoRA and more) and building new small ones | *Flintbox Model Builder User Manual* |
+| **Flintbox Serve** | A model server for the other computers on your network | *Flintbox Serve User Manual* |
 
 !!! note "About the examples"
     The screenshots use demonstration data: a setup called **Pump station QA** that turns the six documents of a

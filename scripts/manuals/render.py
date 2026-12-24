@@ -34,6 +34,7 @@ BOOKS = {
                  "Flintbox-Data-Prep-User-Manual.pdf"),
     "modelbuilder": ("Flintbox Model Builder", "Adapting, building, testing and inspecting models",
                      "Flintbox-Model-Builder-User-Manual.pdf"),
+    "serve": ("Flintbox Serve", "A model server for the computers on your network", "Flintbox-Serve-User-Manual.pdf"),
 }
 
 CSS = """

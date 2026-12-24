@@ -3,7 +3,7 @@
 Versions follow `MAJOR.MINOR.PATCH`. Patch builds are usually not published separately: their changes are then listed
 under the minor version they belong to, and they are included in the next published release.
 
-## Unreleased
+## 0.20.0 – 2026-12-24
 
 - **Flintbox Serve,** a fifth program: a computer that runs models for others needs only this one (setup type *Model server
   only*). It has everything of *Network sharing*, with the same address and key, and runs in the background without its
