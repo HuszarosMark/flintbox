@@ -8,7 +8,7 @@
 **A desktop suite for getting the most out of open-weight language models on your own hardware:
 run them, connect them to tools and knowledge, adapt them, build new small ones, and look inside them.**
 
-Flintbox is one code base that ships as four Windows programs. They share one data folder, one model registry and one
+Flintbox is one code base that ships as five Windows programs. They share one data folder, one model registry and one
 training environment, so a model or knowledge base produced in one program can be used in the others at once.
 
 | Program | Role in the model lifecycle | Guide |
@@ -17,11 +17,12 @@ training environment, so a model or knowledge base produced in one program can b
 | **Flintbox RAG** | *Ground.* Knowledge bases from files and whole websites, hybrid keyword + vector search, a research chat with citations, a knowledge graph. | [docs/rag.md](docs/rag.md) |
 | **Flintbox Data Prep** | *Prepare.* Training data from web sites, documents and datasets, cleaned by your local model into clean text, chat examples or preference pairs. | [docs/data-prep.md](docs/data-prep.md) |
 | **Flintbox Model Builder** | *Adapt and build.* Retrain an existing model (QLoRA, LoRA, DoRA, full, continued pretraining, DPO, ORPO) with a filtered model search, or build a new small one (inherit, distill, from scratch); Windows or WSL training, test bench, insight, model inspector. | [docs/model-builder.md](docs/model-builder.md) |
+| **Flintbox Serve** | *Serve.* A model server for the other computers on the network: access keys with limits, a fair waiting line, HTTPS, usage, monitoring. | [docs/serve.md](docs/serve.md) |
 
 Flintbox's agent is also available **in VS Code**, as a chat panel that works in the open folder
 ([docs/vscode.md](docs/vscode.md)).
 
-Shared by all four: the **Flintbox engine** (llama.cpp runtime, [docs/engine.md](docs/engine.md)), **My models**, the
+Shared by all: the **Flintbox engine** (llama.cpp runtime, [docs/engine.md](docs/engine.md)), **My models**, the
 **Model inspector** and the **Hugging Face browser**.
 
 ```mermaid
@@ -87,8 +88,9 @@ optional: if it is present, the Flintbox engine prefers its CUDA build of `llama
 
 | Setup type | Programs | Downloaded during setup |
 |---|---|---|
-| **Everything** (default) | Flintbox, Flintbox RAG, Flintbox Data Prep, Flintbox Model Builder | **+ ~6 GB**: the training environment |
+| **Everything** (default) | Flintbox, Flintbox RAG, Flintbox Data Prep, Flintbox Model Builder, Flintbox Serve | **+ ~6 GB**: the training environment |
 | **Flintbox and Flintbox RAG only** | Flintbox, Flintbox RAG | nothing |
+| **Model server only** | Flintbox Serve | nothing |
 | **Custom** | your choice | + ~6 GB for *Training environment – Windows*, + ~7 GB for *Training environment – WSL* |
 
 > **About the 6 GB.** Flintbox Model Builder trains with PyTorch, which is too large to ship inside an
@@ -162,6 +164,7 @@ Reference guides:
 | [Flintbox engine](docs/engine.md) | llama.cpp discovery, deployment modes, launch flags, the memory planner (VRAM / RAM), GGUF export |
 | [Security](docs/security.md) | Prompt-injection guard, access token, keys at rest, audit log, organization policy, checklist for company use |
 | [Flintbox Data Prep](docs/data-prep.md) | Sources, training types, cleaning, example writing and its checks, the output folder format |
+| [Flintbox Serve](docs/serve.md) | Setting up a model server, access keys, waiting line, HTTPS, start without sign-in, usage, monitoring, API |
 | [Model Builder › New model](docs/new-model.md) | Start modes, architectures, size advisor, training data, speed optimizer, output, model inspector |
 | [VS Code](docs/vscode.md) | The VS Code extension: install, settings, file access, how it works |
 | [Release builds](docs/signing.md) | Building releases on GitHub Actions, and the prepared (not yet active) code signing |
@@ -181,8 +184,9 @@ uv run flintbox-desktop                       # Flintbox in a desktop window
 uv run flintbox-rag                           # Flintbox RAG
 uv run flintbox-dataprep                      # Flintbox Data Prep
 uv run flintbox-modelbuilder                  # Flintbox Model Builder
-uv run flintbox --app rag --port 7870         # any program in browser mode: core | rag | dataprep | modelbuilder
-powershell -File packaging\build.ps1      # PyInstaller (4 exes, one shared runtime) + bundled tools + Inno Setup → build\installer
+uv run flintbox-serve                         # Flintbox Serve
+uv run flintbox --app rag --port 7870         # any program in browser mode: core | rag | dataprep | modelbuilder | serve
+powershell -File packaging\build.ps1      # PyInstaller (5 exes, one shared runtime) + bundled tools + Inno Setup → build\installer
 uv run python packaging/vsix.py           # VS Code extension only → build\installer\flintbox-<version>.vsix
 ```
 
@@ -199,7 +203,7 @@ flintbox/
   llm.py            OpenAI-compatible streaming client, Hermes/Qwen tool-call parser, reasoning channel
   server.py         FastAPI REST + WebSocket API (one server per program)
   desktop.py        desktop shell (pywebview / WebView2); the server runs in the same process; --headless mode
-  apps.py           the four programs and how they launch each other
+  apps.py           the five programs and how they launch each other
   bundled.py        tools shipped with the installer (uv, git, node, rg, llama.cpp, converters)
   config.py         configuration, data paths, secret expansion, keys encrypted at rest (DPAPI)
   auth.py           the local API's access token
@@ -214,6 +218,8 @@ flintbox/
   plugins.py        plugin and skill marketplaces, MCP registry, slash commands
   importers.py      import from Goose, Claude Desktop, Claude Code, Cursor, VS Code
   connect.py        model connection wizard: discovery, test, context detection
+  serve.py          Flintbox Serve: keys, limits, waiting line, usage, HTTPS (serve_api.py: its local pages)
+  tls.py            certificates of HTTPS model servers
   share.py          network sharing: this computer's models at http://<IP>:<port>/v1 for others
   rag.py            knowledge bases: chunking, crawler, FTS5 + vector search
   doctext.py        text of PDF, Office and other documents; winocr.py reads scanned pages with Windows' OCR
@@ -248,7 +254,7 @@ packaging/          PyInstaller spec, Inno Setup script, vendor.ps1 (bundled too
 ## Versioning
 
 Flintbox follows `MAJOR.MINOR.PATCH`. Minor versions add capabilities. Patch versions only fix defects, and their changes
-are folded into the next release's notes. Every release ships one installer that contains all four programs. See
+are folded into the next release's notes. Every release ships one installer that contains all five programs. See
 [CHANGELOG.md](CHANGELOG.md).
 
 ## Privacy

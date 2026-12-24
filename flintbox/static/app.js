@@ -14,9 +14,9 @@ const ago = ts => { const s = Date.now() / 1000 - ts; return s < 60 ? "just now"
 // One UI, four programs: Flintbox (agent), Flintbox RAG (knowledge bases), Flintbox Data Prep (training data),
 // Flintbox Model Builder (adapt a model or build a new one)
 const APP = document.documentElement.dataset.app || "core";
-const APP_VIEWS = { core: ["chat", "extensions", "hub"], rag: ["chat", "knowledge", "graph"], dataprep: ["dataprep"], modelbuilder: ["start", "training", "builder", "mymodels", "evals", "insight", "inspect"] }[APP];
-const APP_NAMES = { core: "Flintbox", rag: "Flintbox RAG", dataprep: "Flintbox Data Prep", modelbuilder: "Flintbox Model Builder" };
-const SOLO = ["dataprep", "modelbuilder"];  // programs without conversations
+const APP_VIEWS = { core: ["chat", "extensions", "hub"], rag: ["chat", "knowledge", "graph"], dataprep: ["dataprep"], modelbuilder: ["start", "training", "builder", "mymodels", "evals", "insight", "inspect"], serve: ["server", "offered", "keys", "usage", "network", "hub"] }[APP];
+const APP_NAMES = { core: "Flintbox", rag: "Flintbox RAG", dataprep: "Flintbox Data Prep", modelbuilder: "Flintbox Model Builder", serve: "Flintbox Serve" };
+const SOLO = ["dataprep", "modelbuilder", "serve"];  // programs without conversations
 const hasView = v => APP_VIEWS.includes(v);
 const launchApp = async name => {
   try { await api(`/api/app/launch/${name}`, { method: "POST" }); toast(`Starting ${APP_NAMES[name]}…`); }
@@ -60,6 +60,7 @@ function showView(v) {
   if (v === "builder") window.Builder?.render();
   if (v === "start") window.MBStart?.render();
   if (v === "dataprep") window.DataPrep?.render();
+  if (APP === "serve") window.Serve?.show(v);
   if (v === "hub") window.Hub?.render();
   if (v === "knowledge") window.KB?.render();
   if (v === "graph") window.Graph?.render();
@@ -611,7 +612,7 @@ const GUARD = [
 ];
 const SECTIONS = { models: "Models", share: "Network sharing", soul: "Identity and memory", personas: "Personas", secrets: "Keys and web", engine: "Engine (llama.cpp)", advanced: "Advanced" };
 function openSettings(sec = "models") {
-  const allowed = { core: Object.keys(SECTIONS), rag: ["models", "secrets"], lora: ["models", "engine", "secrets"], dataprep: ["models", "secrets"], modelbuilder: ["models", "engine", "secrets"] }[APP];
+  const allowed = { core: Object.keys(SECTIONS), rag: ["models", "secrets"], lora: ["models", "engine", "secrets"], dataprep: ["models", "secrets"], modelbuilder: ["models", "engine", "secrets"], serve: ["models", "engine", "secrets"] }[APP];
   if (!allowed.includes(sec)) sec = allowed[0];
   const nav = `<nav><h3>Settings</h3>${Object.entries(SECTIONS).filter(([k]) => allowed.includes(k)).map(([k, v]) => `<button data-s="${k}">${v}</button>`).join("")}</nav>`;
   const { root } = modal("", nav);
@@ -775,11 +776,11 @@ const SET = {
 // ---------------- boot ----------------
 function setupApp(info) {
   document.querySelectorAll("#nav [data-view]").forEach(b => { if (!hasView(b.dataset.view)) b.remove(); });
-  if (APP !== "core") $("#brandName").innerHTML = `Flintbox <span class="appsub">${{ rag: "RAG", dataprep: "Data Prep", modelbuilder: "Model Builder" }[APP]}</span>`;
+  if (APP !== "core") $("#brandName").innerHTML = `Flintbox <span class="appsub">${{ rag: "RAG", dataprep: "Data Prep", modelbuilder: "Model Builder", serve: "Serve" }[APP]}</span>`;
   const others = Object.keys(APP_NAMES).filter(k => k !== APP && (info?.siblings?.[k] ?? true));
   const box = $("#sideApps");
   if (others.length) {
-    box.innerHTML = `<div class="lbl">Programs</div>` + others.map(k => `<button class="btn ghost" data-app="${k}" data-ic="${{ core: "message", rag: "book", dataprep: "layers", modelbuilder: "build" }[k]}">${APP_NAMES[k]}</button>`).join("");
+    box.innerHTML = `<div class="lbl">Programs</div>` + others.map(k => `<button class="btn ghost" data-app="${k}" data-ic="${{ core: "message", rag: "book", dataprep: "layers", modelbuilder: "build", serve: "server" }[k]}">${APP_NAMES[k]}</button>`).join("");
     box.querySelectorAll("button").forEach(b => b.onclick = () => launchApp(b.dataset.app));
   }
   hydrateIcons(box);

@@ -13,6 +13,8 @@ from typing import Awaitable, Callable
 
 import httpx
 
+from . import tls
+
 Delta = Callable[[str, str], Awaitable[None]]  # (kind: "text"|"thinking", chunk)
 
 _TOOL_RE = re.compile(r"<tool_call>\s*(\{.*?\})\s*</tool_call>", re.S)
@@ -135,7 +137,7 @@ class LLM:
 
     async def list_models(self) -> list[str]:
         await self._engine()
-        async with httpx.AsyncClient(timeout=10) as c:
+        async with httpx.AsyncClient(timeout=10, verify=tls.verify(self.provider)) as c:
             r = await c.get(f"{self.base}/models", headers=self.headers)
             r.raise_for_status()
             return [m["id"] for m in r.json().get("data", [])]
@@ -154,7 +156,7 @@ class LLM:
         await self._engine()
         root, can = self.base.removesuffix("/v1"), None
         try:
-            async with httpx.AsyncClient(timeout=5) as c:
+            async with httpx.AsyncClient(timeout=5, verify=tls.verify(self.provider)) as c:
                 r = await c.get(f"{root}/props", headers=self.headers)
                 if r.status_code == 200:
                     can = (r.json().get("modalities") or {}).get("vision")
@@ -195,7 +197,7 @@ class LLM:
                 await on_delta(kind, s)
 
         try:
-            async with httpx.AsyncClient(timeout=httpx.Timeout(self.timeout, connect=15)) as c:
+            async with httpx.AsyncClient(timeout=httpx.Timeout(self.timeout, connect=15), verify=tls.verify(self.provider)) as c:
                 async with c.stream("POST", f"{self.base}/chat/completions", headers=self.headers, json=body) as r:
                     if r.status_code >= 400:
                         txt = (await r.aread()).decode("utf-8", "replace")

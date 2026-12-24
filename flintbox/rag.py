@@ -353,13 +353,13 @@ async def embed(provider_id: str, model: str, texts: list[str], kind: str = "doc
     texts = [pre + t for t in texts]
     cfg = load()
     p = get_provider(cfg, provider_id)
-    from . import policy
+    from . import policy, tls
     if not policy.provider_allowed(p["base_url"], bool(p.get("engine"))):
         raise RuntimeError(f"Your organization's policy does not allow the model endpoint {p['base_url']}.")
     headers = {"Content-Type": "application/json", **(p.get("headers") or {})}
     if p.get("api_key"):
         headers["Authorization"] = f"Bearer {p['api_key']}"
-    async with httpx.AsyncClient(timeout=120) as c:
+    async with httpx.AsyncClient(timeout=120, verify=tls.verify(p)) as c:
         r = await c.post(p["base_url"].rstrip("/") + "/embeddings", headers=headers,
                          json={"model": model, "input": texts})
         if r.status_code >= 400:

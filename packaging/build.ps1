@@ -1,5 +1,5 @@
 ﻿# Builds the desktop app and the installer:  powershell -File packaging\build.ps1 [-Stage all|exes|package]
-#   exes     the four programs (PyInstaller), the bundled tools and the licence notices -> build\dist\Flintbox
+#   exes     the five programs (PyInstaller), the bundled tools and the licence notices -> build\dist\Flintbox
 #   package  the installer and the VS Code extension from build\dist\Flintbox -> build\installer
 #   all      both (default). The release workflow runs the stages apart, to sign the programs in between.
 # Needs: uv, gh (GitHub CLI, for checksums), Inno Setup 6 (winget install JRSoftware.InnoSetup)

@@ -207,6 +207,80 @@ def headless():
         os._exit(0)
 
 
+def serve_background():
+    """`Flintbox Serve.exe --server`: the model server without a window. It keeps running when the window is closed; the
+    window (or --stop, or the end of the Windows session) ends it. A second one ends at once."""
+    from . import apps, bundled, serve
+    from .config import DATA_DIR
+
+    apps.set_app("serve")
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+    if serve.active_elsewhere():
+        return
+    _redirect_output(DATA_DIR)
+    _hide_child_consoles()
+    bundled.setup_path()
+    _bind_children_to_lifetime()
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
+    import uvicorn
+
+    from . import serve_api
+    from . import server as srv
+
+    port = _free_port(int(os.environ.get("FLINTBOX_PORT", apps.APPS["serve"]["port"])))
+    server = uvicorn.Server(uvicorn.Config(srv.app, host="127.0.0.1", port=port, log_level="warning", log_config=None,
+                                           timeout_graceful_shutdown=5))
+    serve_api.QUIT = lambda: setattr(server, "should_exit", True)
+    serve.write_state(port)
+    try:
+        server.run()
+    finally:
+        os._exit(0)
+
+
+def _serve_url(timeout: float = 0) -> str | None:
+    """Where the background server's page is, waiting for its start if asked to."""
+    from . import serve
+    end = time.time() + timeout
+    while True:
+        st = serve.read_state()
+        if st and _wait_ready(f"http://127.0.0.1:{st['port']}", 1):
+            return f"http://127.0.0.1:{st['port']}"
+        if time.time() >= end:
+            return None
+        time.sleep(0.2)
+
+
+def serve_start() -> str | None:
+    """Make sure the background server runs."""
+    from . import serve
+    url = _serve_url()
+    if url:
+        return url
+    if not serve.active_elsewhere():
+        flags = 0x00000008 | 0x00000200 | 0x01000000 if os.name == "nt" else 0  # as in apps.launch
+        subprocess.Popen(serve.command(), creationflags=flags, close_fds=True)
+    return _serve_url(40)
+
+
+def serve_stop(timeout: float = 15) -> int:
+    """`--stop`: used by the installer, which cannot replace the files of a running program.
+    0: it did not run, 10: stopped, 1: it runs and could not be stopped."""
+    from . import auth, serve
+    st = serve.read_state()
+    if not st:
+        return 0
+    try:
+        req = urllib.request.Request(f"http://127.0.0.1:{st['port']}/api/serve/quit", method="POST", headers=auth.headers())
+        urllib.request.urlopen(req, timeout=5).close()
+    except OSError:
+        return 1
+    end = time.time() + timeout
+    while time.time() < end and _pid_alive(st["pid"]):
+        time.sleep(0.2)
+    return 1 if _pid_alive(st["pid"]) else 10
+
+
 def _pid_alive(pid: int) -> bool:
     if os.name == "nt":
         import ctypes
@@ -234,30 +308,37 @@ def main(app: str | None = None):
     from . import apps
 
     apps.set_app(app or os.environ.get("FLINTBOX_APP", "core"))
+    if apps.APP == "serve" and "--server" in sys.argv:
+        return serve_background()
+    if apps.APP == "serve" and "--stop" in sys.argv:
+        raise SystemExit(serve_stop())
     app, spec = apps.APP, apps.APPS[apps.APP]
     from .config import DATA_DIR
 
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     if _already_running(app, spec["name"], DATA_DIR):
         return
-    _redirect_output(DATA_DIR)
+    _redirect_output(DATA_DIR, "flintbox-serve-window.log" if app == "serve" else None)
     _hide_child_consoles()
     from . import bundled
     bundled.setup_path()  # uv, git, node, rg shipped with the installer
-    _bind_children_to_lifetime()
+    if app != "serve":  # there the server is a process of its own that stays
+        _bind_children_to_lifetime()
     _app_id(app)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
 
-    import uvicorn
     import webview
 
-    from . import server as srv
+    server = url = None
+    if app != "serve":
+        import uvicorn
 
-    port = _free_port(int(os.environ.get("FLINTBOX_PORT", spec["port"])))
-    url = f"http://127.0.0.1:{port}"
-    config = uvicorn.Config(srv.app, host="127.0.0.1", port=port, log_level="warning", log_config=None)
-    server = uvicorn.Server(config)
-    threading.Thread(target=server.run, daemon=True, name="flintbox-server").start()
+        from . import server as srv
+
+        port = _free_port(int(os.environ.get("FLINTBOX_PORT", spec["port"])))
+        url = f"http://127.0.0.1:{port}"
+        server = uvicorn.Server(uvicorn.Config(srv.app, host="127.0.0.1", port=port, log_level="warning", log_config=None))
+        threading.Thread(target=server.run, daemon=True, name="flintbox-server").start()
 
     splash = SPLASH.replace(">Flintbox<", f">{spec['name']}<")
     window = webview.create_window(spec["name"], html=splash, width=1320, height=860, min_size=(900, 600),
@@ -271,11 +352,15 @@ def main(app: str | None = None):
         return window.create_file_dialog(webview.FileDialog.OPEN, directory=initial or str(Path.home()),
                                          allow_multiple=True) or []
 
-    srv.FOLDER_PICKER = pick_folder
-    srv.FILES_PICKER = pick_files
+    if server:
+        srv.FOLDER_PICKER = pick_folder
+        srv.FILES_PICKER = pick_files
 
     def boot():
-        if _wait_ready(url):
+        nonlocal url
+        if not server:
+            url = serve_start()
+        if url and _wait_ready(url):
             from urllib.parse import quote
 
             from . import auth
@@ -289,8 +374,9 @@ def main(app: str | None = None):
         webview.start(boot, private_mode=False, storage_path=str(DATA_DIR / ("webview" if app == "core" else f"webview-{app}")),
                      icon=_icon(app))
     finally:
-        server.should_exit = True
-        time.sleep(0.3)
+        if server:
+            server.should_exit = True
+            time.sleep(0.3)
         os._exit(0)
 
 
@@ -304,6 +390,10 @@ def main_dataprep():
 
 def main_modelbuilder():
     main("modelbuilder")
+
+
+def main_serve():
+    main("serve")
 
 
 if __name__ == "__main__":

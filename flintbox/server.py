@@ -124,11 +124,17 @@ async def lifespan(app):
     task = asyncio.create_task(MANAGER.sync() if apps.APP == "core" else asyncio.sleep(0))
     # knowledge-base folder watchers: in the apps that use knowledge bases; one process runs them (a file lock)
     watch = asyncio.create_task(ragwatch.run() if apps.APP in ("core", "rag") else asyncio.sleep(0))
-    from . import engine, share
+    from . import engine, serve, share
+    if serve.on():
+        await serve.startup()
     idle = asyncio.create_task(engine.idle_loop())  # engine models unused for a while give their memory back
     await share.apply()  # models for other computers on the network, when switched on
+    aside = asyncio.create_task(share.step_aside() if apps.APP == "core" and share.AVAILABLE else asyncio.sleep(0))
     yield
+    aside.cancel()
     await share.shutdown()
+    if serve.on():
+        await serve.shutdown()
     idle.cancel()
     watch.cancel()
     task.cancel()
@@ -875,7 +881,7 @@ async def connect_test(body: dict = Body(...)):
     if key == config.MASK and body.get("id"):  # editing an existing connection: use the stored key
         key = next((p.get("api_key", "") for p in config.load()["providers"] if p["id"] == body["id"]), "")
     return await connect.test(body.get("base_url", ""), key, body.get("model", ""), body.get("headers") or None,
-                              chat=body.get("chat", True))
+                              chat=body.get("chat", True), cert=body.get("cert") or "")
 
 
 # ---------------- background tasks ----------------
@@ -1052,6 +1058,11 @@ async def share_models():
     return await share.models()
 
 
+from .serve_api import router as serve_router  # noqa: E402
+
+app.include_router(serve_router)
+
+
 # ---------------- Flintbox engine (llama.cpp) ----------------
 @app.get("/api/engine")
 async def engine_info(refresh: bool = False):
@@ -1122,7 +1133,7 @@ async def engine_update(eid: str, body: dict = Body(...)):
     was = eid in engine.PROCS
     engine.stop(eid)
     m = engine.upsert({**{k: v for k, v in body.items() if k in ("name", "ctx", "kv", "ncmoe", "ngl", "draft", "extra", "loras",
-                                                                 "mem", "idle_min")}, "id": eid})
+                                                                 "mem", "idle_min", "parallel")}, "id": eid})
     if was:
         asyncio.create_task(engine.ensure(eid))
     return _pub_engine(m)

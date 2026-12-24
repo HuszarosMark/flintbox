@@ -6,7 +6,7 @@ body:
     id: program
     attributes:
       label: Program
-      options: [Flintbox, Flintbox RAG, Flintbox Data Prep, Flintbox Model Builder, VS Code extension, All]
+      options: [Flintbox, Flintbox RAG, Flintbox Data Prep, Flintbox Model Builder, Flintbox Serve, VS Code extension, All]
     validations:
       required: true
   - type: textarea

@@ -10,8 +10,8 @@ def main():
     ap.add_argument("--port", type=int, default=7860)
     ap.add_argument("--no-browser", action="store_true")
     ap.add_argument("--verify-audit", metavar="FILE", help="check an audit log file's hash chain and exit")
-    ap.add_argument("--app", choices=["core", "rag", "dataprep", "modelbuilder", "lora", "builder"], default="core",
-                    help="core = Flintbox, rag = Flintbox RAG, dataprep = Flintbox Data Prep, modelbuilder = Flintbox Model Builder "
+    ap.add_argument("--app", choices=["core", "rag", "dataprep", "modelbuilder", "serve", "lora", "builder"], default="core",
+                    help="core = Flintbox, rag = Flintbox RAG, dataprep = Flintbox Data Prep, modelbuilder = Flintbox Model Builder, serve = Flintbox Serve "
                          "(lora and builder: the programs it replaced)")
     a = ap.parse_args()
     if a.verify_audit:

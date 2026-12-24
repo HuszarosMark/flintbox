@@ -97,7 +97,10 @@ def refresh_marketplace(m: dict) -> str:
     own = MARKET_DIR / _name(m["name"])
     url = _url(m.get("url") or f"https://github.com/{m['repo']}.git")
     if (own / ".git").exists():
-        _git("pull", "--ff-only", "--depth", "1", cwd=own)
+        # Only the newest state is kept (depth 1), so git sees no common history and "pull" would refuse. The folder is a
+        # downloaded copy that nobody edits: take over the new state as it is.
+        _git("fetch", "--depth", "1", "origin", "HEAD", cwd=own)
+        _git("reset", "--hard", "FETCH_HEAD", cwd=own)
         return "updated"
     MARKET_DIR.mkdir(parents=True, exist_ok=True)
     _git("clone", "--depth", "1", "--", url, str(own))

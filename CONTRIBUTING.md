@@ -16,7 +16,7 @@ git clone https://github.com/HuszarosMark/flintbox
 cd flintbox
 uv sync                                   # creates .venv with the app and the dev tools (pytest, ruff, pyinstaller)
 uv run flintbox-desktop                   # Flintbox in a desktop window
-uv run flintbox --app rag --port 7870     # any program in browser mode: core | rag | dataprep | modelbuilder
+uv run flintbox --app rag --port 7870     # any program in browser mode: core | rag | dataprep | modelbuilder | serve
 ```
 
 A development copy uses the same data folder as an installed Flintbox (`%USERPROFILE%\.flintbox`). To keep your own

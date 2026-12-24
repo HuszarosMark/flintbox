@@ -317,6 +317,7 @@ def masked(cfg: dict) -> dict:
             e["key"] = MASK
     if (c.get("share") or {}).get("key"):
         c["share"]["key"] = MASK
+    c.pop("serve", None)  # its own pages show it, without the hashes of the keys
     return c
 
 
@@ -330,6 +331,10 @@ def unmask(new: dict, old: dict) -> dict:
             new["secrets"][k] = old.get("secrets", {}).get(k, "")
     if "share" in old:  # changes only through its own endpoint, which also starts and stops the server
         new["share"] = old["share"]
+    if "serve" in old:
+        new["serve"] = old["serve"]
+    else:
+        new.pop("serve", None)
     return keep_engines(new, old)
 
 

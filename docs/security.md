@@ -156,6 +156,18 @@ interface, chats, files and tools stays on `127.0.0.1`. The second one can only 
 
 `"model_sharing": false` in the organization policy forbids it.
 
+**[Flintbox Serve](serve.md)** uses the same server and adds to these points:
+
+- **Keys per person.** They are stored as SHA-256 hashes, can expire, can be limited to models, requests and tokens, and can be
+  taken away one by one. `require_token` in a policy forces keys here too.
+- **Allowed networks** are checked before the key. You can name other networks than the private ones, but none larger than /8.
+- **HTTPS.** Without a usable certificate the server stays off instead of falling back to HTTP. The private key of a certificate
+  made there is in `~/.flintbox/serve`, readable for your Windows account.
+- **Its settings pages** stay on `127.0.0.1` behind the access token. The network sees the model endpoints, `/health` and
+  `/metrics` only.
+- **The usage figures** hold keys' names, addresses and numbers, never texts. The audit log records keys that are made,
+  changed or deleted, and changed settings.
+
 ## Keys at rest
 
 API keys and tokens in `~/.flintbox/config.json` (model connections, *Keys and web*, engine keys, the sharing key) are encrypted with

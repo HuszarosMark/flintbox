@@ -223,7 +223,7 @@ window.Hub = (() => {
       if (t.status === "done" && (t.result?.engine || /\.gguf$/i.test(t.result?.path || ""))) {
         const added = !!t.result.engine, poly = t.kind === "polystrata";
         if (added) r.append(el("div", "faint", `In the model picker: <span class="mono">${poly ? "PolyStrata" : "llama.cpp"} · ${esc(t.result.name)}</span>`));
-        const e = el("button", "btn sm pri", `${icon("cube", 14)} ${added ? "Use now" : "Add and use"}`);
+        const e = el("button", "btn sm pri", `${icon("cube", 14)} ${APP === "serve" ? (added ? "Offered" : "Add to the server") : added ? "Use now" : "Add and use"}`);
         e.title = poly ? "Run it with PolyStrata" : "Run it with the Flintbox engine";
         e.onclick = async () => {
           e.disabled = true;

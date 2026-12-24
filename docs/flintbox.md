@@ -67,6 +67,9 @@ at one OpenAI-compatible address: `http://<this computer's IP>:<port>/v1` (port 
   and the computer must stay awake. Requests from several computers queue unless the model server has several slots.
 - **The address can change** when the router gives out a new one: reserve it there for a permanent setup.
 
+For a dedicated server, or for many users, there is [Flintbox Serve](serve.md): the same sharing with keys per person, limits,
+HTTPS and more. While it runs on this computer, it does the sharing instead of the Flintbox window.
+
 What protects it is described in [Security](security.md#network-sharing).
 
 **Tool calling.** Flintbox uses native OpenAI tool calls when the server supports them. When a model writes tool calls as

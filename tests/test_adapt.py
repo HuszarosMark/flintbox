@@ -108,7 +108,7 @@ def test_search_filters(run, monkeypatch):
 
 
 def test_the_old_programs_open_the_model_builder():
-    assert set(apps.APPS) == {"core", "rag", "dataprep", "modelbuilder"}
+    assert set(apps.APPS) == {"core", "rag", "serve", "dataprep", "modelbuilder"}
     before = apps.APP
     try:
         for old in ("lora", "builder"):

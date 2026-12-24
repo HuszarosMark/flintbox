@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- SignPath artifact configuration "programs": the four Flintbox programs built by PyInstaller.
-     Paste into SignPath (project flintbox › Artifact configurations › programs). The release workflow uploads the four
+<!-- SignPath artifact configuration "programs": the five Flintbox programs built by PyInstaller.
+     Paste into SignPath (project flintbox › Artifact configurations › programs). The release workflow uploads the five
      .exe files as one artifact (a zip) and passes the parameter "version". Only Flintbox's own programs are signed;
      the bundled third-party tools and libraries keep their vendors' signatures. -->
 <artifact-configuration xmlns="http://signpath.io/artifact-configuration/v1">
@@ -18,6 +18,9 @@
       <authenticode-sign />
     </pe-file>
     <pe-file path="Flintbox Data Prep.exe" product-name="Flintbox" product-version="${version}">
+      <authenticode-sign />
+    </pe-file>
+    <pe-file path="Flintbox Serve.exe" product-name="Flintbox" product-version="${version}">
       <authenticode-sign />
     </pe-file>
   </zip-file>

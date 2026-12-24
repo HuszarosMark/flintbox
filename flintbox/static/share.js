@@ -5,6 +5,7 @@ window.Share = (() => {
   // the badge next to the switch: what is true now, not what was asked for
   function state(d) {
     if (!d.allowed) return { cls: "warn", text: "not allowed by your organization" };
+    if (d.by_serve) return { cls: "", text: "done by Flintbox Serve" };
     if (d.error) return { cls: "err", text: "could not start" };
     if (d.running) return { cls: "ok", text: `on · port ${d.port}` };
     return { cls: "", text: "off" };
@@ -31,6 +32,11 @@ window.Share = (() => {
 
   function draw(c, d) {
     const st = state(d), url = d.urls[0] || "";
+    if (d.by_serve) {
+      c.innerHTML = `<h2>Network sharing</h2><p class="lead">Flintbox Serve runs on this computer and offers the models to the others, at the same address and with the same key. Keys, limits and the network are set there.</p><button class="btn pri" id="shServe">Open Flintbox Serve</button>`;
+      c.querySelector("#shServe").onclick = () => launchApp("serve");
+      return;
+    }
     c.innerHTML = `<h2>Network sharing</h2><p class="lead">Other computers on your network can use the models that run here – with the Flintbox engine, Ollama, LM Studio or any other local server – through one address. They get the models only: no chats, files or settings.</p>
       <div class="box"><div class="row"><label class="switch" style="margin:0"><input type="checkbox" id="shOn" ${d.enabled ? "checked" : ""} ${d.allowed ? "" : "disabled"}><span class="tr"></span><b>Share the models of this computer</b></label><span class="spacer"></span><span class="badge ${st.cls}" id="shState">${esc(st.text)}</span></div>
         ${d.error ? `<div class="errbox" style="margin-top:10px">${esc(d.error)}</div>` : ""}

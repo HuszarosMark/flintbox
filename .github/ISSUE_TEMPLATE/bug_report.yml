@@ -1,5 +1,5 @@
 name: Bug report
-description: Something in Flintbox, Flintbox RAG, Flintbox Data Prep, Flintbox Model Builder or the VS Code extension does not work as it should.
+description: Something in Flintbox, Flintbox RAG, Flintbox Data Prep, Flintbox Model Builder, Flintbox Serve or the VS Code extension does not work as it should.
 labels: [bug]
 body:
   - type: markdown
@@ -11,7 +11,7 @@ body:
     id: program
     attributes:
       label: Program
-      options: [Flintbox, Flintbox RAG, Flintbox Data Prep, Flintbox Model Builder, VS Code extension, Installer, Other]
+      options: [Flintbox, Flintbox RAG, Flintbox Data Prep, Flintbox Model Builder, Flintbox Serve, VS Code extension, Installer, Other]
     validations:
       required: true
   - type: input

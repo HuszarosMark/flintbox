@@ -1,6 +1,6 @@
 # Configuration
 
-All four programs share `~/.flintbox/config.json` (or `$FLINTBOX_HOME/config.json`). Everything in it can be set from the
+All five programs share `~/.flintbox/config.json` (or `$FLINTBOX_HOME/config.json`). Everything in it can be set from the
 Settings views; this page is the reference for editing it directly. Flintbox re-reads the file when its modification
 time changes. Keys you leave out take their default values.
 
@@ -39,12 +39,14 @@ time changes. Keys you leave out take their default values.
 | `engine.evict` | true | Stop idle Flintbox engine models when a new one needs their VRAM |
 | `engine.moe_cache` | true | Use left-over VRAM as a cache for MoE experts kept in RAM (CUDA llama-server with `--moe-cache-mib`) |
 | `engine.mtp` | true | Draft with the model's own multi-token-prediction layer when it has one and the expert cache is in use (CUDA) |
-| `engines[]` | `[]` | Flintbox engine models: `id`, `name`, `gguf`, `port`, `key` (API key, encrypted on disk), `mem` (`auto` / `manual`), `ctx`, `kv` (`auto`, `f16`, `q8_0`, `q4_0`), `ncmoe`, `ngl`, `idle_min`, `loras[]` (`path`, `scale`), `draft`, `extra`; each also appears as a provider with `engine` set to its id |
+| `engines[]` | `[]` | Flintbox engine models: `id`, `name`, `gguf`, `port`, `key` (API key, encrypted on disk), `mem` (`auto` / `manual`), `ctx`, `kv` (`auto`, `f16`, `q8_0`, `q4_0`), `ncmoe`, `ngl`, `idle_min`, `parallel` (requests at once), `loras[]` (`path`, `scale`), `draft`, `extra`; each also appears as a provider with `engine` set to its id |
 | `share.enabled` | false | Offer this computer's models on the local network (*Settings › Network sharing*) |
 | `share.port` | 7850 | Its port; the address is `http://<this computer>:<port>/v1` |
 | `share.key` / `share.require_key` | made on first use / true | The API key other computers need (encrypted on disk) |
 | `share.providers` | `null` | Ids of the shared connections; `null` means every connection to a server on this computer |
 | `perf_bar` | true | The performance bar above the chat; `false`: hidden, and nothing is measured |
+| `serve.*` | | Flintbox Serve: keys (hashes only), names, networks, limits, encryption. Change it on its pages; see [Flintbox Serve](serve.md) |
+| `providers[].cert` | `""` | The certificate (PEM) you confirmed for an HTTPS server; the connection accepts only this one |
 | `security.injection_guard` | `strict` | Prompt-injection guard: `strict` (guarded actions ask in every mode), `standard` (not in YOLO), `off`. Also in *Settings › Advanced*. See [Security](security.md) |
 | `security.require_token` | true | The local API needs the access token |
 | `security.audit` | true | Keep the audit log in `logs/audit` |

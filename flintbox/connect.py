@@ -7,6 +7,8 @@ import time
 
 import httpx
 
+from . import tls
+
 LOCAL = [  # kind, label, base url
     ("ollama", "Ollama", "http://127.0.0.1:11434/v1"),
     ("lmstudio", "LM Studio", "http://127.0.0.1:1234/v1"),
@@ -118,16 +120,20 @@ async def context_length(c: httpx.AsyncClient, base: str, model: str, headers: d
 
 
 async def test(base_url: str, api_key: str = "", model: str = "", headers: dict | None = None,
-               chat: bool = True) -> dict:
+               chat: bool = True, cert: str = "") -> dict:
     base = normalize_base(base_url)
     h = _headers(api_key, headers)
     out: dict = {"ok": False, "base_url": base}
-    async with httpx.AsyncClient(timeout=httpx.Timeout(10, read=90)) as c:
+    async with httpx.AsyncClient(timeout=httpx.Timeout(10, read=90), verify=tls.verify({"cert": cert}, base)) as c:
         try:
             base, models = await _models(c, base, h)
             out.update(base_url=base, models=models)
         except Exception as e:  # noqa: BLE001
             out["models"], out["models_error"] = [], str(e)
+            if tls.untrusted(e):  # the user may compare its fingerprint and trust it for this connection
+                out["models_error"] = "The server's certificate is not trusted by this computer."
+                out["certificate"] = await asyncio.to_thread(tls.presented, base)
+                return out
         model = model or (out.get("models") or [""])[0]
         out["model"] = model
         if model:

@@ -235,7 +235,7 @@ is therefore still the faster choice.
 
 ### Using PolyStrata from Flintbox
 
-The *Models* page and *New model connection* have a PolyStrata panel, in all four programs. *Install PolyStrata* fetches the newest stable
+The *Models* page and *New model connection* have a PolyStrata panel, in every program. *Install PolyStrata* fetches the newest stable
 release from the project's GitHub page and sets it up in a folder you choose (by default `Flintbox\PolyStrata` on the drive with the
 most room). *Download* on a model installs PolyStrata too when it is missing, runs PolyStrata's own setup, which checks
 every file's SHA-256, and puts the model into the model picker as `PolyStrata · …`. An interrupted download continues.

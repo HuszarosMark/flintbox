@@ -9,6 +9,7 @@ another computer needs one address and one key for all of them. It has no access
   * needs its own access key unless the user switches that off; requests from web pages are refused without it
   * cloud connections are not shared unless chosen: they would spend the user's own API key
   * an organization policy can forbid it ("model_sharing": false)
+  * Flintbox Serve is this server as a program of its own, with keys per person, limits and more (serve.py)
 
 Config: {"share": {"enabled", "port", "key", "require_key", "providers"}}; providers null = every local connection.
 """
@@ -23,14 +24,14 @@ import logging
 import secrets
 import socket
 import time
+from pathlib import Path
 from urllib.parse import urlparse
 
 import httpx
 from fastapi import FastAPI, Request
-from fastapi.responses import JSONResponse, StreamingResponse
-from starlette.background import BackgroundTask
+from fastapi.responses import JSONResponse, Response, StreamingResponse
 
-from . import apps, audit, config, policy
+from . import apps, audit, config, policy, serve, tls
 
 log = logging.getLogger("flintbox.share")
 
@@ -46,7 +47,7 @@ AVAILABLE = True  # desktop.headless() sets it to False: the VS Code server must
 CLIENTS: dict[str, dict] = {}  # address -> {"requests", "last", "model"}
 _refused: dict[str, float] = {}
 _noted: dict[tuple, float] = {}
-_state: dict = {"server": None, "task": None, "port": None, "error": ""}
+_state: dict = {"server": None, "task": None, "port": None, "cert": None, "error": ""}
 _lock = asyncio.Lock()
 _routes: dict = {"t": 0.0, "v": {}}
 
@@ -137,7 +138,7 @@ async def _provider_models(p: dict) -> list[str]:
     if p.get("engine"):
         return list(p.get("models") or [])
     try:
-        async with httpx.AsyncClient(timeout=httpx.Timeout(3, connect=1)) as c:
+        async with httpx.AsyncClient(timeout=httpx.Timeout(3, connect=1), verify=tls.verify(p)) as c:
             r = await c.get(p["base_url"].rstrip("/") + "/models", headers=_headers(p))
         if r.status_code != 200:
             return list(p.get("models") or [])  # it runs, but has no list
@@ -205,6 +206,30 @@ def _error(status: int, message: str, kind: str = "invalid_request_error") -> JS
     return JSONResponse({"error": {"message": message, "type": kind, "code": status}}, status)
 
 
+def _given(headers: dict) -> str:
+    auth = headers.get("authorization", "")
+    return auth[7:].strip() if auth.lower().startswith("bearer ") else headers.get("x-api-key", "")
+
+
+def _serve_gate(headers: dict, ip: str, path: str) -> tuple[int, str] | dict:
+    """The same for Flintbox Serve: why not, or who it is."""
+    if not serve.network_ok(ip):
+        return 403, "This computer's network may not use this server."
+    if path == "/health":
+        return serve.NOBODY
+    s = settings()
+    if not s["enabled"] or not policy.sharing_allowed():
+        return 403, "The model server is switched off."
+    who, why = serve.identify(_given(headers), s["key"], s["require_key"])
+    if not who:
+        return 401, why
+    if who is serve.NOBODY and headers.get("origin"):
+        return 403, "Requests from web pages need an API key."
+    if serve.settings()["paused"]:
+        return 503, "The model server is paused for maintenance. Try again later."
+    return who
+
+
 def _gate(headers: dict, ip: str) -> tuple[int, str] | None:
     """Why a request is refused (status, message), or None."""
     if not private(ip):
@@ -213,9 +238,7 @@ def _gate(headers: dict, ip: str) -> tuple[int, str] | None:
     if not s["enabled"] or not policy.sharing_allowed():
         return 403, "Model sharing is switched off."
     if s["require_key"]:
-        auth = headers.get("authorization", "")
-        given = auth[7:].strip() if auth.lower().startswith("bearer ") else headers.get("x-api-key", "")
-        if not s["key"] or not hmac.compare_digest(given.encode(), s["key"].encode()):
+        if not s["key"] or not hmac.compare_digest(_given(headers).encode(), s["key"].encode()):
             return 401, "Wrong or missing API key. It is in Flintbox on the computer that shares its models: Settings › Network sharing."
     elif headers.get("origin"):  # no key: at least no web page may use the models through a visitor's browser
         return 403, "Requests from web pages need an API key."
@@ -232,9 +255,13 @@ class _Gate:
         if scope["type"] == "http":
             ip = (scope.get("client") or ("", 0))[0]
             hdr = {k.decode("latin-1").lower(): v.decode("latin-1") for k, v in scope.get("headers") or []}
-            bad = _gate(hdr, ip)
+            if serve.on():
+                r = _serve_gate(hdr, ip, scope.get("path", ""))
+                bad, scope["flintbox_key"] = (r, None) if isinstance(r, tuple) else (None, r)
+            else:
+                bad = _gate(hdr, ip)
             if bad:
-                if time.time() - _refused.get(ip, 0) > 600:
+                if bad[0] != 503 and time.time() - _refused.get(ip, 0) > 600:
                     _refused[ip] = time.time()
                     audit.log("share_refused", client=ip, status=bad[0], path=scope.get("path", ""))
                 await _error(*bad, kind="authentication_error")(scope, receive, send)
@@ -263,9 +290,30 @@ def _count(ip: str, model: str = ""):
 @web.get("/v1/models")
 async def list_models(request: Request):
     _count(request.client.host)
+    if serve.on():
+        found = await serve.offered(request.scope["flintbox_key"])
+    else:
+        found = await routes(fresh=True)
     return {"object": "list", "data": [
         {"id": n, "object": "model", "created": 0, "owned_by": r["owner"], **({"context_length": r["ctx"]} if r["ctx"] else {})}
-        for n, r in (await routes(fresh=True)).items()]}
+        for n, r in found.items()]}
+
+
+@web.get("/health")
+async def health():
+    """For a monitor or a load balancer: no key needed, nothing told but this."""
+    s = settings()
+    ok = s["enabled"] and policy.sharing_allowed() and not (serve.on() and serve.settings()["paused"])
+    return JSONResponse({"status": "ok" if ok else "off"}, 200 if ok else 503)
+
+
+@web.get("/metrics")
+async def metrics(request: Request):
+    if not serve.on():
+        return _error(404, "Not Found")
+    if not request.scope["flintbox_key"].get("monitor"):
+        return _error(403, "This needs an API key that may read the server's figures.")
+    return Response(await asyncio.to_thread(serve.metrics), media_type="text/plain; version=0.0.4")
 
 
 async def _read(request: Request) -> bytes | None:
@@ -297,64 +345,136 @@ async def forward(request: Request):
             raise ValueError
     except ValueError:
         return _error(400, "The request body must be a JSON object.")
-    name = str(body.get("model") or "")
-    hit = await resolve(name)
-    if not hit:
-        return _error(404, f"The model “{name}” is not shared by this computer, or the program that runs it is not started."
-                      if name else "This computer shares no model at the moment.")
-    p, model = hit
-    ip = request.client.host
-    _count(ip, model)
-    body["model"] = model
-    eid = p.get("engine")
-    if eid:
-        from . import engine
+    name, ip = str(body.get("model") or ""), request.client.host
+    ticket = None
+    if serve.on():
+        who = request.scope["flintbox_key"]
         try:
-            await engine.ensure(eid)  # loads the model on first use; can take a minute
-        except Exception as e:  # noqa: BLE001
-            log.warning("engine model %s for %s: %s", eid, ip, e)
-            return _error(503, f"The model could not be started: {str(e).splitlines()[0][:300]}", "server_error")
-    url = p["base_url"].rstrip("/") + "/" + request.url.path.removeprefix("/v1").lstrip("/")
-    # plain http needs no certificates; loading them would cost every request a tenth of a second or more
-    client = httpx.AsyncClient(timeout=httpx.Timeout(3600, connect=15), verify=url.startswith("https://"))
-    ask = asyncio.create_task(client.send(client.build_request("POST", url, headers=_headers(p), json=body), stream=True))
+            name, hits = await serve.pick(name, who)
+        except (LookupError, PermissionError) as e:
+            return _error(404 if isinstance(e, LookupError) else 403, str(e.args[0]))
+        if limit := serve.over_limit(who):
+            r = _error(429, limit[0], "rate_limit_error")
+            r.headers["Retry-After"] = str(limit[1])
+            return r
+        _count(ip, name)
+        ticket = serve.Ticket(who, ip, name, request.url.path.rsplit("/", 1)[-1])
+        if request.url.path.endswith("completions"):
+            ticket.meter.prepare(body)
+    else:
+        hit = await resolve(name)
+        if not hit:
+            return _error(404, f"The model “{name}” is not shared by this computer, or the program that runs it is not started."
+                          if name else "This computer shares no model at the moment.")
+        hits = [hit]
+        _count(ip, hit[1])
     gone = asyncio.create_task(_until_gone(request))
-    # reading a long prompt takes a while: when the client gives up meanwhile, the model must stop working on it
+    answer = None
+    try:
+        for n, (p, model) in enumerate(hits):
+            answer = await _ask(p, model, body, request.url.path, gone, ticket, last=n + 1 == len(hits))
+            if isinstance(answer, StreamingResponse) or answer.status_code not in (502, 503) or n + 1 == len(hits):
+                break
+            log.warning("%s does not answer: %s takes over", hits[n][1], hits[n + 1][1])
+        return answer
+    finally:
+        gone.cancel()
+        if ticket and not isinstance(answer, _Answer):
+            ticket.end(answer.status_code if answer is not None else 499)
+
+
+class _Answer(StreamingResponse):
+    """An answer that is passed on. Whatever happens to it, its place and its connection are given back."""
+
+    def __init__(self, pieces, status: int, close, **kw):
+        super().__init__(pieces, status, **kw)
+        self.close = close
+
+    async def __call__(self, scope, receive, send):
+        try:
+            await super().__call__(scope, receive, send)
+        finally:
+            await asyncio.shield(self.close())
+
+
+async def _ask(p: dict, model: str, body: dict, path: str, gone: asyncio.Task, ticket, last: bool) -> Response:
+    """Ask one model: an _Answer, or an error (502 and 503: another model may take over)."""
+    eid = p.get("engine")
+    url = p["base_url"].rstrip("/") + "/" + path.removeprefix("/v1").lstrip("/")
+    client = httpx.AsyncClient(timeout=httpx.Timeout(3600, connect=15), verify=tls.verify(p))
+
+    async def send():
+        if ticket:
+            await ticket.enter(p, model)
+        if eid:
+            from . import engine
+            try:
+                await engine.ensure(eid)  # loads the model on first use; can take a minute
+            except Exception as e:  # noqa: BLE001
+                log.warning("engine model %s: %s", eid, e)
+                raise serve.Busy(503, f"The model could not be started: {str(e).splitlines()[0][:300]}") from e
+        return await client.send(client.build_request("POST", url, headers=_headers(p), json={**body, "model": model}), stream=True)
+
+    ask = asyncio.create_task(send())
+    up = None
+    # waiting, loading and reading a long prompt take a while: when the client gives up meanwhile, the model must stop
     try:
         await asyncio.wait({ask, gone}, return_when=asyncio.FIRST_COMPLETED)
         if not ask.done():
             return _error(499, "The client closed the connection.")
         up = ask.result()
+        if not last and up.status_code >= 500:  # it runs, but cannot answer
+            await up.aclose()
+            up = None
+            return _error(502, f"{p.get('name') or p['id']} answered with an error.", "server_error")
+    except serve.Busy as e:
+        r = _error(e.args[0], e.args[1], "server_error" if e.args[0] == 503 else "rate_limit_error")
+        if e.args[0] == 429:
+            r.headers["Retry-After"] = "10"
+        return r
     except httpx.HTTPError as e:
-        await client.aclose()
         return _error(502, f"{p.get('name') or p['id']} does not answer ({e.__class__.__name__}).", "server_error")
     finally:
-        gone.cancel()
-        if not ask.done():
+        if up is None:
             ask.cancel()
-            with contextlib.suppress(asyncio.CancelledError, httpx.HTTPError):
+            with contextlib.suppress(asyncio.CancelledError, httpx.HTTPError, serve.Busy):
                 await ask
             await client.aclose()
+            if ticket:
+                ticket.leave()
+
+    closed = False
 
     async def close():
-        await up.aclose()
-        await client.aclose()
+        nonlocal closed
+        if closed:
+            return
+        closed = True
         if eid:
             from . import engine
             engine.touch(eid)
+        if ticket:
+            ticket.end(up.status_code)
+        await up.aclose()
+        await client.aclose()
 
     async def pieces():
         try:
             async for b in up.aiter_bytes():
-                yield b
+                if ticket:
+                    b = ticket.meter.feed(b)
+                if b:
+                    yield b
+            if ticket and (rest := ticket.meter.finish()):
+                yield rest
         except httpx.HTTPError as e:  # the status line is sent already: end the stream with an error event
             log.warning("%s broke off: %s", url, e)
             yield b'\n\ndata: {"error": {"message": "The model server broke off the answer.", "type": "server_error"}}\n\n'
         finally:
             await close()
 
-    return StreamingResponse(pieces(), up.status_code, media_type=up.headers.get("content-type", "application/json"),
-                             headers={"Cache-Control": "no-store"}, background=BackgroundTask(close))
+    return _Answer(pieces(), up.status_code, close, media_type=up.headers.get("content-type", "application/json"),
+                   headers={"Cache-Control": "no-store"})
 
 
 def _bind(port: int) -> socket.socket:
@@ -390,7 +510,7 @@ async def stop() -> None:
         await task
 
 
-async def _start(port: int) -> None:
+async def _start(port: int, cert: tuple[str, str] | None = None) -> None:
     import uvicorn
 
     class Server(uvicorn.Server):
@@ -400,31 +520,57 @@ async def _start(port: int) -> None:
 
     sock = _bind(port)
     srv = Server(uvicorn.Config(web, log_level="warning", log_config=None, lifespan="off", access_log=False,
-                                proxy_headers=False, server_header=False, timeout_graceful_shutdown=2))
+                                proxy_headers=False, server_header=False, timeout_graceful_shutdown=2,
+                                **({"ssl_certfile": cert[0], "ssl_keyfile": cert[1]} if cert else {})))
     task = asyncio.create_task(srv.serve(sockets=[sock]))
     while not srv.started and not task.done():
         await asyncio.sleep(0.02)
     if task.done():
         sock.close()
         raise RuntimeError(f"The sharing server did not start: {task.exception()}")
-    _state.update(server=srv, task=task, port=port)
+    _state.update(server=srv, task=task, port=port, cert=_stamp(cert))
     log.info("sharing models on port %s", port)
+
+
+def _stamp(cert: tuple[str, str] | None) -> tuple | None:
+    """The certificate and its age: a renewed one restarts the server."""
+    return (*cert, *(Path(p).stat().st_mtime for p in cert)) if cert else None
+
+
+async def step_aside(period: float = 2) -> None:
+    """Flintbox Serve on the same computer takes the sharing over while it runs; afterwards this window shares again."""
+    was = serve.active_elsewhere()
+    while True:
+        await asyncio.sleep(period)
+        with contextlib.suppress(OSError):
+            now = serve.active_elsewhere()
+            if now != was:
+                was = now
+                await apply()
 
 
 async def apply() -> None:
     """Make the server match the settings: start, stop, or move to another port."""
     async with _lock:
         s = settings()
-        want = s["enabled"] and AVAILABLE and apps.APP == "core" and policy.sharing_allowed()
-        _state["error"] = ""
-        if running() and (not want or _state["port"] != s["port"]):
+        mine = serve.owner() if serve.on() else apps.APP == "core" and AVAILABLE and not serve.active_elsewhere()
+        want = s["enabled"] and mine and policy.sharing_allowed()
+        _state["error"], cert = "", None
+        if want and serve.on():
+            try:
+                cert = serve.cert_files()
+                if cert:
+                    serve.check_cert(*cert)
+            except ValueError as e:  # never fall back to an unencrypted server
+                _state["error"], want = str(e), False
+        if running() and (not want or _state["port"] != s["port"] or _state["cert"] != _stamp(cert)):
             await stop()
             audit.log("share", state="stopped")
         if want and not running():
             if not s["key"]:
                 s = update({})
             try:
-                await _start(s["port"])
+                await _start(s["port"], cert)
                 audit.log("share", state="started", port=s["port"], key_required=s["require_key"])
             except Exception as e:  # noqa: BLE001 - Flintbox itself must start without it
                 _state["error"] = str(e)
@@ -446,7 +592,8 @@ async def status() -> dict:
     return {"enabled": s["enabled"], "running": running(), "error": _state["error"], "port": s["port"],
             "allowed": policy.sharing_allowed(), "require_key": s["require_key"], "key_forced": policy.token_forced(),
             "has_key": bool(s["key"]), "all_local": s["providers"] is None,
-            "urls": [f"http://{ip}:{s['port']}/v1" for ip in ips],
+            "by_serve": apps.APP == "core" and serve.active_elsewhere(),
+            "urls": [f"{'https' if serve.on() and _state['cert'] else 'http'}://{ip}:{s['port']}/v1" for ip in ips],
             "providers": [{"id": p["id"], "name": p.get("name") or p["id"], "local": is_local(p), "shared": p["id"] in shared,
                            "engine": bool(p.get("engine"))}
                           for p in cfg["providers"] if not _is_self(p, s["port"])],

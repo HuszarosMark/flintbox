@@ -25,7 +25,7 @@ flowchart LR
 
 1. Push a tag `vX.Y.Z` that matches the version in `pyproject.toml` (or run the workflow by hand: *Actions › Release
    build › Run workflow*).
-2. The workflow builds the four programs and sends them to SignPath (artifact configuration `programs`).
+2. The workflow builds the five programs and sends them to SignPath (artifact configuration `programs`).
 3. Approve the signing request in SignPath. The workflow waits up to two hours.
 4. The workflow builds the installer from the signed programs and sends it to SignPath (configuration
    `installer`). Approve it as well.

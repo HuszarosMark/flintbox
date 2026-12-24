@@ -15,6 +15,7 @@ dependencies = [
   "pywebview>=6.2.1",
   "pypdf>=7.4.0",
   "numpy>=2.4.6",
+  "cryptography>=46",
 ]
 
 [project.scripts]
@@ -23,6 +24,7 @@ flintbox-desktop = "flintbox.desktop:main"
 flintbox-rag = "flintbox.desktop:main_rag"
 flintbox-dataprep = "flintbox.desktop:main_dataprep"
 flintbox-modelbuilder = "flintbox.desktop:main_modelbuilder"
+flintbox-serve = "flintbox.desktop:main_serve"
 
 [build-system]
 requires = ["hatchling"]

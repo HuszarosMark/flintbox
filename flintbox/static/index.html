@@ -15,6 +15,11 @@
     <div class="nav" id="nav">
       <button id="newSession" data-ic="plus">New conversation<span class="kbd">Ctrl K</span></button>
       <button id="newIncognito" data-ic="incognito" title="Nothing of the conversation is kept on this computer">Incognito chat<span class="kbd">Ctrl ⇧ N</span></button>
+      <button data-view="server" data-ic="server">Server</button>
+      <button data-view="offered" data-ic="layers">Models offered</button>
+      <button data-view="keys" data-ic="key">Access keys</button>
+      <button data-view="usage" data-ic="activity">Usage</button>
+      <button data-view="network" data-ic="shield">Network and security</button>
       <button data-view="extensions" data-ic="grid">Extensions</button>
       <button data-view="hub" data-ic="cube">Models</button>
       <button data-view="knowledge" data-ic="book">Knowledge bases</button>
@@ -74,6 +79,11 @@
       </div>
     </section>
 
+    <section class="view" id="view-server"><div class="page"><div class="page-inner wide" id="svServer"></div></div></section>
+    <section class="view" id="view-offered"><div class="page"><div class="page-inner wide" id="svOffered"></div></div></section>
+    <section class="view" id="view-keys"><div class="page"><div class="page-inner wide" id="svKeys"></div></div></section>
+    <section class="view" id="view-usage"><div class="page"><div class="page-inner wide" id="svUsage"></div></div></section>
+    <section class="view" id="view-network"><div class="page"><div class="page-inner" id="svNetwork"></div></div></section>
     <section class="view" id="view-extensions"><div class="page"><div class="page-inner" id="extRoot"></div></div></section>
     <section class="view" id="view-hub"><div class="page"><div class="page-inner wide" id="hubRoot"></div></div></section>
     <section class="view" id="view-knowledge"><div class="page"><div class="page-inner" id="kbRoot"></div></div></section>
@@ -112,6 +122,7 @@
 <script src="/static/modelbuilder.js"></script>
 <script src="/static/connect.js"></script>
 <script src="/static/share.js"></script>
+<script src="/static/serve.js"></script>
 <script src="/static/poly.js"></script>
 <script src="/static/hub.js"></script>
 <script src="/static/knowledge.js"></script>

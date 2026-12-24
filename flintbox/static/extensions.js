@@ -40,7 +40,8 @@ window.Ext = (() => {
         const b = $("#extRefresh"); b.disabled = true; b.lastChild.textContent = "Refreshing…";
         const res = await api("/api/plugins/refresh", { method: "POST" }).catch(e => ({ error: e.message }));
         b.disabled = false; b.lastChild.textContent = "Refresh catalog";
-        toast(Object.entries(res).map(([k, v]) => `${srcLabel(k)}: ${String(v).startsWith("error") ? "error" : "done"}`).join(" · "), 4000);
+        const bad = Object.entries(res).filter(([, v]) => String(v).startsWith("error"));
+        toast(bad.length ? bad.map(([k, v]) => `${srcLabel(k)}: ${String(v).replace(/^error: /, "")}`).join("\n") : "The catalog is up to date", bad.length ? 9000 : 3000);
         await load(true); draw();
       };
     }

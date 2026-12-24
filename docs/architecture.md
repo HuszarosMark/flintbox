@@ -1,6 +1,6 @@
 # Architecture
 
-This document describes how the four Flintbox programs are put together, where they keep their data, which processes
+This document describes how the five Flintbox programs are put together, where they keep their data, which processes
 they start, and what crosses the network.
 
 ## Process model
@@ -24,6 +24,7 @@ Flintbox Model Builder.exe
 | Flintbox RAG | `rag` | `Flintbox RAG.exe` | 7870 | research chat, knowledge bases |
 | Flintbox Data Prep | `dataprep` | `Flintbox Data Prep.exe` | 7900 | data preparation |
 | Flintbox Model Builder | `modelbuilder` | `Flintbox Model Builder.exe` | 7880 | start, adapt a model, new model, My models, test bench, insight, inspector |
+| Flintbox Serve | `serve` | `Flintbox Serve.exe` | 7890 | server, models offered, access keys, usage, network and security, models hub |
 
 Flintbox LoRA (`lora`, 7880) and Flintbox LLM Builder (`builder`, 7890) were merged into Flintbox Model Builder in 0.16;
 `--app lora` and `--app builder` open it, and the installer removes the old programs and their shortcuts.
@@ -36,12 +37,16 @@ Flintbox LoRA (`lora`, 7880) and Flintbox LLM Builder (`builder`, 7890) were mer
 - **Headless mode.** `<any exe> --headless [--port N] [--parent-pid P]` runs the Flintbox (core) server without a window
   and without the single-instance lock. Its port is the first free one from 7895 upwards unless `--port` is given.
   It exits when process `P` ends. The VS Code extension starts one per VS Code window. See [VS Code](vscode.md).
+- **Flintbox Serve is two processes.** The window only shows the pages of a background process (`Flintbox Serve.exe --server`),
+  which holds the local API on 7890 and the model server for the network on 7850 (`share.py`, `serve.py`). A locked file,
+  `serve/serve.lock`, makes sure there is one per data folder; the Flintbox window looks at it and does not share models
+  meanwhile. `serve/serve.json` says where the pages are.
 - The UI is static HTML/CSS and vanilla JavaScript served by the same server. There is no build step and no external
   web assets.
 
 ## The shared data folder
 
-All four programs read and write one folder: `~/.flintbox` (`%USERPROFILE%\.flintbox`), or the folder named by `FLINTBOX_HOME`.
+All five programs read and write one folder: `~/.flintbox` (`%USERPROFILE%\.flintbox`), or the folder named by `FLINTBOX_HOME`.
 When one program saves `config.json`, the others notice the new modification time and reload it.
 
 ```
@@ -65,6 +70,7 @@ When one program saves `config.json`, the others notice the new modification tim
     folders.json         finished Data Prep folders (the Builder lists them)
   train-env/             Python 3.12 virtual environment for training and inspection
   tools/                 llama.cpp converter sources, an optional llama.cpp binary folder
+  serve/                 Flintbox Serve: usage.db (figures), server.crt and server.key (certificate made here)
   logs/                  program and llama-server logs
 ```
 
@@ -145,7 +151,7 @@ during one. The model inspector runs on the CPU and never competes for the GPU.
 | Variable | Effect |
 |---|---|
 | `FLINTBOX_HOME` | Data folder instead of `~/.flintbox` |
-| `FLINTBOX_APP` | Program for `python -m flintbox`: `core`, `rag`, `dataprep`, `modelbuilder` (`lora` and `builder` open Model Builder) |
+| `FLINTBOX_APP` | Program for `python -m flintbox`: `core`, `rag`, `dataprep`, `modelbuilder`, `serve` (`lora` and `builder` open Model Builder) |
 | `FLINTBOX_PORT` | Port override for the desktop programs |
 | `FLINTBOX_GGUF_PY` | Path to a llama.cpp `gguf-py` folder, for the inspector |
 | `OLLAMA_HOST` | Ollama address (default `http://127.0.0.1:11434`) |

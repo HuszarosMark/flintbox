@@ -350,6 +350,8 @@ details > summary.h2like { font-size: 15px; font-weight: 600; margin: 26px 0 10p
 .pane label.switch { display: flex; margin: 6px 0 0; color: var(--text); font-size: 13px; }
 
 /* ---- v0.4: three programs (Flintbox / Flintbox RAG / Flintbox LoRA) ---- */
+html[data-app="serve"] :is(#newSession, #newIncognito, .side-search, .side-label, #sessions) { display: none; }
+html[data-app="serve"] .side-apps { margin-top: auto; }
 html[data-app="modelbuilder"] #newSession, html[data-app="modelbuilder"] #newIncognito, html[data-app="modelbuilder"] .side-search,
 html[data-app="modelbuilder"] .side-label, html[data-app="modelbuilder"] #sessions { display: none; }
 html[data-app="modelbuilder"] .side-apps { margin-top: auto; }
@@ -592,3 +594,19 @@ html[data-app="dataprep"] .side-apps { margin-top: auto; }
 .iwhat { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 28px; margin-top: 18px; font-size: 13px; color: var(--text2); text-align: left; } .iwhat > div > b { color: var(--text); } .iwhat ul { margin: 6px 0 0; padding-left: 18px; } .iwhat li { margin: 3px 0; }
 @media (max-width: 760px) { .iwhat { grid-template-columns: 1fr; } }
 .nav button[hidden] { display: none; } .nav .kbd { white-space: nowrap; }
+
+/* ---- Flintbox Serve ---- */
+.sv-head { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; } .sv-head h1 { margin: 0; } .sv-head .btn { margin-left: auto; }
+.sv-addr { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 17px; margin: 4px 0; } .sv-addr code { font-family: var(--mono); background: none; padding: 0; overflow-wrap: anywhere; }
+.sv-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 0; margin: 16px 0; border-block: 1px solid var(--line); }
+.sv-stat { padding: 12px 16px; border-left: 1px solid var(--line); font-variant-numeric: tabular-nums; min-width: 0; } .sv-stat:first-child { border-left: 0; padding-left: 0; }
+.sv-stat b { display: block; font-size: 20px; line-height: 1.35; font-weight: 600; white-space: nowrap; } .sv-stat b small { font-size: 12.5px; font-weight: 400; color: var(--text2); } .sv-stat span { font-size: 12px; color: var(--text3); }
+.sv-tab { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; } .sv-wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+.sv-tab th { text-align: left; font-weight: 500; font-size: 12px; color: var(--text3); padding: 8px 12px; border-bottom: 1px solid var(--line); white-space: nowrap; } .sv-tab td { padding: 8px 12px; border-top: 1px solid var(--line); vertical-align: middle; } .sv-tab tbody tr:first-child td { border-top: 0; }
+.sv-tab .n { text-align: right; white-space: nowrap; } .sv-tab .m { font-family: var(--mono); font-size: 12.5px; overflow-wrap: anywhere; } .sv-tab .act { text-align: right; white-space: nowrap; }
+.sv-tab tr.off td:not(.act) { opacity: .5; }
+.sv-chart { display: block; width: 100%; height: 190px; } .sv-chart rect.b { fill: var(--accent); } .sv-chart .hit { fill: transparent; } .sv-chart g:hover rect.b { opacity: .75; } .sv-chart text { fill: var(--text3); font: 11px var(--sans); } .sv-chart line { stroke: var(--line); }
+.sv-cmd { display: flex; gap: 8px; align-items: flex-start; } .sv-cmd code { flex: 1; min-width: 0; font-family: var(--mono); font-size: 12px; background: var(--code); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; overflow-wrap: anywhere; max-height: 110px; overflow-y: auto; }
+.sv-sec { border-top: 1px solid var(--line); padding: 18px 0 20px; } .sv-sec:first-of-type { border-top: 0; } .sv-sec h2 { margin: 0 0 4px; font-size: 15.5px; } .sv-sec > p { margin: 0 0 12px; color: var(--text2); font-size: 13px; max-width: 72ch; }
+.sv-sec label.switch { display: flex; margin: 8px 0; color: var(--text); font-size: 13.5px; }
+@media (max-width: 1000px) { .sv-stat b { font-size: 17px; } }

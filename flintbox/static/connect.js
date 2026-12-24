@@ -98,7 +98,7 @@ window.Conn = (() => {
     const c = body.querySelector("#cwz");
     const pr = preset(p.kind), isNew = !p.id;
     let models = [...(p.models || [])], chosen = new Set(p.models || []), def = p.models?.[0] || "";
-    c.innerHTML = `<h2>${isNew ? "Set up the connection" : "Edit the connection"}</h2><p class="lead">${pr.kind === "flintbox" ? "Copy the address and the API key from the other computer: Flintbox there, Settings › Network sharing." : pr.local ? "Local server – usually no API key needed." : "Enter the API key; it is stored only on your machine, in Flintbox's settings."}</p>
+    c.innerHTML = `<h2>${isNew ? "Set up the connection" : "Edit the connection"}</h2><p class="lead">${pr.kind === "flintbox" ? "Copy the address and the API key from the other computer: in Flintbox under Settings › Network sharing, in Flintbox Serve from the Server and Access keys pages." : pr.local ? "Local server – usually no API key needed." : "Enter the API key; it is stored only on your machine, in Flintbox's settings."}</p>
       <div class="grid2"><div class="field"><label>Type</label><select class="inp" id="cwKind">${PRESETS.map(x => `<option value="${x.kind}" ${x.kind === p.kind ? "selected" : ""}>${esc(x.name)}</option>`).join("")}</select></div>
       <div class="field"><label>Display name</label><input class="inp" id="cwName" value="${esc(p.name || "")}" placeholder="e.g. Home Qwen"></div></div>
       <div class="field"><label>API URL</label><input class="inp mono" id="cwUrl" value="${esc(p.base_url || "")}" placeholder="http://127.0.0.1:8080/v1"><div class="faint" style="margin-top:3px">Host and port are enough – Flintbox adds the <code>/v1</code> suffix.</div></div>
@@ -119,7 +119,7 @@ window.Conn = (() => {
     if (pr.local) { const a = el("a", "faint", "Enter an API key"); a.href = "#"; a.style.fontSize = "12px"; a.onclick = e => { e.preventDefault(); $c("#cwKeyF").style.display = ""; a.remove(); }; $c("#cwUrl").parentElement.append(a); }
     $c("#cwShow").onclick = () => { const k = $c("#cwKey"); k.type = k.type === "password" ? "text" : "password"; };
     const headers = () => Object.fromEntries($c("#cwHdr").value.split("\n").map(l => l.split(/:\s*/)).filter(x => x.length > 1 && x[0].trim()).map(([k, ...v]) => [k.trim(), v.join(":").trim()]));
-    const req = (extra = {}) => ({ id: p.id, base_url: $c("#cwUrl").value, api_key: $c("#cwKey").value, headers: headers(), ...extra });
+    const req = (extra = {}) => ({ id: p.id, base_url: $c("#cwUrl").value, api_key: $c("#cwKey").value, headers: headers(), cert: p.cert || "", ...extra });
 
     function drawModels(info) {
       const box = $c("#cwModels");
@@ -190,6 +190,14 @@ window.Conn = (() => {
       } else {
         st.innerHTML = `<span style="color:var(--err)">${esc(r.models_error || r.error || "Not reachable")}</span>`;
         models = p.models?.length ? p.models : [];
+        if (r.certificate) {  // a server with a certificate of its own: the user compares the fingerprint once
+          const k = r.certificate;
+          $c("#cwModels").innerHTML = `<div class="box" style="margin-top:12px"><b>Trust this server?</b><p class="faint" style="margin:4px 0 8px">Its certificate was not issued by an authority this computer knows. That is normal for Flintbox Serve with a certificate made there. Compare the fingerprint with the one shown on the server (<i>Network and security</i>); if it differs, do not continue.</p>
+            <div class="kv"><span>For</span><span style="overflow-wrap:anywhere">${k.names.map(esc).join(", ") || "–"}</span><span>Valid until</span><span>${new Date(k.until * 1000).toLocaleDateString()}</span><span>Fingerprint</span><span class="mono" style="font-size:11.5px;overflow-wrap:anywhere">${esc(k.fingerprint)}</span></div>
+            <div class="btns" style="margin-top:10px"><button class="btn pri" id="cwTrust">The fingerprint matches: trust it</button></div></div>`;
+          $c("#cwTrust").onclick = () => { p.cert = k.pem; $c("#cwConn").click(); };
+          return;
+        }
       }
       drawModels(r);
       if (r.context_length && $c("#cwCtx") && !+$c("#cwCtx").value) $c("#cwCtx").value = r.context_length;

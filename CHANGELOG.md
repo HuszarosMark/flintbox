@@ -5,6 +5,18 @@ under the minor version they belong to, and they are included in the next publis
 
 ## Unreleased
 
+- **Flintbox Serve,** a fifth program: a computer that runs models for others needs only this one (setup type *Model server
+  only*). It has everything of *Network sharing*, with the same address and key, and runs in the background without its
+  window. See [docs/serve.md](docs/serve.md).
+  - Access keys per person or department: models, validity, requests per minute, tokens per day, priority.
+  - A fair waiting line per model, and several requests at once for models of the Flintbox engine.
+  - Names of your own for models, with a second model that takes over. Models that stay loaded.
+  - HTTPS with a certificate made there or your company's; allowed networks; start with Windows.
+  - Usage per key and model (numbers only) with CSV export, `/health`, and `/metrics` for Prometheus.
+- **HTTPS model servers** are checked against the certificates Windows trusts, so a company's own authority works. For a
+  server with a certificate of its own, the connection window shows the fingerprint and asks whether to trust it.
+- **Fixed: *Refresh catalog* in *Extensions* failed** ("Official: error") as soon as a marketplace had something new. When a
+  refresh fails, the message now says why.
 - **Performance bar above the chat:** writing speed (live while the model writes, exact when the answer is complete),
   graphics memory with the card's load and temperature, main memory with its speed in MT/s, and processor load. The
   button at the top right or *Settings › Advanced* switches it off; then nothing is measured.

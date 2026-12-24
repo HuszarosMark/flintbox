@@ -1,10 +1,12 @@
-"""The four Flintbox programs share one code base and one data folder (~/.flintbox); each shows its own part of the UI.
+"""The five Flintbox programs share one code base and one data folder (~/.flintbox); each shows its own part of the UI.
 
   Flintbox       – agent chat, extensions, model hub, connections
   Flintbox RAG   – knowledge bases: sources, indexing, search, research chat (reasoning + web)
   Flintbox Data Prep – web sites, files and datasets -> a training data folder (clean text, chat examples, preference pairs)
   Flintbox Model Builder – adapt an existing model (QLoRA, LoRA, DoRA, full, continued pretraining, DPO, ORPO) or build
                    a new one (inherit / distill / from scratch); My models, test bench, insight, model inspector
+  Flintbox Serve – runs models for other computers: access keys, limits, waiting line, usage (serve.py); works in the
+                   background without its window
 Flintbox LoRA and Flintbox LLM Builder (up to 0.15) are merged into Flintbox Model Builder; their --app names still work.
 """
 from __future__ import annotations
@@ -24,6 +26,8 @@ APPS = {
     "modelbuilder": {"name": "Flintbox Model Builder", "exe": "Flintbox Model Builder.exe", "port": 7880,
                      "views": ["start", "training", "builder", "mymodels", "evals", "insight", "inspect"],
                      "settings": ["models", "engine", "secrets"]},
+    "serve": {"name": "Flintbox Serve", "exe": "Flintbox Serve.exe", "port": 7890, "views": ["server", "offered", "keys", "usage", "network", "hub"],
+              "settings": ["models", "engine", "secrets"]},
 }
 ALIASES = {"lora": "modelbuilder", "builder": "modelbuilder"}  # the programs Flintbox Model Builder replaced
 

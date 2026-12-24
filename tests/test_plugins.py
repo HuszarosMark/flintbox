@@ -41,3 +41,26 @@ def test_a_description_over_several_lines():
     from flintbox import plugins
     meta, body = plugins._fm("---\nname: x\ndescription: >-\n  First line\n  second: line\n\nlicense: MIT\n---\nBody")
     assert meta == {"name": "x", "description": "First line second: line", "license": "MIT"} and body == "Body"
+
+
+def test_the_catalog_can_be_refreshed_again_and_again(tmp_path, monkeypatch):
+    """Only the newest state is downloaded, so git sees no common history: a plain pull refused every update."""
+    import subprocess
+
+    src = tmp_path / "source"
+
+    def git(*a, cwd=src):
+        subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.com", *a], cwd=cwd, check=True, capture_output=True)
+    src.mkdir()
+    git("init", "-b", "main")
+    monkeypatch.setattr(plugins, "MARKET_DIR", tmp_path / "markets")
+    monkeypatch.setattr(plugins, "_url", lambda u: src.as_uri())
+    got = tmp_path / "markets" / "m" / "a.txt"
+    for text in ("one", "two", "three"):
+        (src / "a.txt").write_text(text)
+        git("add", "-A")
+        git("commit", "-m", text)
+        assert plugins.refresh_marketplace({"name": "m", "repo": "x/y"}) == ("cloned" if text == "one" else "updated")
+        assert got.read_text() == text
+    git("commit", "--amend", "-m", "history rewritten")
+    assert plugins.refresh_marketplace({"name": "m", "repo": "x/y"}) == "updated"

@@ -205,6 +205,11 @@ def is_poly(m: dict) -> bool:
     return m.get("kind") == "polystrata"
 
 
+def parallel(m: dict) -> int:
+    """Requests the model answers at the same time. They share the context and the speed; PolyStrata takes one at a time."""
+    return 1 if is_poly(m) else max(1, min(32, int(m.get("parallel") or 1)))
+
+
 def provider_id(eid: str) -> str:
     return f"flintbox-engine-{eid}"
 
@@ -218,7 +223,7 @@ def upsert(spec: dict) -> dict:
         cur = {"id": spec.get("id") or uuid.uuid4().hex[:8], "port": _free_port(), "created": time.time()}
         engines.append(cur)
     for k in ("name", "gguf", "loras", "draft", "ctx", "kv", "ncmoe", "ngl", "extra", "job", "base", "quant", "listed",
-              "mem", "idle_min", "kind", "strata"):
+              "mem", "idle_min", "kind", "strata", "parallel"):
         if k in spec:
             cur[k] = spec[k]
     cur.setdefault("loras", [])
@@ -269,7 +274,7 @@ def _args(m: dict, plan: dict | None = None) -> list[str]:
         raise RuntimeError("llama.cpp (llama-server) not found. Install Ollama, or set the llama.cpp "
                            "folder under Settings › Engine.")
     a = [f["server"], "-m", m["gguf"], "--host", "127.0.0.1", "--port", str(m["port"]),
-         "-np", "1", "--jinja", "-fa", "auto", "-a", m["alias"], "--no-webui"]
+         "-np", str(parallel(m)), "--jinja", "-fa", "auto", "-a", m["alias"], "--no-webui"]
     if plan:
         a += memplan.args(plan, set(f.get("flags") or []))
     else:
@@ -291,6 +296,8 @@ def _args(m: dict, plan: dict | None = None) -> list[str]:
             a += ["--lora-scaled", f"{lo['path']}:{lo['scale']}"]
     if m.get("draft"):
         a += ["-md", m["draft"]]
+    if parallel(m) > 1 and "--kv-unified" in (f.get("flags") or []):
+        a += ["--kv-unified"]  # one memory for all: a long conversation may use the whole context while others are short
     if m.get("extra"):
         a += str(m["extra"]).split()
     return a
@@ -408,7 +415,8 @@ async def _evict_for(m: dict, need_mib: int) -> list[str]:
     if not _engine_cfg().get("evict", True):
         return []
     stopped = []
-    others = sorted((eid for eid in PROCS if eid != m["id"] and PROCS[eid].poll() is None),
+    from . import serve
+    others = sorted((eid for eid in PROCS if eid != m["id"] and PROCS[eid].poll() is None and eid not in serve.kept()),
                     key=lambda e: LAST_USED.get(e, 0))
     for eid in others:
         cards = memplan.gpus(0)
@@ -561,6 +569,7 @@ async def idle_loop(period: float = 30):
 
 
 async def idle_check(now: float | None = None) -> list[str]:
+    from . import serve
     now = now or time.time()
     default = float(_engine_cfg().get("idle_unload_min", 20) or 0)
     out = []
@@ -569,7 +578,7 @@ async def idle_check(now: float | None = None) -> list[str]:
             continue
         m = get(eid) or {}
         mins = float(m.get("idle_min") if m.get("idle_min") not in (None, "") else default)
-        if mins <= 0 or now - LAST_USED.get(eid, now) < mins * 60:
+        if mins <= 0 or eid in serve.kept() or now - LAST_USED.get(eid, now) < mins * 60:
             continue
         if await _busy(eid):
             touch(eid)

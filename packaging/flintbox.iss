@@ -1,5 +1,5 @@
 ﻿; Inno Setup script – build with: iscc packaging\flintbox.iss  (after PyInstaller)
-; One installer, four programs (selectable): Flintbox, Flintbox RAG, Flintbox Data Prep, Flintbox Model Builder –
+; One installer, five programs (selectable): Flintbox, Flintbox RAG, Flintbox Data Prep, Flintbox Model Builder, Flintbox Serve –
 ; they share one runtime folder. Flintbox Model Builder replaces Flintbox LoRA and Flintbox LLM Builder (up to 0.15).
 #define AppName "Flintbox"
 #ifndef AppVersion
@@ -10,7 +10,7 @@
 AppId={{BDEBF2A5-EADB-44C9-95E7-04D24C1805B5}
 AppName={#AppName}
 AppVersion={#AppVersion}
-AppVerName=Flintbox {#AppVersion} (Flintbox, Flintbox RAG, Flintbox Data Prep, Flintbox Model Builder)
+AppVerName=Flintbox {#AppVersion} (Flintbox, Flintbox RAG, Flintbox Data Prep, Flintbox Model Builder, Flintbox Serve)
 AppPublisher=Flintbox
 VersionInfoProductName=Flintbox
 VersionInfoProductVersion={#AppVersion}
@@ -38,8 +38,9 @@ CloseApplications=yes
 Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [Types]
-Name: "full"; Description: "Everything – all four programs + training environment (downloads ~6 GB during setup)"
+Name: "full"; Description: "Everything – all five programs + training environment (downloads ~6 GB during setup)"
 Name: "basic"; Description: "Flintbox and Flintbox RAG only – no extra download"
+Name: "server"; Description: "Model server only (Flintbox Serve) – no extra download"
 Name: "custom"; Description: "Custom selection"; Flags: iscustom
 
 [Components]
@@ -47,6 +48,7 @@ Name: "core"; Description: "Flintbox – agent, chat, extensions, models"; Types
 Name: "rag"; Description: "Flintbox RAG – knowledge bases, research chat with web search"; Types: full basic
 Name: "dataprep"; Description: "Flintbox Data Prep – training data from web sites, files and datasets, cleaned by your local model"; Types: full
 Name: "modelbuilder"; Description: "Flintbox Model Builder – adapt models (QLoRA, LoRA, DPO…) or build new small ones, GGUF for Ollama (needs the training environment)"; Types: full
+Name: "serve"; Description: "Flintbox Serve – runs models for other computers: access keys, limits, usage"; Types: full server
 Name: "trainenv"; Description: "Training environment – Windows: PyTorch with CUDA and the training libraries (+ ~6 GB download during setup)"; Types: full; ExtraDiskSpaceRequired: 7000000000
 Name: "trainwsl"; Description: "Training environment – WSL (Linux): Flintbox's own Ubuntu with PyTorch and fast Linux kernels, often faster (+ ~7 GB download, needs WSL 2)"; ExtraDiskSpaceRequired: 1000000000
 
@@ -54,7 +56,7 @@ Name: "trainwsl"; Description: "Training environment – WSL (Linux): Flintbox's
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"
 
 [Files]
-; shared runtime (needed by any of the four)
+; shared runtime (needed by any of them)
 Source: "..\build\dist\Flintbox\_internal\*"; DestDir: "{app}\_internal"; Flags: ignoreversion recursesubdirs createallsubdirs
 ; bundled tools: uv, MinGit, Node.js, ripgrep, llama.cpp (Vulkan + CPU), GGUF converters, training env setup
 Source: "..\build\dist\Flintbox\tools\*"; DestDir: "{app}\tools"; Flags: ignoreversion recursesubdirs createallsubdirs
@@ -65,6 +67,14 @@ Source: "..\build\dist\Flintbox\Flintbox.exe"; DestDir: "{app}"; Components: cor
 Source: "..\build\dist\Flintbox\Flintbox RAG.exe"; DestDir: "{app}"; Components: rag; Flags: ignoreversion
 Source: "..\build\dist\Flintbox\Flintbox Data Prep.exe"; DestDir: "{app}"; Components: dataprep; Flags: ignoreversion
 Source: "..\build\dist\Flintbox\Flintbox Model Builder.exe"; DestDir: "{app}"; Components: modelbuilder; Flags: ignoreversion
+Source: "..\build\dist\Flintbox\Flintbox Serve.exe"; DestDir: "{app}"; Components: serve; Flags: ignoreversion
+
+[Registry]
+; "Start the server when I sign in" (set in the program) goes with the program
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: none; ValueName: "Flintbox Serve"; Flags: uninsdeletevalue
+
+[UninstallRun]
+Filename: "{app}\Flintbox Serve.exe"; Parameters: "--stop"; Flags: runhidden skipifdoesntexist; RunOnceId: "StopServe"
 
 [InstallDelete]
 ; bundled tools are replaced as a whole (a newer version may drop files)
@@ -74,6 +84,7 @@ Type: files; Name: "{app}\Flintbox RAG.exe"; Check: not WizardIsComponentSelecte
 Type: files; Name: "{app}\Flintbox.exe"; Check: not WizardIsComponentSelected('core')
 Type: files; Name: "{app}\Flintbox Data Prep.exe"; Check: not WizardIsComponentSelected('dataprep')
 Type: files; Name: "{app}\Flintbox Model Builder.exe"; Check: not WizardIsComponentSelected('modelbuilder')
+Type: files; Name: "{app}\Flintbox Serve.exe"; Check: not WizardIsComponentSelected('serve')
 ; Flintbox LoRA and Flintbox LLM Builder (up to 0.15) are now Flintbox Model Builder
 Type: files; Name: "{app}\Flintbox LoRA.exe"
 Type: files; Name: "{app}\Flintbox LLM Builder.exe"
@@ -87,20 +98,39 @@ Name: "{autoprograms}\Flintbox"; Filename: "{app}\Flintbox.exe"; AppUserModelID:
 Name: "{autoprograms}\Flintbox RAG"; Filename: "{app}\Flintbox RAG.exe"; AppUserModelID: "Flintbox.rag"; Components: rag
 Name: "{autoprograms}\Flintbox Data Prep"; Filename: "{app}\Flintbox Data Prep.exe"; AppUserModelID: "Flintbox.dataprep"; Components: dataprep
 Name: "{autoprograms}\Flintbox Model Builder"; Filename: "{app}\Flintbox Model Builder.exe"; AppUserModelID: "Flintbox.modelbuilder"; Components: modelbuilder
+Name: "{autoprograms}\Flintbox Serve"; Filename: "{app}\Flintbox Serve.exe"; AppUserModelID: "Flintbox.serve"; Components: serve
 Name: "{autodesktop}\Flintbox"; Filename: "{app}\Flintbox.exe"; AppUserModelID: "Flintbox.core"; Components: core; Tasks: desktopicon
 Name: "{autodesktop}\Flintbox RAG"; Filename: "{app}\Flintbox RAG.exe"; AppUserModelID: "Flintbox.rag"; Components: rag; Tasks: desktopicon
 Name: "{autodesktop}\Flintbox Data Prep"; Filename: "{app}\Flintbox Data Prep.exe"; AppUserModelID: "Flintbox.dataprep"; Components: dataprep; Tasks: desktopicon
 Name: "{autodesktop}\Flintbox Model Builder"; Filename: "{app}\Flintbox Model Builder.exe"; AppUserModelID: "Flintbox.modelbuilder"; Components: modelbuilder; Tasks: desktopicon
+Name: "{autodesktop}\Flintbox Serve"; Filename: "{app}\Flintbox Serve.exe"; AppUserModelID: "Flintbox.serve"; Components: serve; Tasks: desktopicon
 
 [Run]
 Filename: "{app}\Flintbox.exe"; Description: "{cm:LaunchProgram,Flintbox}"; Components: core; Flags: nowait postinstall skipifsilent
 Filename: "{app}\Flintbox RAG.exe"; Description: "{cm:LaunchProgram,Flintbox RAG}"; Components: rag; Flags: nowait postinstall skipifsilent unchecked
 Filename: "{app}\Flintbox Data Prep.exe"; Description: "{cm:LaunchProgram,Flintbox Data Prep}"; Components: dataprep; Flags: nowait postinstall skipifsilent unchecked
 Filename: "{app}\Flintbox Model Builder.exe"; Description: "{cm:LaunchProgram,Flintbox Model Builder}"; Components: modelbuilder; Flags: nowait postinstall skipifsilent unchecked
+Filename: "{app}\Flintbox Serve.exe"; Description: "{cm:LaunchProgram,Flintbox Serve}"; Components: serve and not core; Flags: nowait postinstall skipifsilent
 
 [Code]
 var
   WslPage: TInputDirWizardPage;
+  ServeWasRunning: Boolean;
+
+{ Flintbox Serve runs without a window, so Setup cannot ask it to close like the others }
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  Code: Integer;
+begin
+  Result := '';
+  if FileExists(ExpandConstant('{app}\Flintbox Serve.exe')) and
+     Exec(ExpandConstant('{app}\Flintbox Serve.exe'), '--stop', '', SW_HIDE, ewWaitUntilTerminated, Code) then
+  begin
+    ServeWasRunning := Code = 10;
+    if Code = 1 then
+      Result := 'Flintbox Serve is running and could not be stopped. Open it, choose "Quit the server", and start Setup again.';
+  end;
+end;
 
 function TrainEnvSelected: Boolean;
 begin
@@ -198,6 +228,8 @@ var
   Params: String;
   Code, Show: Integer;
 begin
+  if (CurStep = ssPostInstall) and ServeWasRunning and WizardIsComponentSelected('serve') then
+    Exec(ExpandConstant('{app}\Flintbox Serve.exe'), '--server', '', SW_HIDE, ewNoWait, Code);
   if (CurStep = ssPostInstall) and TrainEnvSelected then
   begin
     WizardForm.StatusLabel.Caption := 'Downloading the training environment. This takes 5–30 minutes…';
