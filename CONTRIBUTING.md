@@ -42,9 +42,11 @@ Rules for tests:
 
 - **No real data.** `tests/conftest.py` points `FLINTBOX_HOME` at a new temporary folder before `flintbox` is imported.
   Tests create the files they need under pytest's `tmp_path`. Never read from or write to a real `~/.flintbox`.
+- **Whole programs.** `tests/live.py` starts real Flintbox processes with their own data folder, a scripted model and a test
+  website; `test_integration.py` and `test_redteam.py` use it. Prefer a test of one function where that is enough.
 - **No model, GPU or network.** Tests must not need a model server, a GPU, the training environment or the internet.
   Code that talks to one is tested through its parsing and decision logic, or with a stub.
-- **Fast.** The whole Python suite runs in about ten seconds. A slow scenario, like the folder watcher, shortens its
+- **Fast.** The Python suite runs in about a minute, whole programs included. A slow scenario, like the folder watcher, shortens its
   timings with `monkeypatch`.
 - One test file per module, named `test_<module>.py`. A test's name says what behaviour it checks.
 
