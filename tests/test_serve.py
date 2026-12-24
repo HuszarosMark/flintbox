@@ -517,3 +517,18 @@ def test_the_commands_for_the_administrator(monkeypatch):
     assert r"'C:\Users\O''Neil\Flintbox Serve.exe'" in serve.boot_command()
     serve.update({"networks": ["10.1.0.0/16"]})
     assert "-LocalPort 7850" in serve.firewall_command(7850) and "10.1.0.0/16" in serve.firewall_command(7850)
+
+
+def test_a_job_that_nobody_may_leave_does_not_stop_the_start(monkeypatch):
+    """Some remote and management tools start programs so that a child cannot leave their job object."""
+    if sys.platform != "win32":
+        pytest.skip("Windows only")
+    tried = []
+
+    def popen(cmd, creationflags=0, **kw):
+        tried.append(creationflags)
+        if creationflags & 0x01000000:
+            raise PermissionError(5, "Access is denied")
+    monkeypatch.setattr(apps.subprocess, "Popen", popen)
+    apps.start_detached(["x.exe"])
+    assert len(tried) == 2 and not tried[1] & 0x01000000

@@ -65,9 +65,17 @@ def launch(app: str) -> bool:
                                   if not getattr(sys, "frozen", False) else None)
     if not cmd:
         return False
-    flags = 0
-    if os.name == "nt":  # outlive this app (not killed with our job object), no console
-        flags = 0x00000008 | 0x00000200 | 0x01000000  # DETACHED | NEW_PROCESS_GROUP | BREAKAWAY_FROM_JOB
-    env = {k: v for k, v in os.environ.items() if k not in ("FLINTBOX_APP", "FLINTBOX_PORT")}
-    subprocess.Popen(cmd, creationflags=flags, env=env, close_fds=True)
+    start_detached(cmd, {k: v for k, v in os.environ.items() if k not in ("FLINTBOX_APP", "FLINTBOX_PORT")})
     return True
+
+
+def start_detached(cmd: list[str], env: dict | None = None) -> None:
+    """Start a program that outlives this one (it is not killed with our job object), without a console."""
+    if os.name != "nt":
+        subprocess.Popen(cmd, env=env, close_fds=True)
+        return
+    flags = 0x00000008 | 0x00000200  # DETACHED | NEW_PROCESS_GROUP
+    try:
+        subprocess.Popen(cmd, creationflags=flags | 0x01000000, env=env, close_fds=True)  # BREAKAWAY_FROM_JOB
+    except PermissionError:  # started from something whose job object lets nobody leave (some remote and management tools)
+        subprocess.Popen(cmd, creationflags=flags, env=env, close_fds=True)

@@ -253,13 +253,12 @@ def _serve_url(timeout: float = 0) -> str | None:
 
 def serve_start() -> str | None:
     """Make sure the background server runs."""
-    from . import serve
+    from . import apps, serve
     url = _serve_url()
     if url:
         return url
     if not serve.active_elsewhere():
-        flags = 0x00000008 | 0x00000200 | 0x01000000 if os.name == "nt" else 0  # as in apps.launch
-        subprocess.Popen(serve.command(), creationflags=flags, close_fds=True)
+        apps.start_detached(serve.command())
     return _serve_url(40)
 
 
@@ -359,7 +358,10 @@ def main(app: str | None = None):
     def boot():
         nonlocal url
         if not server:
-            url = serve_start()
+            try:
+                url = serve_start()
+            except OSError:
+                logging.getLogger("flintbox.desktop").exception("the background server could not be started")
         if url and _wait_ready(url):
             from urllib.parse import quote
 
