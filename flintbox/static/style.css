@@ -550,3 +550,26 @@ html[data-app="dataprep"] .side-apps { margin-top: auto; }
 .as-changes .btn { justify-self: start; margin-top: 4px; }
 .as-ex { font-size: 12.5px; }
 
+
+/* ---------- knowledge graph ---------- */
+/* the topics, in this order: neighbours in the list stay apart for colour-blind readers too, in both themes */
+:root, [data-theme="dark"] { --g0: #7c7c85; --g1: #338ced; --g2: #e76624; --g3: #00a888; --g4: #d28e05; --g5: #e24d8b; --g6: #0aac23; --g7: #9887ef; --g8: #eb6263; }
+[data-theme="light"] { --g0: #8d8d95; --g1: #257de0; --g2: #f47230; --g3: #00b894; --g4: #f2a600; --g5: #ee7fac; --g6: #008a17; --g7: #6a4ce2; --g8: #ec4647; }
+.gpage { display: flex; flex-direction: column; flex: 1; min-height: 0; height: 100%; }
+.gbar { display: flex; align-items: center; gap: 10px; padding: 18px 24px 14px; flex-wrap: wrap; } .gbar h1 { font-size: 17px; font-weight: 600; margin: 0 8px 0 0; } .gbar select { width: auto; max-width: 220px; } .gbar .searchbox { max-width: 240px; min-width: 150px; }
+.gmain { flex: 1; min-height: 0; display: flex; border-top: 1px solid var(--line); }
+.gstage { flex: 1; min-width: 0; position: relative; overflow: hidden; } .gstage > svg { width: 100%; height: 100%; display: block; cursor: grab; touch-action: none; user-select: none; } .gstage > svg:active { cursor: grabbing; }
+.gwait { position: absolute; inset: 0; display: grid; place-items: center; padding: 30px; } .gempty { padding: 60px 40px; max-width: 560px; }
+.gzoom { position: absolute; right: 14px; bottom: 14px; display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 9px; background: var(--surface); }
+.gworld { transform-origin: 0 0; }
+.garea rect { fill: var(--c); fill-opacity: .07; } .garea text { fill: var(--text2); font-size: 13px; font-weight: 600; } .garea:hover rect { fill-opacity: .11; }
+.gline { stroke: var(--text3); stroke-opacity: .18; } .gline.in { stroke: var(--c); stroke-opacity: .5; } .gline.hot { stroke: var(--text2); stroke-opacity: .9; }
+.gnode { cursor: pointer; outline: none; } .gnode circle { fill: var(--c); stroke: var(--bg); stroke-width: 2; } .gnode text { fill: var(--text); text-anchor: middle; font-weight: 500; paint-order: stroke; stroke: var(--bg); stroke-width: 3px; stroke-opacity: .75; stroke-linejoin: round; }
+.gnode.sel circle, .gnode:focus-visible circle { stroke: var(--text); stroke-width: 2.5; }
+.gnode.quiet:not(.named) text { display: none; }
+.gnode, .gline, .garea { transition: opacity .15s; } .gnode.dim { opacity: .16; } .gline.dim { opacity: .12; } .garea.dim { opacity: .35; }
+.gside { width: 320px; flex: none; border-left: 1px solid var(--line); padding: 18px 20px 30px; overflow-y: auto; font-size: 13px; } .gside > p:first-child { margin-top: 0; } .gside h3 { font-size: 18px; margin: 12px 0 4px; overflow-wrap: anywhere; } .gside h4 { font-size: 12.5px; font-weight: 600; margin: 22px 0 8px; }
+.gdot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; flex: none; margin-right: 6px; } .gtopic summary { display: flex; align-items: center; gap: 4px; padding: 7px 0; cursor: pointer; list-style: none; } .gtopic summary::-webkit-details-marker { display: none; } .gtopic summary:hover { color: var(--accent); }
+.gterms { display: flex; flex-wrap: wrap; gap: 6px; padding: 2px 0 8px; } .gterms .chip { display: inline-flex; align-items: center; color: var(--text); }  .gterms .chip.on { color: var(--bg); } .gback { margin-left: -10px; }
+.gpass { margin-bottom: 14px; overflow-wrap: anywhere; } .gpass mark { background: var(--accent-bg); color: inherit; font-weight: 600; border-radius: 3px; padding: 0 1px; } .gdoc { padding: 3px 0; color: var(--text2); overflow-wrap: anywhere; }
+@media (max-width: 900px) { .gmain { flex-direction: column; } .gside { width: auto; height: 42%; border-left: 0; border-top: 1px solid var(--line); } }

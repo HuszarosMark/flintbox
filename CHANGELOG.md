@@ -5,6 +5,12 @@ under the minor version they belong to, and they are included in the next publis
 
 ## Unreleased
 
+- **Knowledge graph in Flintbox RAG:** what a knowledge base is about and how it is connected, on one page. The terms
+  (phrases, names, part numbers) are grouped into coloured topics; a line means that two terms are in the same passages.
+  - Click a term for its passages, its documents and the terms it appears with, or ask the model about it.
+  - Search, filter by document, zoom, or open one topic. English and Hungarian word forms are counted together.
+  - Made on this computer by counting, without a model or the graphics card: a few seconds for thousands of passages, and
+    every connection can be checked in the text.
 - **PolyStrata: every compatible model in one list,** about 2,900 at the time of writing: PolyStrata's own and all on
   Hugging Face that are built like them, each with its sizes and an estimated speed on this computer.
   - The order (*Best models*, *Fastest*, *Most downloaded*) only sorts. Before, only the first five were shown, so

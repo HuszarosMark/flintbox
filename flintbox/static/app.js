@@ -14,7 +14,7 @@ const ago = ts => { const s = Date.now() / 1000 - ts; return s < 60 ? "just now"
 // One UI, four programs: Flintbox (agent), Flintbox RAG (knowledge bases), Flintbox Data Prep (training data),
 // Flintbox Model Builder (adapt a model or build a new one)
 const APP = document.documentElement.dataset.app || "core";
-const APP_VIEWS = { core: ["chat", "extensions", "hub"], rag: ["chat", "knowledge"], dataprep: ["dataprep"], modelbuilder: ["start", "training", "builder", "mymodels", "evals", "insight", "inspect"] }[APP];
+const APP_VIEWS = { core: ["chat", "extensions", "hub"], rag: ["chat", "knowledge", "graph"], dataprep: ["dataprep"], modelbuilder: ["start", "training", "builder", "mymodels", "evals", "insight", "inspect"] }[APP];
 const APP_NAMES = { core: "Flintbox", rag: "Flintbox RAG", dataprep: "Flintbox Data Prep", modelbuilder: "Flintbox Model Builder" };
 const SOLO = ["dataprep", "modelbuilder"];  // programs without conversations
 const hasView = v => APP_VIEWS.includes(v);
@@ -62,6 +62,7 @@ function showView(v) {
   if (v === "dataprep") window.DataPrep?.render();
   if (v === "hub") window.Hub?.render();
   if (v === "knowledge") window.KB?.render();
+  if (v === "graph") window.Graph?.render();
   if (v === "evals") window.Evals?.render();
   if (v === "insight") window.Insight?.render();
   if (v === "inspect") window.Inspect?.render();

@@ -920,6 +920,25 @@ async def rag_rerank_set(body: dict = Body(...)):
     return rerank.status()
 
 
+@app.get("/api/rag/graph/{cid}")
+async def rag_graph(cid: str, limit: int = 0):
+    """The terms of a knowledge base, their connections and topics (graph.py)."""
+    from . import graph
+    try:
+        return graph.public(await asyncio.to_thread(graph.graph, cid, limit))
+    except KeyError:
+        raise HTTPException(404, "No such knowledge base")
+
+
+@app.get("/api/rag/graph/{cid}/passages")
+async def rag_graph_passages(cid: str, term: str, other: str = "", limit: int = 0):
+    from . import graph
+    try:
+        return await asyncio.to_thread(graph.passages, cid, term, other, limit)
+    except KeyError:
+        raise HTTPException(404, "The knowledge base has changed; open the graph again")
+
+
 @app.post("/api/rag/search")
 async def rag_search(body: dict = Body(...)):
     return await rag.search(body.get("query", ""), body.get("collections") or None, int(body.get("k", 6)))

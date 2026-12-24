@@ -114,7 +114,7 @@ window.KB = (() => {
     if (quiet && d.dataset.id === id && d.contains(document.activeElement)) return;  // don't clobber typing
     d.dataset.id = id;
     const emb = c.embed_model ? `${c.embed_provider}::${c.embed_model}` : "";
-    d.innerHTML = `<div class="row"><h3 class="grow">${esc(c.name)}</h3><button class="ibtn" id="kDel" title="Delete">${icon("trash", 15)}</button></div>
+    d.innerHTML = `<div class="row"><h3 class="grow">${esc(c.name)}</h3>${c.n_chunks ? `<button class="btn sm" id="kGraph">${icon("graph", 14)} Graph</button>` : ""}<button class="ibtn" id="kDel" title="Delete">${icon("trash", 15)}</button></div>
       <div class="field"><label>Description (the model sees it too)</label><input class="inp" id="kDesc" value="${esc(c.description || "")}" placeholder="e.g. Company policies, 2025"></div>
       <div class="field"><label>Search mode</label><select class="inp" id="kEmb">${embOptions(emb)}</select></div>
       <div class="sec"><h4>Sources</h4><div id="kSrc" class="srclist"></div>
@@ -131,6 +131,7 @@ window.KB = (() => {
       <div class="sec"><h4>Ask this knowledge base <span class="faint" style="font-weight:400">· ${esc(S.cfg?.active?.model || S.cfg?.active?.provider || "no model")}</span></h4><div class="row" style="gap:6px"><input class="inp" id="kQ" placeholder="Ask something about the documents…"><button class="btn sm pri" id="kAsk" title="Opens a chat: the model reasons, searches this knowledge base (and the web) and answers with sources">Ask in chat</button><button class="btn sm" id="kGo" title="Only the relevant excerpts, without a model">Search</button></div><div id="kAns"></div><div id="kRes"></div></div>
       <div class="sec"><div class="faint">In the Flintbox agent chat you can attach this knowledge base to a conversation on the <b>Context</b> tab of the right panel. <a href="#" id="kOpenFlintbox">Open Flintbox</a></div></div>
       <div class="sec"><h4>Documents (${c.docs.length})</h4><div class="doclist">${c.docs.slice(0, 400).map(x => `<div title="${esc(x.path)}"><span>${esc(x.title)}</span><span class="faint">${x.n_chunks} chunks</span></div>`).join("") || '<span class="faint">–</span>'}</div></div>`;
+    d.querySelector("#kGraph")?.addEventListener("click", () => window.Graph.open(id));
     const src = d.querySelector("#kSrc");
     if (!c.sources.length) src.innerHTML = '<span class="faint">No sources.</span>';
     const webInfo = s => {
