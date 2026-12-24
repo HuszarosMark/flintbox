@@ -524,6 +524,24 @@ file is useless on another computer or account.
 **Web search engine.** *auto* tries Tavily, Brave and SearXNG when they are configured, then a keyless search. Choose a
 fixed engine if you prefer one.
 
+## Data and backups
+
+Conversations, knowledge bases, the usage figures of Flintbox Serve and the settings are files in Flintbox's data folder.
+Flintbox copies them once a day and before an update changes them.
+
+[[fig:core-settings-data|*Settings › Data and backups*: the copies of each file, with the reason they were made.]]
+
+| Control | What it does |
+|---|---|
+| Back up once a day | Keeps the last three daily copies. On by default |
+| Back up now | Copies every file at once, for example before you try something. These copies stay until you delete them |
+| Restore | Puts that copy back, also while the programs are open. What is there now is copied first, so you can go back |
+| Bin | Deletes that copy |
+
+If a file is damaged when Flintbox starts, for example after a power cut, it is set aside and the newest good copy takes
+its place; a message at the top of the window says so. A conversation you delete stays in the copies made before, until
+newer ones replace them. Incognito conversations are never copied.
+
 ## Advanced settings
 
 [[fig:core-settings-advanced|*Settings › Advanced*: limits that suit local models.]]

@@ -436,8 +436,11 @@ def core(ctx):
     step("incognito", lambda: (p.click("#newIncognito"), p.wait_for_timeout(1800)))
     shot(p, "core-incognito")
 
-    for sec in ("models", "share", "soul", "personas", "secrets", "engine", "advanced"):
+    for sec in ("models", "share", "soul", "personas", "secrets", "engine", "data", "advanced"):
         step(f"settings {sec}", settings, p, sec)
+        if sec == "data":  # a backup made now, so that the list has something in it
+            step("back up", lambda: (p.click("#dNow"), p.get_by_text("files backed up").first.wait_for(timeout=20000),
+                                     p.wait_for_timeout(1200)))
         if sec == "engine":
             step("engine wait", lambda: p.get_by_text("Searching").first.wait_for(state="hidden", timeout=60000))
         shot(p, f"core-settings-{sec}", "#modalRoot .modal")
