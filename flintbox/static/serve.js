@@ -273,6 +273,7 @@ window.Serve = (() => {
   async function show(v) {
     V.view = v; clearTimeout(V.timer);
     if (!PAGES[v]) return;
+    if (!box(v).innerHTML) box(v).innerHTML = '<span class="muted">Loading…</span>';
     try { await load(); } catch (e) { box(v).innerHTML = `<div class="errbox">${esc(e.message)}</div>`; return; }
     if (V.view !== v) return;
     await PAGES[v](); if (v === "server") pulse();

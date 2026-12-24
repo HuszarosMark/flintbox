@@ -1,5 +1,8 @@
 """The engine's start logic around the memory plan, with a fake llama-server (nothing runs on the GPU)."""
 import asyncio
+import http.server
+import socket
+import threading
 import time
 
 import pytest
@@ -253,3 +256,38 @@ def test_a_server_that_cannot_draft_with_the_model_starts_without(moe_mtp, monke
     monkeypatch.setattr(engine, "_start", start)
     r = asyncio.run(engine.ensure(m["id"]))
     assert r["running"] and [s["plan"]["mtp"] for s in state["starts"]] == [True, False]
+
+
+def test_many_stopped_models_do_not_slow_the_pages_down(monkeypatch, tmp_path):
+    """Windows takes 2 s to refuse a closed port: with a handful of models every page of Flintbox Serve waited 10 s."""
+    socks = [socket.socket() for _ in range(6)]
+    for s in socks:
+        s.bind(("127.0.0.1", 0))  # bound, not listening: the ports are closed and nobody else takes them
+    gguf = tmp_path / "m.gguf"
+    gguf.write_bytes(b"GGUF")
+    ms = [{"id": f"m{i}", "alias": f"m{i}", "port": s.getsockname()[1], "gguf": str(gguf)} for i, s in enumerate(socks)]
+    monkeypatch.setattr(engine, "models", lambda: ms)
+    t = time.perf_counter()
+    st = asyncio.run(engine.status())
+    assert time.perf_counter() - t < 1.5
+    assert [m["running"] for m in st] == [False] * 6
+    for s in socks:
+        s.close()
+
+
+def test_a_model_that_answers_slowly_still_counts_as_running():
+    class Slow(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            time.sleep(0.7)  # longer than the time for the connection
+            self.send_response(200)
+            self.end_headers()
+
+        def log_message(self, *a):
+            pass
+
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Slow)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        assert asyncio.run(engine._healthy(srv.server_port))
+    finally:
+        srv.shutdown()

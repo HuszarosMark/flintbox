@@ -3,6 +3,12 @@
 Versions follow `MAJOR.MINOR.PATCH`. Patch builds are usually not published separately: their changes are then listed
 under the minor version they belong to, and they are included in the next published release.
 
+## Unreleased
+
+- **Fixed: the pages of Flintbox Serve stayed empty for many seconds** when several models of the Flintbox engine were set
+  up but not running: each was asked in turn, 2 seconds per model. *Settings › Engine* of the other programs was slow for
+  the same reason. A page that is still loading now says so.
+
 ## 0.20.0 – 2026-12-24
 
 - **Flintbox Serve,** a fifth program: a computer that runs models for others needs only this one (setup type *Model server

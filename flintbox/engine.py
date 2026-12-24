@@ -352,16 +352,17 @@ def make_plan(m: dict, extra_reserve: int = 0, own_mib: int = 0) -> dict | None:
 
 
 async def running_map(eids: list[str]) -> dict[str, bool]:
-    """Which engine models answer right now – probed in parallel with a short timeout (a closed port on Windows
-    otherwise takes ~2 s to refuse)."""
+    """Which engine models answer right now, probed in parallel."""
     ms = [m for m in models() if m["id"] in eids]
     res = await asyncio.gather(*(_healthy(m["port"], 0.6) for m in ms))
     return {m["id"]: r for m, r in zip(ms, res)}
 
 
 async def _healthy(port: int, timeout: float = 2) -> bool:
+    """A closed port on Windows takes 2 s to refuse, an open one on this computer accepts at once: so the connection gets
+    little time and the answer more. No proxy and no certificates (loading them blocks for 0.2 s)."""
     try:
-        async with httpx.AsyncClient(timeout=timeout) as c:
+        async with httpx.AsyncClient(timeout=httpx.Timeout(timeout, connect=0.3), verify=False, trust_env=False) as c:
             r = await c.get(f"http://127.0.0.1:{port}/health")
             return r.status_code == 200
     except Exception:  # noqa: BLE001
@@ -440,7 +441,7 @@ async def _busy(eid: str) -> bool:
     if not m:
         return False
     try:
-        async with httpx.AsyncClient(timeout=2) as c:
+        async with httpx.AsyncClient(timeout=httpx.Timeout(2, connect=0.3), verify=False, trust_env=False) as c:
             r = await c.get(f"http://127.0.0.1:{m['port']}/slots",
                             headers={"Authorization": f"Bearer {m['key']}"} if m.get("key") else {})
             return r.status_code == 200 and any(s.get("is_processing") for s in r.json())
@@ -604,10 +605,11 @@ def stop(eid: str):
 
 
 async def status() -> list[dict]:
-    out = []
-    for m in models():
+    out, ms = [], models()
+    up = await running_map([m["id"] for m in ms])
+    for m in ms:
         p = PROCS.get(m["id"])
-        out.append({**{k: v for k, v in m.items() if k != "key"}, "running": await _healthy(m["port"]),
+        out.append({**{k: v for k, v in m.items() if k != "key"}, "running": up.get(m["id"], False),
                     "ours": bool(p and p.poll() is None), "plan": PLANS.get(m["id"]) or None,
                     "idle_s": int(time.time() - LAST_USED[m["id"]]) if m["id"] in LAST_USED else None,
                     "size_gb": round(sum(p.stat().st_size for p in memplan.shards(m["gguf"]) if p.exists()) / 1e9, 2)
