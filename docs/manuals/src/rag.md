@@ -18,7 +18,8 @@ them, and Flintbox Data Prep can turn them into training data for Flintbox Model
 
 !!! note "About the examples"
     The screenshots use demonstration data: a knowledge base called **Pump station handbook**, made from six short
-    documents about operating a water pumping station, and a second one made from the source code of a small project.
+    documents about operating a water pumping station, and a second one made from the source code of a small project. The
+    chapter *The knowledge graph* uses a third one, **Station operations**, with the instructions of the same utility.
     The model in the screenshots is a scripted demo model.
 
 **Conventions.** Buttons and fields are written in **bold** or *italics* as they appear on screen. Text you type is
@@ -41,7 +42,7 @@ conversation searches, and whether the web may be used.]]
 
 | Area | What you find there |
 |---|---|
-| **Sidebar** | *New question* (<kbd>Ctrl</kbd>+<kbd>K</kbd>), *Knowledge bases*, the conversation search and your recent questions |
+| **Sidebar** | *New question* (<kbd>Ctrl</kbd>+<kbd>K</kbd>), *Knowledge bases*, *Knowledge graph*, the conversation search and your recent questions |
 | **Conversation** | Your questions and the answers, with the sources used |
 | **Sources bar** | The knowledge bases searched in this conversation and the *Web* switch; **Manage** opens the *Knowledge bases* page |
 | **Input box** | Your question and the model picker |
@@ -187,6 +188,80 @@ agent then calls `knowledge_search` while it works – for example to look up a 
 code. With *Search automatically for every question* on, the knowledge bases are searched before every answer.
 
 [[fig:core-panel-context|Attaching knowledge bases to a Flintbox conversation (Flintbox › side panel › *Context*).|45%]]
+
+# The knowledge graph
+
+A search answers a question you already have. The knowledge graph helps before that: it shows, on one page, what a
+collection of documents is about and which things in it belong together.
+
+Open **Knowledge graph** in the sidebar, or press **Graph** in the details of a knowledge base.
+
+[[fig:rag-graph|The graph of *Station operations*: every coloured area is a topic, every dot a term from the documents.]]
+
+## Reading the graph
+
+| What you see | What it means |
+|---|---|
+| **A dot** | A term of your documents: a phrase (*mechanical seal*), a name, a part number (*MS-42*) or a single word. The larger the dot, the more passages it is in. |
+| **A line** | The two terms are in the same passages, more often than chance would explain. A thicker line is a stronger connection. |
+| **A coloured area** | A topic: terms that have many connections with each other and few with the rest. It is named after its most connected terms. |
+| **A faint line between areas** | A connection between two topics. |
+| **Other** | Terms that belong to no topic of three or more. |
+
+Different forms of a word count as one term, in English and in Hungarian: *pump* and *pumps*, *kompresszor* and
+*kompresszorokhoz*.
+
+## Looking closer
+
+**Click a term.** Its connections stay bright, the rest steps back, and the panel on the right shows everything about it.
+
+[[fig:rag-graph-term|The term *feed pump* is chosen: its topic, the terms it appears with, and the passages.]]
+
+- **Appears together with** lists the connected terms, the strongest first. Click one to see only the passages that
+  contain **both** – this is the reason for the line. Double-click it to go on to that term.
+- **Passages** shows the text with every mention marked.
+- **Documents** lists the documents the term occurs in.
+- **Ask about it** opens a new question with this knowledge base selected and the question already written. If you chose
+  a second term, it asks how the two are connected. Change it as you like, then press <kbd>Enter</kbd>.
+
+**Click a topic,** in the picture or in the list on the right, to see only that topic, enlarged, with all its terms.
+
+[[fig:rag-graph-topic|One topic opened. The list on the right shows its terms.]]
+
+| To do this | Use |
+|---|---|
+| Find a term | *Find a term*: matching terms stay bright while you type; <kbd>Enter</kbd> goes to the first |
+| See what one document contributes | the list *All documents* |
+| See more or fewer terms | *Main terms* (40), *More terms* (80), *Many terms* (140) |
+| Zoom and move | the mouse wheel, dragging, or the buttons at the bottom right; the last one shows everything again |
+| Go back | <kbd>Esc</kbd>, or a click on the empty background |
+
+When you look from far away, only the most frequent terms keep their label. Zoom in, or point at a dot, to read the others.
+
+## Where the connections come from
+
+Flintbox counts; it does not guess. It reads the indexed passages, picks the terms that say something about their subject,
+and connects those that share passages. No language model, no graphics card and no network are used. This has three
+consequences:
+
+- **Every line can be checked.** The passages behind it are one click away.
+- **It is quick.** A few thousand passages take a few seconds, and the result is kept until the knowledge base changes.
+  Of very large knowledge bases an even sample of 6,000 passages is read; the panel says so.
+- **It does not know what a connection means.** That *feed pump* and *mechanical seal* are connected is a fact; that the seal
+  is a part of the pump is something you read in the passages – or ask the model.
+
+### Example: getting to know unfamiliar documents
+
+You have been given the operating instructions of a water utility and do not know where to start.
+
+1. Index the folder and open its graph. The topics on the right are your table of contents.
+2. Click the topic about the feed pumps. Its terms name what matters: the converter, the seal, the energy consumption.
+3. Click *feed pump*, then *mechanical seal*. The passage says how a worn seal shows and what to do.
+4. Press **Ask about it** to let the model explain the connection, with sources.
+
+!!! tip "The graph also shows gaps"
+    A topic you expected and do not see is a sign that documents are missing from the knowledge base, or that a file could
+    not be read. A term that stands in the wrong topic often leads to a document that was filed in the wrong folder.
 
 # How a question is answered
 
@@ -401,6 +476,10 @@ well: a 4–8B instruction-tuned model with a context of at least 16k tokens ans
 that reason (Qwen3 and similar) rephrase their searches better when the first passages miss. Larger models write
 better summaries of many sources.
 
+To run a large mixture-of-experts model on a small graphics card, *New model connection* offers **PolyStrata** here as
+well: it installs the engine, downloads the model and chooses it. The *Flintbox User Manual*, chapter *PolyStrata*,
+explains the choices.
+
 ## The embedding model
 
 | Your documents and questions | Recommended |
@@ -467,6 +546,13 @@ Yes. Select them under *Sources* in Data Prep: their indexed text becomes traini
 There is no fixed limit; files over 30 MB (PDF: 200 MB) are skipped, and each website stops at 3,000 pages unless you raise the
 limit. Search stays fast with hundreds of thousands of chunks.
 
+**Does the knowledge graph change the answers?**
+No. It is a way to look at a knowledge base. Search and answers work the same with or without it.
+
+**Why is a word I expect missing from the graph?**
+It occurs only once, it is in more than half of the passages (then it says little about any of them), or other terms were
+more telling. Choose *Many terms*, or use **Search**, which finds every word.
+
 # Tips, limits and troubleshooting
 
 ## Getting better answers
@@ -501,6 +587,7 @@ keyword index and the vectors), and the uploaded files. Advanced users can open 
 |---|---|
 | **Chunk** (passage) | A piece of a document, about 800 characters, that is searched and given to the model. |
 | **Embedding** | A vector of numbers that represents the meaning of a text. |
+| **Knowledge graph** | A picture of the terms of a knowledge base and of which ones appear together. |
 | **Index** | The searchable form of a knowledge base: extracted text, chunks, keyword index and vectors. |
 | **BM25** | The classic keyword ranking method of search engines. |
 | **Hybrid search** | Keyword search and search by meaning, combined. |

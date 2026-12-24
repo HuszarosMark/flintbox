@@ -14,7 +14,7 @@ training environment, so a model or knowledge base produced in one program can b
 | Program | Role in the model lifecycle | Guide |
 |---|---|---|
 | **Flintbox** | *Use.* An agent for local models: tool calling, MCP plugins, skills, subagents, permissions, memory. | [docs/flintbox.md](docs/flintbox.md) |
-| **Flintbox RAG** | *Ground.* Knowledge bases from files and whole websites, hybrid keyword + vector search, a research chat with citations. | [docs/rag.md](docs/rag.md) |
+| **Flintbox RAG** | *Ground.* Knowledge bases from files and whole websites, hybrid keyword + vector search, a research chat with citations, a knowledge graph. | [docs/rag.md](docs/rag.md) |
 | **Flintbox Data Prep** | *Prepare.* Training data from web sites, documents and datasets, cleaned by your local model into clean text, chat examples or preference pairs. | [docs/data-prep.md](docs/data-prep.md) |
 | **Flintbox Model Builder** | *Adapt and build.* Retrain an existing model (QLoRA, LoRA, DoRA, full, continued pretraining, DPO, ORPO) with a filtered model search, or build a new small one (inherit, distill, from scratch); Windows or WSL training, test bench, insight, model inspector. | [docs/model-builder.md](docs/model-builder.md) |
 
@@ -58,13 +58,13 @@ flowchart LR
 |---|---|
 | Model connections | Detects local servers (Ollama, LM Studio, llama.cpp, vLLM, Jan, KoboldCpp, text-generation-webui, LocalAI); cloud presets (OpenRouter, OpenAI, Anthropic, Gemini, Groq, Mistral, DeepSeek, Together); context-size detection; test message with latency; custom HTTP headers. |
 | Agent | 22 built-in tools (files, shell, web, knowledge, memory, skills, orchestration); native tool calls with a fallback parser for Hermes/Qwen text formats; 4 permission modes; checkpoints and rewind; automatic context compaction; parallel subagents; an independent verifier. |
-| Extensions | MCP over stdio, streamable HTTP and SSE; the Claude Desktop `mcpServers` format; import from Claude Desktop, Claude Code, Cursor, VS Code and Goose; the Claude plugin and skill marketplaces; lazy tool loading above 12 MCP tools. |
-| Knowledge | 56 file types (documents, office formats, code, subtitles); site crawler with sitemaps and robots.txt; incremental re-indexing by modification time and content hash; optional folder watching that re-indexes changed files as they change; SQLite FTS5 (BM25) fused with embedding search by reciprocal rank. |
+| Extensions | MCP over stdio, streamable HTTP and SSE, with pictures for models that read images; the Claude Desktop `mcpServers` format; import from Claude Desktop, Claude Code, Cursor, VS Code and Goose; the Claude plugin and skill marketplaces; lazy tool loading above 12 MCP tools. |
+| Knowledge | 56 file types (documents, office formats, code, subtitles); site crawler with sitemaps and robots.txt; incremental re-indexing by modification time and content hash; optional folder watching that re-indexes changed files as they change; SQLite FTS5 (BM25) fused with embedding search by reciprocal rank; a knowledge graph of terms, connections and topics, made without a model. |
 | Fine-tuning | QLoRA (4-bit NF4), LoRA, DoRA, rsLoRA, full fine-tuning, continued pretraining, DPO and ORPO; data from Flintbox Data Prep (cleaned web sites and documents, checked chat examples, preference pairs, your conversations); evaluation loss before and after; training on Windows or in WSL with Liger kernels; a standalone GGUF and an adapter GGUF from every run. |
 | Model building | Qwen 3.5/3.6 hybrid (Gated DeltaNet + gated attention), Qwen 3 dense and Llama layouts; layer selection by block influence; logit distillation; LISA-style layer-wise training; data from files, knowledge bases, websites and weighted Hugging Face mixes; rule-based and model-based data cleaning. |
 | Evaluation | Held-out test sets; token F1, ROUGE-L, keywords, reference perplexity, optional LLM judge; win/loss against the base model across runs. |
 | Inspection | Architecture from file headers without downloading weights (safetensors, GGUF, Ollama); quantization and memory calculator; LoRA ΔW heat maps and spectra; neuron activations, the prediction flow layer by layer (logit lens) and attention maps; weight maps of GGUF files of any size; 2-D view of a knowledge base's vector space. |
-| Runtime | llama.cpp `llama-server` (bundled Vulkan build, or Ollama's / your own CUDA build) with CUDA > ROCm > Vulkan detection; standalone or base + LoRA adapter deployment; KV-cache quantization; automatic VRAM/RAM plan; MoE experts on the CPU with a hot-expert cache on the GPU (CUDA); speculative decoding, also with the model's own MTP layer. |
+| Runtime | llama.cpp `llama-server` (bundled Vulkan build, or Ollama's / your own CUDA build) with CUDA > ROCm > Vulkan detection; standalone or base + LoRA adapter deployment; PolyStrata for mixture-of-experts models larger than the card: installation, about 2,900 compatible models, updates; KV-cache quantization; automatic VRAM/RAM plan; MoE experts on the CPU with a hot-expert cache on the GPU (CUDA); speculative decoding, also with the model's own MTP layer. |
 
 ## System requirements
 
@@ -156,7 +156,7 @@ Reference guides:
 |---|---|
 | [Architecture](docs/architecture.md) | Processes, ports, the shared data folder, runtimes, jobs, security model |
 | [Flintbox](docs/flintbox.md) | Agent loop, tools, permissions, context, memory and skills, subagents, MCP and extensions |
-| [Flintbox RAG](docs/rag.md) | Sources, extraction, chunking, crawler, embeddings, hybrid search, research chat, database schema |
+| [Flintbox RAG](docs/rag.md) | Sources, extraction, chunking, crawler, embeddings, hybrid search, research chat, knowledge graph, database schema |
 | [Flintbox Model Builder](docs/model-builder.md) | Methods, base model search, data, settings, Windows or WSL training, runs, training assistant, sizing |
 | [Model Builder › Results](docs/model-builder-results.md) | Outputs, My models, test bench, insight |
 | [Flintbox engine](docs/engine.md) | llama.cpp discovery, deployment modes, launch flags, the memory planner (VRAM / RAM), GGUF export |
@@ -216,6 +216,7 @@ flintbox/
   rag.py            knowledge bases: chunking, crawler, FTS5 + vector search
   doctext.py        text of PDF, Office and other documents; winocr.py reads scanned pages with Windows' OCR
   rerank.py         the ranking model that sorts search results again
+  graph.py          the knowledge graph: terms, connections and topics of a knowledge base
   hub.py            Hugging Face browser, Ollama pull, GGUF download
   engine.py         Flintbox engine: llama-server discovery and lifecycle, GGUF export
   polystrata.py     PolyStrata: install, update, recommend and run its models

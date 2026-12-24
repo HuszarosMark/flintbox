@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import secrets
 import subprocess
 import sys
@@ -84,7 +85,7 @@ PRIVATE_MODELS.update(ollama_renames())
 
 
 def private_models(route):
-    if route.request.method != "GET" or "/api/connect/detect" in route.request.url:
+    if route.request.method != "GET" or "/api/connect/detect" in route.request.url or "/api/logo" in route.request.url:
         return route.fallback()
     r = route.fetch()
     body = r.text()
@@ -107,6 +108,15 @@ def engine_route(route):
         "id": "demo-moe", "name": "Qwen4-35B-A3B", "alias": "qwen4-35b-a3b", "quant": "Q3_K_XL", "size_gb": 19.4,
         "port": 8190, "running": True, "gguf": r"D:\Models\Qwen4-35B-A3B-UD-Q3_K_XL.gguf", "loras": [], "mem": "auto",
         "ctx": 16384, "kv": "auto", "ncmoe": 0, "draft": "", "extra": "", "plan": ENGINE_PLAN}]
+    route.fulfill(json=d)
+
+
+# PolyStrata as before the first installation, without the models on this machine
+def poly_route(route):
+    d = route.fetch().json()
+    if "/compatible" not in route.request.url:
+        d.update(installed=False, update=False, models=[], external=[], ready={}, home=r"D:\Flintbox\PolyStrata")
+        d["machine"]["gpu"]["name"] = "NVIDIA GeForce RTX 3060 Laptop GPU"
     route.fulfill(json=d)
 
 
@@ -309,6 +319,18 @@ def guard_scene(page: Page):
     shot(page, "core-guard-done")
 
 
+def polystrata_panel(page: Page):
+    """The PolyStrata panel of the Models page, filtered to one family. Nothing is installed or downloaded."""
+    nav(page, "hub", 2500)
+    page.locator("#pyMain").wait_for(timeout=30000)
+    page.get_by_text("Loading the models from Hugging Face").wait_for(state="hidden", timeout=60000)
+    page.fill("#pyQ", "unsloth q4_k_m")  # a publisher with plain model names
+    page.wait_for_timeout(1200)
+    shot(page, "core-polystrata", ".poly")
+    page.fill("#pyQ", "")
+    page.locator(".poly summary").click()  # folded, so that the next pictures show the search below it
+
+
 # ------------------------------------------------------------------ Flintbox
 def core(ctx):
     print("Flintbox")
@@ -351,13 +373,41 @@ def core(ctx):
     close_modal(p)
     close_modal(p)
 
-    step("extensions", nav, p, "extensions", 4000)
+    step("extensions", nav, p, "extensions", 12000)  # the logos come one by one
     shot(p, "core-extensions")
+    step("connectors", lambda: (p.locator("#view-extensions").get_by_text("Connectors", exact=True).first.click(),
+                                p.wait_for_selector("#regQ"), p.fill("#regQ", "notion"), p.press("#regQ", "Enter"), p.wait_for_timeout(12000)))
+    shot(p, "core-connectors")
+    step("polystrata", polystrata_panel, p)
     step("hub", hub_search, p)
     shot(p, "core-hub")
     step("hub quick", hub_quick, p)
     shot(p, "core-hub-quick", "#hDetail")
     p.close()
+
+
+def knowledge_graph(page: Page):
+    """The graph of a larger knowledge base, which is made here so that the other pictures keep their two."""
+    api("rag", "/api/rag/collections", {"name": "Station operations", "embed_provider": "", "embed_model": "",
+                                        "description": "Operating instructions of the water utility",
+                                        "sources": [str(DEMO / "shared" / "Station operations")]})
+    end = time.time() + 30
+    while time.time() < end and any(c.get("task") or not c.get("indexed") for c in api("rag", "/api/rag/collections")):
+        time.sleep(0.5)
+    page.reload()
+    page.wait_for_timeout(1500)
+    nav(page, "graph", 1500)
+    page.locator("#gColl").select_option(label="Station operations")
+    page.wait_for_timeout(1500)
+    shot(page, "rag-graph")
+    page.locator('.gnode[aria-label^="feed pump"]').first.press("Enter")
+    page.wait_for_timeout(900)
+    shot(page, "rag-graph-term")
+    page.keyboard.press("Escape")
+    page.wait_for_timeout(500)
+    page.locator("#gSide .gtopic summary").nth(1).click()
+    page.wait_for_timeout(900)
+    shot(page, "rag-graph-topic")
 
 
 # ------------------------------------------------------------------ Flintbox RAG
@@ -387,6 +437,7 @@ def rag(ctx):
     step("settings", settings, p, "models")
     shot(p, "rag-settings-models", "#modalRoot .modal")
     close_modal(p)
+    step("graph", knowledge_graph, p)
     p.close()
 
 
@@ -586,9 +637,11 @@ def main():
             ctx.route("**/api/train/backend*", backend_route)
             ctx.route("**/api/engine", engine_route)
             ctx.route("**/api/share", lambda r: r.fulfill(json=SHARE))
+            ctx.route(re.compile(r"/api/polystrata(/compatible)?\?"), poly_route)
             ctx.route("**/api/share/models", lambda r: r.fulfill(json=SHARE_MODELS))
             for app in apps:
                 {"core": core, "rag": rag, "dataprep": dataprep, "modelbuilder": modelbuilder}[app](ctx)
+            ctx.unroute_all(behavior="ignoreErrors")
             browser.close()
     finally:
         for pr in procs:

@@ -78,6 +78,8 @@ test("passages: every form is marked, HTML stays text", () => {
   assert.match(marked("KX-40 pump", ["KX-40", "pump"]), /<mark>KX-40<\/mark> <mark>pump<\/mark>/);
 });
 
+test("a passage is shown without the marks of its headings", () => assert.equal(marked("# Pumps\n\n## Wear\nA seal", ["seal"]), "Pumps\nWear\nA <mark>seal</mark>"));
+
 test("a long passage starts near the first mention", () => {
   const t = marked("word ".repeat(100) + "valve " + "word ".repeat(200), ["valve"]);
   assert.ok(t.startsWith("… ") && t.endsWith(" …") && t.includes("<mark>valve</mark>") && t.length < 400);

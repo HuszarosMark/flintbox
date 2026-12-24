@@ -235,7 +235,7 @@ is therefore still the faster choice.
 
 ### Using PolyStrata from Flintbox
 
-The *Models* page and *New model connection* have a PolyStrata panel. *Install PolyStrata* fetches the newest stable
+The *Models* page and *New model connection* have a PolyStrata panel, in all four programs. *Install PolyStrata* fetches the newest stable
 release from the project's GitHub page and sets it up in a folder you choose (by default `Flintbox\PolyStrata` on the drive with the
 most room). *Download* on a model installs PolyStrata too when it is missing, runs PolyStrata's own setup, which checks
 every file's SHA-256, and puts the model into the model picker as `PolyStrata · …`. An interrupted download continues.
@@ -244,7 +244,10 @@ every file's SHA-256, and puts the model into the model picker as `PolyStrata ·
   graphics memory; with 6 GB, close other programs that use the card.
 - **More sizes:** the size list of a model also has the quantizations of its Hugging Face repository that PolyStrata's own
   setup does not offer, `UD-Q4_K_M` of Qwen4 for example. The suggested size stays one that PolyStrata lists.
-- **More models from Hugging Face:** search for fine-tunes and other quantizations, by words, with a quantization
+- **One list of every compatible model:** PolyStrata's own and all repositories on Hugging Face that are built like them (about
+  2,900 in December 2026; asked again after 12 hours, `cache/polystrata-models.json`). The filter takes words and sizes and works
+  while you type.
+- **More models from Hugging Face:** *Search Hugging Face* looks further, for example by words, with a quantization
   (`qwen4 abliterated q4_k_m`), or by a repository's name or address. Flintbox reads the beginning of a file of each result
   and shows what PolyStrata can run, with its size and estimated speed, and why it cannot run the rest. It runs files built like
   Qwen4 35B-A3B, Qwen3.6 35B-A3B, Gemma 4 26B-A4B, LFM2.5 24B-A2B, Flint 40B and Inkling 2 Mini. Before the download starts, the
@@ -258,8 +261,9 @@ every file's SHA-256, and puts the model into the model picker as `PolyStrata ·
   If something fails, the old version stays in use.
 - **Trust:** the release is fetched over HTTPS at the commit its tag names. For the release Flintbox was tested with
   the content is also compared with a stored hash; for newer ones you rely on the PolyStrata project and GitHub.
-- **Order:** *Best models first* takes the strongest models that still write at 40 tokens/s or more here, in the biggest
-  size that leaves some room on the card. *Fastest first* sorts by speed, so small quantizations lead.
+- **Order:** *Best models first*, *Fastest first* and *Most downloaded first* only sort: each shows the same models with the
+  same suggested sizes. What does not run well on this computer is last in all of them.
+- **Two programs never install at the same time:** the second one waits for the first.
 - **Qwen4 on a card that does not hold it** gets `--kv q8_0 --tail-skip 4 --defer-rank 4`, the settings PolyStrata measured
   small cards with. They skip or defer the least important experts of a token, a small loss of accuracy for speed;
   remove them in *Settings › Engine* if you prefer.

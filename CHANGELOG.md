@@ -3,7 +3,7 @@
 Versions follow `MAJOR.MINOR.PATCH`. Patch builds are usually not published separately: their changes are then listed
 under the minor version they belong to, and they are included in the next published release.
 
-## Unreleased
+## 0.19.0 – 2026-12-24
 
 - **Knowledge graph in Flintbox RAG:** what a knowledge base is about and how it is connected, on one page. The terms
   (phrases, names, part numbers) are grouped into coloured topics; a line means that two terms are in the same passages.

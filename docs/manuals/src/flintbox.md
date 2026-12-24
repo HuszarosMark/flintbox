@@ -421,6 +421,9 @@ models; below are the presets for the common servers and cloud services.]]
 **Flintbox engine.** The tile at the top needs no server: Flintbox runs the model itself. Choose a model that is on this
 computer, enter the path of a GGUF file, or go to the downloads. See chapter *Flintbox engine*.
 
+**PolyStrata.** A second engine, for large mixture-of-experts models. The wizard installs it, downloads a model and chooses
+it, in every Flintbox program. See chapter *PolyStrata*.
+
 **A local server that Flintbox found.** Click **Add** next to it. Done.
 
 **Another type.** Click its tile. The wizard fills in the usual address. Then:
@@ -682,6 +685,76 @@ With an AMD or Intel card, llama.cpp fits the model itself; the plan is not show
 4. Start it and ask something. Judge the speed from the second answer on.
 5. If you need more context, set 32768 and compare.
 
+# PolyStrata
+
+PolyStrata is an open-source engine (MIT license) made for one job: running large mixture-of-experts models that do not
+fit on the graphics card. For those models it is usually faster than llama.cpp. Flintbox installs it, finds models for it and
+starts and stops it like its own engine. You find it on the **Models** page and in *New model connection*, in all four programs.
+
+[[fig:core-polystrata|The PolyStrata panel before the first installation, filtered with `unsloth q4_k_m`:
+the models with *unsloth* in their name or publisher that have a Q4_K_M file.]]
+
+## Which engine for which model?
+
+| | Flintbox engine (llama.cpp) | PolyStrata |
+|---|---|---|
+| **Models** | almost every GGUF model | mixture-of-experts models built like Qwen4 35B-A3B, Qwen3.6 35B-A3B, Gemma 4 26B-A4B, LFM2.5 24B-A2B, Flint 40B and Inkling 2 Mini |
+| **Best at** | models that fit on the card, small models, LoRA adapters | models larger than the card |
+| **Graphics card** | NVIDIA, AMD, Intel or none | NVIDIA RTX 20 series or newer, driver 580 or newer |
+| **Processor** | any | with AVX2 |
+
+PolyStrata recommends 8 GB of graphics memory. It also runs with 6 GB; close other programs that use the card.
+
+## Getting a model
+
+1. Open **Models** and unfold **PolyStrata**.
+2. Choose a model and press **Download**. If PolyStrata is not installed yet, it is installed first, into the folder
+    shown at the top. Plan 10–60 GB for a model.
+3. When it is ready it is in the model picker as *PolyStrata · …*. Press **Use now**, or choose it in the picker, and it
+    starts.
+
+An interrupted download continues where it stopped. Every file is compared with its published checksum.
+
+## Finding the right one in the list
+
+The list holds every compatible model: PolyStrata's own, and all on Hugging Face that are built like them – close to
+three thousand, among them many fine-tunes.
+
+- **The filter** works while you type. It takes words of the name and sizes: `gemma q4_k_m` shows the Gemma models that
+  have a Q4_K_M file, with that size selected.
+- **The order** – *Best models first*, *Fastest first*, *Most downloaded first* – only sorts; no model disappears.
+  What does not run well on your computer always comes last.
+- **The size list** of a model holds its quantizations. The one selected at first suits your computer.
+- **Search Hugging Face** also looks for models outside the list and says why PolyStrata cannot run the others.
+- **A GGUF file on this computer** is used where it is, not copied.
+
+| Badge | Meaning |
+|---|---|
+| **GPU** | The graphics card holds the whole model |
+| **GPU+RAM** | Larger than the card: the most used parts are on it, the rest is in the main memory. This is what PolyStrata is made for |
+| **tight** | Little graphics memory is left; close other programs first |
+| **little RAM** | Parts are read from the disk again and again, so it is slow |
+| **too large** | It will most likely not start |
+
+!!! note "The speeds are estimates"
+    They are carried over from PolyStrata's own measurements to your card and memory. Models that PolyStrata does not list
+    itself are not tested by it: that the structure fits is no promise about speed or answers.
+
+## Keeping it up to date
+
+When a newer version is out, the panel shows **Update**. Your models are kept and not downloaded again; the old version is
+removed only after the new one works. If you have installed PolyStrata yourself, Flintbox finds it, can use its models as they
+are, and changes nothing in it.
+
+### Example: a 35B model on a 6 GB laptop with PolyStrata
+
+1. Close games and other model servers.
+2. *Models › PolyStrata*, filter `qwen4`, order *Best models first*.
+3. Take the suggested size. The badge says *GPU+RAM*, or *tight* when little graphics
+    memory is free; the size list also shows smaller ones.
+4. **Download**, then **Use now**. Judge the speed from the second answer on.
+5. Other idle engine models are stopped first, because PolyStrata fills the card. It stops by itself when it is idle.
+
 # Choosing a local model for Flintbox
 
 The agent asks a lot of a model: it must follow instructions, call tools correctly and keep a plan over many steps.
@@ -712,6 +785,11 @@ Open **Extensions** in the sidebar.
 | **Connectors** | MCP servers from the MCP registry: GitHub, databases, issue trackers, browsers and more. |
 | **Installed** | What you installed, with switches to turn each item on or off. |
 
+Items that have a logo show it, so you recognise the program or service at a glance. The search field looks through the
+names and descriptions of the open tab; in *Connectors* press <kbd>Enter</kbd> to search the whole registry.
+
+[[fig:core-connectors|The *Connectors* tab with a search of the registry, and the connected servers below.]]
+
 Install with one click; the new skills, commands and tools work at once, without a restart.
 
 **MCP servers** connect the agent to other programs and services. Flintbox supports local servers (stdio, started with
@@ -725,6 +803,28 @@ Goose.
 2. *Settings › Keys and web*: paste it as `GITHUB_TOKEN` and save.
 3. *Extensions › Installed*: turn on **github**.
 4. Ask: `List the open issues of my pump-monitor repository and suggest which to fix first.`
+
+### Example: letting the agent work in Autodesk Fusion
+
+Some programs on your computer bring their own MCP server. Autodesk Fusion is one: the agent can look at the open design
+and change it.
+
+1. In Fusion open *Preferences › General › API* and switch on **Fusion MCP Server**.
+2. In Flintbox open *Extensions › Connectors*, go down to *Add manually (JSON)*, paste this and press **Add**:
+
+    ```
+    {"fusion": {"type": "http", "url": "http://127.0.0.1:27182/mcp"}}
+    ```
+
+3. **fusion** appears under *Connected servers*.
+4. Ask: `Look at the open design. Which edges have no fillet yet?`
+
+**Pictures.** When a tool returns a picture – a screenshot of the design, for example – the chat shows it, and a model that
+can read images sees it too. It always has the newest three pictures of the conversation. A text-only model is told that there is
+a picture it cannot see.
+
+**Order of starting.** The program may be closed, or started after Flintbox. The next question connects it by itself. If the
+connection breaks during a step, the agent is told and decides what to do; the step is not repeated blindly.
 
 !!! warning "Plugins run with your rights"
     A local MCP server is a program running on your computer. Install plugins only from sources you trust. Plugin tools
@@ -1015,8 +1115,7 @@ GGUF files of every family that your llama.cpp build supports. See *The Flintbox
 
 **Why is a large model slower than in another program?**
 Compare the same file, the same context and the second answer. Check in *Settings › Engine* that a CUDA build is used on an
-NVIDIA card. Engines written for a few particular models can be faster than llama.cpp, which runs almost all of them;
-you can connect such a server in *Settings › Models*.
+NVIDIA card. For large mixture-of-experts models try *PolyStrata* on the Models page: it is written for them.
 
 **I copied my settings to a new computer and the keys are gone.**
 They are encrypted for the old Windows account. Enter them again.
@@ -1038,6 +1137,8 @@ No – only the files Flintbox's own tools wrote. Use git for anything a command
 | An engine model does not start | Open its **Log** in *Settings › Engine*. *unknown model architecture*: llama.cpp is too old for the model – update Ollama. *out of memory*: close other programs that use the card, or lower the context. |
 | An engine model is very slow | The runtime is the Vulkan build on an NVIDIA card (install Ollama), the card is overfull (raise *VRAM to keep free*), or the model does not fit into the RAM (choose a smaller file). |
 | The VS Code panel cannot connect | The extension is older than the app. Update it, then run *Flintbox: Restart the Flintbox server*. |
+| A PolyStrata model does not start | Close programs that use the graphics card. The panel's requirements must be met: an RTX card and driver 580 or newer. The installation log is `polystrata-install.log` in the log folder. |
+| The agent does not see a picture from a plugin | The model cannot read images. Choose one that can, run by Ollama or by PolyStrata with *Read images* ticked before the download. The Flintbox engine runs models without their image part. |
 | Plugin tools are missing | Check *Extensions › Installed* – the server must be on. Missing keys (`${GITHUB_TOKEN}`) are set in *Settings › Keys and web*. |
 
 Logs are in `%USERPROFILE%\.flintbox\logs`. For bugs, open an issue on the project's GitHub page; for security problems,
@@ -1055,6 +1156,7 @@ use GitHub's private vulnerability reporting.
 | **MCP** | Model Context Protocol: a standard way to connect tools and data sources to an agent. |
 | **Mixture of experts (MoE)** | A model with many small networks, of which only a few are used for each token. |
 | **Permission mode** | The rule for what the agent may do without asking you. |
+| **PolyStrata** | An engine for mixture-of-experts models that are larger than the graphics card. |
 | **Prompt injection** | Text in a web page, document or tool result that tries to give the agent instructions. |
 | **Quantization** | Storing a model's weights with fewer bits (for example 4 instead of 16) so it needs less memory. |
 | **Skill** | A written procedure the agent can load and follow. |

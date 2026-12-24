@@ -11,6 +11,7 @@ them (right panel › Context), and Flintbox Data Prep can turn them into traini
 - [Embeddings](#embeddings)
 - [Search](#search)
 - [Research chat](#research-chat)
+- [Knowledge graph](#knowledge-graph)
 - [Incremental indexing](#incremental-indexing)
 - [Database schema](#database-schema)
 - [Inspecting the database](#inspecting-the-database)
@@ -178,6 +179,30 @@ Flintbox RAG's chat is a constrained agent built for questions:
 
 Models that reason (Qwen3, QwQ-style `<think>` output) do this best. A small model gains the most from a knowledge
 base with a good embedding model.
+
+## Knowledge graph
+
+*Knowledge graph* in the sidebar, or *Graph* in a knowledge base's details, shows the terms of a knowledge base, what
+appears together, and the topics they form. `graph.py` makes it from the indexed passages by counting, without a model:
+
+1. **Terms.** Words are joined with their inflected forms (`pumps` → `pump`, `kompresszorokhoz` → `kompresszor`), but only
+   when the base form occurs too. Two words that are mostly seen together become a phrase. Codes such as `KX-40` and
+   names are recognised. Stop words, addresses and code blocks are left out, and so are words in more than half of the passages.
+2. **Ranking.** Phrases, codes, names and words from headings count more; frequent in few passages counts more than
+   spread thinly over many. The best 40, 80 or 140 are shown (40 by default below 200 chunks, 80 above).
+3. **Connections.** Two terms are connected when they share passages more often than chance explains (normalised pointwise
+   mutual information). Each term keeps its four strongest.
+4. **Topics.** Louvain community detection. Topics of three or more terms get a colour, at most eight; the rest is *Other*.
+
+The same knowledge base always gives the same picture. The result is kept in memory until the index changes. Above 6,000
+passages an even sample is read. 3,000 passages take about 2 seconds.
+
+| Request | Answer |
+|---|---|
+| `GET /api/rag/graph/{id}?limit=40` | `nodes`, `edges`, `groups`, `docs` |
+| `GET /api/rag/graph/{id}/passages?term=…&other=…` | the passages with the term, or with both |
+
+It shows that two things belong together, not how: read the passages, or let *Ask about it* put the question to the model.
 
 ## Incremental indexing
 

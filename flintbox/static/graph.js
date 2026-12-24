@@ -270,6 +270,7 @@ window.Graph = (() => {
 
   // a passage around its first mention, with every form of the terms marked
   function marked(text, keys, size = 320) {
+    text = text.replace(/^#{1,6}\s+/gm, "").replace(/\s*\n\s*/g, "\n");
     const words = keys.filter(Boolean).flatMap(k => k.split(" ")).map(w => (w.length > 4 ? w.slice(0, -1) : w).replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
     const re = new RegExp(`(?<![\\p{L}\\p{N}])(?:${words.join("|")})[\\p{L}\\p{N}-]*`, "giu");
     const first = Math.max(0, text.search(re)), from = first < 90 ? 0 : text.indexOf(" ", first - 90) + 1, cut = text.slice(from, from + size);

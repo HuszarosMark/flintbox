@@ -616,7 +616,8 @@ way every time. Thinking (reasoning) is switched off for these calls, and the te
 
 # Choosing the local model for Data Prep
 
-Data Prep uses the model chosen in *Settings › Models*. That model writes every cleaned page and every example, so it
+Data Prep uses the model chosen in *Settings › Models*. *New connection* there can also set up a model itself: with the
+Flintbox engine, or with PolyStrata for a large mixture-of-experts model (see the *Flintbox User Manual*). That model writes every cleaned page and every example, so it
 decides the quality of the data more than any option on the page.
 
 | Model size | Cleaning | Chat examples | Preference pairs |

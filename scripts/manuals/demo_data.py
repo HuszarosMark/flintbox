@@ -195,6 +195,154 @@ Yearly:    replace the mechanical seals on pumps above 4000 operating hours,
 """,
 }
 
+# A larger collection for the knowledge graph: the operating instructions of the same invented water utility
+OPERATIONS = {
+    "Feed pumps.md": """# Feed pumps
+
+## Starting
+
+Open the suction valve before a feed pump starts. The frequency converter raises the speed within 30 seconds, so that no water hammer reaches the pressure pipe.
+
+## Wear
+
+A worn mechanical seal shows as a leak at the shaft of the feed pump. Replace the mechanical seal and check the bearing temperature after two hours.
+
+## Spare parts
+
+The mechanical seal of the feed pump has the order code MS-42, the bearing set BR-17. Both are kept in the spare parts store.
+""",
+    "Frequency converters.md": """# Frequency converters
+
+## Settings
+
+The frequency converter limits the motor current and the start ramp. Fault F0012 means overvoltage, fault F0030 a blocked fan.
+
+## Energy
+
+Below 60 % speed the frequency converter saves most of the energy consumption. The energy report compares the energy consumption of each feed pump per cubic metre.
+""",
+    "Bearings and lubrication.md": """# Bearings and lubrication
+
+## Interval
+
+Bearing temperature above 80 degrees stops the motor. Grease the bearing every 2000 operating hours; too much grease raises the bearing temperature as well.
+
+## Vibration
+
+The vibration sensor reports a worn bearing weeks before it fails. Compare the vibration sensor with the operating hours in the maintenance plan.
+""",
+    "Maintenance plan.md": """# Maintenance plan
+
+## Work orders
+
+Every task of the maintenance plan becomes a work order. The shift supervisor signs the work order when the spare parts store has delivered.
+
+## Operating hours
+
+The control system counts operating hours of motors, blowers and the emergency generator. The maintenance plan uses them, not the calendar.
+""",
+    "Chlorine dosing.md": """# Chlorine dosing
+
+## Dosing
+
+The dosing pump adds sodium hypochlorite behind the sand filter. The residual chlorine at the outlet must stay between 0.2 and 0.5 mg/l.
+
+## Safety
+
+Wear protective gloves and safety goggles when a container of sodium hypochlorite is changed. Sodium hypochlorite never meets acid.
+""",
+    "Sand filters.md": """# Sand filters
+
+## Backwash
+
+The sand filter is backwashed when the differential pressure reaches 0.4 bar. Backwash water goes to the settling tank, never into the clear water tank.
+
+## Turbidity
+
+Turbidity above 0.5 NTU behind the sand filter starts a backwash. The turbidity sensor is cleaned every week.
+""",
+    "Laboratory.md": """# Laboratory
+
+## Samples
+
+Take the water sample at the outlet of the clear water tank. The laboratory tests the water sample for coliform bacteria, residual chlorine and turbidity.
+
+## Limits
+
+When coliform bacteria are found, the laboratory informs the health authority on the same day and a second water sample is taken.
+""",
+    "Clear water tank.md": """# Clear water tank
+
+## Level
+
+The clear water tank holds the reserve for the night. The level sensor keeps it above 60 %, which is also the reserve for the fire service.
+
+## Cleaning
+
+The clear water tank is emptied and cleaned once a year. The laboratory releases it after two clean water samples without coliform bacteria.
+""",
+    "Leak detection.md": """# Leak detection
+
+## Night flow
+
+The night flow between 2 and 4 o'clock shows leaks in the pipe network. A rise of the night flow by 10 % starts a leak detection in that district meter area.
+
+## Listening
+
+Noise loggers on the valves of a district meter area listen for leaks. The acoustic correlator then finds the pipe burst to within a metre.
+""",
+    "Pipe network.md": """# Pipe network
+
+## Areas
+
+The pipe network has nine district meter areas, each with its own flow meter. The night flow of every district meter area is stored for five years.
+
+## Repair
+
+After a pipe burst the repair crew closes two gate valves, repairs the section and flushes it. The repair crew notes every gate valve in the network map.
+""",
+    "Emergency power.md": """# Emergency power
+
+## Power failure
+
+At a power failure the emergency generator starts within 15 seconds. The transfer switch connects the control system first, then one feed pump.
+
+## Test run
+
+The monthly test run of the emergency generator lasts 30 minutes under load. Diesel fuel for 48 hours is kept in the double-walled fuel tank.
+""",
+    "Control system.md": """# Control system
+
+## Alarms
+
+The control system sends an alarm to the on-call service by text message. When nobody confirms the alarm within 10 minutes, the shift supervisor is called.
+
+## Access
+
+Access to the control system needs a personal account and a hardware token. Remote access is open for the on-call service only.
+""",
+    "On-call service.md": """# On-call service
+
+## Duty
+
+The on-call service reaches the station within 45 minutes. It confirms the alarm in the control system and writes the shift log.
+
+## Power failure
+
+At a power failure the on-call service checks the emergency generator, the transfer switch and the fuel tank, and informs the shift supervisor.
+""",
+    "Water hammer.md": """# Water hammer
+
+## Causes
+
+A pump that stops suddenly, for example at a power failure, sends a water hammer through the pressure pipe. The air vessel takes up the water hammer.
+
+## Check
+
+Check the air vessel and the check valve every six months. A check valve that closes late can cause a pipe burst.
+""",
+}
+
 
 QA = [
     ("How long may a pump run below the dry-run flow?", "At most 10 seconds below 15 % of the rated flow; then the controller stops it.", ["10 seconds", "15 %"]),
@@ -452,7 +600,7 @@ def build(root: Path, mock_port: int) -> dict:
     if root.exists():
         _remove(root)
     home, work, kb = root / "home", root / "work" / "pump-monitor", root / "shared" / "Pump station handbook"
-    for base, files in ((work, PROJECT), (kb, HANDBOOK)):
+    for base, files in ((work, PROJECT), (kb, HANDBOOK), (root / "shared" / "Station operations", OPERATIONS)):
         for rel, text in files.items():
             f = base / rel
             f.parent.mkdir(parents=True, exist_ok=True)

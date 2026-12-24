@@ -799,7 +799,7 @@ answer the same questions.
 |---|---|
 | **Trained models (LoRA)** | One or more trainings of the **same** base model. They are tested with one model load, switching adapters. |
 | **Include the base model** | The untrained model, for comparison. Recommended. Its ID is filled in from the trainings. |
-| **Connected models** | Any model from *Settings › Models* – for example the Ollama export of a training, or a larger model as a yardstick. |
+| **Connected models** | Any model from *Settings › Models*, where *New connection* can also set one up with the Flintbox engine or PolyStrata – for example the Ollama export of a training, or a larger model as a yardstick. |
 | **Max. answer length** | Tokens per answer (default 256). |
 | **Judge** | The active chat model scores every answer from 1 to 10. **Judge** on a finished run adds it later. |
 
