@@ -181,3 +181,28 @@ def test_api(kb):
         assert "KX-40" in c.get(f"/api/rag/graph/{cid}/passages", params={"term": term}).json()[0]["text"]
         assert c.get(f"/api/rag/graph/{cid}/passages", params={"term": "gone"}).status_code == 404
         assert c.get("/api/rag/graph/missing").status_code == 404
+
+
+# ---------------------------------------------------------------- quality on the search benchmark's documents
+def test_topics_follow_the_documents(tmp_path, run):
+    """Eleven short company rules, each about one subject: a topic should mostly hold terms of one document. Measured as
+    the share of terms (in topics of three or more) whose first document is the topic's most common one. 0.62 when
+    written; below 0.6 the graph got worse."""
+    from collections import Counter
+    from pathlib import Path
+    folder = Path(__file__).resolve().parent.parent / "scripts" / "rag_eval" / "hu"
+    c = rag.create_collection("Graph quality")
+    try:
+        rag.set_sources(c["id"], [str(folder)])
+        _index(run, c["id"])
+        g = graph.graph(c["id"])
+        topics: dict = {}
+        for n in g["nodes"]:
+            topics.setdefault(n["group"], []).append(n["docs"][0])
+        big = [docs for t, docs in topics.items() if t is not None and len(docs) >= 3]
+        purity = sum(Counter(d).most_common(1)[0][1] for d in big) / sum(map(len, big))
+        assert len(big) >= 4 and purity >= 0.6, (len(big), purity)
+        connected = {n for e in g["edges"] for n in (e["a"], e["b"])}
+        assert len(connected) >= 0.8 * len(g["nodes"])
+    finally:
+        rag.delete_collection(c["id"])

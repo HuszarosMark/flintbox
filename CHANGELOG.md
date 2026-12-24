@@ -19,6 +19,9 @@ under the minor version they belong to, and they are included in the next publis
 - Links on a web page reach the model in full, so it no longer has to guess addresses.
 - **Search benchmark:** 30 more questions (no accents, English documents, questions no document answers), an optional
   check of the model's answers, and a test that fails when keyword search gets worse.
+- **Documentation for your own programs:** [Local API](docs/api.md) (scripts and use without a window) and
+  [Writing a plugin](docs/plugins.md). `python -m flintbox --check-plugin DIR` lists what a plugin folder provides and what is
+  wrong with it. Tests check that the API page matches the server.
 - **Fixed:** the changelog had no heading for 0.20.3. Tests now compare the version in every file.
 
 ## 0.20.3 – 2026-12-24

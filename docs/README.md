@@ -16,6 +16,8 @@ with screenshots and worked examples. The guides below are the reference: how ea
 | [Flintbox Serve](serve.md) | A model server for other computers: keys, limits, waiting line, HTTPS, start without sign-in, usage, monitoring, API |
 | [Model Builder › New model](new-model.md) | Start modes, architectures, size advisor, training data, speed optimizer, output, model inspector (prediction flow) |
 | [VS Code](vscode.md) | The VS Code extension: headless server, session settings, security model, building and developing |
+| [Local API](api.md) | Using Flintbox from your own scripts and without a window: the token, conversations over a WebSocket, knowledge bases, trainings |
+| [Writing a plugin](plugins.md) | Skills, commands, agents and MCP servers in a plugin folder; checking it with `--check-plugin` |
 | [Configuration](configuration.md) | `config.json` reference and files on disk |
 | [Troubleshooting](troubleshooting.md) | Symptoms, causes and fixes |
 | [Release builds](signing.md) | The release workflow on GitHub Actions and the prepared code signing |

@@ -125,6 +125,64 @@ def _contents(root: Path) -> dict:
     return out
 
 
+def check(root: Path) -> tuple[dict, list[str]]:
+    """(what a plugin folder provides, its problems): what `python -m flintbox --check-plugin DIR` prints. Flintbox reads
+    a plugin the way Claude Code does; a problem here means that a part would be left out or misread."""
+    root = Path(root)
+    problems: list[str] = []
+    if not root.is_dir():
+        return _contents(root), [f"{root} is not a folder"]
+    pj = root / ".claude-plugin" / "plugin.json"
+    if pj.exists():
+        try:
+            meta = json.loads(_read(pj))
+            if not isinstance(meta, dict) or not meta.get("name"):
+                problems.append(".claude-plugin/plugin.json: no \"name\"")
+            else:
+                try:
+                    _name(meta["name"])
+                except RuntimeError:
+                    problems.append(f".claude-plugin/plugin.json: the name {meta['name']!r} is not a plain folder name")
+        except json.JSONDecodeError as e:
+            problems.append(f".claude-plugin/plugin.json is not valid JSON: {e}")
+    if (root / ".mcp.json").exists():
+        try:
+            json.loads(_read(root / ".mcp.json"))
+        except json.JSONDecodeError as e:
+            problems.append(f".mcp.json is not valid JSON: {e}")
+    for name, spec in plugin_mcp_specs(root).items():
+        if spec["type"] == "stdio" and not spec.get("command"):
+            problems.append(f"MCP server {name}: no \"command\"")
+        elif spec["type"] in ("http", "sse") and not str(spec.get("url", "")).startswith(("http://", "https://")):
+            problems.append(f"MCP server {name}: no http(s) \"url\"")
+        elif spec["type"] not in ("stdio", "http", "sse"):
+            problems.append(f"MCP server {name}: unknown type {spec['type']!r}")
+    for f in sorted(root.glob("skills/*")):
+        if not f.is_dir():
+            continue
+        if not (f / "SKILL.md").exists():
+            problems.append(f"skills/{f.name}: no SKILL.md")
+            continue
+        meta, body = _fm(_read(f / "SKILL.md"))
+        if not meta:
+            problems.append(f"skills/{f.name}/SKILL.md: no front matter (--- name / description ---)")
+        elif not meta.get("description"):
+            problems.append(f"skills/{f.name}/SKILL.md: no description; the model decides from it when to use the skill")
+        if not body.strip():
+            problems.append(f"skills/{f.name}/SKILL.md: no instructions after the front matter")
+    for kind in ("commands", "agents"):
+        for f in sorted(root.glob(f"{kind}/**/*.md" if kind == "commands" else f"{kind}/*.md")):
+            meta, body = _fm(_read(f))
+            if not meta.get("description"):
+                problems.append(f"{f.relative_to(root).as_posix()}: no description in the front matter")
+            if not body.strip():
+                problems.append(f"{f.relative_to(root).as_posix()}: empty")
+    found = _contents(root)
+    if not any(found.values()):
+        problems.append("nothing Flintbox can use: no skills/, commands/, agents/ or MCP servers")
+    return found, problems
+
+
 def catalog() -> list[dict]:
     """All plugins from configured marketplaces + Claude's local plugin directory cache."""
     installed = installed_plugins()

@@ -169,6 +169,8 @@ Reference guides:
 | [Model Builder › New model](docs/new-model.md) | Start modes, architectures, size advisor, training data, speed optimizer, output, model inspector |
 | [VS Code](docs/vscode.md) | The VS Code extension: install, settings, file access, how it works |
 | [Release builds](docs/signing.md) | Building releases on GitHub Actions, and the prepared (not yet active) code signing |
+| [Local API](docs/api.md) | Using Flintbox from scripts and without a window |
+| [Writing a plugin](docs/plugins.md) | Skills, commands, agents and MCP servers; `--check-plugin` |
 | [Configuration](docs/configuration.md) | `config.json` reference, environment variables, files on disk |
 | [Troubleshooting](docs/troubleshooting.md) | Known failure modes and their fixes |
 | [Changelog](CHANGELOG.md) | Release history |

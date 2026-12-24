@@ -210,7 +210,9 @@ appears together, and the topics they form. `graph.py` makes it from the indexed
    mutual information). Each term keeps its four strongest.
 4. **Topics.** Louvain community detection. Topics of three or more terms get a colour, at most eight; the rest is *Other*.
 
-The same knowledge base always gives the same picture. The result is kept in memory until the index changes. Above 6,000
+The same knowledge base always gives the same picture. On the eleven short documents of the search benchmark, 62 % of the
+terms in a topic come from the topic's main document (`tests/test_graph.py`); small knowledge bases whose documents share
+general words can get mixed topics. The result is kept in memory until the index changes. Above 6,000
 passages an even sample is read. 3,000 passages take about 2 seconds.
 
 | Request | Answer |

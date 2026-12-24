@@ -250,7 +250,7 @@ characters each: `AGENTS.md`, `CLAUDE.md`, `.flintbox.md`, `FLINTBOX.md`, `.curs
   - your own marketplaces (`marketplaces` in the config).
 
   When a plugin is installed, its parts go live at once: skills, `/commands`, agents (as `delegate_task` roles) and
-  `.mcp.json` servers. Plugin hooks are not supported.
+  `.mcp.json` servers. Plugin hooks are not supported. To write one, see [Writing a plugin](plugins.md).
 
 ## Recommendations for local models
 
