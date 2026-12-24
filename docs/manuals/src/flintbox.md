@@ -161,6 +161,20 @@ conversation. Use it when a task went in the wrong direction: rewind, reword the
 [[fig:core-composer|The input box: attachments, the permission mode, the model picker and the send button. While the
 agent works, the send button turns into a stop button.]]
 
+## The performance bar
+
+The bar above the chat shows how fast the model writes, how full the graphics memory and the main memory are, the speed
+the memory runs at (MT/s) and the processor load. While the model writes, the speed has a `~`: it is an estimate, and the
+exact figure replaces it at the end of the answer. A graphics memory meter that turns orange or red means that there is
+little room left for a longer context. The button at the top right hides the bar; then nothing is measured.
+
+## Incognito chat
+
+*Incognito chat* in the sidebar (`Ctrl+Shift+N`) starts a conversation that is only in memory. *End and forget* removes it
+at once, and so does closing Flintbox: there is no history, search result, log or memory entry. Memory, skills and
+connectors are switched off in it. The first page lists what can still leave a trace, for example files you let the agent
+create, or a model that runs in another program.
+
 ## The model picker
 
 The menu at the bottom right lists every model of every connection. The choice is remembered per conversation, so

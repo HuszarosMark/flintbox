@@ -74,6 +74,7 @@ DEFAULT_CONFIG: dict = {
     ],
     "plugins": {},
     "theme": "dark",
+    "perf_bar": True,  # speed, graphics memory, RAM and processor above the chat
     "train": {"llama_cpp_dir": ""},
     "mcpServers": {
         "github": {

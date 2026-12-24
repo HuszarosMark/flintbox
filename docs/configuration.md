@@ -44,6 +44,7 @@ time changes. Keys you leave out take their default values.
 | `share.port` | 7850 | Its port; the address is `http://<this computer>:<port>/v1` |
 | `share.key` / `share.require_key` | made on first use / true | The API key other computers need (encrypted on disk) |
 | `share.providers` | `null` | Ids of the shared connections; `null` means every connection to a server on this computer |
+| `perf_bar` | true | The performance bar above the chat; `false`: hidden, and nothing is measured |
 | `security.injection_guard` | `strict` | Prompt-injection guard: `strict` (guarded actions ask in every mode), `standard` (not in YOLO), `off`. Also in *Settings › Advanced*. See [Security](security.md) |
 | `security.require_token` | true | The local API needs the access token |
 | `security.audit` | true | Keep the audit log in `logs/audit` |

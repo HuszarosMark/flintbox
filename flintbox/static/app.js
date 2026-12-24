@@ -85,10 +85,12 @@ function renderSessions(results) {
   }
   for (const s of S.sessions) {
     const it = el("div", "sitem" + (s.id === S.sid && S.view === "chat" ? " active" : ""),
-      `<span class="t">${esc(s.title)}</span>${s.running ? '<span class="run"></span>' : ""}<button class="del" title="Delete">${icon("x", 14)}</button>`);
+      `<span class="t">${s.incognito ? icon("incognito", 14) + " " : ""}${esc(s.title)}</span>${s.running ? '<span class="run"></span>' : ""}<button class="del" title="Delete">${icon("x", 14)}</button>`);
     it.title = `${s.workspace} · ${ago(s.updated)}`;
     it.onclick = e => { if (e.target.closest(".del")) return; openSession(s.id); };
+    if (s.incognito) it.querySelector(".del").title = "End and forget";
     it.querySelector(".del").onclick = async () => {
+      if (s.incognito) return endIncognito(s.id);
       if (!confirm(`Delete this conversation?\n\n${s.title}`)) return;
       await api(`/api/sessions/${s.id}`, { method: "DELETE" });
       if (s.id === S.sid) { S.sid = null; S.session = null; showEmpty(); }
@@ -103,6 +105,30 @@ async function newSession(extra = {}) {
   await loadSessions(); await openSession(s.id); $("#input").focus();
   return s;
 }
+// An incognito conversation lives in the server's memory only (incognito.py). Ending it removes it there and from this page.
+const newIncognito = () => newSession({ incognito: true }).catch(e => toast(e.message, 7000));
+async function endIncognito(sid = S.sid) {
+  if (!confirm("End this incognito conversation?\n\nIt is deleted from memory at once and cannot be brought back.")) return;
+  await api(`/api/sessions/${sid}`, { method: "DELETE" });
+  if (sid === S.sid) {
+    if (S.ws) { S.ws.onclose = null; S.ws.close(); S.ws = null; }
+    Object.assign(S, { sid: null, session: null, cards: {}, subs: {}, cur: null, todos: [], changed: [], images: [] });
+    input.value = ""; autosize(); renderThumbs(); setRunning(false); $("#ctx").textContent = "";
+    markIncognito(); window.Perf?.reset(); showEmpty(); renderRight(); setWs(S.cfg.default_workspace);
+  }
+  await loadSessions(); toast("The conversation is forgotten");
+}
+function markIncognito() { const on = !!S.session?.incognito; $("#incogTag").hidden = !on; $("#view-chat").classList.toggle("incog", on); }
+async function incognitoIntro(sid) {
+  const files = APP === "rag" ? "" : "<li>Files that you let the agent create or change, and what its commands leave behind</li>";
+  const e = el("div", "empty incog-intro", `<h1>${icon("incognito", 24)} Incognito conversation</h1>
+    <p>It exists only in memory. When you end it or close Flintbox, it is gone: no history, no search, no log, no memory entry.</p>
+    <div class="iwhat"><div><b>Switched off here</b><ul><li>Saving to memory and skills</li><li>MCP connectors</li><li>The audit log</li></ul></div>
+    <div><b>What can still leave a trace</b><ul>${files}<li>Websites and search engines the model uses</li><li>Windows can move memory to its page file; BitLocker protects that</li></ul></div></div>`);
+  thread().innerHTML = ""; thread().append(e);
+  const r = await api(`/api/sessions/${sid}/incognito`).catch(() => null);
+  if (r && e.isConnected) e.querySelectorAll("ul")[1].prepend(...r.notes.map(n => el("li", "", `<b>${esc(n)}</b>`)));
+}
 async function openSession(sid) {
   showView("chat");
   S.sid = sid;
@@ -112,11 +138,12 @@ async function openSession(sid) {
   $("#title").value = s.title; setWs(s.workspace);
   renderMode(); $("#verifyTgl").checked = s.meta.auto_verify ?? S.cfg.auto_verify;
   $("#ctx").textContent = "";
+  markIncognito(); window.Perf?.reset();
   renderHistory(s.messages);
   setRunning(s.running);
   connectWS(sid);
   renderSessions(); renderRight(); renderRagBar();
-  localStorage.setItem(`flintbox.sid.${APP}`, sid);
+  if (!s.incognito) localStorage.setItem(`flintbox.sid.${APP}`, sid);  // nothing about an incognito one
 }
 function setWs(p) { $("#wsPath").textContent = p; $("#wsChip").title = p; }
 function showEmpty() {
@@ -231,7 +258,7 @@ function toolResult(id, output, isErr, ms, guard, images) {
 }
 function renderHistory(msgs) {
   const t = thread(); t.innerHTML = ""; S.cards = {}; S.subs = {}; S.cur = null;
-  if (!msgs.length) { showEmpty(); $("#title").value = S.session?.title || ""; return; }
+  if (!msgs.length) { if (S.session?.incognito) incognitoIntro(S.sid); else showEmpty(); $("#title").value = S.session?.title || ""; return; }
   let blk = null;
   for (const m of msgs) {
     if (m.role === "user") { userBubble(m.content, m._turn, m.display); blk = null; continue; }
@@ -318,6 +345,7 @@ function clarifyCard(ev) {
   (S.cur ? S.cur.body : thread()).append(c); scroll(true);
 }
 function handle(ev) {
+  window.Perf?.event(ev);
   switch (ev.type) {
     case "replay": ev.events.forEach(handle); break;
     case "turn_start": setRunning(true); S.cur = aiBlock(); statusLine("Working…"); break;
@@ -435,7 +463,8 @@ $("#wsChip").onclick = async () => {
   const r = await api("/api/pick-folder", { method: "POST", body: { initial: S.session?.workspace || S.cfg.default_workspace } });
   if (!r.path) return;
   if (S.sid) { await api(`/api/sessions/${S.sid}`, { method: "PATCH", body: { workspace: r.path } }); S.session.workspace = r.path; }
-  S.cfg.default_workspace = r.path; setWs(r.path); loadSessions();
+  if (!S.session?.incognito) S.cfg.default_workspace = r.path;
+  setWs(r.path); loadSessions();
 };
 function renderMode() { $("#modeSel").value = S.session?.meta.permission_mode || S.cfg.permission_mode; }
 $("#modeSel").onchange = async e => {
@@ -466,6 +495,7 @@ $("#modelSel").onchange = async e => {
   const [provider, model] = e.target.value.split("::");
   S.cfg.active = { provider, model }; S.cfg = await api("/api/config", { method: "PUT", body: S.cfg });
   if (!warmUp(provider)) toast(`Model: ${model || provider}`);
+  if (S.session?.incognito && thread().querySelector(".incog-intro")) incognitoIntro(S.sid);
 };
 // A Flintbox engine model starts as soon as it is chosen, so the first message does not wait for the loading.
 function warmUp(pid) {
@@ -488,6 +518,10 @@ $("#togglePanel").onclick = () => $("#right").classList.toggle("hidden");
 // narrow window: the panel covers the chat, so a click into the chat puts it away
 $("#view-chat").addEventListener("pointerdown", e => { if (matchMedia("(max-width: 1020px)").matches && !e.target.closest(".topbar")) $("#right").classList.add("hidden"); });
 $("#newSession").onclick = () => newSession();
+$("#newIncognito").onclick = () => newIncognito();
+$("#incogEnd").onclick = () => endIncognito();
+$("#perfBtn").onclick = () => Perf.toggle();
+document.addEventListener("keydown", e => { if (!SOLO.includes(APP) && (e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === "n") { e.preventDefault(); newIncognito(); } });
 document.addEventListener("keydown", e => { if (e.key === "Escape") $("#modalRoot .close")?.click(); });
 document.addEventListener("keydown", e => { if (!SOLO.includes(APP) && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") { e.preventDefault(); newSession(); } });
 let searchT;
@@ -715,6 +749,7 @@ const SET = {
       <div class="field"><label>Default permission mode</label><select class="inp" id="aMode">${[["plan", "Plan"], ["ask", "Ask"], ["auto_edit", "Edit freely"], ["yolo", "Fully automatic"]].map(([m, l]) => `<option value="${m}" ${cfg.permission_mode === m ? "selected" : ""}>${l}</option>`).join("")}</select></div>
       <div class="field"><label for="aGuard">Prompt-injection guard</label><select class="inp" id="aGuard">${GUARD.map(([l, name]) => `<option value="${l}" ${guard === l ? "selected" : ""}>${name}</option>`).join("")}</select>
         <div class="faint" id="aGuardInfo" style="font-size:12px;margin-top:4px"></div></div>
+      <div class="field"><label class="switch"><input type="checkbox" id="aPerf" ${cfg.perf_bar !== false ? "checked" : ""}><span class="tr"></span>Performance bar above the chat (speed, graphics memory, RAM, processor)</label></div>
       <div class="field"><label class="switch"><input type="checkbox" id="aVerify" ${cfg.auto_verify ? "checked" : ""}><span class="tr"></span>Self-check on by default</label></div>
       <div class="field"><label>External skill folders (one per line)</label><textarea class="inp mono" id="aSkills" rows="3">${esc((cfg.skill_dirs || []).join("\n"))}</textarea></div>
       <button class="btn pri" id="aSave">Save</button>`;
@@ -731,6 +766,7 @@ const SET = {
       cfg.security = { ...cfg.security, injection_guard: sel.value };
       c.querySelectorAll("input[data-k]").forEach(i => cfg[i.dataset.k] = +i.value);
       cfg.permission_mode = $("#aMode").value; cfg.auto_verify = $("#aVerify").checked;
+      cfg.perf_bar = $("#aPerf").checked; Perf.apply();
       cfg.skill_dirs = $("#aSkills").value.split("\n").map(s => s.trim()).filter(Boolean); saveCfg();
     };
   },
@@ -784,6 +820,8 @@ window.addEventListener("focus", async () => { try { S.cfg = await api("/api/con
   S.cfg = await api("/api/config");
   window.Hub?.watch();  // a download may still be running from before
   if (SOLO.includes(APP)) { showView(APP_VIEWS[0]); return; }
+  Perf.apply();
+  api("/api/security").then(r => $("#newIncognito").hidden = r.policy?.incognito === false).catch(() => {});
   renderModels(); setWs(S.cfg.default_workspace); renderMode();
   await loadSessions();
   const last = localStorage.getItem(`flintbox.sid.${APP}`) || (APP === "core" ? localStorage.getItem("flintbox.sid") : null);

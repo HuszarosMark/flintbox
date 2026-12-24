@@ -1,4 +1,7 @@
-"""SQLite persistence: sessions, messages (+FTS5 search), file checkpoints for rewind."""
+"""SQLite persistence: sessions, messages (+FTS5 search), file checkpoints for rewind.
+
+An incognito session has a database of its own in memory. Its id starts with PRIVATE, so whatever still uses the id after the
+session was ended gets an error and never reaches the database on the disk."""
 from __future__ import annotations
 
 import json
@@ -11,6 +14,9 @@ from pathlib import Path
 from .config import DB_PATH
 
 _local = threading.local()
+PRIVATE = "incognito-"
+_private: dict[str, sqlite3.Connection] = {}
+_files: dict[str, dict[str, str]] = {}  # incognito session -> attachment -> its text
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS sessions(
@@ -46,7 +52,14 @@ DEFAULT_META = {
 }
 
 
-def db() -> sqlite3.Connection:
+def is_private(sid: str | None) -> bool:
+    return str(sid or "").startswith(PRIVATE)
+
+
+def db(sid: str = "") -> sqlite3.Connection:
+    """The database a session is in."""
+    if is_private(sid):
+        return _private[sid]  # KeyError: it was ended
     c = getattr(_local, "conn", None)
     if c is None:
         Path(DB_PATH).parent.mkdir(parents=True, exist_ok=True)
@@ -63,31 +76,44 @@ def _row(r) -> dict:
     meta = dict(DEFAULT_META)
     meta.update(json.loads(d.pop("meta") or "{}"))
     d["meta"] = meta
+    d["incognito"] = is_private(d["id"])
     return d
 
 
-def create_session(workspace: str, title: str = "New conversation", meta: dict | None = None) -> dict:
+def create_session(workspace: str, title: str = "New conversation", meta: dict | None = None, private: bool = False) -> dict:
     sid = uuid.uuid4().hex[:12]
+    if private:
+        sid = PRIVATE + uuid.uuid4().hex
+        c = sqlite3.connect(":memory:", check_same_thread=False)
+        c.row_factory = sqlite3.Row
+        c.execute("PRAGMA temp_store=MEMORY")
+        c.execute("PRAGMA secure_delete=ON")
+        c.executescript(SCHEMA)
+        _private[sid], _files[sid] = c, {}
     now = time.time()
     m = dict(DEFAULT_META)
     m.update(meta or {})
-    db().execute("INSERT INTO sessions VALUES(?,?,?,?,?,?)", (sid, title, workspace, now, now, json.dumps(m)))
-    db().commit()
+    db(sid).execute("INSERT INTO sessions VALUES(?,?,?,?,?,?)", (sid, title, workspace, now, now, json.dumps(m)))
+    db(sid).commit()
     return get_session(sid)
 
 
 def get_session(sid: str) -> dict | None:
-    r = db().execute("SELECT * FROM sessions WHERE id=?", (sid,)).fetchone()
+    if is_private(sid) and sid not in _private:
+        return None
+    r = db(sid).execute("SELECT * FROM sessions WHERE id=?", (sid,)).fetchone()
     return _row(r) if r else None
 
 
 def list_sessions(limit=200) -> list[dict]:
     rows = db().execute("SELECT * FROM sessions ORDER BY updated DESC LIMIT ?", (limit,)).fetchall()
+    for c in list(_private.values()):
+        rows += c.execute("SELECT * FROM sessions").fetchall()
     out = []
-    for r in rows:
+    for r in sorted(rows, key=lambda r: -r["updated"]):
         d = _row(r)
         out.append({"id": d["id"], "title": d["title"], "workspace": d["workspace"], "updated": d["updated"],
-                    "pinned": d["meta"].get("pinned", False), "app": d["meta"].get("app", "core")})
+                    "pinned": d["meta"].get("pinned", False), "app": d["meta"].get("app", "core"), "incognito": d["incognito"]})
     return out
 
 
@@ -97,20 +123,38 @@ def update_session(sid: str, title=None, workspace=None, meta: dict | None = Non
         raise KeyError(sid)
     if meta:
         s["meta"].update(meta)
-    db().execute("UPDATE sessions SET title=?, workspace=?, updated=?, meta=? WHERE id=?",
+    db(sid).execute("UPDATE sessions SET title=?, workspace=?, updated=?, meta=? WHERE id=?",
                  (title if title is not None else s["title"], workspace or s["workspace"], time.time(),
                   json.dumps(s["meta"]), sid))
-    db().commit()
+    db(sid).commit()
     return get_session(sid)
 
 
 def delete_session(sid: str):
-    c = db()
+    if is_private(sid) and sid not in _private:
+        return
+    c = db(sid)
     c.execute("DELETE FROM sessions WHERE id=?", (sid,))
     c.execute("DELETE FROM messages WHERE session_id=?", (sid,))
     c.execute("DELETE FROM messages_fts WHERE session_id=?", (sid,))
     c.execute("DELETE FROM checkpoints WHERE session_id=?", (sid,))
     c.commit()
+    if is_private(sid):
+        _files.pop(sid, None)
+        _private.pop(sid).close()
+
+
+def attach(sid: str, name: str, text: str) -> str:
+    """Keep an attachment of an incognito session in memory; returns its name in the session."""
+    files, stem, n = _files[sid], name, 2
+    while name in files:
+        name, n = f"{n}-{stem}", n + 1
+    files[name] = text
+    return name
+
+
+def attachment(sid: str, name: str) -> str | None:
+    return _files.get(sid, {}).get(name)
 
 
 def _text_of(msg: dict) -> str:
@@ -124,7 +168,7 @@ def _text_of(msg: dict) -> str:
 
 
 def add_message(sid: str, msg: dict, turn: int) -> int:
-    c = db()
+    c = db(sid)
     cur = c.execute("INSERT INTO messages(session_id, role, data, turn, created) VALUES(?,?,?,?,?)",
                     (sid, msg["role"], json.dumps(msg, ensure_ascii=False), turn, time.time()))
     mid = cur.lastrowid
@@ -138,7 +182,7 @@ def add_message(sid: str, msg: dict, turn: int) -> int:
 
 
 def get_messages(sid: str) -> list[dict]:
-    rows = db().execute("SELECT id, data, turn FROM messages WHERE session_id=? ORDER BY id", (sid,)).fetchall()
+    rows = db(sid).execute("SELECT id, data, turn FROM messages WHERE session_id=? ORDER BY id", (sid,)).fetchall()
     out = []
     for r in rows:
         m = json.loads(r["data"])
@@ -148,7 +192,7 @@ def get_messages(sid: str) -> list[dict]:
 
 
 def truncate_messages(sid: str, from_turn: int):
-    c = db()
+    c = db(sid)
     ids = [r[0] for r in c.execute("SELECT id FROM messages WHERE session_id=? AND turn>=?", (sid, from_turn))]
     c.executemany("DELETE FROM messages_fts WHERE message_id=?", [(i,) for i in ids])
     c.execute("DELETE FROM messages WHERE session_id=? AND turn>=?", (sid, from_turn))
@@ -168,7 +212,7 @@ def search(query: str, limit=20, exclude: str | None = None) -> list[dict]:
 
 # ---- checkpoints (file rewind) ----
 def checkpoint(sid: str, turn: int, path: Path):
-    c = db()
+    c = db(sid)
     if c.execute("SELECT 1 FROM checkpoints WHERE session_id=? AND turn=? AND path=?", (sid, turn, str(path))).fetchone():
         return
     existed = path.exists() and path.is_file()
@@ -180,22 +224,22 @@ def checkpoint(sid: str, turn: int, path: Path):
 
 def changed_files(sid: str, turn: int | None = None) -> list[str]:
     if turn is None:
-        rows = db().execute("SELECT DISTINCT path FROM checkpoints WHERE session_id=?", (sid,))
+        rows = db(sid).execute("SELECT DISTINCT path FROM checkpoints WHERE session_id=?", (sid,))
     else:
-        rows = db().execute("SELECT DISTINCT path FROM checkpoints WHERE session_id=? AND turn=?", (sid, turn))
+        rows = db(sid).execute("SELECT DISTINCT path FROM checkpoints WHERE session_id=? AND turn=?", (sid, turn))
     return [r[0] for r in rows]
 
 
 def file_before(sid: str, turn: int, path: str) -> dict | None:
     """The file as it was before `turn` first changed it: {"existed": bool, "content": bytes | None}."""
-    r = db().execute("SELECT existed, content FROM checkpoints WHERE session_id=? AND turn=? AND path=? ORDER BY id LIMIT 1",
+    r = db(sid).execute("SELECT existed, content FROM checkpoints WHERE session_id=? AND turn=? AND path=? ORDER BY id LIMIT 1",
                      (sid, turn, path)).fetchone()
     return None if r is None else {"existed": bool(r["existed"]), "content": r["content"]}
 
 
 def rewind(sid: str, turn: int) -> list[str]:
     """Restore every file touched at or after `turn` to its state before that turn."""
-    c = db()
+    c = db(sid)
     rows = c.execute("SELECT path, existed, content FROM checkpoints WHERE session_id=? AND turn>=? ORDER BY id",
                      (sid, turn)).fetchall()
     seen, restored = set(), []

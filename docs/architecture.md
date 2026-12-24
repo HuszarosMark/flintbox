@@ -118,6 +118,8 @@ during one. The model inspector runs on the CPU and never competes for the GPU.
 - Text the agent reads passes the prompt-injection guard (`guard.py`); actions after outside content ask first; the
   audit log (`audit.py`) records tool calls and approvals; `policy.py` applies an organization policy from
   `%ProgramData%\Flintbox\policy.json`. See [Security](security.md).
+- Incognito conversations (`incognito.py`, `store.py`) live in a database in memory. Their ids have a prefix, so code that
+  uses an ended one gets an error and never reaches the database on the disk.
 - Outbound traffic happens only when you cause it:
   - requests to the model providers you configure;
   - web search and web fetch (agent tools, the research chat);

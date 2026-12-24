@@ -14,6 +14,7 @@
     <div class="brand"><span class="mark">F</span><span id="brandName">Flintbox</span></div>
     <div class="nav" id="nav">
       <button id="newSession" data-ic="plus">New conversation<span class="kbd">Ctrl K</span></button>
+      <button id="newIncognito" data-ic="incognito" title="Nothing of the conversation is kept on this computer">Incognito chat<span class="kbd">Ctrl ⇧ N</span></button>
       <button data-view="extensions" data-ic="grid">Extensions</button>
       <button data-view="hub" data-ic="cube">Models</button>
       <button data-view="knowledge" data-ic="book">Knowledge bases</button>
@@ -42,17 +43,20 @@
       <div class="topbar">
         <input class="title-input" id="title" value="New conversation" spellcheck="false">
         <button class="ws" id="wsChip" title="Workspace folder – click to change"><i data-ic="folder"></i><span id="wsPath">—</span></button>
+        <span class="incog-tag" id="incogTag" hidden><i data-ic="incognito"></i>Incognito<button class="btn sm" id="incogEnd" title="Delete this conversation from memory. It cannot be brought back.">End and forget</button></span>
         <span class="spacer"></span>
         <span class="ctx" id="ctx" title="Context usage"></span>
         <label class="switch" title="After every task that changes something, an independent verifier subagent tests the work"><input type="checkbox" id="verifyTgl"><span class="tr"></span>Self-check</label>
+        <button class="ibtn" id="perfBtn" data-ic="activity"></button>
         <button class="ibtn" id="togglePanel" title="Side panel" data-ic="panel"></button>
       </div>
+      <div class="perf" id="perf" role="group" aria-label="Performance" hidden></div>
       <div class="chat" id="chat"><div class="thread" id="thread"></div></div>
       <div class="composer-wrap">
         <div class="composer" id="composer">
           <div class="slashpop" id="slashpop"></div>
           <div class="thumbs" id="thumbs"></div>
-          <textarea id="input" rows="1" placeholder="Describe the task. / for commands and skills"></textarea>
+          <textarea id="input" rows="1" autocomplete="off" placeholder="Describe the task. / for commands and skills"></textarea>
           <div class="crow">
             <button class="ibtn" id="attachBtn" title="Attach a file or image" data-ic="clip"></button>
             <input type="file" id="fileInput" multiple hidden>
@@ -98,6 +102,7 @@
 <script src="/static/md.js"></script>
 <script src="/static/icons.js"></script>
 <script src="/static/app.js"></script>
+<script src="/static/perf.js"></script>
 <script src="/static/extensions.js"></script>
 <script src="/static/training.js"></script>
 <script src="/static/mymodels.js"></script>

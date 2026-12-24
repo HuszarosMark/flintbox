@@ -57,7 +57,7 @@ flowchart LR
 | Area | Highlights |
 |---|---|
 | Model connections | Detects local servers (Ollama, LM Studio, llama.cpp, vLLM, Jan, KoboldCpp, text-generation-webui, LocalAI); cloud presets (OpenRouter, OpenAI, Anthropic, Gemini, Groq, Mistral, DeepSeek, Together); context-size detection; test message with latency; custom HTTP headers. |
-| Agent | 22 built-in tools (files, shell, web, knowledge, memory, skills, orchestration); native tool calls with a fallback parser for Hermes/Qwen text formats; 4 permission modes; checkpoints and rewind; automatic context compaction; parallel subagents; an independent verifier. |
+| Agent | 22 built-in tools (files, shell, web, knowledge, memory, skills, orchestration); native tool calls with a fallback parser for Hermes/Qwen text formats; 4 permission modes; checkpoints and rewind; automatic context compaction; parallel subagents; an independent verifier; incognito chats kept in memory only; a performance bar with writing speed, graphics memory, RAM and processor load. |
 | Extensions | MCP over stdio, streamable HTTP and SSE, with pictures for models that read images; the Claude Desktop `mcpServers` format; import from Claude Desktop, Claude Code, Cursor, VS Code and Goose; the Claude plugin and skill marketplaces; lazy tool loading above 12 MCP tools. |
 | Knowledge | 56 file types (documents, office formats, code, subtitles); site crawler with sitemaps and robots.txt; incremental re-indexing by modification time and content hash; optional folder watching that re-indexes changed files as they change; SQLite FTS5 (BM25) fused with embedding search by reciprocal rank; a knowledge graph of terms, connections and topics, made without a model. |
 | Fine-tuning | QLoRA (4-bit NF4), LoRA, DoRA, rsLoRA, full fine-tuning, continued pretraining, DPO and ORPO; data from Flintbox Data Prep (cleaned web sites and documents, checked chat examples, preference pairs, your conversations); evaluation loss before and after; training on Windows or in WSL with Liger kernels; a standalone GGUF and an adapter GGUF from every run. |
@@ -207,6 +207,8 @@ flintbox/
   policy.py         organization policy (%ProgramData%\Flintbox\policy.json)
   audit.py          audit log with a hash chain
   store.py          SQLite: sessions, messages, FTS5 search, checkpoints
+  incognito.py      conversations that are kept in memory only
+  perf.py           readings of the performance bar (graphics memory, RAM, processor)
   mcp_manager.py    MCP client (stdio / streamable HTTP / SSE)
   logos.py          logos of plugins, skills and connectors
   plugins.py        plugin and skill marketplaces, MCP registry, slash commands

@@ -79,6 +79,9 @@ def _locked(fh, on: bool):
 
 
 def log(event: str, **fields) -> None:
+    from .store import is_private
+    if is_private(fields.get("session")):  # incognito: no record; not possible where the log is mandatory
+        return
     try:
         if not _enabled():
             return

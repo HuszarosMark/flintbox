@@ -22,15 +22,21 @@ def _checkpoint(ctx: ToolContext, p):
       {"properties": {"path": {"type": "string"}, "offset": {"type": "integer", "description": "first line, 1-based"},
                       "limit": {"type": "integer", "description": "max lines (default 400)"}}, "required": ["path"]})
 async def read_file(ctx: ToolContext, path: str, offset: int = 1, limit: int = 400):
-    p = ctx.resolve(path)
-    if not p.exists():
-        raise ToolError(f"File not found: {p}")
-    if p.is_dir():
-        raise ToolError(f"{p} is a directory; use list_dir")
-    raw = p.read_bytes()
-    if b"\0" in raw[:4096]:
-        return f"[binary file, {len(raw)} bytes]"
-    lines = raw.decode("utf-8", "replace").splitlines()
+    if path.startswith("incognito:/") and store.is_private(ctx.session_id):  # an attachment that is only in memory
+        text = store.attachment(ctx.session_id, path.removeprefix("incognito:/"))
+        if text is None:
+            raise ToolError(f"File not found: {path}")
+        lines = text.splitlines()
+    else:
+        p = ctx.resolve(path)
+        if not p.exists():
+            raise ToolError(f"File not found: {p}")
+        if p.is_dir():
+            raise ToolError(f"{p} is a directory; use list_dir")
+        raw = p.read_bytes()
+        if b"\0" in raw[:4096]:
+            return f"[binary file, {len(raw)} bytes]"
+        lines = raw.decode("utf-8", "replace").splitlines()
     offset = max(1, int(offset or 1))
     limit = max(1, int(limit or 400))
     chunk = lines[offset - 1: offset - 1 + limit]

@@ -4,6 +4,7 @@ What search and the model need is kept: headings ("# …"), tables ("| a | b |",
 ("[page 3]", "[slide 2]", "[sheet Prices]"). rag.chunk_text() uses these to cut the text."""
 from __future__ import annotations
 
+import io
 import json
 import re
 import zipfile
@@ -242,6 +243,27 @@ def _pdf(p: Path) -> tuple[str, str]:
 
 
 # ------------------------------------------------------------------
+def extract_bytes(name: str, data: bytes) -> str:
+    """Text of a document that is only in memory (attachments of incognito conversations). Scanned pages stay empty: Windows'
+    text recognition needs a file."""
+    ext = Path(name).suffix.lower()
+    if ext == ".pdf":
+        from pypdf import PdfReader
+        pages = _without_running_lines([(pg.extract_text() or "") for pg in PdfReader(io.BytesIO(data)).pages])
+        return "\n\n".join(f"[page {i}]\n{t}" for i, t in enumerate(pages, 1) if t.strip())
+    if ext in (".docx", ".odt", ".pptx", ".xlsx"):
+        with zipfile.ZipFile(io.BytesIO(data)) as z:
+            return {".docx": _docx, ".odt": _odt, ".pptx": _pptx, ".xlsx": _xlsx}[ext](z)
+    if data[:2] in (b"\xff\xfe", b"\xfe\xff"):
+        return data.decode("utf-16", "replace")
+    if b"\0" in data[:4096]:
+        raise ValueError("this kind of file cannot be read")
+    try:
+        return data.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        return data.decode("cp1250", "replace")
+
+
 def extract(p: Path) -> tuple[str, str]:
     """(text, what is missing from it and why – usually empty)"""
     ext = p.suffix.lower()

@@ -15,7 +15,7 @@ from fastapi import Body, FastAPI, HTTPException, Query, Response, WebSocket, We
 from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import apps, auth, config, importers, logos, plugins, ragwatch, store
+from . import apps, auth, config, importers, incognito, logos, plugins, ragwatch, store
 from .agent import Agent
 from .config import DATA_DIR, MEMORY_DIR, PERSONAS_DIR
 from .llm import LLM
@@ -64,6 +64,9 @@ class Runner:
         self.task = asyncio.create_task(self._run(content, display))
 
     async def _run(self, content, display=None):
+        private = store.is_private(self.sid)
+        if private:
+            incognito.running.set(True)  # nothing this request causes is logged
         await self.emit({"type": "turn_start"})
         try:
             await self.agent.run_turn(content, display=display)
@@ -72,10 +75,17 @@ class Runner:
             await self.emit({"type": "error", "text": f"{type(e).__name__}: {e}"})
         finally:
             await self.emit({"type": "turn_end"})
-            asyncio.create_task(self._auto_title(content))
+            if store.get_session(self.sid):
+                asyncio.create_task(self._auto_title(content))
 
     async def _auto_title(self, content):
         s = store.get_session(self.sid)
+        if s and s["incognito"]:  # the model must not be asked again, possibly after the end
+            title = (content if isinstance(content, str) else content[0].get("text", "")).strip().split("\n")[0][:60]
+            if s["title"] == "New conversation" and title:
+                store.update_session(self.sid, title=title)
+                await self.emit({"type": "session_updated", "title": title})
+            return
         if not s or s["title"] not in ("New session", "New conversation", "Új beszélgetés"):
             return
         text = content if isinstance(content, str) else " ".join(p.get("text", "") for p in content if isinstance(p, dict))
@@ -109,6 +119,7 @@ def runner(sid: str) -> Runner:
 async def lifespan(app):
     load_builtin()
     config.load()
+    incognito.quiet_logs()
     # MCP servers belong to the agent (Flintbox); Flintbox RAG / Flintbox LoRA don't start them
     task = asyncio.create_task(MANAGER.sync() if apps.APP == "core" else asyncio.sleep(0))
     # knowledge-base folder watchers: in the apps that use knowledge bases; one process runs them (a file lock)
@@ -222,6 +233,8 @@ async def no_stale_ui(request, call_next):
     resp = await call_next(request)
     if request.url.path == "/" or request.url.path.startswith("/static/"):
         resp.headers["Cache-Control"] = "no-cache"
+    else:  # conversations, settings…: never in the browser's cache on the disk
+        resp.headers.setdefault("Cache-Control", "no-store")
     resp.headers.setdefault("X-Content-Type-Options", "nosniff")
     resp.headers.setdefault("Referrer-Policy", "no-referrer")
     resp.headers.setdefault("X-Frame-Options", "DENY")
@@ -363,7 +376,19 @@ async def new_session(body: dict = Body(default={})):
         all_ids = [c["id"] for c in rag.list_collections()]
         meta.update({"app": "rag", "web": bool(body.get("web", True)), "rag_auto": True,
                      "collections": [c for c in body.get("collections", all_ids) if c in all_ids]})
-    return store.create_session(ws, meta=meta)
+    private = bool(body.get("incognito"))
+    if private and not incognito.allowed():
+        raise HTTPException(403, "Your organization keeps a record of what the agent does, so there are no incognito conversations.")
+    return store.create_session(ws, meta=meta, private=private)
+
+
+@app.get("/api/sessions/{sid}/incognito")
+async def incognito_notes(sid: str):
+    """What Flintbox cannot promise for this incognito conversation with the chosen model."""
+    if not store.is_private(sid) or not store.get_session(sid):
+        raise HTTPException(404)
+    p = Agent(sid, None)._model()[0]
+    return {"notes": [w] if (w := incognito.blocked(p)) else incognito.notes(p)}
 
 
 @app.get("/api/sessions/{sid}")
@@ -384,9 +409,10 @@ async def patch_session(sid: str, body: dict = Body(...)):
         p = Path(body["workspace"]).expanduser()
         if not p.is_dir():
             raise HTTPException(400, f"Not a folder: {p}")
-        cfg = config.load()
-        cfg["default_workspace"] = str(p)
-        config.save(cfg)
+        if not store.is_private(sid):
+            cfg = config.load()
+            cfg["default_workspace"] = str(p)
+            config.save(cfg)
     s = store.update_session(sid, title=body.get("title"), workspace=body.get("workspace"), meta=body.get("meta"))
     if body.get("meta") and (r := RUNNERS.get(sid)) and r.running:
         r.agent.settings_changed()
@@ -398,6 +424,11 @@ async def del_session(sid: str):
     r = RUNNERS.pop(sid, None)
     if r:
         r.stop()
+    if store.is_private(sid):
+        await incognito.end(sid, r.task if r else None)
+        if r:
+            r.buffer, r.agent = [], None
+        return {"ok": True}
     store.delete_session(sid)
     return {"ok": True}
 
@@ -436,6 +467,13 @@ async def search(q: str):
         if s and _mine(s["meta"].get("app", "core")):
             out.append(r)
     return out[:30]
+
+
+@app.get("/api/perf")
+async def perf_now():
+    """Readings for the performance bar (perf.py)."""
+    from . import perf
+    return await asyncio.to_thread(perf.snapshot)
 
 
 # ---------------- workspace helpers ----------------
@@ -493,6 +531,15 @@ async def read_file(path: str):
 async def upload(sid: str, body: dict = Body(...)):
     """Save a dropped file into the workspace (.flintbox_uploads) and return its path."""
     s = store.get_session(sid)
+    if not s:
+        raise HTTPException(404)
+    if s["incognito"]:
+        from . import doctext
+        try:
+            text = await asyncio.to_thread(doctext.extract_bytes, body["name"], base64.b64decode(body["data"].split(",", 1)[-1]))
+        except Exception as e:  # noqa: BLE001
+            raise HTTPException(400, f"{Path(body['name']).name}: {e}") from None
+        return {"path": incognito.FILES + store.attach(sid, Path(body["name"]).name, text)}
     d = Path(s["workspace"]) / ".flintbox_uploads"
     d.mkdir(parents=True, exist_ok=True)
     name = Path(body["name"]).name

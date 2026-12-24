@@ -8,6 +8,7 @@ import time
 import uuid
 
 from . import ToolContext, ToolError, tool
+from .. import store
 from ..config import IS_WIN, LOGS_DIR
 
 PROCS: dict[str, dict] = {}
@@ -43,6 +44,15 @@ SHELL_DESC = ("Run a shell command in the workspace ({shell}). Returns exit code
                       "background": {"type": "boolean"}}, "required": ["command"]}, risk="exec")
 async def run_command(ctx: ToolContext, command: str, timeout: int = 120, cwd: str = "", background: bool = False):
     wd = ctx.resolve(cwd) if cwd else ctx.workspace
+    if background and store.is_private(ctx.session_id):  # incognito: the output stays in memory
+        pid = uuid.uuid4().hex[:6]
+        proc = await asyncio.create_subprocess_exec(*_argv(command), cwd=str(wd), stdout=asyncio.subprocess.PIPE,
+                                                    stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL)
+        buf = bytearray()
+        PROCS[pid] = {"proc": proc, "log": buf, "command": command, "started": time.time(), "session": ctx.session_id,
+                      "reader": asyncio.create_task(_collect(proc.stdout, buf))}
+        await asyncio.sleep(1.5)
+        return f"Started background process id={pid} (os pid {proc.pid}). First output:\n{_tail(buf, 2000)}"
     if background:
         pid = uuid.uuid4().hex[:6]
         log = LOGS_DIR / f"proc_{pid}.log"
@@ -84,7 +94,32 @@ async def run_command(ctx: ToolContext, command: str, timeout: int = 120, cwd: s
     return res
 
 
+async def _collect(stream, buf: bytearray, most: int = 2_000_000):
+    while data := await stream.read(65536):
+        buf += data
+        del buf[:-most]
+
+
+def forget(sid: str):
+    """End the background commands of a session and drop their output."""
+    for pid in [k for k, v in PROCS.items() if v["session"] == sid]:
+        p = PROCS.pop(pid)
+        if p["proc"].returncode is None:
+            _kill(p["proc"])
+        if isinstance(p["log"], bytearray):
+            p["log"].clear()
+        else:
+            p["fh"].close()
+
+
+def _mine(ctx: ToolContext) -> dict[str, dict]:
+    """The background commands a session may see: not those of somebody's incognito conversation."""
+    return {k: v for k, v in PROCS.items() if v["session"] == ctx.session_id or not store.is_private(v["session"])}
+
+
 def _tail(log, n):
+    if isinstance(log, bytearray):
+        return bytes(log[-n:]).decode("utf-8", "replace")
     try:
         data = log.read_bytes()
         return data[-n:].decode("utf-8", "replace")
@@ -96,11 +131,11 @@ def _tail(log, n):
       {"properties": {"id": {"type": "string"}, "chars": {"type": "integer"}}}, risk="read")
 async def process_output(ctx: ToolContext, id: str = "", chars: int = 4000):
     if not id:
-        if not PROCS:
+        if not _mine(ctx):
             return "No background processes."
         return "\n".join(f"{k}: {'running' if v['proc'].returncode is None else 'exit ' + str(v['proc'].returncode)}"
-                         f"  {v['command'][:80]}" for k, v in PROCS.items())
-    p = PROCS.get(id)
+                         f"  {v['command'][:80]}" for k, v in _mine(ctx).items())
+    p = _mine(ctx).get(id)
     if not p:
         raise ToolError(f"No process {id}")
     st = "running" if p["proc"].returncode is None else f"exited {p['proc'].returncode}"
@@ -110,9 +145,11 @@ async def process_output(ctx: ToolContext, id: str = "", chars: int = 4000):
 @tool("process_kill", "Kill a background process started with run_command(background=true).",
       {"properties": {"id": {"type": "string"}}, "required": ["id"]}, risk="exec")
 async def process_kill(ctx: ToolContext, id: str):
-    p = PROCS.pop(id, None)
+    p = _mine(ctx).get(id)
     if not p:
         raise ToolError(f"No process {id}")
+    PROCS.pop(id)
     _kill(p["proc"])
-    p["fh"].close()
+    if "fh" in p:
+        p["fh"].close()
     return f"Killed {id}"

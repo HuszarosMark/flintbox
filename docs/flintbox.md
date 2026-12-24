@@ -184,6 +184,19 @@ Skills are listed in the prompt by name and description only. The agent loads th
 `skill_view` when a task matches. Every skill is also a `/command` in the input box (`$ARGUMENTS`, `$1`…
 substitution).
 
+## Incognito chat
+
+*Incognito chat* (`Ctrl+Shift+N`) starts a conversation that is kept in memory only and is gone after *End and forget* or
+when Flintbox is closed. Memory, skills and MCP servers are switched off in it. What is covered and what is not:
+[Security](security.md#incognito-conversations). `POST /api/sessions` with `"incognito": true` does the same.
+
+## Performance bar
+
+The bar above the chat shows the writing speed, graphics memory (with load and temperature, NVIDIA cards), main memory
+with its speed, and processor load. While the model writes, the speed is estimated from the text (`~`); at the end the
+exact figure replaces it. Reading the conversation is not counted. The button at the top right hides the bar, as does
+*Settings › Advanced*; then nothing is measured. The readings come from `GET /api/perf` (`perf.py`).
+
 ## Subagents and verification
 
 `delegate_task` runs independent subtasks in parallel, each with a fresh context. At most

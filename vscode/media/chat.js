@@ -158,7 +158,7 @@
     const box = $("#hist");
     const all = await api("/api/sessions");
     const norm = p => (p || "").replace(/[\\/]+$/, "").toLowerCase();
-    const mine = all.filter(s => norm(s.workspace) === norm(S.workspace));
+    const mine = all.filter(s => !s.incognito && norm(s.workspace) === norm(S.workspace));
     box.innerHTML = `<div class="ohead"><b>Chats in this folder</b><button class="quiet" id="hx">✕ Close</button></div>` +
       (mine.length ? mine.map(s => `<div class="hitem" data-id="${esc(s.id)}"><span>${esc(s.title)}</span><span class="faint">${new Date((s.updated || s.created) * 1000).toLocaleString()}</span></div>`).join("")
         : '<div class="faint">No earlier chats in this folder.</div>');

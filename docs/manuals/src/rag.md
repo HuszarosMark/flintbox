@@ -157,6 +157,11 @@ Click the line above the answer to see the passages the model received:
 
 [[fig:rag-answer-sources|The passages behind the answer, with the document and its location.]]
 
+### Incognito chat
+
+*Incognito chat* in the sidebar asks your knowledge bases without keeping the conversation: it is only in memory and gone
+after *End and forget* or when the program is closed. The knowledge bases themselves stay as they are.
+
 ## Choosing the sources of a conversation
 
 The *Sources* bar above the input box decides what this conversation may use. Click a knowledge base to switch it on

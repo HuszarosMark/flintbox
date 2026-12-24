@@ -3,6 +3,18 @@
 Versions follow `MAJOR.MINOR.PATCH`. Patch builds are usually not published separately: their changes are then listed
 under the minor version they belong to, and they are included in the next published release.
 
+## Unreleased
+
+- **Performance bar above the chat:** writing speed (live while the model writes, exact when the answer is complete),
+  graphics memory with the card's load and temperature, main memory with its speed in MT/s, and processor load. The
+  button at the top right or *Settings › Advanced* switches it off; then nothing is measured.
+- **Incognito chat** (Flintbox and Flintbox RAG, `Ctrl+Shift+N`): the conversation exists only in memory. *End and
+  forget*, or closing Flintbox, removes it: no history, search, log, audit entry, memory entry or copied attachment, and
+  the Flintbox engine that answered is stopped, which clears its cache. What Flintbox cannot promise is said in the window and in
+  [Security](docs/security.md#incognito-conversations).
+- Visited web addresses and search words are no longer written to the program log, in any conversation, and answers of
+  the local API are never put into the browser's cache.
+
 ## 0.19.0 – 2026-12-24
 
 - **Knowledge graph in Flintbox RAG:** what a knowledge base is about and how it is connected, on one page. The terms

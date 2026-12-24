@@ -9,6 +9,7 @@ and how to run Flintbox in a company. For reporting a vulnerability, see [SECURI
 - [The local server and its access token](#the-local-server-and-its-access-token)
 - [Keys at rest](#keys-at-rest)
 - [Audit log](#audit-log)
+- [Incognito conversations](#incognito-conversations)
 - [Organization policy](#organization-policy)
 - [Checklist for company use](#checklist-for-company-use)
 - [What remains your responsibility](#what-remains-your-responsibility)
@@ -189,6 +190,34 @@ The log is on by default (`security.audit`); an organization policy can make it 
 folder. Keys and tokens are masked before anything is written. Several Flintbox programs append to the same file
 safely (a file lock keeps the chain whole).
 
+## Incognito conversations
+
+*Incognito chat* in the sidebar starts a conversation that exists only in the memory of the Flintbox process. *End and
+forget*, or closing Flintbox, removes it. Nothing is deleted from the disk afterwards, because nothing was written:
+
+| Place | In an incognito conversation |
+|---|---|
+| Messages, title, search index, file versions for rewind | A database in memory, one per conversation |
+| Audit log, program log | No entries |
+| Memory, skills, MCP servers | Not offered to the model |
+| Attachments | Read in memory, not copied into the working folder |
+| Output of background commands | Kept in memory; the commands are stopped at the end |
+| The window | Answers are marked `no-store`; the conversation is not remembered for the next start |
+| Flintbox engine | Stopped after the end, because it keeps the text in its cache; if it is answering another conversation, as soon as that is done, at the latest after ten minutes. Engine options that write prompts to the disk (`--log-file`, `--cache-disk`, PolyStrata's conversation cache …) are refused, and so are pictures with PolyStrata, which writes them to a temporary file |
+
+`tests/test_incognito.py` holds a whole conversation with marked words and then searches every file for them.
+
+**What it does not cover:**
+
+- Files that the agent creates or changes at your request, and whatever its commands leave behind.
+- Websites and search engines the model uses, and your network.
+- A model in another program (Ollama, LM Studio) or on another computer: it receives the text and may keep it. The window
+  names it at the start.
+- Windows can move memory to its page file or hibernation file, or write a crash dump. Use BitLocker.
+- Other programs with your account's rights can read the memory of a running conversation.
+
+An organization can forbid it (`"incognito": false`), and where the audit log is mandatory it is not available.
+
 ## Organization policy
 
 An administrator can fix settings for every user of a computer in **`%ProgramData%\Flintbox\policy.json`**
@@ -226,6 +255,7 @@ without a restart. Every key is optional:
 | `plugins` | `false`: no plugin or skill installs from marketplaces |
 | `hub_downloads` | `false`: no model downloads from Hugging Face or Ollama pulls |
 | `model_sharing` | `false`: models cannot be shared on the network |
+| `incognito` | `false`: no incognito conversations (also when the audit log is mandatory) |
 | `audit` | `{"enabled": true}` makes the audit log mandatory; `dir` writes it to another folder (users need write access there) |
 
 A policy file that cannot be read does not open everything: Flintbox runs restricted (Plan and Ask modes, working

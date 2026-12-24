@@ -122,6 +122,7 @@ class LLM:
         if provider.get("api_key"):
             self.headers["Authorization"] = f"Bearer {provider['api_key']}"
         self.timeout = timeout
+        self.private = False  # an incognito conversation: refuse a server that would write it to the disk
         self.context_length = int(provider.get("context_length") or 32768)
 
     async def _engine(self):
@@ -169,6 +170,12 @@ class LLM:
 
     async def complete(self, messages, tools=None, temperature=0.6, max_tokens=4096,
                        on_delta: Delta | None = None, stop_event=None, extra: dict | None = None) -> dict:
+        if self.private:
+            from . import incognito
+            pictures = any(isinstance(p, dict) and p.get("type") == "image_url"
+                           for m in messages if isinstance(m.get("content"), list) for p in m["content"])
+            if why := incognito.blocked(self.provider, pictures):
+                raise LLMError(why)
         await self._engine()
         body = {"model": self.model, "messages": messages, "stream": True,
                 "temperature": temperature, "max_tokens": max_tokens,
