@@ -82,6 +82,48 @@ def delete_set(name: str):
     (SETS / f"{_safe(name)}.json").unlink(missing_ok=True)
 
 
+def _qa_item(msgs: list[dict]) -> dict | None:
+    """A training example as a test question: everything before the last assistant answer, which is the reference."""
+    last = max((k for k, m in enumerate(msgs) if m.get("role") == "assistant" and m.get("content")), default=-1)
+    if last < 1:
+        return None
+    return {"messages": msgs[:last], "reference": msgs[last]["content"]}
+
+
+def set_from_folder(name: str, folder: str, n: int = 50, part: str = "eval", seed: int = 7) -> dict:
+    """Up to n questions of a Data Prep folder (0 = all). part="eval" takes the examples the folder keeps apart, which
+    no training sees; part="all" also takes the training part, for a folder no tested model was trained on."""
+    from . import dataprep
+    root = Path(folder).expanduser()
+    files = dataprep.inspect(str(root)).get("files") or {}
+    items, seen = [], set()
+    for kind in ("chat", "preference"):
+        parts = files.get(kind) or {}
+        for side in (("eval", "train") if part == "all" else ("eval",)):
+            f = (root / str(parts.get(side) or "")).resolve()
+            if root.resolve() not in f.parents or not f.is_file():
+                continue
+            for line in f.read_text(encoding="utf-8").splitlines():
+                if not line.strip():
+                    continue
+                r = json.loads(line)
+                it = _qa_item(r.get("messages") or [*(r.get("prompt") or []), *(r.get("chosen") or [])])
+                it = it and _clean_item(it)
+                key = it and json.dumps([m for m in it["messages"] if m.get("role") != "system"], sort_keys=True)
+                if it and key not in seen:  # a question can be in the chat and in the preference part
+                    seen.add(key)
+                    items.append(it)
+    if not items:
+        raise RuntimeError("This folder has no question and answer examples" if part == "all" else
+                           "This folder keeps no question and answer examples apart from training")
+    total = len(items)
+    if 0 < n < total:
+        items = [items[i] for i in sorted(random.Random(seed).sample(range(total), n))]
+    d = save_set(name, items, source=f"Data Prep folder: {root.name}"
+                 + (" (all examples)" if part == "all" else " (held out from training)"))
+    return {**d, "available": total}
+
+
 def set_from_dataset(name: str, dataset: str, n: int = 20, holdout: bool = True, seed: int = 7) -> dict:
     """Take n examples of a training dataset as a test set: the last assistant answer becomes the reference.
     holdout=True removes them from the dataset, so the trained model is tested on examples it has never seen."""
@@ -96,11 +138,7 @@ def set_from_dataset(name: str, dataset: str, n: int = 20, holdout: bool = True,
     if holdout and len(usable) - n < 4:
         n = max(1, len(usable) // 5)
     pick = sorted(random.Random(seed).sample(usable, min(n, len(usable))))
-    items = []
-    for i in pick:
-        msgs = recs[i]["messages"]
-        last = max(k for k, m in enumerate(msgs) if m.get("role") == "assistant" and m.get("content"))
-        items.append({"messages": msgs[:last], "reference": msgs[last]["content"]})
+    items = [it for it in (_qa_item(recs[i]["messages"]) for i in pick) if it]
     d = save_set(name, items, source=f"dataset: {dataset}" + (" (held out from training)" if holdout else ""))
     if holdout:
         keep = [r for i, r in enumerate(recs) if i not in set(pick)]

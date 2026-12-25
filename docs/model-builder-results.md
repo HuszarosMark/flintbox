@@ -41,7 +41,11 @@ Nothing enters Flintbox's model picker by itself. *Add to Flintbox* and *Remove 
 
 The test bench measures what a training changed, on questions the model did not train on.
 
-- **Test sets** are written by hand or split off a dataset. Held-out items are removed from training.
+- **Test sets** come from three places:
+  - a **Data Prep folder**: its evaluation part, which no training sees (the folder is not changed). *All examples* also
+    takes the training part, for a folder that none of the tested models was trained on;
+  - a dataset: held-out items are removed from it, so the next training runs without them;
+  - your own questions, with reference answers and required keywords.
 - **A run** answers every item with every chosen variant:
   - the base model;
   - the adapters of one or more trainings, with one model load and adapter switching;

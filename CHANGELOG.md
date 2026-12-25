@@ -7,6 +7,8 @@ under the minor version they belong to, and they are included in the next publis
 
 - **The guard's level is in the chat:** a *Guard* menu next to the permission mode switches between strict, standard and
   off. It is the same setting as in *Settings › Advanced* and applies to all conversations.
+- **Model Builder: a test set from a Data Prep folder.** *Test bench › New test set* takes the questions the folder keeps
+  apart from training, with their reference answers. A folder made only for testing can be used whole.
 
 ## 0.21.0 – 2026-12-25
 

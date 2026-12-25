@@ -368,7 +368,8 @@ html[data-app="modelbuilder"] .side-apps { margin-top: auto; }
 /* ---- v0.5: Flintbox LoRA – Evaluation & Insight ---- */
 .evgrid { display: grid; grid-template-columns: 280px 1fr; gap: 18px; align-items: start; }
 .evh { font-size: 12px; text-transform: uppercase; letter-spacing: .6px; color: var(--text3); margin: 16px 0 8px; font-weight: 600; }
-.evvars { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+.evvars { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 14px; }
+.evvars .mpick .grow { min-width: 0; overflow-wrap: anywhere; } .evvars .mpick .grow + .faint { flex: 0 1 auto; max-width: 45%; text-align: right; overflow-wrap: anywhere; }
 .evitem { border-top: 1px solid var(--line); padding: 8px 0; display: flex; flex-direction: column; gap: 5px; }
 .evmini { display: flex; gap: 8px; font-size: 12px; color: var(--text2); font-variant-numeric: tabular-nums; }
 .evtab { width: 100%; border-collapse: collapse; font-size: 13px; margin-top: 10px; }

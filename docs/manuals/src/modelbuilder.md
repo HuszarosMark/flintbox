@@ -782,6 +782,10 @@ answer the same questions.
 
 **New test set** makes one:
 
+- **From a Data Prep folder** – takes the examples the folder keeps apart (*Evaluation share*), with their reference
+  answers. No training has seen them, and the folder is not changed. *At most* limits the number (0 = all).
+  *All examples* also takes the training part: use it only for a folder that none of the tested models was trained on,
+  for example one made from new documents just for testing.
 - **From a dataset** – takes questions from a dataset kept from Flintbox LoRA. With **Hold out from training** on
   (recommended), those examples are removed from the dataset, so you measure the model on questions it has not seen.
 - **Manually** – one question per line; a reference answer follows a tab or ` || `, for example
@@ -792,6 +796,11 @@ answer the same questions.
 !!! tip "Data Prep folders measure themselves"
     A Data Prep folder keeps its own evaluation part, and every run measures it before and after training (*Evaluation
     loss*). The test bench adds what a single number cannot: the answers themselves, side by side.
+
+!!! tip "How many questions?"
+    30–50 are a good start; with fewer than about 20 one answer moves the score by several points. The kept-apart
+    questions come from the same documents as the training data, so add 10–15 of your own with **New question**:
+    real questions, hard ones, and a few outside the topic to see that the model has not become worse elsewhere.
 
 ## Running a test
 
@@ -844,7 +853,7 @@ Match and ROUGE-L reward the words of the reference: a correct answer in other w
 facts that matter regardless of wording. The judge understands meaning but has its own preferences. Use all three
 together, and read the answers.
 
-[[fig:mb-evals-new|*New test set*: from a dataset (with *Hold out from training*), or written by hand.]]
+[[fig:mb-evals-new|*New test set*: from a Data Prep folder, from a dataset, or written by hand.]]
 
 # Insight
 

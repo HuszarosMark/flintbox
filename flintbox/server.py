@@ -1386,6 +1386,15 @@ async def evals_set_from_dataset(body: dict = Body(...)):
         raise HTTPException(400, str(e))
 
 
+@app.post("/api/evals/sets/from-folder")
+async def evals_set_from_folder(body: dict = Body(...)):
+    try:
+        return await asyncio.to_thread(evals.set_from_folder, body["name"], body["dir"], int(body.get("n", 50)),
+                                       "all" if body.get("part") == "all" else "eval")
+    except Exception as e:
+        raise HTTPException(400, str(e))
+
+
 @app.get("/api/evals/runs")
 async def evals_runs(set: str = ""):
     return evals.list_runs(set or None)

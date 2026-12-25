@@ -117,20 +117,46 @@ window.Evals = (() => {
   function newSet() {
     const { body, close } = modal(`<h2>New test set</h2>
       <div class="field"><label>Name</label><input class="inp" id="nsName" value="test-${new Date().toISOString().slice(0, 10)}"></div>
-      <div class="tabs" style="margin-bottom:12px"><button class="on" data-m="ds">From a dataset</button><button data-m="man">Manually</button></div>
-      <div id="nsDs"><div class="field"><label>Dataset</label><select class="inp" id="nsData"></select></div>
+      <div class="tabs" style="margin-bottom:12px"><button class="on" data-m="folder">From a Data Prep folder</button><button data-m="ds">From a dataset</button><button data-m="man">Manually</button></div>
+      <div data-tab="folder"><div class="field"><label for="nsFolder">Data Prep folder</label><div class="row" style="gap:6px"><select class="inp grow" id="nsFolder"></select><button class="btn sm" id="nsPick">${icon("folder", 13)} Choose folder</button></div>
+          <div class="faint" id="nsInfo" style="margin-top:4px"></div></div>
+        <div class="grid2"><div class="field"><label for="nsPart">Questions</label><select class="inp" id="nsPart"><option value="eval">Held out from training (recommended)</option><option value="all">All examples</option></select></div>
+          <div class="field"><label for="nsMax">At most <span class="faint">(0 = all)</span></label><input class="inp" id="nsMax" type="number" min="0" value="50"></div></div>
+        <div class="faint" id="nsPartInfo"></div></div>
+      <div data-tab="ds" style="display:none"><div class="field"><label>Dataset</label><select class="inp" id="nsData"></select></div>
         <div class="field"><label>Number of questions</label><input class="inp" id="nsN" type="number" value="20" style="max-width:120px"></div>
         <label class="switch"><input type="checkbox" id="nsHold" checked><span class="tr"></span>Hold out from training (recommended)</label>
         <div class="faint" style="margin-top:6px">The chosen examples are removed from the dataset, so you measure the model on questions it has not seen – otherwise you would only measure memorization. The next training runs without them.</div></div>
-      <div id="nsMan" style="display:none"><div class="field"><label>Questions – one per line (reference answer: question ⇥ answer, separated by a tab or " || ")</label><textarea class="inp" id="nsText" rows="8" placeholder="What is the notice period? || 60 days"></textarea></div></div>
+      <div data-tab="man" style="display:none"><div class="field"><label>Questions – one per line (reference answer: question ⇥ answer, separated by a tab or " || ")</label><textarea class="inp" id="nsText" rows="8" placeholder="What is the notice period? || 60 days"></textarea></div></div>
       <div class="btns"><button class="btn pri" id="nsGo">Create</button></div>`, null, true);
-    let mode = "ds";
+    let mode = "folder", folders = [], looking = true;
+    const fsel = body.querySelector("#nsFolder"), part = body.querySelector("#nsPart");
+    const held = f => (f.counts.chat_eval || 0) + (f.counts.pref_eval || 0), trained = f => (f.counts.chat_train || 0) + (f.counts.pref_train || 0);
+    const about = () => {
+      const f = folders.find(x => x.dir === fsel.value), all = part.value === "all", n = f ? held(f) + (all ? trained(f) : 0) : 0;
+      body.querySelector("#nsInfo").innerHTML = !f ? looking ? "Looking for Data Prep folders…" : "No folder with question and answer examples yet: choose one, or prepare chat examples in Flintbox Data Prep."
+        : `<span class="mono" style="font-size:12px;word-break:break-all">${esc(f.dir)}</span><br>${held(f)} held out · ${trained(f)} for training${n < 20 ? ' · <span class="badge warn">few questions</span> add your own with <b>New question</b> after creating the set' : ""}`;
+      body.querySelector("#nsPartInfo").textContent = all ? "Only for a folder that none of the tested models was trained on – otherwise you measure memorization."
+        : "The examples the folder keeps apart: no training has seen them. The folder is not changed.";
+    };
+    const drawFolders = dir => { fsel.innerHTML = folders.map(f => `<option value="${esc(f.dir)}">${esc(f.name || f.dir.split(/[\\/]/).pop())} · ${held(f)} held out</option>`).join("") || "<option value=''>No folder</option>"; if (dir) fsel.value = dir; about(); };
+    fsel.onchange = part.onchange = about;
+    body.querySelector("#nsPick").onclick = async () => {
+      const p = await window.MyModels.pickFolder(fsel.value || ""); if (!p) return;
+      try { const f = await api("/api/dataprep/inspect", { method: "POST", body: { dir: p } }); folders = [f, ...folders.filter(x => x.dir !== f.dir)]; drawFolders(f.dir); } catch (e) { toast(e.message, 5000); }
+    };
+    about();
+    api("/api/dataprep/folders").then(fs => { folders = [...folders, ...fs.filter(f => held(f) + trained(f) && !folders.some(x => x.dir === f.dir))]; }).catch(e => toast(e.message, 5000)).finally(() => { looking = false; drawFolders(fsel.value); });
     api("/api/train/datasets").then(ds => { body.querySelector("#nsData").innerHTML = ds.map(d => `<option value="${esc(d.name)}">${esc(d.name)} (${d.count ?? d.examples ?? ""})</option>`).join("") || "<option value=''>No dataset</option>"; });
-    body.querySelectorAll(".tabs button").forEach(b => b.onclick = () => { mode = b.dataset.m; body.querySelectorAll(".tabs button").forEach(x => x.classList.toggle("on", x === b)); body.querySelector("#nsDs").style.display = mode === "ds" ? "" : "none"; body.querySelector("#nsMan").style.display = mode === "man" ? "" : "none"; });
+    body.querySelectorAll(".tabs button").forEach(b => b.onclick = () => { mode = b.dataset.m; body.querySelectorAll(".tabs button").forEach(x => x.classList.toggle("on", x === b)); body.querySelectorAll("[data-tab]").forEach(t => t.style.display = t.dataset.tab === mode ? "" : "none"); });
     body.querySelector("#nsGo").onclick = async () => {
       const name = body.querySelector("#nsName").value.trim() || "test";
       try {
-        if (mode === "ds") {
+        if (mode === "folder") {
+          if (!fsel.value) return toast("Choose a Data Prep folder first", 4000);
+          E.set = await api("/api/evals/sets/from-folder", { method: "POST", body: { name, dir: fsel.value, n: +body.querySelector("#nsMax").value || 0, part: part.value } });
+          toast(`${E.set.items.length} questions`, 4000);
+        } else if (mode === "ds") {
           const r = await api("/api/evals/sets/from-dataset", { method: "POST", body: { name, dataset: body.querySelector("#nsData").value, n: +body.querySelector("#nsN").value || 20, holdout: body.querySelector("#nsHold").checked } });
           toast(r.removed ? `${r.items.length} questions – that many examples were removed from training` : `${r.items.length} questions`, 4000);
           E.set = r;
