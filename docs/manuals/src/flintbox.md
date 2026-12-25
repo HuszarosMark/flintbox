@@ -748,6 +748,10 @@ the models with *unsloth* in their name or publisher that have a Q4_K_M file.]]
 
 PolyStrata recommends 8 GB of graphics memory. It also runs with 6 GB; close other programs that use the card.
 
+When another program, such as Fusion or a game, leaves too little graphics memory for the conversation, Flintbox starts the
+model once more with a smaller reserve and repeats your message. If that is not enough, it names the programs that use the
+most graphics memory. Save your work, close or restart them, and send the message again.
+
 ## Getting a model
 
 1. Open **Models** and unfold **PolyStrata**.
@@ -875,6 +879,18 @@ a picture it cannot see.
 
 **Order of starting.** The program may be closed, or started after Flintbox. The next question connects it by itself. If the
 connection breaks during a step, the agent is told and decides what to do; the step is not repeated blindly.
+
+### Example: letting the agent work in Blender
+
+Blender's own MCP server is not part of Flintbox. It is downloaded when you add it.
+
+1. In **Blender 5.1 or newer** open *Preferences › Get Extensions*, add the repository `https://lab.blender.org/` and install
+   **MCP**. Keep Blender open.
+2. In Flintbox open *Extensions › Connectors*, search for `blender` and press **Add** at *org.blender.lab/blender*, marked
+   *official*. The other results are made by others; some are paid cloud services.
+3. **blender** appears under *Connected servers*. The first start takes longer, because the server is downloaded.
+
+The model can run Python in Blender with your rights. Save your work first and leave the *Guard* on.
 
 !!! warning "Plugins run with your rights"
     A local MCP server is a program running on your computer. Install plugins only from sources you trust. Plugin tools
