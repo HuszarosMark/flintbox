@@ -159,7 +159,7 @@ conversation. Use it when a task went in the wrong direction: rewind, reword the
 - **/** at the start of the input box opens the list of commands and skills. Choose one, or keep typing to filter it.
   Skills are described in the chapter *Memory, identity and skills*.
 
-[[fig:core-composer|The input box: attachments, the permission mode, the model picker and the send button. While the
+[[fig:core-composer|The input box: attachments, the permission mode, the guard, the model picker and the send button. While the
 agent works, the send button turns into a stop button.]]
 
 ## The performance bar
@@ -275,7 +275,8 @@ it applies to the current conversation.
 **The guard comes on top of the mode.** After a conversation has read something from outside (a web page, search
 results, a plugin's answer), some actions ask in *every* mode, also in *Fully automatic*: running commands, writing
 files that run code, plugin tools that change things, saving memory, and opening unknown web addresses. Files with
-passwords or keys always ask. See *Security and privacy*.
+passwords or keys always ask. The *Guard* menu next to the mode sets its level, for all conversations. See *Security and
+privacy*.
 
 **Which commands run without asking** in *Edit files freely*: a command runs directly if it names no path outside the
 working folder and is not risky. Risky means, for example, a recursive delete, installing or removing packages,

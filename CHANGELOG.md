@@ -3,7 +3,7 @@
 Versions follow `MAJOR.MINOR.PATCH`. Patch builds are usually not published separately: their changes are then listed
 under the minor version they belong to, and they are included in the next published release.
 
-## Unreleased
+## 0.21.1 – 2026-12-25
 
 - **The guard's level is in the chat:** a *Guard* menu next to the permission mode switches between strict, standard and
   off. It is the same setting as in *Settings › Advanced* and applies to all conversations.
@@ -15,6 +15,7 @@ under the minor version they belong to, and they are included in the next publis
   missed rules further down. Descriptions up to 5000 characters are now sent whole, and the model can read the rest of
   longer ones. In **Fusion**, scripts that open error windows are sent back, so the agent sees its errors and corrects them.
 - An optional setting of a connector that has no value no longer keeps it from starting.
+- In a narrow window the send button stays inside the message box; long model names no longer overlap in the test bench.
 
 ## 0.21.0 – 2026-12-25
 
