@@ -1025,7 +1025,8 @@ action only.]]
 
 ### Levels
 
-Choose the level in *Settings › Advanced › Prompt-injection guard*. A change applies at once, also to a question that is
+Choose the level in the *Guard* menu below the message box, next to the permission mode, or in *Settings › Advanced ›
+Prompt-injection guard*. It is one setting for all conversations. A change applies at once, also to a question that is
 already open:
 
 | Level | Effect |
@@ -1154,7 +1155,7 @@ In *Ask before changes* only after your approval; in *Edit files freely* it asks
 
 **Why does it ask although the mode is *Fully automatic*?**
 The conversation has read text from outside, and the guard asks before risky actions. See *Security and privacy*. A new
-conversation starts clean, and *Settings › Advanced* sets how often the guard asks.
+conversation starts clean, and the *Guard* menu below the message box sets how often the guard asks.
 
 **Which models can the Flintbox engine run?**
 GGUF files of every family that your llama.cpp build supports. See *The Flintbox engine*.

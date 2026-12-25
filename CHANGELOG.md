@@ -3,6 +3,11 @@
 Versions follow `MAJOR.MINOR.PATCH`. Patch builds are usually not published separately: their changes are then listed
 under the minor version they belong to, and they are included in the next published release.
 
+## Unreleased
+
+- **The guard's level is in the chat:** a *Guard* menu next to the permission mode switches between strict, standard and
+  off. It is the same setting as in *Settings › Advanced* and applies to all conversations.
+
 ## 0.21.0 – 2026-12-25
 
 - **Backups:** Flintbox copies conversations, knowledge bases, usage figures and settings once a day and before an update

@@ -152,7 +152,8 @@ Two per-chat settings narrow these modes. The VS Code extension sets them, and t
 **The prompt-injection guard comes before the mode.** Once a conversation has read a web page, search results or an
 MCP result (or a file with text aimed at an AI), commands, writes to files that run code, MCP tools that change
 things, saving memory or skills and unknown web addresses ask first, in every mode (guard level *strict*; *standard*
-leaves YOLO alone, *off* switches the guard off; choose in *Settings › Advanced*). Credential files always ask, and web or MCP calls carrying a key are refused. The approval card
+leaves YOLO alone, *off* switches the guard off; choose in the menu next to the permission mode or in
+*Settings › Advanced*; the level is one setting for all conversations). Credential files always ask, and web or MCP calls carrying a key are refused. The approval card
 says *Flintbox guard* and why. Details: [Security](security.md#prompt-injection-guard). An organization policy can
 also limit the modes and the guard level: see [Security › Organization policy](security.md#organization-policy).
 

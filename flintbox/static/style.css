@@ -75,6 +75,8 @@ textarea.inp { resize: vertical; min-height: 70px; }
 select.inp { padding: 6px 8px; }
 .sel { background: none; border: 1px solid transparent; border-radius: 7px; padding: 4px 6px; color: var(--text2); outline: none; cursor: pointer; font-size: 12.5px; max-width: 240px; }
 .sel:hover { background: var(--hover); color: var(--text); }
+.crow .sel { min-width: 0; flex: 0 1 auto; } .crow #modelSel { flex-shrink: 3; } .crow .ibtn, .crow .sendbtn { flex-shrink: 0; }
+#guardSel.off { color: var(--warn, #c99a00); }
 .sel option, .sel optgroup { background: var(--surface); color: var(--text); }
 .switch { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; user-select: none; color: var(--text2); font-size: 12.5px; }
 .switch input { display: none; }

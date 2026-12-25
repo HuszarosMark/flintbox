@@ -473,6 +473,25 @@ $("#modeSel").onchange = async e => {
   await api(`/api/sessions/${S.sid}`, { method: "PATCH", body: { meta: { permission_mode: e.target.value } } });
   S.session.meta.permission_mode = e.target.value;
 };
+// the guard next to the mode: the same setting as in Settings › Advanced, so it applies to every conversation
+async function renderGuard() {
+  const sel = $("#guardSel"), s = await api("/api/security").catch(() => null);
+  const level = s?.injection_guard || S.cfg.security?.injection_guard || "strict";
+  const floor = GUARD.findIndex(g => g[0] === s?.policy?.injection_guard);  // the organization's lowest level
+  sel.innerHTML = GUARD.map(([l, name, about], i) => `<option value="${l}" title="${esc(about)}" ${floor >= 0 && i > floor ? "disabled" : ""}>Guard: ${name.split(" ")[0].toLowerCase()}</option>`).join("");
+  sel.value = level;
+  sel.classList.toggle("off", level === "off");
+  sel.title = `Flintbox guard, for all conversations. ${GUARD.find(g => g[0] === level)[2]}`;
+}
+$("#guardSel").onchange = async e => {
+  const level = e.target.value;
+  try {
+    if (level === "off" && !confirm(GUARD_OFF)) return;
+    const cfg = await api("/api/config");  // fresh: another program may have changed it
+    cfg.security = { ...cfg.security, injection_guard: level };
+    S.cfg = await api("/api/config", { method: "PUT", body: cfg });
+  } finally { renderGuard(); }
+};
 $("#verifyTgl").onchange = async e => {
   if (!S.sid) await newSession();
   await api(`/api/sessions/${S.sid}`, { method: "PATCH", body: { meta: { auto_verify: e.target.checked } } });
@@ -610,6 +629,7 @@ const GUARD = [
   ["standard", "Standard", "The same, but Fully automatic is not interrupted. Only reading credential files, commands with keys and changes to Flintbox's own data still ask there."],
   ["off", "Off", "No guard: outside content is not checked or marked, nothing asks because of it, and keys are not kept from being sent to the web. Only the permission mode decides."],
 ];
+const GUARD_OFF = "Switch the prompt-injection guard off? A web page, a file or a tool's answer could then steer the agent without a question, and keys are no longer kept from being sent out.";
 const SECTIONS = { models: "Models", share: "Network sharing", soul: "Identity and memory", personas: "Personas", secrets: "Keys and web", engine: "Engine (llama.cpp)", data: "Data and backups", advanced: "Advanced" };
 function openSettings(sec = "models") {
   const allowed = { core: Object.keys(SECTIONS), rag: ["models", "secrets", "data"], lora: ["models", "engine", "secrets", "data"], dataprep: ["models", "secrets", "data"], modelbuilder: ["models", "engine", "secrets", "data"], serve: ["models", "engine", "secrets", "data"] }[APP];
@@ -621,7 +641,7 @@ function openSettings(sec = "models") {
   go(sec);
 }
 $("#openSettings").onclick = () => openSettings("models");
-const saveCfg = async (quiet) => { S.cfg = await api("/api/config", { method: "PUT", body: S.cfg }); renderModels(); if (!quiet) toast("Saved"); };
+const saveCfg = async (quiet) => { S.cfg = await api("/api/config", { method: "PUT", body: S.cfg }); renderModels(); renderGuard(); if (!quiet) toast("Saved"); };
 
 function planText(p) {
   const g = p.gpu || {}, r = p.ram || {};
@@ -798,7 +818,7 @@ const SET = {
       sel.value = s.injection_guard; about();
     }).catch(() => {});
     $("#aSave").onclick = () => {
-      if (sel.value === "off" && guard !== "off" && !confirm("Switch the prompt-injection guard off? A web page, a file or a tool's answer could then steer the agent without a question, and keys are no longer kept from being sent out.")) return;
+      if (sel.value === "off" && guard !== "off" && !confirm(GUARD_OFF)) return;
       cfg.security = { ...cfg.security, injection_guard: sel.value };
       c.querySelectorAll("input[data-k]").forEach(i => cfg[i.dataset.k] = +i.value);
       cfg.permission_mode = $("#aMode").value; cfg.auto_verify = $("#aVerify").checked;
@@ -821,7 +841,7 @@ function setupApp(info) {
   hydrateIcons(box);
   if (APP === "rag") {  // research chat: no workspace, permissions, self-check or side panel
     // hidden, not removed: the shared chat code still reads them
-    ["#wsChip", "#modeSel", "#togglePanel", "#attachBtn"].forEach(s => { const e = $(s); if (e) e.style.display = "none"; });
+    ["#wsChip", "#modeSel", "#guardSel", "#togglePanel", "#attachBtn"].forEach(s => { const e = $(s); if (e) e.style.display = "none"; });
     const v = $("#verifyTgl")?.closest("label"); if (v) v.style.display = "none";
     $("#right")?.classList.add("hidden");
     $("#newSession").firstChild.textContent = "New question";
@@ -848,7 +868,7 @@ async function renderRagBar() {
   bar.querySelector(".manage").onclick = e => { e.preventDefault(); showView("knowledge"); };
 }
 // another Flintbox program may have changed the shared config (connections, keys) meanwhile
-window.addEventListener("focus", async () => { try { S.cfg = await api("/api/config"); renderModels(); } catch { } });
+window.addEventListener("focus", async () => { try { S.cfg = await api("/api/config"); renderModels(); renderGuard(); } catch { } });
 
 (async function boot() {
   setupApp(await api("/api/app").catch(() => null));
@@ -859,7 +879,7 @@ window.addEventListener("focus", async () => { try { S.cfg = await api("/api/con
   if (SOLO.includes(APP)) { showView(APP_VIEWS[0]); return; }
   Perf.apply();
   api("/api/security").then(r => $("#newIncognito").hidden = r.policy?.incognito === false).catch(() => {});
-  renderModels(); setWs(S.cfg.default_workspace); renderMode();
+  renderModels(); setWs(S.cfg.default_workspace); renderMode(); renderGuard();
   await loadSessions();
   const last = localStorage.getItem(`flintbox.sid.${APP}`) || (APP === "core" ? localStorage.getItem("flintbox.sid") : null);
   if (last && S.sessions.find(s => s.id === last)) await openSession(last); else showEmpty();
