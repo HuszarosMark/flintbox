@@ -1,7 +1,9 @@
 """MCP bundles (.mcpb): downloaded, checked, unpacked and started; a bundle cannot leave its folder or name a key."""
+import asyncio
 import hashlib
 import io
 import json
+import re
 import shutil
 import sys
 import time
@@ -125,6 +127,31 @@ def test_fusion_is_connected_directly(client, web, monkeypatch):
          "packages": [{"registryType": "mcpb", "identifier": URL, "fileSha256": "0" * 64}]}
     assert plugins.registry_to_spec(e) == ("fusion-local-mcp", {"type": "http", "url": "http://127.0.0.1:27182/mcp"}, [])
     assert plugins.registry_bundle(e) is None and "Fusion MCP Server" in mcpb.DIRECT[e["name"]]["note"]
+
+
+def test_blender_is_offered_but_not_included(client, monkeypatch):
+    real, online = httpx.AsyncClient, [True]
+
+    def registry(req):
+        if not online[0]:
+            raise httpx.ConnectError("offline")
+        return httpx.Response(200, json={"servers": [{"server": {"name": "io.github.x/blender-other"}}]})
+    monkeypatch.setattr(plugins.httpx, "AsyncClient", lambda **kw: real(transport=httpx.MockTransport(registry), **kw))
+    find = lambda q: [e["name"] for e in asyncio.run(plugins.registry_search(q))]  # noqa: E731
+    assert find("Blender") == find("blender mcp") == ["org.blender.lab/blender", "io.github.x/blender-other"]
+    assert find("github") == find("") == ["io.github.x/blender-other"]
+    online[0] = False
+    assert find("blender") == ["org.blender.lab/blender"]
+    with pytest.raises(httpx.ConnectError):
+        find("github")
+    assert not any("blender" in k for k in config.DEFAULT_CONFIG["mcpServers"])  # only for those who add it
+
+    monkeypatch.setattr(mcpb, "download", lambda *a: pytest.fail("downloaded"))
+    name, spec, secrets = plugins.registry_to_spec(mcpb.UNLISTED[0])
+    assert (name, spec["command"], spec["args"][-1], secrets) == ("blender", "uvx", "blender-mcp", [])
+    assert re.search(r"projects\.blender\.org/lab/blender_mcp/archive/[0-9a-f]{40}\.zip#subdirectory=mcp$", spec["args"][1])
+    spec["args"].clear()  # a copy: the next one who adds it gets the whole command
+    assert plugins.registry_to_spec(mcpb.UNLISTED[0])[1]["args"]
 
 
 # ---------------------------------------------------------------- unpacking

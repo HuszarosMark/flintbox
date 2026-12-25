@@ -3,6 +3,7 @@ installation and runtime registration (skills, slash commands, agents, MCP serve
 from __future__ import annotations
 
 import asyncio
+import copy
 import json
 import re
 import shutil
@@ -433,11 +434,18 @@ def expand_slash(text: str) -> str | None:
 
 # ------------------------------------------------------------------ MCP registry
 async def registry_search(q: str, limit: int = 40) -> list[dict]:
-    async with httpx.AsyncClient(timeout=20) as c:
-        r = await c.get("https://registry.modelcontextprotocol.io/v0/servers",
-                        params={"search": q, "limit": limit, "version": "latest"})
-        r.raise_for_status()
-    out, seen = [], set()
+    words = q.lower().split()
+    out = [copy.deepcopy(e) for e in mcpb.UNLISTED if words and all(w in f"{e['name']} mcp".lower() for w in words)]
+    try:
+        async with httpx.AsyncClient(timeout=20) as c:
+            r = await c.get("https://registry.modelcontextprotocol.io/v0/servers",
+                            params={"search": q, "limit": limit, "version": "latest"})
+            r.raise_for_status()
+    except httpx.HTTPError:
+        if out:
+            return out
+        raise
+    seen = {e["name"] for e in out}
     for x in r.json().get("servers", []):
         s = x.get("server", {})
         if s["name"] in seen:
@@ -487,7 +495,8 @@ def registry_to_spec(entry: dict) -> tuple[str, dict, list[str]]:
     short = registry_name(entry)
     secrets = []
     if entry["name"] in mcpb.DIRECT:
-        return short, {"type": "http", "url": mcpb.DIRECT[entry["name"]]["url"]}, secrets
+        known = mcpb.DIRECT[entry["name"]]
+        return short, copy.deepcopy(known["spec"]) if "spec" in known else {"type": "http", "url": known["url"]}, secrets
     if entry.get("remotes"):
         rm = entry["remotes"][0]
         headers = {}

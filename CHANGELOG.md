@@ -5,6 +5,8 @@ under the minor version they belong to, and they are included in the next publis
 
 ## Unreleased
 
+- **Connectors: Blender.** The search offers the Blender project's own MCP server, which the registry does not list. It is
+  optional and not part of Flintbox: it is downloaded when you add it.
 - **PolyStrata beside other programs:** when a program such as Fusion holds so much graphics memory that the conversation no
   longer fits, Flintbox starts the model again with a smaller reserve and repeats the message. If that is not enough, it
   says which programs use the graphics memory instead of showing the engine's own error.

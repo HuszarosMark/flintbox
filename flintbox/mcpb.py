@@ -31,7 +31,19 @@ DIRECT = {
     "com.autodesk.aps.api/fusion-local-mcp": {
         "url": "http://127.0.0.1:27182/mcp",
         "note": "Fusion must be running, with Preferences › General › API › Fusion MCP Server switched on."},
+    "org.blender.lab/blender": {  # the commit of release 1.0.3; nothing of it comes with Flintbox, uv fetches it when it is added
+        "spec": {"type": "stdio", "command": "uvx", "args": [
+            "--from", "blender-mcp @ https://projects.blender.org/lab/blender_mcp/archive/"
+                      "2cea8d566dde07fbac28a61d698909d69724e853.zip#subdirectory=mcp", "blender-mcp"], "env": {}},
+        "note": "In Blender 5.1 or newer add the repository https://lab.blender.org/ under Preferences › Get Extensions, install "
+                "MCP, and keep Blender open."},
 }
+# makers' own servers that the registry does not list: the search shows them first
+UNLISTED = [
+    {"name": "org.blender.lab/blender", "version": "1.0.3", "website": "https://www.blender.org/lab/mcp-server/",
+     "description": "Blender's own MCP server: inspect and change the open scene with Python, render, and look things up in the "
+                    "manual and API reference.", "remotes": [], "packages": [{"registryType": "official"}], "logo": ["gh:blender"]},
+]
 
 
 def _https_only(request: httpx.Request):
