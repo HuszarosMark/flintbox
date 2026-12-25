@@ -243,6 +243,7 @@ The agent works only through tools. Knowing them tells you what it can do – an
 | `todo_write` | meta | The plan in the side panel |
 | `ask_user` | meta | Asks you a question, optionally with choices |
 | `tool_search` | meta | Loads plugin tools that were left out of the prompt to save context |
+| `mcp_tool_help` | read | Reads the rest of a plugin tool's description when it is too long to send with every request |
 | `delegate_task` | meta | Starts subagents for independent parts of the work |
 | `verify_work` | meta | Starts an independent verifier for the work done |
 
@@ -862,6 +863,10 @@ and change it.
 If Fusion shows a port other than 27182, or for a program that is not in the registry, use *Add manually (JSON)* instead:
 
     {"fusion": {"type": "http", "url": "http://127.0.0.1:27182/mcp"}}
+
+**Scripts.** The agent works in Fusion with small Python scripts. Flintbox tells the model Fusion's rules for them and sends
+back a script that would open a dialog: such a window blocks Fusion until you click it, and the agent never learns what
+went wrong. An error in a script now goes to the agent, which corrects it.
 
 **Pictures.** When a tool returns a picture – a screenshot of the design, for example – the chat shows it, and a model that
 can read images sees it too. It always has the newest three pictures of the conversation. A text-only model is told that there is

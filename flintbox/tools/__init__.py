@@ -16,6 +16,7 @@ class Tool:
     risk: str = "read"  # read | write | exec | network | meta | mcp
     toolset: str = "core"
     deferred: bool = False
+    manual: str = ""  # the full description, when `description` is a shortened one (mcp_tool_help reads it)
 
     def schema(self) -> dict:
         return {"type": "function", "function": {"name": self.name, "description": self.description,

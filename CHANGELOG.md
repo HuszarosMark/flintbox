@@ -11,6 +11,9 @@ under the minor version they belong to, and they are included in the next publis
   apart from training, with their reference answers. A folder made only for testing can be used whole.
 - **Connectors: `.mcpb` bundles can be added from the registry,** for example Autodesk Revit's. The download is checked
   against the registry's checksum. **Autodesk Fusion** is added with one click and connects to Fusion directly.
+- **Connectors with long tool descriptions work better:** Flintbox cut every description at 1024 characters, so models
+  missed rules further down. Descriptions up to 5000 characters are now sent whole, and the model can read the rest of
+  longer ones. In **Fusion**, scripts that open error windows are sent back, so the agent sees its errors and corrects them.
 - An optional setting of a connector that has no value no longer keeps it from starting.
 
 ## 0.21.0 – 2026-12-25

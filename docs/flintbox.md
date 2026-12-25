@@ -114,6 +114,7 @@ a note of how many characters were left out in between.
 | `session_notes` | meta | Living notes of the session; they survive compaction |
 | `ask_user` | meta | A clarifying question, optionally with choices |
 | `tool_search` | meta | Load deferred MCP tools by keyword or by name |
+| `mcp_tool_help` | read | Read the rest of an MCP tool's description when it was too long to send in full (over 5000 characters) |
 | `delegate_task` | meta | Run independent subtasks in parallel subagents |
 | `verify_work` | meta | Spawn an independent verifier for the work done |
 

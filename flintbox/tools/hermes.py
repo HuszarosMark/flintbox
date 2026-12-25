@@ -207,6 +207,21 @@ async def ask_user(ctx: ToolContext, question: str, options: list | None = None)
     return f"User answered: {ans}"
 
 
+@tool("mcp_tool_help", "Read the full description of an MCP tool whose description is marked as shortened: the whole text, "
+      "or one of its sections.",
+      {"properties": {"tool": {"type": "string", "description": "the tool's full name, mcp__…"},
+                      "section": {"type": "string", "description": "a section named in the shortened description"},
+                      "offset": {"type": "integer", "description": "start at this character (for the next part)"}},
+       "required": ["tool"]}, toolset="core")
+async def mcp_tool_help(ctx: ToolContext, tool: str, section: str = "", offset: int = 0):
+    from .. import mcp_notes
+    tools = {n: t for n, t in ctx.agent.all_tools().items() if n.startswith("mcp__")}
+    t = tools.get(tool) or next((t for n, t in tools.items() if n.split("__")[-1] == tool), None)
+    if not t:
+        raise ToolError(f"No MCP tool named {tool!r}")
+    return mcp_notes.read(t.manual or t.description, section, offset)
+
+
 @tool("tool_search", "Load additional (deferred) tools by keyword, e.g. 'github issues' or 'select:name1,name2'. "
       "Loaded tools become callable from your next step.",
       {"properties": {"query": {"type": "string"}}, "required": ["query"]}, toolset="core")

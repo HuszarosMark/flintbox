@@ -173,7 +173,8 @@ def scan(text: str) -> list[dict]:
 EXTERNAL = {"web_search", "web_fetch"}
 # tools whose output is the user's own data that may still contain someone else's text: marked and scanned, taints
 # only when an injection signal is found
-CONTENT = {"read_file", "grep", "knowledge_search", "session_search", "process_output", "run_command", "skill_view"}
+CONTENT = {"read_file", "grep", "knowledge_search", "session_search", "process_output", "run_command", "skill_view",
+           "mcp_tool_help"}
 
 
 def is_external(name: str, risk: str = "") -> bool:

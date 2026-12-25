@@ -230,6 +230,8 @@ class Agent:
             return {n: t for n, t in tools.items() if n not in incognito.TOOLS_OFF}
         for t in MANAGER.tools():
             tools[t.name] = t
+        if not any(t.manual for t in tools.values()):
+            tools.pop("mcp_tool_help", None)
         return tools
 
     def deferred_names(self) -> set[str]:
