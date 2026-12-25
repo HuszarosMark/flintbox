@@ -11,6 +11,7 @@ import sys
 from contextlib import asynccontextmanager
 from pathlib import Path
 
+import httpx
 from fastapi import Body, FastAPI, HTTPException, Query, Response, WebSocket, WebSocketDisconnect
 from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
@@ -341,8 +342,17 @@ async def put_config(cfg: dict = Body(...)):
             if r.running:
                 r.agent.settings_changed()
     if apps.APP == "core":
-        asyncio.create_task(MANAGER.sync())
+        asyncio.create_task(_sync_connectors(old, new))
     return config.masked(new)
+
+
+async def _sync_connectors(old: dict, new: dict):
+    await MANAGER.sync()  # stops what was taken out; then its files can go
+    from . import mcpb
+    kept = {s.get("bundle") for s in (new.get("mcpServers") or {}).values()}
+    for s in (old.get("mcpServers") or {}).values():
+        if s.get("bundle") and s["bundle"] not in kept:
+            await asyncio.to_thread(mcpb.remove, s)
 
 
 @app.get("/api/models/{pid}")
@@ -826,19 +836,36 @@ async def registry_search(q: str = ""):
 
 @app.post("/api/registry/add")
 async def registry_add(body: dict = Body(...)):
+    from . import mcpb, policy
+    name = plugins.registry_name(body)
+    if not policy.mcp_allowed(name):
+        raise HTTPException(403, "Your organization does not allow this connector")
     try:
-        name, spec, secrets = plugins.registry_to_spec(body)
-    except ValueError as e:
+        if pkg := plugins.registry_bundle(body):
+            if s := MANAGER.servers.pop(name, None):  # a running program keeps its files locked
+                await s.stop()
+            try:
+                name, spec, secrets, names = await asyncio.to_thread(plugins.install_bundle, body, pkg)
+            except Exception:
+                asyncio.create_task(MANAGER.sync())  # start the installed version again
+                raise
+        else:
+            name, spec, secrets = plugins.registry_to_spec(body)
+            names = secrets
+    except (ValueError, RuntimeError) as e:
         raise HTTPException(400, str(e))
+    except (httpx.HTTPError, OSError) as e:
+        raise HTTPException(502, f"The connector could not be installed: {e}")
     cfg = config.load()
     spec.update(enabled=True, description=body.get("description", "")[:200],
                 logo=[str(x) for x in (body.get("logo") or [])[:4] if isinstance(x, str)])
     cfg["mcpServers"][name] = spec
-    for s in secrets:
+    for s in names:
         cfg["secrets"].setdefault(s, "")
     config.save(cfg)
     asyncio.create_task(MANAGER.sync())
-    return {"name": name, "secrets": secrets}
+    return {"name": name, "secrets": [s for s in secrets if not cfg["secrets"].get(s)], "settings": names,
+            "note": mcpb.DIRECT.get(body["name"], {}).get("note", "")}
 
 
 @app.get("/api/commands")

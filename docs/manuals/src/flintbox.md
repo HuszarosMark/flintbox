@@ -836,7 +836,9 @@ names and descriptions of the open tab; in *Connectors* press <kbd>Enter</kbd> t
 Install with one click; the new skills, commands and tools work at once, without a restart.
 
 **MCP servers** connect the agent to other programs and services. Flintbox supports local servers (stdio, started with
-`npx` or `uvx` – both ship with Flintbox) and remote servers (streamable HTTP and SSE). The configuration uses the same
+`npx` or `uvx` – both ship with Flintbox), `.mcpb` bundles (Claude Desktop extensions) and remote servers (streamable
+HTTP and SSE). The settings of a bundle are in *Settings › Keys and web*, with names such as `MCP_REVIT_PORT`; leave one
+empty to use its default. The configuration uses the same
 `mcpServers` format as Claude Desktop, and *Import* copies servers from Claude Desktop, Claude Code, Cursor, VS Code and
 Goose.
 
@@ -853,14 +855,13 @@ Some programs on your computer bring their own MCP server. Autodesk Fusion is on
 and change it.
 
 1. In Fusion open *Preferences › General › API* and switch on **Fusion MCP Server**.
-2. In Flintbox open *Extensions › Connectors*, go down to *Add manually (JSON)*, paste this and press **Add**:
-
-    ```
-    {"fusion": {"type": "http", "url": "http://127.0.0.1:27182/mcp"}}
-    ```
-
-3. **fusion** appears under *Connected servers*.
+2. In Flintbox open *Extensions › Connectors*, search for `autodesk` and press **Add** at *fusion-local-mcp*.
+3. **fusion-local-mcp** appears under *Connected servers*.
 4. Ask: `Look at the open design. Which edges have no fillet yet?`
+
+If Fusion shows a port other than 27182, or for a program that is not in the registry, use *Add manually (JSON)* instead:
+
+    {"fusion": {"type": "http", "url": "http://127.0.0.1:27182/mcp"}}
 
 **Pictures.** When a tool returns a picture – a screenshot of the design, for example – the chat shows it, and a model that
 can read images sees it too. It always has the newest three pictures of the conversation. A text-only model is told that there is

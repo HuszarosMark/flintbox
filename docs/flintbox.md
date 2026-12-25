@@ -236,8 +236,14 @@ characters each: `AGENTS.md`, `CLAUDE.md`, `.flintbox.md`, `FLINTBOX.md`, `.curs
   in `config.json`.
 - **Import** from Claude Desktop, Claude Code, Cursor, VS Code and Goose in one click. Goose providers are imported
   automatically on first start.
-- **Programs on this computer,** for example Autodesk Fusion (*Preferences › General › API › Fusion MCP Server*): paste
-  `{"fusion": {"type": "http", "url": "http://127.0.0.1:27182/mcp"}}` under *Connectors › Add manually*. The program may
+- **From the MCP registry** (*Connectors*, search, **Add**): remote servers, npm and PyPI packages, and `.mcpb` bundles
+  (the Claude Desktop extension format). A bundle is checked against the registry's SHA-256 and unpacked into
+  `~/.flintbox/connectors`; deleting the connector deletes it. Its settings appear in *Settings › Keys and web* as
+  `MCP_<CONNECTOR>_<SETTING>`; an empty one uses the bundle's default.
+- **Programs on this computer,** for example Autodesk Fusion: switch on *Preferences › General › API › Fusion MCP Server*
+  in Fusion, then add `fusion-local-mcp` from the registry. Flintbox connects to Fusion directly, without Autodesk's
+  bridge bundle. With another port, paste `{"fusion": {"type": "http", "url": "http://127.0.0.1:27182/mcp"}}` with
+  that port under *Add manually*. The program may
   be closed, opened again or started later; Flintbox connects it before the next request.
 - **Pictures** in tool results (PNG, JPEG, WebP, GIF; up to 4 per result, 5 MB each) go to models that read images, the
   newest three of a conversation. llama-server, PolyStrata and Ollama say whether the model does; with other servers

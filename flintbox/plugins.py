@@ -13,7 +13,7 @@ from pathlib import Path
 
 import httpx
 
-from . import config, logos
+from . import config, logos, mcpb
 from .config import DATA_DIR, SKILLS_DIR
 
 PLUGINS_DIR = DATA_DIR / "plugins"
@@ -451,10 +451,43 @@ async def registry_search(q: str, limit: int = 40) -> list[dict]:
     return out
 
 
+def registry_name(entry: dict) -> str:
+    return re.sub(r"[^a-zA-Z0-9_\-]", "-", entry["name"].split("/")[-1])[:40] or "connector"
+
+
+def registry_bundle(entry: dict) -> dict | None:
+    """The .mcpb package of an entry that offers nothing else, None when it need not be downloaded."""
+    pkgs = entry.get("packages") or []
+    if entry.get("remotes") or entry["name"] in mcpb.DIRECT or any(p.get("registryType") in ("pypi", "npm") for p in pkgs):
+        return None
+    return next((p for p in pkgs if p.get("registryType") == "mcpb"), None)
+
+
+def _package_env(pkg: dict, env: dict, secrets: list[str]):
+    for e in pkg.get("environmentVariables", []) or []:
+        need = bool(e.get("isRequired") or e.get("isSecret"))
+        env[e["name"]] = "${" + e["name"] + ("}" if e.get("isRequired") else f":-{str(e.get('default') or '').replace('}', '')}}}")
+        if need and e["name"] not in secrets:
+            secrets.append(e["name"])
+
+
+def install_bundle(entry: dict, pkg: dict) -> tuple[str, dict, list[str], list[str]]:
+    """Install a bundle: (name, spec, required settings, all its settings)."""
+    short = registry_name(entry)
+    spec, needed, names = mcpb.install(short, pkg)
+    extra: dict = {}
+    _package_env({"environmentVariables": [e for e in pkg.get("environmentVariables") or [] if e.get("name") not in spec["env"]]},
+                 extra, needed)
+    spec["env"].update(extra)
+    return short, spec, needed, [*names, *extra]
+
+
 def registry_to_spec(entry: dict) -> tuple[str, dict, list[str]]:
     """Convert a registry entry to a Flintbox mcpServers spec. Returns (name, spec, required secret names)."""
-    short = re.sub(r"[^a-zA-Z0-9_\-]", "-", entry["name"].split("/")[-1])[:40]
+    short = registry_name(entry)
     secrets = []
+    if entry["name"] in mcpb.DIRECT:
+        return short, {"type": "http", "url": mcpb.DIRECT[entry["name"]]["url"]}, secrets
     if entry.get("remotes"):
         rm = entry["remotes"][0]
         headers = {}
@@ -471,12 +504,9 @@ def registry_to_spec(entry: dict) -> tuple[str, dict, list[str]]:
         return short, {"type": "sse" if rm.get("type") == "sse" else "http", "url": rm["url"], "headers": headers}, secrets
     pkg = next((p for p in entry.get("packages", []) if p.get("registryType") in ("pypi", "npm")), None)
     if not pkg:
-        raise ValueError("No supported package (only remote, PyPI and npm servers can be added automatically)")
-    env = {}
-    for e in pkg.get("environmentVariables", []) or []:
-        env[e["name"]] = "${" + e["name"] + "}"
-        if e.get("isRequired") or e.get("isSecret"):
-            secrets.append(e["name"])
+        raise ValueError("No supported package (remote, PyPI, npm and mcpb servers can be added automatically)")
+    env: dict = {}
+    _package_env(pkg, env, secrets)
     args = [a.get("value") or a.get("default") or "" for a in pkg.get("packageArguments", []) or [] if a.get("value") or a.get("default")]
     ident = pkg["identifier"] + (f"@{pkg['version']}" if pkg.get("version") and pkg["registryType"] == "npm" else "")
     if pkg["registryType"] == "pypi":

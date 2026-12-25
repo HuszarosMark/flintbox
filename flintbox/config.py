@@ -302,7 +302,8 @@ def missing_vars(value, cfg: dict | None = None) -> list[str]:
     cfg = cfg or load()
     s = json.dumps(value)
     secrets = cfg.get("secrets", {})
-    return sorted({v for v, default in _VAR.findall(s) if not (secrets.get(v) or os.environ.get(v) or default)})
+    return sorted({m.group(1) for m in _VAR.finditer(s)  # ${VAR:-} is optional
+                   if m.group(2) is None and not (secrets.get(m.group(1)) or os.environ.get(m.group(1)))})
 
 
 def get_provider(cfg: dict, pid: str | None = None) -> dict:

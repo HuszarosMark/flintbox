@@ -9,6 +9,9 @@ under the minor version they belong to, and they are included in the next publis
   off. It is the same setting as in *Settings › Advanced* and applies to all conversations.
 - **Model Builder: a test set from a Data Prep folder.** *Test bench › New test set* takes the questions the folder keeps
   apart from training, with their reference answers. A folder made only for testing can be used whole.
+- **Connectors: `.mcpb` bundles can be added from the registry,** for example Autodesk Revit's. The download is checked
+  against the registry's checksum. **Autodesk Fusion** is added with one click and connects to Fusion directly.
+- An optional setting of a connector that has no value no longer keeps it from starting.
 
 ## 0.21.0 – 2026-12-25
 

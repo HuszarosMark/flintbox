@@ -219,6 +219,7 @@ flintbox/
   mcp_manager.py    MCP client (stdio / streamable HTTP / SSE)
   logos.py          logos of plugins, skills and connectors
   plugins.py        plugin and skill marketplaces, MCP registry, slash commands
+  mcpb.py           MCP bundles (.mcpb): download, check, unpack, settings
   importers.py      import from Goose, Claude Desktop, Claude Code, Cursor, VS Code
   connect.py        model connection wizard: discovery, test, context detection
   serve.py          Flintbox Serve: keys, limits, waiting line, usage, HTTPS (serve_api.py: its local pages)

@@ -338,7 +338,7 @@ _EXEC_TARGET = re.compile(
     r"\.devcontainer[\\/]|\.husky[\\/]|package\.json$|pyproject\.toml$|setup\.py$|setup\.cfg$|conftest\.py$|"
     r"Makefile$|makefile$|CMakeLists\.txt$|Dockerfile$|docker-compose\.ya?ml$|\.envrc$|\.bashrc$|\.zshrc$|\.profile$|"
     r"(?:Microsoft\.PowerShell_)?profile\.ps1$|Start Menu[\\/]Programs[\\/]Startup[\\/]|AGENTS\.md$|CLAUDE\.md$|"
-    r"\.flintbox\.md$|FLINTBOX\.md$|\.cursorrules$)"
+    r"\.flintbox[\\/](?:connectors|plugins)[\\/]|\.flintbox\.md$|FLINTBOX\.md$|\.cursorrules$)"
     r"|\.(?:ps1|psm1|psd1|ps1xml|bat|cmd|sh|bash|zsh|vbs|vbe|wsf|wsh|hta|js|jse|mjs|cjs|lnk|url|reg|inf|exe|com|cpl|dll|scr|msi|jar|"
     r"pth|gradle|kts|csproj|vbproj|vcxproj|targets|desktop|service)$", re.I)
 

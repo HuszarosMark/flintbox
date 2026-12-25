@@ -122,11 +122,15 @@ class Server:
                 if t == "stdio":
                     cmd = spec["command"]
                     exe = shutil.which(cmd) or cmd
-                    env = {**os.environ, **{k: str(v) for k, v in (spec.get("env") or {}).items()}}
+                    raw = self.spec.get("env") or {}  # an optional setting without a value is left out
+                    env = {**os.environ, **{k: str(v) for k, v in (spec.get("env") or {}).items()
+                                            if v != "" or not str(raw.get(k, "")).endswith(":-}")}}
+                    args = [a for a, r in zip(spec.get("args") or [], self.spec.get("args") or [])
+                            if a != "" or not str(r).endswith(":-}")]
                     errlog = stack.enter_context(open(LOGS_DIR / f"mcp_{_safe(self.name)}.log", "a",
                                                       encoding="utf-8", errors="replace"))
                     streams = await stack.enter_async_context(stdio_client(
-                        StdioServerParameters(command=exe, args=spec.get("args", []), env=env,
+                        StdioServerParameters(command=exe, args=args, env=env,
                                               cwd=spec.get("cwd") or None), errlog=errlog))
                 elif t == "sse":
                     streams = await stack.enter_async_context(sse_client(spec["url"], headers=spec.get("headers")))

@@ -204,8 +204,13 @@ window.Ext = (() => {
       const li = el("div", "li", `<div class="ico">${icon("plug", 15)}${logoImg(r.logo)}</div><div class="grow"><div class="row"><span class="nm">${esc(r.name)}</span><span class="badge">${esc(kind)}</span></div><div class="ds">${esc(r.description)}</div>${r.website ? `<div class="meta"><a class="faint" href="${esc(r.website)}" target="_blank">${esc(r.website)}</a></div>` : ""}</div>`);
       const b = el("button", "btn sm", "Add");
       b.onclick = async () => {
-        try { const res = await api("/api/registry/add", { method: "POST", body: r }); S.cfg = await api("/api/config"); toast(res.secrets.length ? `Added. Enter the key: ${res.secrets.join(", ")} (Settings › Keys)` : `Added: ${res.name}`, 6000); setTimeout(drawMcp, 2500); }
-        catch (e) { toast(e.message, 6000); }
+        b.disabled = true; b.textContent = "Adding…";  // a bundle is downloaded first
+        try {
+          const res = await api("/api/registry/add", { method: "POST", body: r }); S.cfg = await api("/api/config");
+          toast(res.secrets.length ? `Added. Enter: ${res.secrets.join(", ")} (Settings › Keys and web)` : `Added: ${res.name}. ${res.note || (res.settings.length ? "Its settings are in Settings › Keys and web." : "")}`, 8000);
+          setTimeout(drawMcp, 2500);
+        } catch (e) { toast(e.message, 6000); }
+        b.disabled = false; b.textContent = "Add";
       };
       li.append(b); box.append(li);
     }
