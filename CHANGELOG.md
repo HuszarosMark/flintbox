@@ -3,6 +3,12 @@
 Versions follow `MAJOR.MINOR.PATCH`. Patch builds are usually not published separately: their changes are then listed
 under the minor version they belong to, and they are included in the next published release.
 
+## Unreleased
+
+- **PolyStrata beside other programs:** when a program such as Fusion holds so much graphics memory that the conversation no
+  longer fits, Flintbox starts the model again with a smaller reserve and repeats the message. If that is not enough, it
+  says which programs use the graphics memory instead of showing the engine's own error.
+
 ## 0.21.1 – 2026-12-25
 
 - **The guard's level is in the chat:** a *Guard* menu next to the permission mode switches between strict, standard and

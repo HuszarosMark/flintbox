@@ -274,6 +274,11 @@ every file's SHA-256, and puts the model into the model picker as `PolyStrata ·
 - **Windows' memory limit:** PolyStrata 0.2.20-poly.16 can mistake a routine change of Windows' video memory budget for a
   hard limit (its issue 906). Flintbox notices this in the engine's log and starts it again with a larger
   `--vram-reserve-mib`, which it remembers for the model.
+- **Other programs on the same card:** PolyStrata refuses a longer conversation when less than half its reserve would stay
+  free. Flintbox then starts the model once more with a reserve of 512 MiB and repeats the message. This holds until the
+  model stops; the setting is not changed. If it still does not fit, the message names the programs that use the most
+  graphics memory (on Windows). A model that is answering another request is not restarted, and neither is one whose
+  requests come from another computer over *Network sharing*.
 - **Speeds are estimates.** They start from PolyStrata's published measurements on two computers and are scaled by the
   share of the model your card holds, the card's memory bandwidth and the speed of your RAM. `GPU+RAM` means larger than
   the card, `tight` that it may not start, `little RAM` that parts are read from the disk all the time.

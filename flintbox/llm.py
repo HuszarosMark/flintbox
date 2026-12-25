@@ -5,6 +5,7 @@ Handles: native tool_calls, reasoning_content / <think> tags, and Hermes-style <
 """
 from __future__ import annotations
 
+import asyncio
 import json
 import re
 import time
@@ -24,6 +25,9 @@ _PARAM_RE = re.compile(r"<parameter=([\w\-]+)>\s*(.*?)\s*</parameter>", re.S)
 
 class LLMError(Exception):
     pass
+
+
+_NO_VRAM = re.compile(r"not enough VRAM", re.I)  # PolyStrata: no room for the conversation beside other programs
 
 
 class ThinkSplitter:
@@ -124,6 +128,7 @@ class LLM:
         if provider.get("api_key"):
             self.headers["Authorization"] = f"Bearer {provider['api_key']}"
         self.timeout = timeout
+        self._proc = None
         self.private = False  # an incognito conversation: refuse a server that would write it to the disk
         self.context_length = int(provider.get("context_length") or 32768)
 
@@ -172,6 +177,46 @@ class LLM:
 
     async def complete(self, messages, tools=None, temperature=0.6, max_tokens=4096,
                        on_delta: Delta | None = None, stop_event=None, extra: dict | None = None) -> dict:
+        eid, shown = self.provider.get("engine"), False
+
+        async def delta(kind, s):
+            nonlocal shown
+            shown = True
+            await on_delta(kind, s)
+
+        async def ask():
+            return await self._complete(messages, tools, temperature, max_tokens, delta if on_delta else None, stop_event, extra)
+
+        try:
+            return await ask()
+        except LLMError as e:
+            if not (eid and _NO_VRAM.search(str(e))):
+                raise
+            from . import engine
+            again = await engine.make_room(eid, self._proc)
+            if again and not shown and not (stop_event is not None and stop_event.is_set()):
+                try:
+                    return await ask()
+                except LLMError as e2:
+                    if not _NO_VRAM.search(str(e2)):
+                        raise
+                    again = False
+            raise LLMError(await self._no_vram(again)) from e
+
+    async def _no_vram(self, restarted: bool) -> str:
+        if restarted:  # part of the answer was already shown, so it is not simply written again
+            return ("The graphics memory ran out in the middle of the answer. The model was started again with more room for "
+                    "the conversation: send \"continue\".")
+        from . import memplan
+        cards = await asyncio.to_thread(memplan.gpus, 0)
+        names = await asyncio.to_thread(memplan.holders, cards[0]["total_mib"]) if cards else []
+        return ("Not enough graphics memory for this conversation"
+                + (f" ({cards[0]['free_mib']} MiB of {cards[0]['total_mib']} MiB free)" if cards else "") + ". "
+                + (f"Besides the model, these programs use the most: {', '.join(names)}. Save your work and close or restart "
+                   "them, " if names else "Close other programs that use the graphics card, ")
+                + "then send the message again. A new conversation or a smaller model also needs less.")
+
+    async def _complete(self, messages, tools, temperature, max_tokens, on_delta, stop_event, extra) -> dict:
         if self.private:
             from . import incognito
             pictures = any(isinstance(p, dict) and p.get("type") == "image_url"
@@ -179,6 +224,9 @@ class LLM:
             if why := incognito.blocked(self.provider, pictures):
                 raise LLMError(why)
         await self._engine()
+        if self.provider.get("engine"):
+            from . import engine
+            self._proc = engine.PROCS.get(self.provider["engine"])  # the process that gets this request
         body = {"model": self.model, "messages": messages, "stream": True,
                 "temperature": temperature, "max_tokens": max_tokens,
                 "stream_options": {"include_usage": True}, **(extra or {})}

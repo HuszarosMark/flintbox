@@ -15,7 +15,7 @@ from pathlib import Path
 import httpx
 import pytest
 
-from flintbox import config, engine, polystrata, tasks
+from flintbox import config, engine, llm, polystrata, tasks
 from flintbox.polystrata_catalog import COMMIT, MODELS, TAG
 
 SETUP = r'''
@@ -71,6 +71,15 @@ class H(BaseHTTPRequestHandler):
         body = {"/health": {"status": "ok", "service": "strata", "loaded": True, "args": cfg["args"], "child": child.pid},
                 "/slots": [{"id": 0, "is_processing": False}]}[self.path] if ok else {}
         self.send_response(200 if ok else 401); self.end_headers(); self.wfile.write(json.dumps(body).encode())
+    def do_POST(self):  # a chat; with "room" set, a reserve above it leaves too little VRAM for the conversation
+        self.rfile.read(int(self.headers["Content-Length"]))
+        args = cfg["args"] + ["--vram-reserve-mib", "1024"]
+        full = int(args[args.index("--vram-reserve-mib") + 1]) > cfg.get("room", 9999)
+        says = lambda t: {"choices": [{"delta": {"content": t}}]}
+        out = [says(cfg["first"])] if cfg.get("first") else []
+        out.append({"error": {"type": "server_error", "message": "not enough VRAM to grow the attention cache to 12288 rows"}} if full else says("hello"))
+        self.send_response(200); self.end_headers()
+        for x in out: self.wfile.write(("data: " + json.dumps(x) + "\n\n").encode())
 HTTPServer((a[a.index("--host") + 1], int(a[a.index("--port") + 1])), H).serve_forever()
 '''
 PC = {"gpu": {"name": "NVIDIA GeForce RTX 3060 Laptop GPU", "vram_gb": 6.0}, "ram_gb": 63.7, "ram_mts": 3200, "problem": ""}
@@ -402,6 +411,67 @@ def test_an_engine_that_capped_itself_is_started_with_more_reserve(poly, tmp_pat
         engine.stop(eid)
     asyncio.run(go())
     assert log.read_text().split("\n")[1:-1] == ["WDDM VRAM cliff at 3710 MiB", "loaded", "loaded"]
+
+
+def chat(eid: str, **conf):
+    """One message to a fake engine set up with `conf`: (answer or error text, text shown, reserve it runs with now)."""
+    path = Path(engine.get(eid)["strata"])
+    path.write_text(json.dumps({**json.loads(path.read_text()), **conf}))
+    m, shown = engine.get(eid), []
+
+    async def go():
+        async def on_delta(kind, s):
+            shown.append(s)
+        client = llm.LLM({"base_url": f"http://127.0.0.1:{m['port']}/v1", "api_key": m["key"], "engine": eid}, "m")
+        try:
+            said = (await client.complete([{"role": "user", "content": "hi"}], on_delta=on_delta))["content"]
+        except llm.LLMError as e:
+            said = str(e)
+        async with httpx.AsyncClient() as c:
+            args = (await c.get(f"http://127.0.0.1:{m['port']}/health")).json()["args"]
+        return said, "".join(shown), polystrata._arg(args, "--vram-reserve-mib")
+    return asyncio.run(go())
+
+
+@pytest.fixture
+def full_card(monkeypatch):
+    monkeypatch.setattr(engine.memplan, "gpus", lambda age=0: [{"total_mib": 6144, "free_mib": 638}])
+    monkeypatch.setattr(engine.memplan, "holders", lambda total, n=3: ["Fusion360", "chrome"])
+
+
+def test_a_full_card_restarts_the_model_with_less_reserve_and_repeats_the_message(poly, full_card):
+    eid = install().result["engine"]
+    engine.upsert({"id": eid, "extra": "--vram-reserve-mib 1724"})
+    assert chat(eid, room=600) == ("hello", "hello", "512")
+    assert engine.get(eid)["extra"] == "--vram-reserve-mib 1724"  # the setting stays, and the next start is a normal one
+    engine.stop(eid)
+    engine._locks.clear()
+    assert chat(eid, room=9999) == ("hello", "hello", "1724")
+
+
+def test_a_card_that_is_still_too_full_says_what_uses_it(poly, full_card):
+    eid = install().result["engine"]
+    said, shown, reserve = chat(eid, room=100)
+    assert "638 MiB of 6144 MiB free" in said and "Fusion360, chrome" in said and not shown and reserve == "512"
+    first = engine.PROCS[eid]
+    engine._locks.clear()
+    assert "Fusion360" in chat(eid)[0] and engine.PROCS[eid] is first  # one restart, not one per message
+
+
+def test_an_answer_already_begun_is_not_written_twice(poly, full_card):
+    eid = install().result["engine"]
+    said, shown, reserve = chat(eid, room=600, first="Once ")
+    assert "continue" in said and shown == "Once " and reserve == "512"
+
+
+def test_a_model_that_answers_someone_else_is_not_restarted(poly, full_card, monkeypatch):
+    eid = install().result["engine"]
+
+    async def busy(_):
+        return True
+    monkeypatch.setattr(engine, "_busy", busy)
+    said, _, reserve = chat(eid, room=600)
+    assert "Not enough graphics memory" in said and reserve != "512"
 
 
 def test_two_copies_of_one_model_do_not_share_the_card(poly, monkeypatch):

@@ -83,6 +83,30 @@ def gpus(max_age: float = 2.0) -> list[dict]:
     return out
 
 
+_HOLDERS = ("Get-CimInstance Win32_PerfFormattedData_GPUPerformanceCounters_GPUProcessMemory | "
+            "Where-Object DedicatedUsage -gt 100MB | ForEach-Object { $p = Get-Process -Id ([int]($_.Name -split '_')[1]) "
+            "-ErrorAction SilentlyContinue; if ($p) { '{0}|{1}' -f $_.DedicatedUsage, $p.ProcessName } }")
+_NOT_USERS = {"dwm", "csrss", "explorer", "strata-poly", "llama-server", "nvidia overlay"}  # nothing the user could close
+
+
+def holders(total_mib: int, n: int = 3) -> list[str]:
+    """Names of the programs that hold the most VRAM, largest first (Windows only). No amounts: Windows counts what a
+    program reserved, which can add up to more than the card has. Empty when unknown."""
+    if not IS_WIN:
+        return []
+    try:
+        r = subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", _HOLDERS], capture_output=True,
+                           text=True, errors="replace", timeout=15, creationflags=subprocess.CREATE_NO_WINDOW)
+    except (OSError, subprocess.SubprocessError):
+        return []
+    use: dict[str, int] = {}
+    for line in r.stdout.splitlines():
+        size, _, name = line.strip().partition("|")
+        if size.isdigit() and name and name.lower() not in _NOT_USERS and int(size) <= total_mib * MiB:  # more is a miscount
+            use[name] = use.get(name, 0) + int(size)
+    return sorted(use, key=use.get, reverse=True)[:n]
+
+
 def ram() -> dict:
     """Total and available physical RAM in bytes."""
     if IS_WIN:

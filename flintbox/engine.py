@@ -56,6 +56,8 @@ LAST_USED: dict[str, float] = {}  # engine id -> last request (for idle unload a
 PLANS: dict[str, dict] = {}  # engine id -> the memory plan of the running process
 NO_MTP: set[str] = set()  # engine ids whose llama-server did not start with drafting: planned without it
 POLY_TIMEOUT = 600  # PolyStrata's first start of a big model takes minutes
+ROOM: dict[str, int] = {}  # engine id -> smaller VRAM reserve (MiB) of the running PolyStrata, after it ran out beside other programs
+ROOM_MIB = 512  # PolyStrata refuses a longer context when less than half its reserve would stay free
 MIN_FREE_MIB = 192  # less free VRAM than this after a start: Windows starts paging VRAM to RAM (very slow)
 
 
@@ -524,6 +526,8 @@ async def _ensure_poly(m: dict) -> dict:
     cards = memplan.gpus(0)
     if cards:
         await _evict_for(m, cards[0]["total_mib"])
+    if m["id"] in ROOM:  # for this start only, and no larger reserve even if the engine caps itself: that is what failed
+        return await _wait_up(m, _start({**m, "extra": polystrata.with_reserve(m, ROOM[m["id"]])}, None), POLY_TIMEOUT, None)
     for last in (False, False, True):
         lg = polystrata.engine_log(m)
         size = lg.stat().st_size if lg and lg.exists() else 0
@@ -534,6 +538,35 @@ async def _ensure_poly(m: dict) -> dict:
         _note(m["id"], f"the engine limited its own graphics memory by mistake: starting again with {m['extra']}")
         stop(m["id"])
         await asyncio.sleep(1)
+
+
+async def make_room(eid: str, proc: subprocess.Popen | None) -> bool:
+    """A PolyStrata model (`proc`, when the request began) had no VRAM left for the conversation: start it again with a
+    smaller reserve. True when the request is worth repeating. The setting itself stays: the next start is a normal one."""
+    from . import polystrata
+    m = get(eid)
+    if not m or not is_poly(m) or proc is None:  # another Flintbox program's process is not ours to stop
+        return False
+    async with _locks.setdefault(eid, asyncio.Lock()):
+        if PROCS.get(eid) is not proc:  # another request has already started it again
+            return eid in ROOM
+        if eid in ROOM or polystrata.reserve(m) <= ROOM_MIB:
+            return False
+        for _ in range(4):  # the failed request may still be on its way out
+            if not await _busy(eid):
+                break
+            await asyncio.sleep(0.5)
+        else:
+            return False  # it is answering someone else
+        _note(eid, f"no graphics memory left for the conversation: starting again with a reserve of {ROOM_MIB} MiB")
+        await asyncio.to_thread(stop, eid)
+        ROOM[eid] = ROOM_MIB
+    try:
+        await ensure(eid)
+    except RuntimeError as e:
+        log.warning("engine %s did not start with less reserve: %s", eid, e)
+        return False
+    return True
 
 
 def _note(eid: str, text: str):
@@ -591,6 +624,7 @@ async def idle_check(now: float | None = None) -> list[str]:
 
 
 def stop(eid: str):
+    ROOM.pop(eid, None)
     PLANS.pop(eid, None)
     p = PROCS.pop(eid, None)
     if p and p.poll() is None and is_poly(get(eid) or {}):

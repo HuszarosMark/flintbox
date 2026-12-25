@@ -515,16 +515,25 @@ def capped(log_path: Path | None, start: int) -> bool:
         return False
 
 
+def reserve(m: dict) -> int:
+    """MiB of VRAM the engine leaves free with the model's present settings."""
+    cmd = json.loads(Path(m["strata"]).read_text(encoding="utf-8"))["args"]
+    return int(_arg(str(m.get("extra") or "").split(), "--vram-reserve-mib") or _arg(cmd, "--vram-reserve-mib") or 1024)
+
+
+def with_reserve(m: dict, mib: int) -> str:
+    """The model's extra flags with `mib` of VRAM left free."""
+    extra = str(m.get("extra") or "").split()
+    if "--vram-reserve-mib" in extra:
+        extra[extra.index("--vram-reserve-mib") + 1] = str(mib)
+    else:
+        extra += ["--vram-reserve-mib", str(mib)]
+    return " ".join(extra)
+
+
 def more_reserve(m: dict, step: int = 700) -> str:
     """The model's extra flags with more VRAM left free: the engine then stays below the point where Windows cuts."""
-    cmd = json.loads(Path(m["strata"]).read_text(encoding="utf-8"))["args"]
-    extra = str(m.get("extra") or "").split()
-    now = int(_arg(extra, "--vram-reserve-mib") or _arg(cmd, "--vram-reserve-mib") or 1024)
-    if "--vram-reserve-mib" in extra:
-        extra[extra.index("--vram-reserve-mib") + 1] = str(now + step)
-    else:
-        extra += ["--vram-reserve-mib", str(now + step)]
-    return " ".join(extra)
+    return with_reserve(m, reserve(m) + step)
 
 
 def environment() -> dict:

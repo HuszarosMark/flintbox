@@ -25,6 +25,7 @@ which is also shown in the job view. Start there.
 | Symptom | Cause | Fix |
 |---|---|---|
 | The model writes tool calls as text instead of running them | The server's chat template has no tool support | Start llama.cpp with `--jinja`; use a model with native tool calling. Hermes/Qwen text formats are parsed as a fallback |
+| "Not enough graphics memory for this conversation" | Other programs, such as CAD or games, hold the graphics memory | Save your work, close or restart the programs it names, then send the message again; or start a new conversation or choose a smaller model |
 | "Context length exceeded" | The server's context is smaller than the value set in Flintbox | Set the connection's context length to the server's real value (`-c` in llama.cpp, `num_ctx` in Ollama) |
 | Long pauses with many MCP servers | All tool schemas in the prompt | Keep lazy tool loading on (`deferred_tools_threshold`); disable MCP servers you do not need |
 | Another computer cannot reach the shared address | Windows blocks incoming connections: the network is set to *Public*, or the firewall does not allow Flintbox | On the sharing computer set the network to *Private* (Settings › Network & internet › Properties) and allow Flintbox for private networks (Windows Security › Firewall › *Allow an app through firewall*). Both computers must be in the same network, not in a guest Wi-Fi |
