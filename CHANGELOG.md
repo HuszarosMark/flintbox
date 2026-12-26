@@ -3,7 +3,7 @@
 Versions follow `MAJOR.MINOR.PATCH`. Patch builds are usually not published separately: their changes are then listed
 under the minor version they belong to, and they are included in the next published release.
 
-## Unreleased
+## 0.23.0 – 2026-12-26
 
 - **Rented GPUs for Model Builder and Data Prep.** Add a machine of RunPod, Vast.ai, Lambda or any Linux server with SSH, then
   train on it or let it run Data Prep's language model. Flintbox sets it up, sends only what the work needs and brings the
