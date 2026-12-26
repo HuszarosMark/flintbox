@@ -3,7 +3,7 @@
 Versions follow `MAJOR.MINOR.PATCH`. Patch builds are usually not published separately: their changes are then listed
 under the minor version they belong to, and they are included in the next published release.
 
-## Unreleased
+## 0.21.3 – 2026-12-26
 
 - **Connectors: Blender could not be added** in 0.21.2: Blender's site refuses programs the address Flintbox used (403
   Forbidden). It now takes the release file from the same site and checks it.
