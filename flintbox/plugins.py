@@ -495,8 +495,7 @@ def registry_to_spec(entry: dict) -> tuple[str, dict, list[str]]:
     short = registry_name(entry)
     secrets = []
     if entry["name"] in mcpb.DIRECT:
-        known = mcpb.DIRECT[entry["name"]]
-        return short, copy.deepcopy(known["spec"]) if "spec" in known else {"type": "http", "url": known["url"]}, secrets
+        return short, {"type": "http", "url": mcpb.DIRECT[entry["name"]]["url"]}, secrets
     if entry.get("remotes"):
         rm = entry["remotes"][0]
         headers = {}

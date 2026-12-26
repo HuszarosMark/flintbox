@@ -865,7 +865,7 @@ async def registry_add(body: dict = Body(...)):
     config.save(cfg)
     asyncio.create_task(MANAGER.sync())
     return {"name": name, "secrets": [s for s in secrets if not cfg["secrets"].get(s)], "settings": names,
-            "note": mcpb.DIRECT.get(body["name"], {}).get("note", "")}
+            "note": mcpb.NOTES.get(body["name"], "")}
 
 
 @app.get("/api/commands")

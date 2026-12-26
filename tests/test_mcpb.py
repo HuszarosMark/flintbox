@@ -14,7 +14,7 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from flintbox import auth, config, guard, mcpb, plugins, policy
+from flintbox import auth, config, guard, mcpb, plugins, policy, server
 from flintbox.mcp_manager import Server
 from flintbox.server import app
 
@@ -129,7 +129,7 @@ def test_fusion_is_connected_directly(client, web, monkeypatch):
     assert plugins.registry_bundle(e) is None and "Fusion MCP Server" in mcpb.DIRECT[e["name"]]["note"]
 
 
-def test_blender_is_offered_but_not_included(client, monkeypatch):
+def test_blender_is_offered_but_not_included(web, client, monkeypatch):
     real, online = httpx.AsyncClient, [True]
 
     def registry(req):
@@ -146,12 +146,20 @@ def test_blender_is_offered_but_not_included(client, monkeypatch):
         find("github")
     assert not any("blender" in k for k in config.DEFAULT_CONFIG["mcpServers"])  # only for those who add it
 
-    monkeypatch.setattr(mcpb, "download", lambda *a: pytest.fail("downloaded"))
-    name, spec, secrets = plugins.registry_to_spec(mcpb.UNLISTED[0])
-    assert (name, spec["command"], spec["args"][-1], secrets) == ("blender", "uvx", "blender-mcp", [])
-    assert re.search(r"projects\.blender\.org/lab/blender_mcp/archive/[0-9a-f]{40}\.zip#subdirectory=mcp$", spec["args"][1])
-    spec["args"].clear()  # a copy: the next one who adds it gets the whole command
-    assert plugins.registry_to_spec(mcpb.UNLISTED[0])[1]["args"]
+    # a release file with a pinned checksum; Blender's site refuses programs the source archives
+    asked, entry = [], mcpb.UNLISTED[0]
+    pkg = plugins.registry_bundle(entry)
+    assert re.fullmatch(r"https://projects\.blender\.org/lab/blender_mcp/releases/download/v[\d.]+/blender-[\d.]+\.mcpb", pkg["identifier"])
+    assert re.fullmatch(r"[0-9a-f]{64}", pkg["fileSha256"])
+    data = bundle(type="uv", entry_point="blmcp/__init__.py", mcp_config={"command": "uv", "args": ["run", "blender-mcp"]})
+    monkeypatch.setattr(mcpb, "download", lambda url, sha, to: (asked.append((url, sha)), to.write_bytes(data)))
+    monkeypatch.setattr(mcpb.shutil, "which", lambda c: c)
+    monkeypatch.setattr(server.MANAGER, "sync", lambda: asyncio.sleep(0))  # the real server is not started
+    r = client.post("/api/registry/add", json=entry)
+    assert r.status_code == 200, r.text
+    assert asked == [(pkg["identifier"], pkg["fileSha256"])] and "Get Extensions" in r.json()["note"]
+    s = config.load()["mcpServers"]["blender"]
+    assert (s["command"], s["args"], s["cwd"]) == ("uv", ["run", "blender-mcp"], str(mcpb.CONNECTORS / "blender"))
 
 
 # ---------------------------------------------------------------- unpacking

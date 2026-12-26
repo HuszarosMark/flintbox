@@ -3,6 +3,11 @@
 Versions follow `MAJOR.MINOR.PATCH`. Patch builds are usually not published separately: their changes are then listed
 under the minor version they belong to, and they are included in the next published release.
 
+## Unreleased
+
+- **Connectors: Blender could not be added** in 0.21.2: Blender's site refuses programs the address Flintbox used (403
+  Forbidden). It now takes the release file from the same site and checks it.
+
 ## 0.21.2 – 2026-12-25
 
 - **Connectors: Blender.** The search offers the Blender project's own MCP server, which the registry does not list. It is

@@ -247,7 +247,7 @@ characters each: `AGENTS.md`, `CLAUDE.md`, `.flintbox.md`, `FLINTBOX.md`, `.curs
   that port under *Add manually*. The program may
   be closed, opened again or started later; Flintbox connects it before the next request.
 - **Blender:** search for `blender` and add `org.blender.lab/blender`, the Blender project's own server. It is not part of
-  Flintbox: `uv` downloads it when you add it, always the same checked-in version. In Blender 5.1 or newer add the
+  Flintbox: it is downloaded from Blender's site when you add it, always the same version, checked against its SHA-256. In Blender 5.1 or newer add the
   repository `https://lab.blender.org/` under *Preferences › Get Extensions*, install **MCP** and keep Blender open. The
   model can then run Python in Blender with your rights, so save your work first. The other results are not from Blender.
 - **Pictures** in tool results (PNG, JPEG, WebP, GIF; up to 4 per result, 5 MB each) go to models that read images, the

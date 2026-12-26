@@ -31,18 +31,21 @@ DIRECT = {
     "com.autodesk.aps.api/fusion-local-mcp": {
         "url": "http://127.0.0.1:27182/mcp",
         "note": "Fusion must be running, with Preferences › General › API › Fusion MCP Server switched on."},
-    "org.blender.lab/blender": {  # the commit of release 1.0.3; nothing of it comes with Flintbox, uv fetches it when it is added
-        "spec": {"type": "stdio", "command": "uvx", "args": [
-            "--from", "blender-mcp @ https://projects.blender.org/lab/blender_mcp/archive/"
-                      "2cea8d566dde07fbac28a61d698909d69724e853.zip#subdirectory=mcp", "blender-mcp"], "env": {}},
-        "note": "In Blender 5.1 or newer add the repository https://lab.blender.org/ under Preferences › Get Extensions, install "
-                "MCP, and keep Blender open."},
 }
-# makers' own servers that the registry does not list: the search shows them first
+NOTES = {  # what else the user has to do, shown when the connector is added
+    **{name: d["note"] for name, d in DIRECT.items()},
+    "org.blender.lab/blender": "In Blender 5.1 or newer add the repository https://lab.blender.org/ under Preferences › Get "
+                               "Extensions, install MCP, and keep Blender open.",
+}
+# makers' own servers that the registry does not list: the search shows them first. Nothing of them comes with Flintbox.
+# Blender's site gives programs its release files only; source archives (/archive/) answer 403 although HEAD says 200.
 UNLISTED = [
     {"name": "org.blender.lab/blender", "version": "1.0.3", "website": "https://www.blender.org/lab/mcp-server/",
      "description": "Blender's own MCP server: inspect and change the open scene with Python, render, and look things up in the "
-                    "manual and API reference.", "remotes": [], "packages": [{"registryType": "official"}], "logo": ["gh:blender"]},
+                    "manual and API reference.", "remotes": [], "logo": ["gh:blender"], "official": True,
+     "packages": [{"registryType": "mcpb", "version": "1.0.3",
+                   "identifier": "https://projects.blender.org/lab/blender_mcp/releases/download/v1.0.3/blender-1.0.3.mcpb",
+                   "fileSha256": "d6fe04dd17767f7c7fb452142f1f0e6787db575db49f3976a166142683b5b97e"}]},
 ]
 
 
