@@ -331,7 +331,7 @@ window.Train = (() => {
       if ((out.adapter || out.merged) && j.status === "done" && hasView("mymodels")) usage.push(`<div class="btns" style="margin-top:8px"><button class="btn sm pri" id="jMy">${icon("cube", 14)} Open in My models</button><span class="faint">choose the engine and add it to Flintbox there</span></div>`);
     }
     const evTxt = ev.before && ev.after ? `<span>Evaluation loss</span><span>${ev.before.loss} → <b>${ev.after.loss}</b> <span class="faint">(on examples it did not learn from${ev.after.reward_acc != null ? ` · preference accuracy ${Math.round(ev.after.reward_acc * 100)}%` : ""})</span></span>` : ev.before ? `<span>Evaluation loss</span><span>${ev.before.loss} before training</span>` : "";
-    box.innerHTML = `<div class="card"><div class="row"><span class="dot ${j.status}"></span><b>${esc(j.kind === "install" ? j.cfg.name || "Environment install" : j.cfg.name || j.id)}</b><span class="badge">${ST[j.status] || j.status}</span>${j.kind === "train" ? `<span class="badge acc">${esc(meth)}</span>${j.cfg.backend === "wsl" ? '<span class="badge">WSL</span>' : ""}` : ""}${phase && j.status === "running" ? `<span class="faint">${esc(phase.phase)}</span>` : ""}<span class="spacer"></span>${j.status === "running" ? '<button class="btn sm danger" id="jStop">Stop</button>' : ""}</div>
+    box.innerHTML = `<div class="card"><div class="row"><span class="dot ${j.status}"></span><b>${esc(j.kind === "install" ? j.cfg.name || "Environment install" : j.cfg.name || j.id)}</b><span class="badge">${ST[j.status] || j.status}</span>${j.kind === "train" ? `<span class="badge acc">${esc(meth)}</span>${j.cfg.backend === "wsl" ? '<span class="badge">WSL</span>' : ""}` : ""}${phase && j.status === "running" ? `<span class="faint">${esc(phase.phase)}</span>` : ""}<span class="spacer"></span>${j.status === "running" ? '<button class="btn sm danger" id="jStop">Stop</button>' : ""}${j.resumable ? `<button class="btn sm pri" id="jResume" title="From the last checkpoint: the steps before it are not trained again">${icon("refresh", 13)} Continue</button>` : ""}</div>
       ${j.kind === "train" ? `<div class="kv" style="margin:12px 0">
         <span>Base model</span><span class="mono" style="font-size:12px">${esc(j.cfg.base_model)}</span>
         ${env ? `<span>Device</span><span>${env.cuda ? esc(env.gpu) : "CPU"}${env.quant_4bit ? " · 4-bit" : ""}${env.platform === "linux" ? " · Linux" : ""}</span>` : ""}
@@ -348,6 +348,12 @@ window.Train = (() => {
     $("#jEval")?.addEventListener("click", () => { showView("evals"); window.Evals?.withJob(id); });
     $("#jIns")?.addEventListener("click", () => { showView("insight"); window.Insight?.open("job:" + id); });
     $("#jStop")?.addEventListener("click", async () => { await api(`/api/train/jobs/${id}/stop`, { method: "POST" }); drawJob(id); drawJobs(); });
+    $("#jResume")?.addEventListener("click", async e => {
+      e.target.disabled = true;
+      try { await api(`/api/train/jobs/${id}/resume`, { method: "POST" }); toast("Continuing from the last checkpoint"); }
+      catch (er) { toast(er.message, 7000); }
+      drawJob(id, true); drawJobs();
+    });
     if (!quiet) box.scrollIntoView({ behavior: "smooth", block: "nearest" });
   }
 

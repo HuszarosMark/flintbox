@@ -5,6 +5,9 @@ Methods (cfg "method"): qlora, lora, dora (LoRA adapters; DoRA = weight-decompos
 Data: a Flintbox Data Prep folder (cfg "data_dir": chat/, text/ or preference/ with train and eval parts), a JSONL
 dataset (cfg "dataset_path") or a Hugging Face dataset (cfg "hf_dataset").
 
+A checkpoint (adapter or weights, optimizer, schedule) is saved every `save_minutes` (default 20, 0 = never) into
+<output_dir>/checkpoints; with cfg "resume" the run continues from the newest one. A finished run removes them.
+
 Usage: python train_script.py config.json
 Prints JSON lines (also appended to <output_dir>/metrics.jsonl) so the UI can chart progress.
 """
@@ -326,6 +329,31 @@ class Reporter(TrainerCallback):
                 **{k2: round(v, 4) for k2, v in PSTATS.items()})
 
 
+SAVE_SECS = float(CFG.get("save_minutes", 20)) * 60
+
+
+class Saver(TrainerCallback):
+    """A checkpoint every SAVE_SECS of training, so a stopped run (or a lost rented GPU) continues from there."""
+    def __init__(self):
+        self.last = time.time()
+
+    def on_step_end(self, args, state, control, **k):
+        if SAVE_SECS > 0 and time.time() - self.last >= SAVE_SECS:
+            control.should_save = True
+        return control
+
+    def on_save(self, args, state, control, **k):
+        self.last = time.time()
+        log(event="checkpoint", step=state.global_step, max_steps=state.max_steps)
+
+
+def newest_checkpoint():
+    """The checkpoint with the highest step that was written completely (the trainer state comes last)."""
+    found = [(int(p.name.split("-")[-1]), p) for p in (OUT / "checkpoints").glob("checkpoint-*")
+             if p.name.split("-")[-1].isdigit() and (p / "trainer_state.json").exists()]
+    return max(found)[1] if found else None
+
+
 def seq_logps(m, ids, att, lab):
     """Sum of the log-probabilities of the labelled tokens of every sequence, and their number. Row by row, so the
     vocabulary-sized logits of a long batch are never all in memory at once."""
@@ -392,6 +420,7 @@ targs = dict(
     num_train_epochs=float(CFG.get("epochs", 2)), max_steps=int(CFG.get("max_steps") or -1),
     learning_rate=float(CFG.get("learning_rate", 2e-4)), lr_scheduler_type="cosine",
     warmup_steps=max(1, int(0.05 * EST_STEPS)), logging_steps=1, save_strategy="no", report_to=[],
+    save_total_limit=1,  # Saver asks for checkpoints; only the newest stays
     bf16=BF16, fp16=CUDA and not BF16, optim=OPTIM,
     remove_unused_columns=False, use_cpu=not CUDA, no_cuda=not CUDA, dataloader_pin_memory=CUDA,
     seed=int(CFG.get("seed", 42)), prediction_loss_only=True, per_device_eval_batch_size=BS,
@@ -401,12 +430,19 @@ accepted = set(inspect.signature(TrainingArguments.__init__).parameters)
 args = TrainingArguments(**{k: v for k, v in targs.items() if k in accepted})
 log(event="phase", phase="training", liger=LIGER, optim=OPTIM)
 trainer = (PrefTrainer if PREF else Trainer)(model=model, args=args, train_dataset=DS(), data_collator=collate,
-                                             callbacks=[Reporter()])
-if eval_data:  # before and after: how much the run improved on examples it never saw
+                                             callbacks=[Reporter(), Saver()])
+RESUME = newest_checkpoint() if CFG.get("resume") else None
+if CFG.get("resume") and RESUME is None:
+    log(event="phase", phase="no checkpoint found: starting from the beginning")
+if eval_data and RESUME is None:  # before and after: how much the run improved on examples it never saw
     log(event="phase", phase="evaluating (before)")
     before = trainer.evaluate(eval_dataset=DS(eval_data)).get("eval_loss")
     log(event="eval", when="before", loss=round(before, 4) if before is not None else None, **dict(PSTATS))
-trainer.train()
+if RESUME is not None:
+    log(event="phase", phase=f"continuing from step {RESUME.name.split('-')[-1]}", resumed=str(RESUME))
+    trainer.train(resume_from_checkpoint=str(RESUME))
+else:
+    trainer.train()
 if eval_data:
     log(event="phase", phase="evaluating (after)")
     after = trainer.evaluate(eval_dataset=DS(eval_data)).get("eval_loss")
@@ -422,6 +458,7 @@ else:
     model.save_pretrained(adapter)
     tok.save_pretrained(adapter)
     log(event="saved", path=str(adapter))
+shutil.rmtree(OUT / "checkpoints", ignore_errors=True)  # the result is saved: a finished run needs no checkpoints
 
 # ---------------------------------------------------------------- quick test generation
 if CFG.get("test_prompt"):

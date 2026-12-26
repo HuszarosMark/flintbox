@@ -239,6 +239,29 @@ def test_a_training_cut_off_by_a_crash_is_not_shown_as_running(builder):
     assert builder.get(f"/api/train/jobs/{jid}")["status"] == "interrupted"
 
 
+def test_a_cut_off_training_continues_from_its_checkpoint(builder):
+    builder.behave("import time\ntime.sleep(300)\n")
+    jid = builder.post("/api/adapt/start", RUN)["id"]
+    folder = builder.home / "train" / "jobs" / jid
+    builder.until(lambda: builder.get(f"/api/train/jobs/{jid}")["metrics"], "it did not start")
+    builder.restart()
+    job = builder.get(f"/api/train/jobs/{jid}")
+    assert job["status"] == "interrupted" and not job["resumable"]  # nothing saved yet
+    assert "no checkpoint" in builder.post(f"/api/train/jobs/{jid}/resume", status=400)["detail"]
+    half = folder / "out" / "checkpoints" / "checkpoint-9"  # written only partly: no trainer state
+    half.mkdir(parents=True)
+    ck = folder / "out" / "checkpoints" / "checkpoint-7"
+    ck.mkdir()
+    (ck / "trainer_state.json").write_text("{}", encoding="utf-8")
+    assert builder.get(f"/api/train/jobs/{jid}")["resumable"]
+    builder.behave("import json, sys\nopen('resume.txt', 'w').write(str(json.load(open(sys.argv[1]))['resume']))\n")
+    builder.post(f"/api/train/jobs/{jid}/resume")
+    builder.until(lambda: (folder / "resume.txt").exists(), "it did not start again")
+    assert (folder / "resume.txt").read_text() == "True"
+    assert [j["id"] for j in builder.get("/api/train/jobs")] == [jid]  # the same run, not a new one
+    assert "continuing from checkpoint-7" in (folder / "log.txt").read_text(encoding="utf-8")
+
+
 def test_wrong_settings_are_refused_before_anything_starts(builder):
     for bad, words in (({"dataset": "missing"}, "does not exist"), ({"base_model": ""}, "base model"),
                        ({"learning_rate": 5}, "learning_rate")):

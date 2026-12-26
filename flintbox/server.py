@@ -955,6 +955,14 @@ async def train_job(jid: str):
     return train.job_info(jid)
 
 
+@app.post("/api/train/jobs/{jid}/resume")
+async def train_resume(jid: str):
+    try:
+        return train.resume_train(jid).info()  # the job's task needs this event loop
+    except RuntimeError as e:
+        raise HTTPException(400, str(e))
+
+
 @app.post("/api/train/jobs/{jid}/stop")
 async def train_stop(jid: str):
     train.stop_job(jid)

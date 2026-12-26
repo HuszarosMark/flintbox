@@ -167,6 +167,15 @@ Outputs (in the run's folder):
 | `adapter-lora.gguf` | The adapter as a GGUF LoRA for llama.cpp `--lora` – adapter methods |
 | `<name>-<QUANT>.gguf` | A standalone GGUF, quantized |
 
+| `checkpoints/checkpoint-<step>/` | While it runs: the newest checkpoint (adapter or weights, optimizer, schedule), every 20 minutes. Removed when the run finishes |
+
+**Continuing a run.** A run that was stopped, failed, or was cut off (power cut, closed program, a rented GPU that went
+away) shows **Continue** when it saved a checkpoint. It continues in the same run and folder from the newest complete
+checkpoint: the steps before it are not trained again, and the loss curve goes on. The evaluation before training is not
+repeated. A run that trained in WSL continues only in WSL, and one from Windows only in Windows. The interval is
+`save_minutes` in the run's `config.json` (default 20; 0 = no checkpoints). `POST /api/train/jobs/{id}/resume` does
+the same from a script.
+
 *My models*, the *Test bench* and *Insight* are described in [Results](model-builder-results.md).
 
 ## 5 · Training assistant

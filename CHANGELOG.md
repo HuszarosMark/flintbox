@@ -5,6 +5,10 @@ under the minor version they belong to, and they are included in the next publis
 
 ## Unreleased
 
+- **Model Builder: a stopped training run can continue.** Adapting a model now saves a checkpoint every 20 minutes. A run
+  that was stopped, failed or cut off shows **Continue** and goes on from there, in the same run and folder. Finished runs
+  remove their checkpoints.
+
 - **Data Prep: its own model and speed.** The *Model* panel chooses a connection and a model for Data Prep only, and how
   many requests run at a time (2 by default, up to 64 for a rented GPU or a paid service). With a price per hour the run
   shows its cost so far.

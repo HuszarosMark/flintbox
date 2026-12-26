@@ -502,6 +502,10 @@ line next to it says what is missing. Two notes may appear below it:
 
 Click a run under **Runs** to see it. While it runs, the view updates every few seconds and **Stop** ends it.
 
+Every 20 minutes the run saves a checkpoint. If it was stopped, failed, or was cut off, for example by a power cut,
+**Continue** appears: it goes on from the last checkpoint in the same run, so at most about 20 minutes of training are
+done again. When the run finishes, the checkpoints are removed.
+
 | Line | Meaning |
 |---|---|
 | **Base model**, **Device** | The model, the GPU, and whether 4-bit loading and Linux (WSL) were used |
@@ -1088,8 +1092,9 @@ For office work, yes. Games, video editing and other programs that use the GPU s
 run out of memory. A local LLM must not run at the same time; *New model* stops Flintbox's own engines for you.
 
 **Can I stop a run and continue later?**
-A stopped adaptation run cannot continue; start it again (with *Max. steps* for a shorter run if needed). A *New model*
-build saves every 20 minutes, and the last saved model can be exported from *My models*.
+An adaptation run can: press **Continue** in the run. It goes on from its last checkpoint, which is saved every 20
+minutes. A *New model* build cannot continue yet, but it saves the model every 20 minutes, and the last saved model can be
+exported from *My models*.
 
 **Why is my trained model worse at general questions?**
 Fine-tuning shifts the model toward your data. Fewer epochs, a lower learning rate or a smaller rank keep more of its

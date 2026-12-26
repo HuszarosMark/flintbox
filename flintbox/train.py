@@ -149,8 +149,10 @@ class Job:
             if self.cfg.get("gguf") and Path(self.cfg["gguf"]).exists():
                 outs["gguf"] = self.cfg["gguf"]
             outs["folder"] = str(od)
+        resumable = (self.kind == "train" and self.status in ("stopped", "failed", "interrupted")
+                     and bool(checkpoint(self.id, self.cfg)))
         return {"id": self.id, "kind": self.kind, "cfg": self.cfg, "status": self.status, "started": self.started,
-                "ended": self.ended, "metrics": metrics, "log": tail, "outputs": outs}
+                "ended": self.ended, "metrics": metrics, "log": tail, "outputs": outs, "resumable": resumable}
 
     def phase(self, text: str):
         """A progress line for the UI (same format as train_script's metrics)."""
@@ -168,6 +170,13 @@ def job_out(jid: str, cfg: dict | None = None) -> Path:
     """Where a training run's results live: the folder chosen for it, or (older runs / no folder set) its job folder."""
     cfg = job_cfg(jid) if cfg is None else cfg
     return Path(cfg["out_dir"]) if cfg.get("out_dir") else JOBS / jid / "out"
+
+
+def checkpoint(jid: str, cfg: dict | None = None) -> str:
+    """The newest complete checkpoint of a training run ("" when none): where a stopped run can continue."""
+    found = [(int(p.name.split("-")[-1]), p) for p in (job_out(jid, cfg) / "checkpoints").glob("checkpoint-*")
+             if p.name.split("-")[-1].isdigit() and (p / "trainer_state.json").exists()]
+    return str(max(found)[1]) if found else ""
 
 
 def save_job_cfg(jid: str, **kw):
@@ -325,6 +334,42 @@ def start_train(cfg: dict) -> Job:
     full = {**job.cfg, "dataset_path": str(job.dir / "dataset.jsonl") if ds else "", "output_dir": str(job_out(job.id, job.cfg)),
             "metrics_path": str(job.dir / "metrics.jsonl"), "job_dir": str(job.dir), "merge": cfg["method"] != "full"}
     (job.dir / "config.json").write_text(json.dumps(trainenv.to_backend(full, wsl), indent=2), encoding="utf-8")
+    return _launch(job)
+
+
+def resume_train(jid: str) -> Job:
+    """Continue a stopped, failed or interrupted training run from its newest checkpoint, in the same job and folder."""
+    from . import trainenv
+    if jid in JOBS_LIVE and JOBS_LIVE[jid].status == "running":
+        raise RuntimeError("This run is still going")
+    try:
+        meta = json.loads((JOBS / jid / "job.json").read_text(encoding="utf-8"))
+        full = json.loads((JOBS / jid / "config.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError) as e:
+        raise RuntimeError("This run cannot be found any more") from e
+    if meta.get("kind") != "train":
+        raise RuntimeError("Only a training run can continue")
+    if meta.get("status") == "done":
+        raise RuntimeError("This run has finished")
+    if not checkpoint(jid, meta["cfg"]):
+        raise RuntimeError("This run saved no checkpoint, so it cannot continue: start it again")
+    if not trainenv.ready():
+        raise RuntimeError("Training environment not installed")
+    if (meta["cfg"].get("backend") == "wsl") != trainenv.is_wsl():
+        raise RuntimeError(f"This run trained in {'WSL' if meta['cfg'].get('backend') == 'wsl' else 'Windows'}: switch the "
+                           "training environment back to continue it")
+    cfg = {k: v for k, v in meta["cfg"].items() if k not in ("gguf", "export_error", "error")}
+    full["resume"] = True
+    (JOBS / jid / "config.json").write_text(json.dumps(full, indent=2), encoding="utf-8")
+    job = Job("train", cfg, jid=jid)
+    with open(job.log, "a", encoding="utf-8") as fh:
+        fh.write(f"\n--- continuing from {Path(checkpoint(jid, cfg)).name} ---\n")
+    return _launch(job)
+
+
+def _launch(job: Job) -> Job:
+    """Run the training script of a job (its config.json is written), then export the GGUF."""
+    from . import trainenv
     JOBS_LIVE[job.id] = job
 
     async def run():
