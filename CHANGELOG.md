@@ -3,6 +3,16 @@
 Versions follow `MAJOR.MINOR.PATCH`. Patch builds are usually not published separately: their changes are then listed
 under the minor version they belong to, and they are included in the next published release.
 
+## Unreleased
+
+- **Data Prep: its own model and speed.** The *Model* panel chooses a connection and a model for Data Prep only, and how
+  many requests run at a time (2 by default, up to 64 for a rented GPU or a paid service). With a price per hour the run
+  shows its cost so far.
+- **Data Prep keeps your files at home.** With a model on another computer, a setup whose own files or knowledge bases
+  the model would read starts only after *Send my files and knowledge bases too* is switched on.
+- **Fixed: Data Prep saved answers cut off at the length limit** as cleaned text. They now count as failures and are
+  asked for again next time. A model that stops answering stops the run, instead of the rest staying uncleaned.
+
 ## 0.21.3 – 2026-12-26
 
 - **Connectors: Blender could not be added** in 0.21.2: Blender's site refuses programs the address Flintbox used (403

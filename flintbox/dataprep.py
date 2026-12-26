@@ -46,7 +46,8 @@ PROJECTS = HOME / "projects.json"
 FOLDERS = HOME / "folders.json"
 PIECE = 6000      # characters per cleaning call (about 1.5k tokens in, the same out)
 QA_PIECE = 3500   # characters of source text per example-writing call
-LLM_CONC = 2
+LLM_CONC = 2      # requests at a time by default: what one local GPU answers well
+MAX_CONC = 64     # a rented GPU or a paid service may take this many
 
 # ------------------------------------------------------------------ training types and formats
 TRAINING_TYPES = [
@@ -124,7 +125,24 @@ def default_spec() -> dict:
             "sources": {"urls": [], "files": [], "rag": [], "hf_list": [], "hf_tokens": 20_000_000, "sessions": [],
                         "session_tools": True},
             "quality": {"rules": True, "dedupe": True, "min_chars": 200, "llm": "web"},
-            "chat": {"pairs": 3, "style": "balanced", "system": "", "eval_share": 0.05, "max_pieces": 0}}
+            "chat": {"pairs": 3, "style": "balanced", "system": "", "eval_share": 0.05, "max_pieces": 0},
+            "model": model_opts(None)}
+
+
+def model_opts(m: dict | None) -> dict:
+    """Which model does the work: provider "" = the one chosen in Settings › Models; parallel: requests at a time."""
+    m = m if isinstance(m, dict) else {}
+    try:
+        par = int(m.get("parallel") or LLM_CONC)
+    except (TypeError, ValueError):
+        par = LLM_CONC
+    try:
+        price = float(m.get("price_hour") or 0)
+    except (TypeError, ValueError):
+        price = 0.0
+    return {"provider": str(m.get("provider") or "").strip(), "model": str(m.get("model") or "").strip(),
+            "parallel": min(MAX_CONC, max(1, par)), "send_private": bool(m.get("send_private")),
+            "price_hour": round(min(1000.0, max(0.0, price)), 2)}  # only for the estimate on the page
 
 
 def quality_opts(q: dict | None) -> dict:
@@ -203,7 +221,7 @@ def validate(spec: dict) -> dict:
     ch["max_pieces"] = max(0, int(ch.get("max_pieces") or 0))
     name = (str(s.get("name") or "").strip() or base["name"])[:80]
     return {"id": str(s.get("id") or ""), "name": name, "type": t, "out_dir": str(s.get("out_dir") or "").strip(),
-            "sources": src, "quality": quality_opts(s.get("quality")), "chat": ch}
+            "sources": src, "quality": quality_opts(s.get("quality")), "chat": ch, "model": model_opts(s.get("model"))}
 
 
 def fmt(spec: dict) -> str:
@@ -453,16 +471,47 @@ def _pieces(text: str, n: int = PIECE) -> list[str]:
     return [p for p in out if p]
 
 
-def _llm():
-    from .config import get_provider, load
+def _provider(choice: dict | None = None) -> tuple[dict, str]:
+    """(the connection, the model name) that does the work."""
+    from .config import load
+    cfg, c = load(), model_opts(choice)
+    pid, name = (c["provider"], c["model"]) if c["provider"] else (cfg["active"]["provider"], cfg["active"]["model"])
+    prov = next((p for p in cfg["providers"] if p["id"] == pid), None)
+    if prov is None:
+        raise RuntimeError(f"The model connection {pid!r} no longer exists – choose another one for Data Prep")
+    return prov, name
+
+
+def _llm(choice: dict | None = None):
     from .llm import LLM
-    cfg = load()
-    prov = get_provider(cfg, cfg["active"]["provider"])
-    return LLM(prov, cfg["active"]["model"], timeout=900)
+    prov, name = _provider(choice)
+    return LLM(prov, name, timeout=900)
 
 
-async def check_model(llm=None) -> str:
-    llm = llm or _llm()
+def private_sources(spec: dict) -> list[str]:
+    """The sources of this computer whose text the model would read: files and knowledge bases. Web pages and Hugging
+    Face datasets are public anyway; conversations become examples without the model."""
+    s, q = spec["sources"], spec["quality"]
+    if not (s["files"] or s["rag"]) or (q["llm"] != "all" and fmt(spec) == "text"):
+        return []
+    return [*s["files"], *(f"knowledge base {c}" for c in s["rag"])]
+
+
+def privacy(spec: dict) -> str:
+    """Why this spec must not start ("" when it may): its own files would go to a model on another computer."""
+    from . import share
+    spec = validate(spec)
+    if spec["model"]["send_private"] or not private_sources(spec):
+        return ""
+    prov, _ = _provider(spec["model"])
+    if share.is_local(prov):
+        return ""
+    return (f"Your files and knowledge bases would be sent to {prov.get('name') or prov['id']}, a model on another computer. "
+            "Choose a model on this computer, or allow it with “Send my files and knowledge bases too”.")
+
+
+async def check_model(llm=None, choice: dict | None = None) -> str:
+    llm = llm or _llm(choice)
     try:
         await llm.complete([{"role": "user", "content": "Answer with OK."}], temperature=0, max_tokens=8, extra=NO_THINK)
     except Exception as e:  # noqa: BLE001
@@ -474,12 +523,14 @@ async def check_model(llm=None) -> str:
 class _Model:
     """Flintbox's language model with the fixed instructions above and a cache in the folder."""
 
-    def __init__(self, cache: Path, job, llm=None):
+    def __init__(self, cache: Path, job, llm=None, parallel: int = LLM_CONC):
         self.llm = llm or _llm()
+        self.parallel = parallel
+        self.fails, self.broken = 0, ""  # failures in a row; why the model is given up
         self.model = self.llm.model
         self.cache, self.job = cache, job
         cache.mkdir(parents=True, exist_ok=True)
-        self.sem = asyncio.Semaphore(LLM_CONC)
+        self.sem = asyncio.Semaphore(parallel)
         self.stats = {"pieces": 0, "cached": 0, "none": 0, "fallback": 0, "chars_in": 0, "chars_out": 0, "secs": 0.0,
                       "calls": 0, "errors": 0}
 
@@ -491,11 +542,24 @@ class _Model:
         async with self.sem:
             if self.job.status != "running":
                 raise asyncio.CancelledError
+            if self.broken:
+                raise RuntimeError(self.broken)
             t0 = time.time()
             self.stats["calls"] += 1
-            r = await self.llm.complete([{"role": "system", "content": system}, {"role": "user", "content": user}],
-                                        temperature=temperature, max_tokens=max_tokens, extra=NO_THINK)
-            self.stats["secs"] += time.time() - t0
+            try:
+                r = await self.llm.complete([{"role": "system", "content": system}, {"role": "user", "content": user}],
+                                            temperature=temperature, max_tokens=max_tokens, extra=NO_THINK)
+            except Exception as e:
+                self.fails += 1
+                if self.fails >= max(5, self.parallel):  # it does not answer any more: no more of the text goes by
+                    self.broken = self.broken or str(e)[:300]
+                raise
+            finally:
+                self.stats["secs"] += time.time() - t0
+            self.fails = 0
+            if r.get("finish_reason") == "length":  # the answer was cut off: not a finished piece, never saved as one
+                self.stats["cut"] = self.stats.get("cut", 0) + 1
+                raise RuntimeError("the answer was cut off at the length limit")
             return re.sub(r"(?s)<think>.*?</think>", "", r["content"] or "").strip()
 
     # ---- cleaning
@@ -623,11 +687,11 @@ async def prepare(spec: dict, out: Path, job, llm=None) -> dict:
     model = None
     text_sources = bool(src["files"] or src["rag"] or src["urls"] or src["hf_list"])
     if text_sources and (q["llm"] != "off" or f_ != "text"):
-        model = _Model(out / "cache" / "llm", job, llm)
+        model = _Model(out / "cache" / "llm", job, llm or _llm(spec["model"]), spec["model"]["parallel"])
         job.phase("checking the language model")
         await check_model(model.llm)
         man["model"] = model.model
-        _log(job, f"language model: {model.model}"
+        _log(job, f"language model: {model.model}, {model.parallel} at a time"
              + (f" – cleaning {'web pages' if q['llm'] == 'web' else 'all text'}" if q["llm"] != "off" else "")
              + (f" – writing {FORMATS[f_]}" if f_ != "text" else ""))
 
@@ -635,6 +699,9 @@ async def prepare(spec: dict, out: Path, job, llm=None) -> dict:
         man["dropped"][why] = man["dropped"].get(why, 0) + n
 
     def stopped() -> bool:
+        if model and model.broken:  # finished pieces are in the cache: preparing again continues from there
+            raise RuntimeError(f"The model stopped answering ({model.broken}). Nothing that was finished is lost: start "
+                               "the model, then prepare again.")
         return job.status != "running"
 
     async def finish(text: str, title: str, where: str, by_model: bool) -> str:
@@ -685,6 +752,7 @@ async def prepare(spec: dict, out: Path, job, llm=None) -> dict:
     if local:
         job.phase(f"cleaning {len(local)} local documents")
         n = c = 0
+        t0 = time.time()
         with (out / "text" / "local.jsonl").open("w", encoding="utf-8") as fh:
             for i, (title, path, text) in enumerate(local):
                 if stopped():
@@ -696,7 +764,8 @@ async def prepare(spec: dict, out: Path, job, llm=None) -> dict:
                     docs.append(rec)
                     n, c = n + 1, c + len(t)
                 if i % 10 == 0:
-                    _emit(job, stage="local", done=i + 1, total=len(local), docs=n, chars=c, llm=model and model.stats)
+                    _emit(job, stage="local", done=i + 1, total=len(local), docs=n, chars=c, llm=model and model.stats,
+                          eta_s=int((time.time() - t0) / (i + 1) * (len(local) - i - 1)))
         man["sources"]["local"] = {"docs": n, "chars": c, "read": len(local)}
         man["files"]["text"].append("text/local.jsonl")
 
@@ -751,7 +820,7 @@ async def prepare(spec: dict, out: Path, job, llm=None) -> dict:
                 if rules:
                     text = bp.strip(urlsplit(url).netloc, text)
                 batch.append((url, title, text))
-                if len(batch) >= (LLM_CONC * 2 if q["llm"] != "off" else 50):
+                if len(batch) >= (model.parallel * 2 if model and q["llm"] != "off" else 50):
                     await flush()
                     el = time.time() - t0
                     _emit(job, stage="web", done=i + 1, total=len(pages), docs=n, chars=c,
@@ -881,7 +950,7 @@ async def prepare(spec: dict, out: Path, job, llm=None) -> dict:
                                                 ensure_ascii=False) + "\n")
                     cnt[f"pref_{side}"] += 1
         try:
-            step = LLM_CONC * 2
+            step = (model.parallel if model else LLM_CONC) * 2  # no model: conversations only
             for i in range(0, len(pieces), step):
                 if stopped():
                     return man
@@ -913,6 +982,11 @@ async def prepare(spec: dict, out: Path, job, llm=None) -> dict:
             raise RuntimeError("The model wrote no usable examples – see the log and the removed counts")
     if model:
         man["llm"] = model.stats
+        if stopped():  # given up during the last batch
+            return man
+        if model.stats["errors"]:
+            _log(job, f"{model.stats['errors']} model answers failed or were cut off; those pieces kept the rule-cleaned "
+                      "text or gave no examples. Prepare again to try them once more.")
 
     man.update(complete=True, chars=chars, tokens_est=textclean.est_tokens(chars), docs=man["counts"]["text_docs"])
     _write_json(out / MANIFEST, man)
@@ -932,6 +1006,8 @@ def start(spec: dict) -> train.Job:
     spec = validate(spec)
     if not has_sources(spec):
         raise RuntimeError("Add a source first: a web site, files, a knowledge base or a Hugging Face dataset")
+    if why := privacy(spec):
+        raise RuntimeError(why)
     out = folder(spec)
     if out.exists() and any(out.iterdir()) and not (out / MANIFEST).exists() and not (out / "cache" / "llm").exists():
         raise RuntimeError(f"{out} is not empty and is not a Data Prep folder – choose an empty or new folder")

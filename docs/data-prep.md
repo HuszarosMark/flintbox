@@ -99,10 +99,24 @@ missing an important fact, “I don't know”, or vague where the source is spec
 answers well (common programming facts, for example) the pair is dropped (“answer without the text is as good”), because
 it would teach the model nothing or the wrong thing.
 
-## 4 · The local model and its instructions
+## 4 · The model and its instructions
 
-Data Prep uses the model chosen in **Settings › Models** (shared by every Flintbox program). *Check it answers* sends a
-one-word request. The model works with three **fixed instructions**, shown read-only in the program:
+Data Prep uses the model chosen in **Settings › Models** (shared by every Flintbox program), or another connection
+chosen in the **Model** panel for Data Prep only. *Check it answers* sends a one-word request.
+
+| Setting | Default | Meaning |
+|---|---|---|
+| Connection, Model | as in Settings › Models | Which model does the work. A faster one on another computer (a rented GPU, a paid service) only has to be added in *Settings › Models › New connection* |
+| Requests at a time | 2 | 2 suits one local GPU. A rented GPU or a service answers many at once: 16 to 64 (at most 64) |
+| Price per hour | 0 | Optional. The run then shows its cost so far and the cost of the rest of the stage |
+| Send my files and knowledge bases too | off | Shown for a model on another computer. Off: a setup whose own files or knowledge bases the model would read does not start; web pages and Hugging Face data may go there |
+
+**When the model fails.** An answer cut off at the length limit counts as a failure, not as a finished piece. A piece
+whose answer failed keeps the rule-cleaned text (or gives no examples) and is not cached, so preparing again asks for it
+once more; the log counts them. When the model stops answering (failures in a row, at least 5 or as many as the requests
+at a time), the run stops with an error instead of going on without it. What was finished is in the cache.
+
+The model works with fixed instructions The model works with three **fixed instructions**, shown read-only in the program:
 
 - **Cleaning** – return only the real content, word for word; answer `NONE` for pages without content.
 - **Writing examples** – self-contained realistic questions of mixed kinds, answers based only on the excerpt, in the
@@ -112,7 +126,7 @@ one-word request. The model works with three **fixed instructions**, shown read-
   An unreadable verdict counts as `equal`, so a doubtful pair is left out.
 
 Thinking is switched off (`chat_template_kwargs.enable_thinking = false`) and the temperature is low (0.1 for cleaning,
-0.3 for examples, 0 for checking). Two requests run at a time. Every answer is cached in the folder (`cache/llm/`), keyed by the model,
+0.3 for examples, 0 for checking). Every answer is cached in the folder (`cache/llm/`), keyed by the model,
 the instruction and the input: a stopped or repeated preparation continues where it was, and changing a setting only
 asks the model about what changed.
 

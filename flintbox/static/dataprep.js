@@ -39,6 +39,7 @@ window.DataPrep = (() => {
     s.sources.hf_list = (Array.isArray(s.sources.hf_list) ? s.sources.hf_list : []).filter(h => h && h.name).map(h => ({ name: h.name, config: h.config || "", field: h.field || "text", weight: h.weight ?? 1 }));
     s.sources.files = s.sources.files || []; s.sources.rag = s.sources.rag || []; s.sources.sessions = s.sources.sessions || [];
     s.quality = { ...d.quality, ...(s.quality || {}) }; s.chat = { ...d.chat, ...(s.chat || {}) };
+    s.model = { ...(d.model || { provider: "", model: "", parallel: 2, send_private: false, price_hour: 0 }), ...(s.model || {}) };
     return s;
   }
 
@@ -219,18 +220,37 @@ window.DataPrep = (() => {
   }
 
   // ---------------- the local model ----------------
+  // which connection does the work: "" = the one of Settings › Models
+  function modelPick() {
+    const c = D.s.model, ps = D.meta.providers || [], a = D.meta.model || {};
+    const p = c.provider ? ps.find(x => x.id === c.provider) : ps.find(x => x.id === a.provider);
+    return { c, ps, p, name: c.provider ? c.model : a.model, local: p ? p.local : true };
+  }
   function drawModel() {
-    const a = D.meta.model || {}, P = D.meta.prompts;
-    $("#dpModel").innerHTML = `<b>${icon("spark", 15)} Local model</b>
-      <div style="margin:8px 0"><span class="mono">${esc(a.model || "none chosen")}</span></div>
-      <div class="faint">The model chosen in Settings › Models (shared with every Flintbox program). It cleans the text and writes the examples; nothing trains meanwhile, so it may use the GPU.</div>
+    const P = D.meta.prompts, { c, ps, p, name, local } = modelPick();
+    $("#dpModel").innerHTML = `<b>${icon("spark", 15)} Model</b>
+      <div class="field" style="margin-top:8px"><label>Connection</label><select class="inp" id="dpProv"><option value="">As in Settings › Models${D.meta.model?.model ? ` (${esc(D.meta.model.model)})` : ""}</option>${ps.map(x => `<option value="${esc(x.id)}" ${c.provider === x.id ? "selected" : ""}>${esc(x.name)}${x.local ? "" : " · another computer"}</option>`).join("")}</select></div>
+      ${c.provider ? `<div class="field"><label>Model</label><input class="inp mono" id="dpMod" list="dpModList" value="${esc(c.model)}" placeholder="${esc((p?.models || [])[0] || "the connection's first model")}"><datalist id="dpModList">${(p?.models || []).map(m => `<option value="${esc(m)}">`).join("")}</datalist></div>` : ""}
+      <div class="field"><label>Price per hour <span class="faint">(optional, for the estimate)</span></label><input class="inp" id="dpPrice" type="number" min="0" step="0.01" style="width:90px" value="${c.price_hour || ""}" placeholder="0">
+        <div class="faint">For example a rented GPU's hourly rate; the run shows its cost so far.</div></div>
+      <div class="field"><label>Requests at a time</label><input class="inp" id="dpPar" type="number" min="1" max="${D.meta.max_parallel || 64}" style="width:90px" value="${c.parallel}">
+        <div class="faint">2 suits one local GPU. A rented GPU or a paid service answers many at once: 16 to 64.</div></div>
+      <div style="margin:6px 0">${local ? `<span class="badge ok">on this computer</span>` : `<span class="badge warn">another computer</span> <span class="faint">The text the model reads goes to ${esc(p?.name || "it")}.</span>`}</div>
+      ${local ? "" : `<label class="switch"><input type="checkbox" id="dpPriv" ${c.send_private ? "checked" : ""}><span class="tr"></span>Send my files and knowledge bases too</label>
+        <div class="faint" style="margin:2px 0 6px">Off: only web pages and Hugging Face data may go there; a setup with your own files does not start.</div>`}
+      <div class="faint">It cleans the text and writes the examples; nothing trains meanwhile, so it may use the GPU.</div>
       <div class="btns" style="margin-top:8px"><button class="btn sm" id="dpCheck">${icon("check", 13)} Check it answers</button><button class="btn sm ghost" id="dpSet">${icon("sliders", 13)} Settings</button></div><div class="faint" id="dpCheckRes" style="margin-top:6px"></div>
       <h4 style="margin:14px 0 6px">Built-in instructions</h4><div class="faint" style="margin-bottom:6px">Fixed, so the model works the same way every time. Thinking is switched off and the temperature kept low.</div>
       ${[["clean", "Cleaning"], ["examples", "Writing examples"], ["rejected", "Rejected answer (preference)"], ["judge", "Checking a pair (preference)"]].map(([k, l]) => `<details class="dp-prompt"><summary>${l}</summary><pre>${esc(P[k])}</pre></details>`).join("")}`;
     $("#dpSet").onclick = () => $("#openSettings").click();
+    $("#dpProv").onchange = e => { c.provider = e.target.value; c.model = ""; persist(); drawModel(); };
+    $("#dpMod")?.addEventListener("input", e => { c.model = e.target.value.trim(); persist(); });
+    $("#dpPriv")?.addEventListener("change", e => { c.send_private = e.target.checked; persist(); });
+    $("#dpPrice").oninput = e => { c.price_hour = Math.max(0, +e.target.value || 0); persist(); };
+    $("#dpPar").oninput = e => { c.parallel = Math.min(D.meta.max_parallel || 64, Math.max(1, Math.round(+e.target.value) || 1)); persist(); };
     $("#dpCheck").onclick = async e => {
       e.target.disabled = true; $("#dpCheckRes").textContent = "Asking…";
-      try { const r = await api("/api/dataprep/check-model", { method: "POST" }); $("#dpCheckRes").innerHTML = `<span class="badge ok">answers</span> ${esc(r.model)}`; }
+      try { const r = await api("/api/dataprep/check-model", { method: "POST", body: { model: D.s.model } }); $("#dpCheckRes").innerHTML = `<span class="badge ok">answers</span> ${esc(r.model)}`; }
       catch (er) { $("#dpCheckRes").innerHTML = `<span class="badge err">no answer</span> ${esc(errText(er))}`; }
       e.target.disabled = false;
     };
@@ -254,8 +274,9 @@ window.DataPrep = (() => {
       else if (ev?.stage === "hf") det = `${num(Math.round(ev.chars / 4))} of ~${num(Math.round(ev.target / 4))} tokens · ${ev.docs.toLocaleString()} documents`;
       else if (ev?.stage === "examples") det = `${ev.done}/${ev.total} pieces · ${ev.examples.toLocaleString()} examples${fmtOf(D.s) === "preference" ? ` · ${ev.pairs.toLocaleString()} pairs` : ""}${ev.eta_s ? ` · ~${eta(ev.eta_s)} left` : ""}`;
       const llm = ev?.llm ? ` · model: ${ev.llm.calls} calls, ${ev.llm.cached} from cache${ev.llm.errors ? `, ${ev.llm.errors} errors` : ""}` : "";
+      const run = j ? runCost(j, ev) : "";
       box.innerHTML = `<div class="row" style="gap:8px"><span class="spin">${icon("refresh", 14)}</span><b>${esc(ph?.phase || "Preparing…")}</b><span class="spacer"></span><button class="btn sm danger" id="dpStop">Stop</button></div>
-        <div class="faint" style="margin-top:4px">${det}${llm}</div>`;
+        <div class="faint" style="margin-top:4px">${det}${llm}</div>${run ? `<div class="faint" style="margin-top:2px">${run}</div>` : ""}`;
       $("#dpStop").onclick = async () => { await api(`/api/train/jobs/${st.running}/stop`, { method: "POST" }); setTimeout(drawStatus, 800); };
       return;
     }
@@ -264,6 +285,18 @@ window.DataPrep = (() => {
       ${ok ? `<span class="badge ${st.up_to_date ? "ok" : "warn"}">${st.up_to_date ? "ready" : "the sources or settings changed"}</span><span class="faint">${ago(m.created)}</span>` : `<span class="faint">Unchanged pieces come from the cache when you prepare again, so a stopped run continues where it was.</span>`}</div>`;
     $("#dpGoBtn").onclick = start;
     if (wasRunning || !D.resShown || D.resDir !== st.dir) drawResult();
+  }
+  // what the run did so far: writing speed of all requests together, and with a price per hour its cost
+  function runCost(j, ev) {
+    const secs = Math.max(1, Date.now() / 1000 - j.started), price = +(D.s.model?.price_hour || 0);
+    const tok = ev?.llm?.chars_out ? Math.round(ev.llm.chars_out / 4 / secs) : 0;
+    const parts = [];
+    if (tok) parts.push(`writing ~${tok.toLocaleString()} tokens/s`);
+    if (price > 0) {
+      parts.push(`~$${(secs / 3600 * price).toFixed(2)} so far`);
+      if (ev?.eta_s) parts.push(`~$${(ev.eta_s / 3600 * price).toFixed(2)} more for this stage`);
+    }
+    return parts.join(" · ");
   }
   async function start(e) {
     e.target.disabled = true;

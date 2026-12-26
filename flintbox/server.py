@@ -1773,7 +1773,9 @@ async def dataprep_meta():
     return {"types": dataprep.TRAINING_TYPES, "formats": dataprep.FORMATS, "suits": dataprep.SUITS,
             "styles": list(dataprep.STYLES), "hf_presets": dataprep.HF_PRESETS, "prompts": dataprep.PROMPTS,
             "default": dataprep.default_spec(), "default_root": str(dataprep.HOME / "folders"),
-            "model": cfg["active"], "env": await train.env_status(),
+            "model": cfg["active"], "env": await train.env_status(), "max_parallel": dataprep.MAX_CONC,
+            "providers": [{"id": p["id"], "name": p.get("name") or p["id"], "models": p.get("models") or [],
+                           "local": share.is_local(p)} for p in cfg["providers"]],
             "collections": [{"id": c["id"], "name": c["name"]} for c in await asyncio.to_thread(rag.list_collections)]}
 
 
@@ -1813,9 +1815,9 @@ async def dataprep_start(body: dict = Body(...)):
 
 
 @app.post("/api/dataprep/check-model")
-async def dataprep_check_model():
+async def dataprep_check_model(body: dict = Body(default={})):
     try:
-        return {"model": await dataprep.check_model()}
+        return {"model": await dataprep.check_model(choice=body.get("model"))}
     except Exception as e:  # noqa: BLE001
         raise _bad(e)
 

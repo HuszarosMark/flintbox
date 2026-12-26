@@ -637,8 +637,12 @@ Further points:
   a few thousand out. A context of 8,192 tokens is enough.
 - **Languages.** The model must write the language of your sources well. For Hungarian or German sources choose a
   model that is good in that language; the checks themselves work in English, Hungarian and German.
-- **Two calls at a time.** Data Prep sends at most two requests at once. A llama.cpp server with two or more slots
-  (`-np 2`) uses that; with one slot the requests simply wait.
+- **Requests at a time.** Data Prep sends two requests at once by default. A llama.cpp server with two or more slots
+  (`-np 2`) uses that; with one slot the requests simply wait. A model on a strong rented GPU or a paid service answers
+  many at once: set *Requests at a time* in the *Model* panel to 16 to 64.
+- **Another model for Data Prep.** The *Model* panel can choose a connection for Data Prep only, for example a faster
+  model on another computer. Your own files and knowledge bases are not sent to another computer unless you switch on
+  *Send my files and knowledge bases too*. With *Price per hour* the run shows what it has cost so far.
 - **Check it answers** before a long run; then start with *At most 20 pieces* to see the quality, and prepare
   everything when you are happy.
 

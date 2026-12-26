@@ -115,6 +115,25 @@ def test_pairs_ask_again_once_when_the_answer_is_not_json(run, tmp_path):
     assert llm.calls == 2 and got == [{"q": "How do solar panels make electricity?", "a": "With cells."}]
 
 
+class Cut(Model):
+    """Answers, but says the answer was cut off by the length limit."""
+    async def complete(self, messages, **kw):
+        self.calls += 1
+        return {"content": "The heat pump moves warmth and", "finish_reason": "length"}
+
+
+def test_a_cut_off_answer_is_not_saved_as_a_cleaned_piece(run, tmp_path):
+    llm = Cut(None)
+    m = dataprep._Model(tmp_path, _job(), llm)
+    assert run(m.piece("t", "w", PARA)) == PARA  # the rule-cleaned text stays
+    assert m.stats["cut"] == 1 and m.stats["errors"] == 1 and m.stats["fallback"] == 1
+    assert not list((tmp_path).glob("clean-*.txt"))  # nothing cached from the broken answer
+
+
+def test_a_cut_off_example_list_gives_no_examples(run, tmp_path):
+    assert run(dataprep._Model(tmp_path, _job(), Cut(None)).pairs("t", "w", PARA, 2, "short")) == []
+
+
 def test_an_empty_array_is_not_asked_again(run, tmp_path):
     llm = Model(lambda s, u: "[]")
     assert run(dataprep._Model(tmp_path, _job(), llm).pairs("t", "w", PARA, 2, "short")) == [] and llm.calls == 1
@@ -239,7 +258,7 @@ def test_a_failed_run_keeps_the_error(run, tmp_path):
         await j.task
         return j
     orig = dataprep._llm
-    dataprep._llm = lambda: Model(lambda s, u: "OK")
+    dataprep._llm = lambda choice=None: Model(lambda s, u: "OK")
     try:
         j = run(go())
     finally:
@@ -321,3 +340,66 @@ def test_web_cleaning_runs_two_model_calls_at_a_time(run, fake_site, tmp_path):
             "sources": {"urls": ["https://site.test/docs/"]}}
     man = run(dataprep.prepare(spec, out, _job(), llm=Slow(None)))
     assert man["complete"] and man["llm"]["calls"] == 4 and live["max"] == dataprep.LLM_CONC
+    live["max"] = 0
+    spec |= {"out_dir": str(tmp_path / "web-fast"), "model": {"parallel": 8}}
+    man = run(dataprep.prepare(spec, tmp_path / "web-fast", _job(), llm=Slow(None)))
+    assert man["complete"] and live["max"] == 4  # all four pages at once
+
+
+def test_a_model_that_stops_answering_stops_the_run(run, tmp_path):
+    for i in range(12):
+        (tmp_path / f"d{i}.txt").write_text(f"Document {i}. " + PARA * 2, encoding="utf-8")
+    llm = Model(lambda s, u: "OK" if u == "Answer with OK." else ConnectionError("connection refused"))  # dies after the start
+    out = tmp_path / "out"
+    spec = {"type": "continued", "out_dir": str(out), "sources": {"files": [str(tmp_path)]},
+            "quality": {"llm": "all", "min_chars": 100}}
+    with pytest.raises(RuntimeError, match="stopped answering"):
+        run(dataprep.prepare(spec, out, _job(), llm=llm))
+    assert llm.calls <= 1 + 5 + 2 * dataprep.LLM_CONC  # given up, not asked for every piece
+    assert not dataprep.read_manifest(out)["complete"]
+    assert not list((out / "cache" / "llm").glob("clean-*"))  # failed pieces are tried again next time
+
+
+def test_cut_off_answers_do_not_give_the_model_up(run, tmp_path):
+    m = dataprep._Model(tmp_path, _job(), Cut(None))
+    for _ in range(10):
+        run(m.piece("t", "w", PARA))
+    assert m.broken == "" and m.stats["cut"] == 10
+
+
+@pytest.fixture
+def rented(monkeypatch):
+    prov = {"id": "gpu", "name": "Rented GPU", "base_url": "https://gpu.example.com/v1"}
+    monkeypatch.setattr(dataprep, "_provider", lambda choice=None: (prov, "big-model"))
+    return prov
+
+
+def test_own_files_do_not_go_to_another_computer_unless_allowed(rented, tmp_path):
+    files = {"type": "qlora", "sources": {"files": [str(tmp_path)]}}
+    assert "Rented GPU" in dataprep.privacy(files)
+    assert dataprep.privacy(files | {"model": {"send_private": True}}) == ""
+    assert dataprep.privacy({"type": "qlora", "sources": {"urls": ["https://example.com/"]}}) == ""  # public anyway
+    assert dataprep.privacy({"type": "continued", "sources": {"files": [str(tmp_path)]}, "quality": {"llm": "off"}}) == ""
+    assert dataprep.privacy({"type": "continued", "sources": {"rag": ["kb"]}, "quality": {"llm": "all"}})
+    with pytest.raises(RuntimeError, match="another computer"):
+        dataprep.start(files | {"out_dir": str(tmp_path / "out")})
+    rented["base_url"] = "http://127.0.0.1:8080/v1"
+    assert dataprep.privacy(files) == ""
+
+
+def test_model_choice_is_cleaned_and_clamped():
+    assert dataprep.validate({})["model"] == {"provider": "", "model": "", "parallel": dataprep.LLM_CONC, "send_private": False,
+                                              "price_hour": 0.0}
+    assert dataprep.model_opts({"price_hour": "2.689"})["price_hour"] == 2.69
+    assert dataprep.model_opts({"price_hour": -5})["price_hour"] == 0
+    assert dataprep.model_opts({"parallel": 500})["parallel"] == dataprep.MAX_CONC
+    assert dataprep.model_opts({"parallel": "x"})["parallel"] == dataprep.LLM_CONC
+    assert dataprep.model_opts({"parallel": 0, "provider": " a ", "model": "m"}) == {
+        "provider": "a", "model": "m", "parallel": dataprep.LLM_CONC, "send_private": False, "price_hour": 0.0}
+    assert dataprep.model_opts({"parallel": -3})["parallel"] == 1
+
+
+def test_a_missing_connection_is_named(monkeypatch):
+    monkeypatch.setattr(dataprep, "_llm", dataprep._llm)
+    with pytest.raises(RuntimeError, match="no-such"):
+        dataprep._llm({"provider": "no-such"})

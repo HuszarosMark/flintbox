@@ -19,6 +19,13 @@ const DEFAULT = {
 };
 DP._setMeta({ default: DEFAULT, types: [{ id: "qlora", format: "chat" }] });
 
+test("an old setup gets the default model choice, a saved one keeps its own", () => {
+  const plain = JSON.parse(JSON.stringify(DP.normSpec(null).model));
+  assert.deepEqual(plain, { provider: "", model: "", parallel: 2, send_private: false, price_hour: 0 });
+  const own = JSON.parse(JSON.stringify(DP.normSpec({ model: { provider: "gpu", parallel: 32 } }).model));
+  assert.deepEqual(own, { provider: "gpu", model: "", parallel: 32, send_private: false, price_hour: 0 });
+});
+
 test("the page registers itself", () => {
   assert.equal(typeof DP.render, "function");
 });
