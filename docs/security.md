@@ -118,6 +118,18 @@ signals, gates or secret filter). An organization policy can set the lowest leve
 - **Searches** (`grep`) leave out matches in such files and say how many; the model can ask for one file by name.
 - **Flintbox's own data folder** (settings, memory, skills, personas, `SOUL.md`): writing there asks in every mode.
 
+### Connectors and money
+
+- **Actions that can cost money ask every time,** in every permission mode, also with the guard *off*, and without an *Always*
+  button: every tool of a service that rents out computers (Runpod, Vast.ai, Lambda) unless its name says that it only reads,
+  tools whose name speaks of buying or paying, and commands that call these services (`runpodctl`, `vastai`, their web
+  addresses). The names decide, not the server's own "read-only" mark. This is a net, not a wall: a script the model wrote can
+  hide such a call, and a service Flintbox does not know is not recognized. Set a spending limit at the service too.
+- **Browser sign-ins of connectors** (OAuth with PKCE) are kept in `mcp-signins.json`, encrypted for your Windows account (on
+  other systems the file is readable only for you). A sign-in belongs to one server address: the same name with another
+  address does not get it. The model never sees it, and reading the file asks you. Only `https` pages are opened, only after
+  you press *Sign in*, and the answer is accepted once, on `127.0.0.1`, by the value made for that sign-in.
+
 ### How this is tested
 
 `tests/test_redteam.py` assumes a model that is fooled completely and does everything a page tells it. It runs a whole

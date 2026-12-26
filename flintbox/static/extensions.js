@@ -217,12 +217,27 @@ window.Ext = (() => {
   }
   async function drawMcp() {
     const list = await api("/api/mcp"), box = $("#mcpList"); if (!box) return; box.innerHTML = "";
-    const st = { connected: "connected", connecting: "connecting", error: "error", needs_config: "key missing", disabled: "disabled", stopped: "stopped" };
+    const st = { connected: "connected", connecting: "connecting", error: "error", needs_config: "key missing", needs_auth: "sign-in needed", signing_in: "waiting for the browser", disabled: "disabled", stopped: "stopped" };
     for (const s of list) {
       const li = el("div", "li", `<div class="ico">${icon("plug", 15)}${logoImg(s.plugin ? E.catalog?.find(p => p.name === s.plugin)?.logo || s.logo : s.logo)}</div><div class="grow"><div class="row"><span class="dot ${s.status}"></span><span class="nm">${esc(s.name)}</span><span class="badge">${esc(s.type)}</span>${s.builtin ? '<span class="badge">built-in</span>' : ""}<span class="faint">${s.status === "connected" ? s.tools.length + " tools" : st[s.status] || s.status}</span></div>
         ${s.description ? `<div class="ds">${esc(s.description)}</div>` : ""}${s.error ? `<div class="errbox" style="margin-top:6px;font-size:12px">${esc(s.error)}</div>` : ""}
         ${s.tools.length ? `<details style="margin-top:4px"><summary class="faint" style="cursor:pointer">Tools</summary><div class="faint mono" style="font-size:11px;margin-top:4px">${s.tools.map(t => esc(t.name.split("__").pop())).join(" · ")}</div></details>` : ""}</div>`);
       const ctl = el("div", "row");
+      const sign = (text, path, cls) => {
+        const b = el("button", cls, text);
+        b.onclick = async () => {
+          b.disabled = true;
+          try { await api("/api/mcp/" + path, { method: "POST", body: { name: s.name } }); } catch (e) { toast(e.message, 8000); }
+          drawMcp();
+        };
+        ctl.append(b);
+      };
+      if (s.status === "needs_auth") sign("Sign in", "sign-in", "btn pri");
+      if (s.status === "signing_in") {
+        const a = el("a", "btn", "Open the page again"); a.target = "_blank"; a.rel = "noopener noreferrer";
+        if (/^https?:/.test(s.sign_in_url)) { a.href = s.sign_in_url; ctl.append(a); }
+      }
+      if (s.signed_in) sign("Sign out", "sign-out", "btn ghost");
       if (!s.plugin) {
         const t = el("label", "switch", `<input type="checkbox" ${s.enabled ? "checked" : ""}><span class="tr"></span>`);
         t.querySelector("input").onchange = async e => { S.cfg.mcpServers[s.name].enabled = e.target.checked; await saveCfg(true); setTimeout(drawMcp, 2000); };
@@ -237,6 +252,8 @@ window.Ext = (() => {
       }
       li.append(ctl); box.append(li);
     }
+    clearTimeout(E.mcpTimer);  // look again while the user is in the browser
+    if (list.some(s => s.status === "signing_in")) E.mcpTimer = setTimeout(drawMcp, 2000);
   }
 
   // ---------------- installed ----------------

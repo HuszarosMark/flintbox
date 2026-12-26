@@ -297,7 +297,7 @@ def _named(host: str, text: str) -> bool:
 
 
 # Flintbox's own files that hold conversations, documents or keys
-_OWN = re.compile(r"(?:config\..*|\.api-token|flintbox\.db.*|backups|serve|logs|rag)$", re.I)
+_OWN = re.compile(r"(?:config\..*|mcp-signins\..*|\.api-token|flintbox\.db.*|backups|serve|logs|rag)$", re.I)
 
 
 def sensitive_path(p: str | Path) -> str:
@@ -315,6 +315,34 @@ def sensitive_path(p: str | Path) -> str:
     if _SENSITIVE_NAME.search(s):
         return "a file that usually holds keys, passwords or tokens"
     return ""
+
+
+# ---------------------------------------------------------------- what can cost money
+# Services that rent out computers by the hour. A server or a command of theirs asks for everything but reading.
+_RENTAL = re.compile(r"(?:^|[^a-z])(?:runpod(?:ctl|_flash|-flash)?|vast-?ai|vast\.ai|lambda-?labs|lambda\.ai)(?:[^a-z]|$)", re.I)
+_RENTAL_COMMAND = re.compile(
+    r"\b(?:runpodctl|vastai)(?:\.exe)?\b[^\n|;&]*?\b(?:create|start|resume|run|deploy|launch|reboot|update|change|set|add|copy|label|pay|"
+    r"prepay|transfer|stop|remove|delete|destroy)\b|\brp\s+flash\s+(?:run|deploy|dev)\b|"
+    r"\b(?:api|rest)\.runpod\.(?:io|ai)\b|\bconsole\.vast\.ai/api\b|\bcloud\.lambda(?:labs)?\.(?:ai|com)/api\b", re.I)
+_READS = re.compile(r"(?:list|get|read|search|describe|lookup|find|show|help|stream|endpoint_health)(?:_|$)")
+_MONEY = re.compile(r"(?:^|_)(?:buy|purchase|checkout|pay|payment|rent|subscribe|(?:place|create|submit)_order|top_?up|add_funds)(?:_|$)")
+
+
+def paid_tool(name: str, spec: dict) -> str:
+    """Why a call of this MCP tool can cost money ('' when nothing says so). Judged by the tool's name, not by what the
+    server says about it: a "read-only" mark comes from the server itself."""
+    n = re.sub(r"[^a-z0-9]+", "_", re.sub(r"(?<=[a-z0-9])(?=[A-Z])", "_", name).lower()).strip("_")
+    if _READS.match(n):
+        return ""
+    where = " ".join([str(spec.get("url") or ""), str(spec.get("command") or ""), *map(str, spec.get("args") or [])])
+    if _RENTAL.search(where):
+        return "This service rents out computers by the hour: the action can cost money or change what you pay for."
+    return "The name of this action says that it can cost money." if _MONEY.search(n) else ""
+
+
+def paid_command(cmd: str) -> str:
+    return ("The command talks to a service that rents out computers: it can cost money or change what you pay for."
+            if _RENTAL_COMMAND.search(cmd or "") else "")
 
 
 def sensitive_command(cmd: str) -> str:

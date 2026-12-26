@@ -17,6 +17,7 @@ class Tool:
     toolset: str = "core"
     deferred: bool = False
     manual: str = ""  # the full description, when `description` is a shortened one (mcp_tool_help reads it)
+    paid: str = ""  # why a call can cost money: it then asks in every mode, and the answer is not remembered
 
     def schema(self) -> dict:
         return {"type": "function", "function": {"name": self.name, "description": self.description,

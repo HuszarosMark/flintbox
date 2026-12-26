@@ -550,7 +550,7 @@ newer ones replace them. Incognito conversations are never copied.
 
 | Setting | Default | Meaning |
 |---|---|---|
-| Max. steps per request | 60 | Tool-call rounds before the agent must stop |
+| Max. steps per request | 60 | Tool-call rounds before the agent must stop. An agent that repeats the same call without a new result is stopped earlier. |
 | Parallel subagents | 2 | Subagents running at the same time. Use 1 with a single-slot server. |
 | Self-check rounds | 2 | Fix-and-verify rounds after a failed self-check |
 | Load MCP tools on demand above this count | 12 | Above this many plugin tools, only their names are sent; the agent loads the ones it needs. This saves context on small models. |
@@ -847,6 +847,17 @@ HTTP and SSE). The settings of a bundle are in *Settings › Keys and web*, with
 empty to use its default. The configuration uses the same
 `mcpServers` format as Claude Desktop, and *Import* copies servers from Claude Desktop, Claude Code, Cursor, VS Code and
 Goose.
+
+**Services with a sign-in.** Some remote servers, for example Runpod's, want you to sign in on their website. The connector then
+shows *sign-in needed*:
+
+1. Press **Sign in**. The service's page opens in your browser; Flintbox never opens it by itself.
+2. Look at what the page asks for, and allow it. The connector changes to *connected*.
+3. **Sign out** deletes the sign-in from this computer. Take the permission itself back on the service's page.
+
+!!! warning "Actions that can cost money"
+    Tools and commands of services that rent out computers (Runpod, Vast.ai, Lambda) ask before every action that is not
+    only reading, in every permission mode. Set a spending limit at the service as well.
 
 ### Example: connecting GitHub
 

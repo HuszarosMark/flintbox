@@ -16,6 +16,7 @@ from . import audit, config, guard, incognito, policy, store
 from .config import DATA_DIR, IS_WIN, PERSONAS_DIR
 from .llm import LLM, LLMError
 from .mcp_manager import MANAGER
+from .repeats import Repeats
 from .tools import REGISTRY, Tool, ToolContext, ToolError
 from .tools.hermes import all_skills, mem_entries, parse_frontmatter
 
@@ -285,7 +286,10 @@ class Agent:
                     scored.append((sc, t))
             hits = [t for _, t in sorted(scored, key=lambda x: -x[0])[:6]]
         if not hits:
-            return "No matching deferred tools. All tools may already be loaded."
+            off = [s for s in MANAGER.waiting() if not self.private]
+            return "No matching deferred tools. All tools may already be loaded." + (
+                " These connectors are not available until the user acts, and you cannot fix that yourself: " +
+                "; ".join(off) + ". Tell the user." if off else "")
         names = [t.name for t in hits]
         if self.depth == 0:
             cur = self.meta().get("loaded_tools", [])
@@ -663,6 +667,10 @@ class Agent:
                                          "use it to send data away.")
         return "", ""
 
+    @staticmethod
+    def _paid(t: Tool, args: dict) -> str:
+        return t.paid or (guard.paid_command(str(args.get("command", ""))) if t.risk == "exec" else "")
+
     def _decide(self, t: Tool, args: dict, ctx: ToolContext) -> tuple[str, str, bool, bool]:
         """What the guard and the current settings say about a call: ("allow" | "deny" | "ask", why, a guard question?,
         outside the working folder?)."""
@@ -672,6 +680,10 @@ class Agent:
         g, greason = self._guard_reason(t, args, ctx)
         if g == "block":
             return "deny", greason, True, False
+        if paid := self._paid(t, args):  # whatever the mode and the guard's level are
+            if mode == "plan":
+                return "deny", plan, False, False
+            return "ask", paid + " It asks in every permission mode and is never remembered.", True, False
         if g == "ask":
             if mode == "plan" and t.risk not in READ_RISKS and t.risk != "meta":
                 return "deny", plan, False, False
@@ -742,7 +754,7 @@ class Agent:
         answer = ("deny", "stopped")
         await self._emit({"type": "approval", "id": aid, "tool": t.name, "risk": t.risk, "args": args,
                           "agent": label, "outside_workspace": outside, "reason": reason, "guard": guard,
-                          "every_mode": guard and self.guard_level() == "strict"})
+                          "every_mode": guard and self.guard_level() == "strict" and not self._paid(t, args)})
         try:
             stop = asyncio.ensure_future(self.stop_event.wait())
             done, _ = await asyncio.wait([fut, stop], return_when=asyncio.FIRST_COMPLETED)
@@ -870,6 +882,7 @@ class Agent:
         ctx = ToolContext(self.session_id, self.workspace, turn, self.emit, self, self.depth,
                           extra={"stop_event": self.stop_event, "changed": set()})
         final, n_calls, hinted = "", 0, False
+        repeats, circling = Repeats(), ""
         max_iter = int(self.cfg.get("max_iterations", 60)) if self.depth == 0 else 30
         for it in range(max_iter):
             if self.stop_event.is_set():
@@ -943,6 +956,13 @@ class Agent:
                 out, err = await self.exec_tool(call, ctx)
                 gmeta = getattr(self, "_guard", None)
                 t0 = max(t0, self._exec_start)
+                tool = self.all_tools().get(call["function"]["name"])
+                note, ends = repeats.note(call["function"]["name"], call["function"].get("arguments") or "{}", out,
+                                          changed=not err and tool is not None and tool.risk in ("write", "exec", "mcp"),
+                                          seconds=time.time() - t0)
+                out += note
+                if ends:
+                    circling = call["function"]["name"]
                 if n_calls >= 10 and not hinted and self.depth == 0:
                     hinted = True
                     out += ("\n\n[hint: this is a long task — keep session_notes current; if the workflow is "
@@ -957,6 +977,12 @@ class Agent:
                 await self.emit({"type": "tool_result", "id": call["id"], "name": call["function"]["name"],
                                  "output": out, "is_error": err, "images": self._images, "ms": int((time.time() - t0) * 1000),
                                  "guard": {"signals": [x["label"] for x in gmeta["signals"]]} if gmeta and gmeta["signals"] else None})
+            if circling:
+                final = f"[stopped: {circling} was repeated with the same result]"
+                audit.log("repeats", session=self.root.session_id, agent=self.label or "main", tool=circling)
+                await self.emit({"type": "error", "text": f"Stopped: the model kept calling {circling} with the same arguments and got the "
+                                 "same result each time. Tell it what to do differently, or try a stronger model."})
+                break
         else:
             final = final or "[stopped: iteration limit reached]"
             await self.emit({"type": "error", "text": "Iteration limit reached"})

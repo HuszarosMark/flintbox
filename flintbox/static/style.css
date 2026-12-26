@@ -90,8 +90,8 @@ select.inp { padding: 6px 8px; }
 .badge.err { color: var(--err); border-color: color-mix(in srgb, var(--err) 40%, transparent); }
 .badge.acc { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 40%, transparent); }
 .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--text3); flex: none; display: inline-block; }
-.dot.connected, .dot.done { background: var(--ok); } .dot.error, .dot.needs_config, .dot.failed { background: var(--err); }
-.dot.connecting, .dot.running { background: var(--warn); animation: pulse 1.4s infinite; }
+.dot.connected, .dot.done { background: var(--ok); } .dot.error, .dot.needs_config, .dot.needs_auth, .dot.failed { background: var(--err); }
+.dot.connecting, .dot.signing_in, .dot.running { background: var(--warn); animation: pulse 1.4s infinite; }
 .muted { color: var(--text2); font-size: 13px; } .faint { color: var(--text3); font-size: 12px; }
 .row { display: flex; align-items: center; gap: 8px; } .grow { flex: 1; min-width: 0; }
 .spacer { flex: 1; }

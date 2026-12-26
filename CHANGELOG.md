@@ -3,6 +3,18 @@
 Versions follow `MAJOR.MINOR.PATCH`. Patch builds are usually not published separately: their changes are then listed
 under the minor version they belong to, and they are included in the next published release.
 
+## Unreleased
+
+- **Sign in to connectors in the browser.** Servers that want an OAuth sign-in, such as Runpod's, show **Sign in** at
+  *Extensions › Connectors* instead of an error. The browser opens only when you press it, the sign-in is kept encrypted on
+  this computer, and *Sign out* deletes it.
+- **A model that goes in circles is stopped.** When the same call brings the same result three times, the model is told; at
+  the sixth time the turn ends, whatever *Max. steps per request* is. Slow calls, such as waiting for a download, get more
+  patience.
+- **Actions that can cost money always ask.** Tools and commands of services that rent out computers (Runpod, Vast.ai,
+  Lambda), and tools whose name speaks of buying or paying, need your OK every time, also in *Fully automatic* and with the
+  guard off.
+
 ## 0.23.0 – 2026-12-26
 
 - **Rented GPUs for Model Builder and Data Prep.** Add a machine of RunPod, Vast.ai, Lambda or any Linux server with SSH, then

@@ -14,7 +14,7 @@ time changes. Keys you leave out take their default values.
 | `permission_mode` | `ask` | `plan`, `ask`, `auto_edit`, `yolo` |
 | `temperature` | 0.6 | Sampling temperature for the agent |
 | `max_tokens` | 4096 | Maximum answer length per model call |
-| `max_iterations` | 60 | Tool-loop limit per turn |
+| `max_iterations` | 60 | Tool-loop limit per turn; a model that repeats the same call without a new result is stopped earlier |
 | `auto_verify` | false | The *Verify* switch |
 | `verify_rounds` | 2 | Fix-and-verify rounds after a FAIL |
 | `max_parallel_subagents` | 2 | Subagents running at once |

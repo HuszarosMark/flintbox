@@ -16,7 +16,7 @@ from mcp.client.sse import sse_client
 from mcp.client.stdio import stdio_client
 from mcp.client.streamable_http import create_mcp_http_client, streamable_http_client
 
-from . import config, logos, mcp_notes
+from . import config, logos, mcp_auth, mcp_notes
 from .config import LOGS_DIR
 from .tools import Output, Tool, ToolContext, ToolError
 
@@ -98,23 +98,61 @@ class Server:
         self._ready = asyncio.Event()
         self._lock = asyncio.Lock()
         self.was_connected = False
+        self.sign_in_url = ""  # the page that is open in the browser while the user signs in
+        self._auth: mcp_auth.SignIn | None = None
+        self._refused = False  # the server answered 401
 
-    async def start(self, timeout=45):
+    async def start(self, timeout=45, listener: mcp_auth.Listener | None = None):
         missing = config.missing_vars(self.spec)
         if missing:
             self.status, self.error = "needs_config", f"Missing secret(s): {', '.join(missing)}"
             return
         self._stop.clear()
         self._ready.clear()
-        self.status, self.error = "connecting", ""
-        self._task = asyncio.create_task(self._run())
+        self.status, self.error = "signing_in" if listener else "connecting", ""
+        self._task = asyncio.create_task(self._run(listener))
         try:
             await asyncio.wait_for(self._ready.wait(), timeout)
         except asyncio.TimeoutError:
             self.status, self.error = "error", "Timed out while connecting"
             await self.stop()
 
-    async def _run(self):
+    async def sign_in(self):
+        """Open the server's sign-in page in the browser, wait for the user, and connect."""
+        await self.stop()
+        listener = mcp_auth.Listener()
+        try:
+            await listener.open()
+            await self.start(timeout=mcp_auth.WAIT + 60, listener=listener)
+        finally:
+            self.sign_in_url = ""
+            listener.close()
+
+    def _login(self, listener) -> mcp_auth.SignIn | None:
+        """The browser sign-in for this server: a new one, or the stored one. A server with a key of its own needs none."""
+        url = self.spec.get("url") or ""
+        if any(k.lower() == "authorization" for k in self.spec.get("headers") or {}):
+            return None
+        if listener:
+            return mcp_auth.SignIn(self.name, url, listener, lambda page: setattr(self, "sign_in_url", page))
+        return mcp_auth.SignIn(self.name, url) if mcp_auth.signed_in(self.name, url) else None
+
+    def _ask_for_sign_in(self, e: BaseException | None = None) -> bool:
+        """Did the connection end because the server wants a (new) sign-in?"""
+        if not (self._auth.needed if self._auth else self._refused or (self.spec.get("url") and "401" in str(e or ""))):
+            return False
+        if any(k.lower() == "authorization" for k in self.spec.get("headers") or {}):
+            self.status, self.error = "error", "The server refused the key in the Authorization header (401)."
+        else:
+            self.status, self.error = "needs_auth", mcp_auth.NEEDED
+        return True
+
+    async def _watch(self, response):
+        if response.status_code == 401:
+            self._refused = True
+
+    async def _run(self, listener=None):
+        self._refused, self._auth = False, None
         spec = config.expand(self.spec)
         try:
             async with AsyncExitStack() as stack:
@@ -133,9 +171,12 @@ class Server:
                         StdioServerParameters(command=exe, args=args, env=env,
                                               cwd=spec.get("cwd") or None), errlog=errlog))
                 elif t == "sse":
-                    streams = await stack.enter_async_context(sse_client(spec["url"], headers=spec.get("headers")))
+                    self._auth = self._login(listener)
+                    streams = await stack.enter_async_context(sse_client(spec["url"], headers=spec.get("headers"), auth=self._auth))
                 else:
-                    client = create_mcp_http_client(headers=spec.get("headers") or None)
+                    self._auth = self._login(listener)
+                    client = create_mcp_http_client(headers=spec.get("headers") or None, auth=self._auth)
+                    client.event_hooks["response"].append(self._watch)
                     await stack.enter_async_context(client)
                     streams = await stack.enter_async_context(streamable_http_client(spec["url"], http_client=client))
                 read, write = streams[0], streams[1]
@@ -144,13 +185,20 @@ class Server:
                 self.instructions = getattr(init, "instructions", "") or ""
                 self.session = session
                 await self.refresh_tools()
+                if self._auth:
+                    self._auth.listener = None  # from now on an expired sign-in must not open the browser by itself
                 self.status, self.was_connected = "connected", True
                 self._ready.set()
                 await self._stop.wait()
         except BaseException as e:  # noqa: BLE001 - report any failure to UI
             while isinstance(e, BaseExceptionGroup) and e.exceptions:
                 e = e.exceptions[0]
-            if not isinstance(e, asyncio.CancelledError):
+            if listener and not isinstance(e, asyncio.CancelledError):
+                self.status, self.error = "needs_auth", mcp_auth.explain(self._auth.failed or e if self._auth else e)
+                log.warning("MCP %s: sign-in failed (%s)", self.name, type(e).__name__)
+            elif self._ask_for_sign_in(e):
+                log.warning("MCP %s: %s", self.name, self.error)
+            elif not isinstance(e, asyncio.CancelledError):
                 self.status, self.error = "error", f"{type(e).__name__}: {e}"[:500]
                 log.warning("MCP %s failed: %s", self.name, e)
         finally:
@@ -180,18 +228,24 @@ class Server:
                         "only] " + desc)
             desc = "\n".join(x for x in (mcp_notes.NOTES.get(t.name), desc) if x)
             tools.append(Tool(fq, desc, schema, self._caller(t.name),
-                              risk="read" if ro else "mcp", toolset=f"mcp:{self.name}", manual=manual))
+                              risk="read" if ro else "mcp", toolset=f"mcp:{self.name}", manual=manual,
+                              paid=guard.paid_tool(t.name, self.spec)))
         self.tools = tools
 
     def _caller(self, tname):
         async def call(ctx: ToolContext, **args):
             if why := mcp_notes.refuse(tname, args):
                 raise ToolError(why)
+            if self.status == "needs_auth":
+                raise ToolError(f"MCP server '{self.name}': {self.error} Only the user can do this.")
             if not self.session and (self._stop.is_set() or not await self.reconnect()):
                 raise ToolError(f"MCP server '{self.name}' is not connected" + (f" ({self.error})" if self.error else ""))
             try:
                 r = await self.session.call_tool(tname, args)
             except Exception as e:
+                if self._auth and self._auth.needed:  # the sign-in ran out in the middle of the work
+                    self._ask_for_sign_in()
+                    raise ToolError(f"MCP server '{self.name}': the sign-in has run out. {self.error} Only the user can do this.") from e
                 if not self._lost(e):
                     raise
                 # not repeated by itself: the program may have done it before the connection broke
@@ -239,13 +293,15 @@ class Server:
     async def stop(self):
         self._stop.set()
         if self._task:
+            if self.status in ("signing_in", "connecting"):  # it does not look at _stop yet
+                self._task.cancel()
             try:
                 await asyncio.wait_for(self._task, 5)
             except (asyncio.TimeoutError, Exception):
                 self._task.cancel()
         self._task = None
         self.session = None
-        if self.status in ("connected", "connecting"):
+        if self.status in ("connected", "connecting", "signing_in"):
             self.status = "stopped"
         self.tools = []
 
@@ -253,6 +309,7 @@ class Server:
 class MCPManager:
     def __init__(self):
         self.servers: dict[str, Server] = {}
+        self._logins: dict[str, asyncio.Task] = {}
 
     async def sync(self):
         cfg = config.load()
@@ -282,6 +339,33 @@ class MCPManager:
             await s.stop()
             await s.start()
 
+    async def sign_in(self, name: str) -> None:
+        """Start the sign-in and return as soon as the browser page is open or it is clear that none will be."""
+        s = self.servers.get(name)
+        if not s or not s.spec.get("url"):
+            raise ValueError("Switch the connector on first." if not s else "Only servers with a web address have a sign-in.")
+        from . import audit
+        audit.log("mcp_sign_in", server=name, url=s.spec["url"])
+        if old := self._logins.pop(name, None):
+            old.cancel()
+            await asyncio.gather(old, return_exceptions=True)
+        task = self._logins[name] = asyncio.create_task(s.sign_in())
+        for _ in range(200):
+            if task.done() or s.sign_in_url:
+                break
+            await asyncio.sleep(0.1)
+
+    async def sign_out(self, name: str) -> None:
+        from . import audit
+        audit.log("mcp_sign_out", server=name)
+        await asyncio.to_thread(mcp_auth.forget, name)
+        if name in self.servers:
+            await self.restart(name)
+
+    def waiting(self) -> list[str]:
+        """Connectors that only the user can bring to work, and what is missing."""
+        return [f"{s.name} ({s.error})" for s in self.servers.values() if s.status in ("needs_auth", "needs_config")]
+
     async def revive(self):
         """Before a request: connect programs that were started, or started again, since the last attempt."""
         again = [s for s in self.servers.values() if s.status in ("error", "stopped") and
@@ -290,6 +374,9 @@ class MCPManager:
             await asyncio.gather(*(s.reconnect() for s in again), return_exceptions=True)
 
     async def shutdown(self):
+        for t in self._logins.values():
+            t.cancel()
+        await asyncio.gather(*self._logins.values(), return_exceptions=True)
         await asyncio.gather(*(s.stop() for s in self.servers.values()), return_exceptions=True)
 
     def tools(self) -> list[Tool]:
@@ -304,6 +391,7 @@ class MCPManager:
             out.append({"name": name, "enabled": spec.get("enabled", True), "type": spec.get("type", "stdio"),
                         "description": spec.get("description", ""), "builtin": spec.get("builtin", False), "plugin": spec.get("plugin", ""),
                         "status": s.status if s else "disabled", "error": s.error if s else "",
+                        "signed_in": bool(s and s._auth and s.status == "connected"), "sign_in_url": s.sign_in_url if s else "",
                         "logo": spec.get("logo") or logos.refs(name.split(":")[-1], [spec.get("url", "")]),
                         "tools": [{"name": t.name, "description": t.description[:160]} for t in (s.tools if s else [])]})
         return out

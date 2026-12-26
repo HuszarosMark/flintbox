@@ -87,6 +87,10 @@ Each user turn runs this loop:
    is appended.
 3. This repeats until the model answers without tool calls, or until `max_iterations` (default **60**) is reached.
 
+A model that goes in circles is stopped earlier: when the same call with the same arguments has brought the same result three
+times, the result says so; at the sixth time the turn ends (at the twentieth for calls that take 8 seconds or longer, such as
+waiting for a download). A new call that changes something, for example an edit between two test runs, starts the count again.
+
 Tool results longer than `tool_output_limit` (default **12 000** characters) keep their first 70 % and last 30 %, with
 a note of how many characters were left out in between.
 
@@ -250,6 +254,11 @@ characters each: `AGENTS.md`, `CLAUDE.md`, `.flintbox.md`, `FLINTBOX.md`, `.curs
   Flintbox: it is downloaded from Blender's site when you add it, always the same version, checked against its SHA-256. In Blender 5.1 or newer add the
   repository `https://lab.blender.org/` under *Preferences › Get Extensions*, install **MCP** and keep Blender open. The
   model can then run Python in Blender with your rights, so save your work first. The other results are not from Blender.
+- **Servers with a sign-in** (OAuth), for example Runpod's `{"runpod": {"type": "http", "url": "https://mcp.runpod.io/"}}`: the
+  connector shows *sign-in needed* and **Sign in**, which opens the service's page in your browser. Flintbox never opens it by
+  itself. When the service lets a sign-in run out, press it again. *Sign out* deletes the sign-in from this computer; the
+  permission itself is taken back on the service's page. A service that does not let programs register needs a key in an
+  `Authorization` header instead. Details: [Security](security.md#connectors-and-money).
 - **Pictures** in tool results (PNG, JPEG, WebP, GIF; up to 4 per result, 5 MB each) go to models that read images, the
   newest three of a conversation. llama-server, PolyStrata and Ollama say whether the model does; with other servers
   Flintbox tries once. The Flintbox engine runs models without their image part.

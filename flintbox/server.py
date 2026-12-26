@@ -354,7 +354,9 @@ async def put_config(cfg: dict = Body(...)):
 
 async def _sync_connectors(old: dict, new: dict):
     await MANAGER.sync()  # stops what was taken out; then its files can go
-    from . import mcpb
+    from . import mcp_auth, mcpb
+    for name in set(old.get("mcpServers") or {}) - set(new.get("mcpServers") or {}):
+        await asyncio.to_thread(mcp_auth.forget, name)
     kept = {s.get("bundle") for s in (new.get("mcpServers") or {}).values()}
     for s in (old.get("mcpServers") or {}).values():
         if s.get("bundle") and s["bundle"] not in kept:
@@ -656,6 +658,23 @@ async def mcp_reload(body: dict = Body(default={})):
         await MANAGER.restart(body["name"])
     else:
         await MANAGER.sync()
+    return MANAGER.status()
+
+
+@app.post("/api/mcp/sign-in")
+async def mcp_sign_in(body: dict = Body(...)):
+    """Opens the server's sign-in page in the browser of this computer; /api/mcp shows how it goes on."""
+    try:
+        await MANAGER.sign_in(str(body.get("name") or ""))
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from e
+    return MANAGER.status()
+
+
+@app.post("/api/mcp/sign-out")
+async def mcp_sign_out(body: dict = Body(...)):
+    """Deletes the stored sign-in here. The permission itself is taken back on the service's own page."""
+    await MANAGER.sign_out(str(body.get("name") or ""))
     return MANAGER.status()
 
 
