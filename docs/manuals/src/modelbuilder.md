@@ -341,6 +341,22 @@ When you choose WSL:
 
 The test bench and the model inspector always use the Windows environment.
 
+## Training on a rented GPU
+
+If your own GPU is too small, rent one for some hours and choose it under **Train on**. Open **Rented machines…**, press
+**Add a machine**, and follow the form: copy Flintbox's key to the provider, start the machine there, paste its SSH command,
+and set the price per hour and the time limit. The first time, compare the machine's identity with the provider's terminal and confirm it.
+
+Then switch on **Send the training data to this machine** and start the run as usual. It goes on when the connection breaks or
+Flintbox is closed, saves checkpoints, and ends at the time limit. When the results are home, the machine stops.
+
+Three things to remember:
+
+- **Look at the provider's page after a run.** RunPod and Vast.ai machines can stop themselves. Lambda bills until you terminate
+  the instance there. Stopped machines still cost a little for storage: delete them when you are done.
+- **The provider can see what is on its machine.** Keep confidential data on your own computer.
+- **The merged model has to be downloaded** for the GGUF, about 2 GB per billion parameters. *Bring only the adapter home* avoids it.
+
 ## 1 · Method
 
 [[fig:mb-methods|The methods. Each card says what the method learns from and whether it trains an adapter or all the

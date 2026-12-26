@@ -330,6 +330,7 @@ class Reporter(TrainerCallback):
 
 
 SAVE_SECS = float(CFG.get("save_minutes", 20)) * 60
+FINISH = Path(CFG["finish_file"]) if CFG.get("finish_file") else None  # its existence asks to save and end (machine_agent)
 
 
 class Saver(TrainerCallback):
@@ -340,6 +341,8 @@ class Saver(TrainerCallback):
     def on_step_end(self, args, state, control, **k):
         if SAVE_SECS > 0 and time.time() - self.last >= SAVE_SECS:
             control.should_save = True
+        if FINISH and FINISH.exists():  # stopped on a rented machine: keep what was trained, then end
+            control.should_save = control.should_training_stop = True
         return control
 
     def on_save(self, args, state, control, **k):
@@ -443,6 +446,9 @@ if RESUME is not None:
     trainer.train(resume_from_checkpoint=str(RESUME))
 else:
     trainer.train()
+if FINISH and FINISH.exists() and trainer.state.global_step < trainer.state.max_steps:
+    log(event="phase", phase=f"stopped, saved at step {trainer.state.global_step}")
+    sys.exit(75)  # the checkpoint stays: the run can continue from it
 if eval_data:
     log(event="phase", phase="evaluating (after)")
     after = trainer.evaluate(eval_dataset=DS(eval_data)).get("eval_loss")

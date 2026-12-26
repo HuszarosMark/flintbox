@@ -140,8 +140,14 @@ async def lifespan(app):
         await serve.startup()
     idle = asyncio.create_task(engine.idle_loop())  # engine models unused for a while give their memory back
     await share.apply()  # models for other computers on the network, when switched on
+    if apps.APP == "modelbuilder":  # trainings on rented machines that went on while Flintbox was closed
+        from . import rented
+        await asyncio.to_thread(train._dirs)
+        rented.reattach()
     aside = asyncio.create_task(share.step_aside() if apps.APP == "core" and share.AVAILABLE else asyncio.sleep(0))
     yield
+    from . import rented
+    await rented.close()
     keep.cancel()
     aside.cancel()
     await share.shutdown()
@@ -1856,6 +1862,68 @@ async def dataprep_preview(body: dict = Body(...)):
         raise _bad(e)
 
 
+
+
+# ---------------- rented GPU machines (Model Builder and Data Prep) ----------------
+from . import machines, policy  # noqa: E402
+
+
+@app.get("/api/machines")
+async def machines_list():
+    return {"machines": [machines.public(m) for m in machines.all_machines()], "platforms": machines.PLATFORMS,
+            "allowed": policy.machines_allowed()}
+
+
+@app.get("/api/machines/key")
+async def machines_key():
+    """Flintbox's public SSH key, to be added at the provider."""
+    try:
+        machines.allowed()
+        return {"key": await asyncio.to_thread(machines.public_key)}
+    except Exception as e:  # noqa: BLE001
+        raise _bad(e)
+
+
+@app.post("/api/machines")
+async def machines_save(body: dict = Body(...)):
+    try:
+        return machines.public(await asyncio.to_thread(machines.save, body))
+    except Exception as e:  # noqa: BLE001
+        raise _bad(e)
+
+
+@app.post("/api/machines/scan")
+async def machines_scan(body: dict = Body(...)):
+    """The identity a machine shows now; saved only when the user confirms it."""
+    try:
+        return await asyncio.to_thread(machines.scan, body)
+    except Exception as e:  # noqa: BLE001
+        raise _bad(e)
+
+
+@app.delete("/api/machines/{mid}")
+async def machines_delete(mid: str):
+    try:
+        machines.delete(mid)
+        return {"ok": True}
+    except Exception as e:  # noqa: BLE001
+        raise _bad(e)
+
+
+@app.post("/api/machines/{mid}/{action}")
+async def machines_do(mid: str, action: str):
+    """check: what the machine has; halt: stop it now; wipe: delete Flintbox's files there."""
+    try:
+        if action == "check":
+            return await machines.check(mid)
+        if action == "halt":
+            return {"halted": await machines.halt(mid)}
+        if action == "wipe":
+            await machines.wipe(mid)
+            return {"ok": True}
+    except Exception as e:  # noqa: BLE001
+        raise _bad(e)
+    raise HTTPException(404, "unknown action")
 
 
 # ---------------- Flintbox Model Builder › Adapt a model ----------------

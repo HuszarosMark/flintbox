@@ -13,6 +13,7 @@ with screenshots and worked examples. The guides below are the reference: how ea
 | [Flintbox engine](engine.md) | llama-server discovery, deployment modes, launch flags, the memory planner (VRAM / RAM), GGUF export, Ollama |
 | [Security](security.md) | Prompt-injection guard, access token, keys at rest, audit log, organization policy, a checklist for company use |
 | [Flintbox Data Prep](data-prep.md) | Sources, training types, cleaning, example writing and its checks, the output folder format |
+| [Rented machines](rented-machines.md) | Training and Data Prep on a rented GPU (RunPod, Vast.ai, Lambda, any SSH server): setup, costs and limits, security |
 | [Flintbox Serve](serve.md) | A model server for other computers: keys, limits, waiting line, HTTPS, start without sign-in, usage, monitoring, API |
 | [Model Builder › New model](new-model.md) | Start modes, architectures, size advisor, training data, speed optimizer, output, model inspector (prediction flow) |
 | [VS Code](vscode.md) | The VS Code extension: headless server, session settings, security model, building and developing |

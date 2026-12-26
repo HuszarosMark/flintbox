@@ -51,6 +51,19 @@ wheels = [
 ]
 
 [[package]]
+name = "asyncssh"
+version = "2.25.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "cryptography" },
+    { name = "typing-extensions" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/35/55/ba64918fc974ebd7c835d5e8ad9ddb34dd829e7269ef1ec0fdee36949700/asyncssh-2.25.0.tar.gz", hash = "sha256:361d3021960ad426a9fca3d2f07d3afbced6f4aa7d29f3c8148ac829a4fdb789", size = 672318, upload-time = "2026-12-19T00:19:28.629Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/5f/cd/f1b802b2ad284986ef9a296528f8f9389bc7db00619dd2fa97b3f128e91f/asyncssh-2.25.0-py3-none-any.whl", hash = "sha256:2626c70f7af6f1fece861d5cd00126cf438746f3df5260faf60c4a2dbc2b3cb4", size = 422478, upload-time = "2026-12-19T00:19:27.356Z" },
+]
+
+[[package]]
 name = "attrs"
 version = "26.1.0"
 source = { registry = "https://pypi.org/simple" }
@@ -329,6 +342,7 @@ dependencies = [
 
 [package.dev-dependencies]
 dev = [
+    { name = "asyncssh" },
     { name = "pillow" },
     { name = "pyinstaller" },
     { name = "pytest" },
@@ -351,6 +365,7 @@ requires-dist = [
 
 [package.metadata.requires-dev]
 dev = [
+    { name = "asyncssh", specifier = ">=2.21.0" },
     { name = "pillow", specifier = ">=13.0.0" },
     { name = "pyinstaller", specifier = ">=6.22.3" },
     { name = "pytest", specifier = ">=9.2.0" },

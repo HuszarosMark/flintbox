@@ -59,6 +59,7 @@ window.DataPrep = (() => {
           <h2>Runs</h2><div id="dpJobs"></div><div id="dpJob" style="margin-top:12px"></div>
         </div><aside class="bld-side"><div class="card" id="dpChat"></div><div class="card" id="dpModel" style="margin-top:12px"></div></aside></div>`;
       D.meta = await api("/api/dataprep/meta");
+      await window.Machines.load().catch(() => {});
       const saved = localStorage.getItem("flintbox.dataprep.spec");
       D.s = normSpec(saved ? JSON.parse(saved) : null);
       D.projects = await api("/api/dataprep/projects").catch(() => []);
@@ -223,27 +224,36 @@ window.DataPrep = (() => {
   // which connection does the work: "" = the one of Settings › Models
   function modelPick() {
     const c = D.s.model, ps = D.meta.providers || [], a = D.meta.model || {};
-    const p = c.provider ? ps.find(x => x.id === c.provider) : ps.find(x => x.id === a.provider);
+    const rent = String(c.provider).startsWith("machine:") ? window.Machines.byId(c.provider.slice(8)) : null;
+    const p = rent ? { name: rent.name, models: [], local: false, rent } : c.provider ? ps.find(x => x.id === c.provider) : ps.find(x => x.id === a.provider);
     return { c, ps, p, name: c.provider ? c.model : a.model, local: p ? p.local : true };
   }
   function drawModel() {
     const P = D.meta.prompts, { c, ps, p, name, local } = modelPick();
     $("#dpModel").innerHTML = `<b>${icon("spark", 15)} Model</b>
-      <div class="field" style="margin-top:8px"><label>Connection</label><select class="inp" id="dpProv"><option value="">As in Settings › Models${D.meta.model?.model ? ` (${esc(D.meta.model.model)})` : ""}</option>${ps.map(x => `<option value="${esc(x.id)}" ${c.provider === x.id ? "selected" : ""}>${esc(x.name)}${x.local ? "" : " · another computer"}</option>`).join("")}</select></div>
-      ${c.provider ? `<div class="field"><label>Model</label><input class="inp mono" id="dpMod" list="dpModList" value="${esc(c.model)}" placeholder="${esc((p?.models || [])[0] || "the connection's first model")}"><datalist id="dpModList">${(p?.models || []).map(m => `<option value="${esc(m)}">`).join("")}</datalist></div>` : ""}
-      <div class="field"><label>Price per hour <span class="faint">(optional, for the estimate)</span></label><input class="inp" id="dpPrice" type="number" min="0" step="0.01" style="width:90px" value="${c.price_hour || ""}" placeholder="0">
+      <div class="field" style="margin-top:8px"><label>Connection</label><select class="inp" id="dpProv"><option value="">As in Settings › Models${D.meta.model?.model ? ` (${esc(D.meta.model.model)})` : ""}</option>${ps.map(x => `<option value="${esc(x.id)}" ${c.provider === x.id ? "selected" : ""}>${esc(x.name)}${x.local ? "" : " · another computer"}</option>`).join("")}${window.Machines.all().map(x => `<option value="machine:${esc(x.id)}" ${c.provider === "machine:" + x.id ? "selected" : ""}>${esc(x.name)} · rented machine</option>`).join("")}</select></div>
+      <div class="btns" style="margin:-4px 0 8px"><button class="btn sm ghost" id="dpMach">${icon("sliders", 13)} Rented machines…</button></div>
+      ${p?.rent ? `<div class="faint" style="margin-bottom:8px">Flintbox starts the model there when you press Prepare. ${esc(window.Machines.limitText(p.rent))}</div>` : ""}
+      ${c.provider ? `<div class="field"><label>Model</label><input class="inp mono" id="dpMod" list="dpModList" value="${esc(c.model)}" placeholder="${p?.rent ? "Hugging Face name, e.g. Qwen/Qwen3-32B" : esc((p?.models || [])[0] || "the connection's first model")}"><datalist id="dpModList">${(p?.models || []).map(m => `<option value="${esc(m)}">`).join("")}</datalist></div>` : ""}
+      <div class="field" ${p?.rent ? 'style="display:none"' : ""}><label>Price per hour <span class="faint">(optional, for the estimate)</span></label><input class="inp" id="dpPrice" type="number" min="0" step="0.01" style="width:90px" value="${c.price_hour || ""}" placeholder="0">
         <div class="faint">For example a rented GPU's hourly rate; the run shows its cost so far.</div></div>
       <div class="field"><label>Requests at a time</label><input class="inp" id="dpPar" type="number" min="1" max="${D.meta.max_parallel || 64}" style="width:90px" value="${c.parallel}">
         <div class="faint">2 suits one local GPU. A rented GPU or a paid service answers many at once: 16 to 64.</div></div>
-      <div style="margin:6px 0">${local ? `<span class="badge ok">on this computer</span>` : `<span class="badge warn">another computer</span> <span class="faint">The text the model reads goes to ${esc(p?.name || "it")}.</span>`}</div>
+      <div style="margin:6px 0">${local ? `<span class="badge ok">on this computer</span>` : `<span class="badge warn">${p?.rent ? "rented machine" : "another computer"}</span> <span class="faint">The text the model reads goes to ${esc(p?.name || "it")}.</span>`}</div>
       ${local ? "" : `<label class="switch"><input type="checkbox" id="dpPriv" ${c.send_private ? "checked" : ""}><span class="tr"></span>Send my files and knowledge bases too</label>
         <div class="faint" style="margin:2px 0 6px">Off: only web pages and Hugging Face data may go there; a setup with your own files does not start.</div>`}
       <div class="faint">It cleans the text and writes the examples; nothing trains meanwhile, so it may use the GPU.</div>
-      <div class="btns" style="margin-top:8px"><button class="btn sm" id="dpCheck">${icon("check", 13)} Check it answers</button><button class="btn sm ghost" id="dpSet">${icon("sliders", 13)} Settings</button></div><div class="faint" id="dpCheckRes" style="margin-top:6px"></div>
+      <div class="btns" style="margin-top:8px"><button class="btn sm" id="dpCheck" ${p?.rent ? 'style="display:none"' : ""}>${icon("check", 13)} Check it answers</button><button class="btn sm ghost" id="dpSet">${icon("sliders", 13)} Settings</button></div><div class="faint" id="dpCheckRes" style="margin-top:6px"></div>
       <h4 style="margin:14px 0 6px">Built-in instructions</h4><div class="faint" style="margin-bottom:6px">Fixed, so the model works the same way every time. Thinking is switched off and the temperature kept low.</div>
       ${[["clean", "Cleaning"], ["examples", "Writing examples"], ["rejected", "Rejected answer (preference)"], ["judge", "Checking a pair (preference)"]].map(([k, l]) => `<details class="dp-prompt"><summary>${l}</summary><pre>${esc(P[k])}</pre></details>`).join("")}`;
     $("#dpSet").onclick = () => $("#openSettings").click();
-    $("#dpProv").onchange = e => { c.provider = e.target.value; c.model = ""; persist(); drawModel(); };
+    $("#dpProv").onchange = e => {
+      c.provider = e.target.value; c.model = ""; c.send_private = false;
+      const m = c.provider.startsWith("machine:") && window.Machines.byId(c.provider.slice(8));
+      if (m) { c.parallel = Math.max(c.parallel, 32); c.price_hour = m.price_hour || 0; }
+      persist(); drawModel();
+    };
+    $("#dpMach").onclick = () => window.Machines.open(() => { if (String(c.provider).startsWith("machine:") && !window.Machines.byId(c.provider.slice(8))) { c.provider = ""; persist(); } drawModel(); });
     $("#dpMod")?.addEventListener("input", e => { c.model = e.target.value.trim(); persist(); });
     $("#dpPriv")?.addEventListener("change", e => { c.send_private = e.target.checked; persist(); });
     $("#dpPrice").oninput = e => { c.price_hour = Math.max(0, +e.target.value || 0); persist(); };

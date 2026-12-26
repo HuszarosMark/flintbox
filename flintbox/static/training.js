@@ -26,10 +26,12 @@ window.Train = (() => {
     return Math.round((w + act + 0.7 + 1e-9) * 10) / 10;
   }
   const paramsOf = (id, known) => { if (known) return +known; const m = String(id).match(/(?<![\d.])(\d+(?:\.\d+)?)\s*([bBmM])(?![a-zA-Z])/); return m ? parseFloat(m[1]) / (/m/i.test(m[2]) ? 1000 : 1) : null; };
-  const vram = () => T.meta?.gpu?.vram_gb || 0;
-  const fitBadge = gb => { const v = vram(); if (!v) return `<span class="badge warn">~${gb} GB · CPU only</span>`; return gb <= Math.min(v * 0.92, v - 0.6) ? `<span class="badge ok">~${gb} GB</span>` : gb <= v ? `<span class="badge warn">~${gb} GB · tight</span>` : `<span class="badge err">~${gb} GB · too big</span>`; };
+  // the rented machine that trains, null: this computer
+  const rented = () => (T.f?.machine && window.Machines?.byId(T.f.machine)) || null;
+  const vram = () => rented() ? window.Machines.vram(rented()) : T.meta?.gpu?.vram_gb || 0;
+  const fitBadge = gb => { const v = vram(); if (!v) return `<span class="badge warn">~${gb} GB${rented() ? "" : " · CPU only"}</span>`; return gb <= Math.min(v * 0.92, v - 0.6) ? `<span class="badge ok">~${gb} GB</span>` : gb <= v ? `<span class="badge warn">~${gb} GB · tight</span>` : `<span class="badge err">~${gb} GB · too big</span>`; };
   const four = () => T.f.method === "qlora" ? true : T.f.method === "full" ? false : !!T.f.load_in_4bit;
-  const ligerOn = () => !!T.f.liger && T.be?.backend === "wsl";
+  const ligerOn = () => !!T.f.liger && !rented() && T.be?.backend === "wsl";
 
   async function render() {
     const r = root();
@@ -37,6 +39,7 @@ window.Train = (() => {
       r.dataset.init = 1;
       r.innerHTML = `<h1>Adapt a model</h1><p class="lead">Teach an existing open-weight model your domain, your style or your preferences. Choose the method, the base model and a folder prepared in Flintbox Data Prep; the result is a LoRA adapter and a standalone GGUF for llama.cpp and Ollama.</p>
         <div class="bld-grid"><div class="bld-main">
+          <div class="card" id="tWhere"></div>
           <div class="card" id="tEnv"><span class="muted">Checking the training environment…</span></div>
           <h2>1 · Method</h2><div id="tMethod"></div>
           <h2>2 · Base model</h2><div class="card" id="tBase"></div>
@@ -52,6 +55,8 @@ window.Train = (() => {
       T.filt = { q: "", pmin: 0, pmax: 0, since: 0, family: "", license: "", sort: "downloads", chat: true, fits: true, official: true, ...(JSON.parse(localStorage.getItem("flintbox.adapt.filter") || "null") || {}) };
       const pend = localStorage.getItem("flintbox.adapt.pending");
       if (pend) { localStorage.removeItem("flintbox.adapt.pending"); if (pend !== T.f.method) T.f = { ...clone(T.meta.defaults[pend]), name: T.f.name, base_model: T.f.base_model, params_b: T.f.params_b, gguf_quant: T.f.gguf_quant, output_root: T.f.output_root }; }
+      await window.Machines.load().catch(() => {});
+      if (T.f.machine && !rented()) T.f.machine = "";  // it was removed from the list
       drawAll();
       drawEnv();
       searchModels();
@@ -68,7 +73,23 @@ window.Train = (() => {
     if (!T.jobs.some(j => j.status === "running")) drawEnv();
   }
   function persist() { localStorage.setItem("flintbox.adapt.form", JSON.stringify(T.f)); localStorage.setItem("flintbox.adapt.filter", JSON.stringify(T.filt)); }
-  function drawAll() { drawMethod(); drawBase(); drawData(); drawSet(); drawOut(); drawGo(); drawChat(); }
+  function drawAll() { drawWhere(); drawMethod(); drawBase(); drawData(); drawSet(); drawOut(); drawGo(); drawChat(); }
+
+  // ---------------- this computer or a rented machine ----------------
+  function drawWhere() {
+    const box = $("#tWhere"), m = rented(), all = window.Machines.all(), f = T.f;
+    box.innerHTML = `<div class="row" style="gap:10px;flex-wrap:wrap"><b>Train on</b><select class="inp" id="twSel" style="width:auto"><option value="">this computer</option>${all.map(x => `<option value="${esc(x.id)}" ${m?.id === x.id ? "selected" : ""}>${esc(x.name)}${window.Machines.gpuText(x) ? ` · ${esc(window.Machines.gpuText(x))}` : ""}</option>`).join("")}</select>
+        <span class="spacer"></span><button class="btn sm" id="twMan">${icon("sliders", 13)} Rented machines…</button></div>
+      ${m ? `<div class="faint" style="margin-top:8px">${esc(window.Machines.limitText(m))}</div>
+        <div class="row" style="gap:16px;margin-top:8px;flex-wrap:wrap"><label class="switch"><input type="checkbox" id="twSend" ${f.send_data ? "checked" : ""}><span class="tr"></span>Send the training data to this machine</label>
+          <label class="switch" title="The merged model of a 32B model is over 60 GB: bringing it home takes long, and the machine costs money meanwhile"><input type="checkbox" id="twAd" ${f.bring === "adapter" ? "checked" : ""}><span class="tr"></span>Bring only the adapter home (no standalone GGUF)</label></div>
+        <div class="faint">Only the examples of the chosen folder are sent, not its sources. They are deleted there when the results are home.</div>` : ""}`;
+    $("#tEnv").style.display = m ? "none" : "";
+    $("#twSel").onchange = e => { f.machine = e.target.value; f.send_data = false; persist(); drawWhere(); drawSet(); drawChosen(); drawGo(); searchModels(); };
+    $("#twMan").onclick = () => window.Machines.open(() => { if (T.f.machine && !rented()) T.f.machine = ""; persist(); drawWhere(); drawChosen(); drawModels(); drawGo(); });
+    $("#twSend")?.addEventListener("change", e => { f.send_data = e.target.checked; persist(); drawGo(); });
+    $("#twAd")?.addEventListener("change", e => { f.bring = e.target.checked ? "adapter" : ""; persist(); });
+  }
 
   // ---------------- training environment: Windows or WSL ----------------
   async function drawEnv(deep) {
@@ -120,7 +141,7 @@ window.Train = (() => {
     $("#tToBuild").onclick = e => { e.preventDefault(); showView("builder"); };
   }
   function setMethod(id) {
-    const keep = { name: T.f.name, base_model: T.f.base_model, params_b: T.f.params_b, data_dir: M(id).data === M(T.f.method).data ? T.f.data_dir : "", gguf_quant: T.f.gguf_quant, output_root: T.f.output_root };
+    const keep = { name: T.f.name, base_model: T.f.base_model, params_b: T.f.params_b, data_dir: M(id).data === M(T.f.method).data ? T.f.data_dir : "", gguf_quant: T.f.gguf_quant, output_root: T.f.output_root, machine: T.f.machine, send_data: T.f.send_data, bring: T.f.bring };
     T.f = { ...clone(T.meta.defaults[id]), ...keep };
     persist(); drawAll(); drawModels();
   }
@@ -231,7 +252,7 @@ window.Train = (() => {
         ${m.adapter ? `<label class="switch" title="Scales the adapter by alpha/√r instead of alpha/r – keeps higher ranks stable"><input type="checkbox" id="sRs" ${f.use_rslora ? "checked" : ""}><span class="tr"></span>rsLoRA</label>` : ""}
         ${m.data === "chat" ? `<label class="switch"><input type="checkbox" id="sAo" ${f.assistant_only_loss !== false ? "checked" : ""}><span class="tr"></span>Learn the answers only</label>` : ""}
         <label class="switch"><input type="checkbox" id="sTrc" ${f.trust_remote_code ? "checked" : ""}><span class="tr"></span>trust_remote_code</label>
-        ${T.be?.backend === "wsl" ? `<label class="switch" title="Fused Triton kernels (RMSNorm, SwiGLU, cross-entropy). Measured on an RTX 3060 6 GB: 16–19 % less VRAM, but 1.6–2.5× slower – turn it on only when a model does not fit otherwise."><input type="checkbox" id="sLig" ${f.liger ? "checked" : ""}><span class="tr"></span>Save VRAM with the Liger kernels (slower)</label>` : ""}</div>
+        ${T.be?.backend === "wsl" && !rented() ? `<label class="switch" title="Fused Triton kernels (RMSNorm, SwiGLU, cross-entropy). Measured on an RTX 3060 6 GB: 16–19 % less VRAM, but 1.6–2.5× slower – turn it on only when a model does not fit otherwise."><input type="checkbox" id="sLig" ${f.liger ? "checked" : ""}><span class="tr"></span>Save VRAM with the Liger kernels (slower)</label>` : ""}</div>
       <div class="field"><label>Test prompt at the end <span class="faint">(empty: the first evaluation question of the data)</span></label><input class="inp" id="sTest" value="${esc(f.test_prompt || "")}"></div>`;
     $("#tSet").querySelectorAll("[data-k]").forEach(i => i.oninput = () => { f[i.dataset.k] = +i.value; persist(); if (i.dataset.k === "max_seq_len") { drawModels(); drawChosen(); } });
     $("#s4")?.addEventListener("change", e => { f.load_in_4bit = e.target.checked; persist(); drawModels(); drawChosen(); });
@@ -256,10 +277,11 @@ window.Train = (() => {
   }
   async function drawGo() {
     const box = $("#tGo"); if (!box) return;
-    const f = T.f, miss = !f.base_model ? "Choose a base model." : !f.data_dir && !f.dataset ? "Choose the training data." : "";
-    box.innerHTML = `<div class="row" style="gap:10px;flex-wrap:wrap"><button class="btn pri" id="tStart" ${miss ? "disabled" : ""}>${icon("play", 14)} Start ${esc(M(f.method).label)}</button><span class="faint">${miss || `${esc(f.base_model)} · ${esc(M(f.method).label)}${T.be?.backend === "wsl" ? " · in WSL" : ""}`}</span></div><div id="tGpu"></div>`;
+    const f = T.f, miss = !f.base_model ? "Choose a base model." : !f.data_dir && !f.dataset ? "Choose the training data." : rented() && !f.send_data ? "Allow sending the training data to the rented machine (Train on, above)." : "";
+    box.innerHTML = `<div class="row" style="gap:10px;flex-wrap:wrap"><button class="btn pri" id="tStart" ${miss ? "disabled" : ""}>${icon("play", 14)} Start ${esc(M(f.method).label)}</button><span class="faint">${miss || `${esc(f.base_model)} · ${esc(M(f.method).label)}${rented() ? ` · on ${esc(rented().name)}` : T.be?.backend === "wsl" ? " · in WSL" : ""}`}</span></div><div id="tGpu"></div>`;
     $("#tStart").onclick = start;
     const p = paramsOf(f.base_model, f.params_b), gb = p ? vramGb(f.method, p, four(), f.max_seq_len, ligerOn()) : 0;
+    if (rented()) return;  // the notes below are about this computer's GPU
     if (gb && vram() && T.be?.backend !== "wsl" && gb > vram() * 0.8) box.insertAdjacentHTML("beforeend", `<div class="note" style="margin-top:8px">This run needs ~${gb} GB of the ${vram()} GB. Near the limit, Windows silently moves part of the GPU memory into shared system memory and the training gets many times slower (measured on an RTX 3060 6 GB with Qwen3-4B QLoRA: 35.8 s per step on Windows, 1.0 s in WSL). Train in WSL (Training environment, above), or turn off “CUDA – Sysmem Fallback Policy” in the NVIDIA Control Panel.</div>`);
     const u = await api("/api/builder/gpu").catch(() => ({ users: [] }));
     if (u.users?.length && $("#tGpu")) $("#tGpu").innerHTML = `<div class="note" style="margin-top:8px">These programs are using the GPU now: ${u.users.map(x => `${esc(x.name)} (PID ${x.pid}${x.memory && x.memory !== "N/A" ? ", " + esc(x.memory) : ""})`).join(", ")}. The training shares the GPU memory with them – close them for the most room.</div>`;
@@ -331,7 +353,7 @@ window.Train = (() => {
       if ((out.adapter || out.merged) && j.status === "done" && hasView("mymodels")) usage.push(`<div class="btns" style="margin-top:8px"><button class="btn sm pri" id="jMy">${icon("cube", 14)} Open in My models</button><span class="faint">choose the engine and add it to Flintbox there</span></div>`);
     }
     const evTxt = ev.before && ev.after ? `<span>Evaluation loss</span><span>${ev.before.loss} → <b>${ev.after.loss}</b> <span class="faint">(on examples it did not learn from${ev.after.reward_acc != null ? ` · preference accuracy ${Math.round(ev.after.reward_acc * 100)}%` : ""})</span></span>` : ev.before ? `<span>Evaluation loss</span><span>${ev.before.loss} before training</span>` : "";
-    box.innerHTML = `<div class="card"><div class="row"><span class="dot ${j.status}"></span><b>${esc(j.kind === "install" ? j.cfg.name || "Environment install" : j.cfg.name || j.id)}</b><span class="badge">${ST[j.status] || j.status}</span>${j.kind === "train" ? `<span class="badge acc">${esc(meth)}</span>${j.cfg.backend === "wsl" ? '<span class="badge">WSL</span>' : ""}` : ""}${phase && j.status === "running" ? `<span class="faint">${esc(phase.phase)}</span>` : ""}<span class="spacer"></span>${j.status === "running" ? '<button class="btn sm danger" id="jStop">Stop</button>' : ""}${j.resumable ? `<button class="btn sm pri" id="jResume" title="From the last checkpoint: the steps before it are not trained again">${icon("refresh", 13)} Continue</button>` : ""}</div>
+    box.innerHTML = `<div class="card"><div class="row"><span class="dot ${j.status}"></span><b>${esc(j.kind === "install" ? j.cfg.name || "Environment install" : j.cfg.name || j.id)}</b><span class="badge">${ST[j.status] || j.status}</span>${j.kind === "train" ? `<span class="badge acc">${esc(meth)}</span>${j.cfg.backend === "wsl" ? '<span class="badge">WSL</span>' : j.cfg.machine ? `<span class="badge">on ${esc(j.cfg.machine_name || "a rented machine")}</span>` : ""}` : ""}${phase && j.status === "running" ? `<span class="faint">${esc(phase.phase)}</span>` : ""}<span class="spacer"></span>${j.status === "running" ? '<button class="btn sm danger" id="jStop">Stop</button>' : ""}${j.resumable ? `<button class="btn sm pri" id="jResume" ${j.cfg.machine ? 'data-rented="1" title="Looks after the run again when it still goes on there; otherwise from the last checkpoint. For another machine, change the address under Rented machines first."' : 'title="From the last checkpoint: the steps before it are not trained again"'}>${icon("refresh", 13)} Continue</button>` : ""}</div>
       ${j.kind === "train" ? `<div class="kv" style="margin:12px 0">
         <span>Base model</span><span class="mono" style="font-size:12px">${esc(j.cfg.base_model)}</span>
         ${env ? `<span>Device</span><span>${env.cuda ? esc(env.gpu) : "CPU"}${env.quant_4bit ? " · 4-bit" : ""}${env.platform === "linux" ? " · Linux" : ""}</span>` : ""}
@@ -350,7 +372,7 @@ window.Train = (() => {
     $("#jStop")?.addEventListener("click", async () => { await api(`/api/train/jobs/${id}/stop`, { method: "POST" }); drawJob(id); drawJobs(); });
     $("#jResume")?.addEventListener("click", async e => {
       e.target.disabled = true;
-      try { await api(`/api/train/jobs/${id}/resume`, { method: "POST" }); toast("Continuing from the last checkpoint"); }
+      try { await api(`/api/train/jobs/${id}/resume`, { method: "POST" }); toast(e.target.dataset.rented ? "Looking for the run on its machine…" : "Continuing from the last checkpoint"); }
       catch (er) { toast(er.message, 7000); }
       drawJob(id, true); drawJobs();
     });

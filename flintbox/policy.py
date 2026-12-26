@@ -15,6 +15,7 @@ environment variable or setting that points elsewhere, for the same reason. Ever
       "mcp": {"allowed": ["github"]},                    // MCP servers by name; false = none
       "plugins": false,                                  // no plugin or skill installs from marketplaces
       "hub_downloads": false,                            // no model downloads from Hugging Face
+      "rented_machines": false,                          // no work on rented GPU machines (see machines_allowed)
       "model_sharing": false,                            // models are not shared on the network
       "incognito": false,                                // no incognito conversations; also off when the audit log is mandatory
       "audit": {"enabled": true, "dir": "\\\\\\\\fileserver\\\\flintbox-audit"}  // the audit log is always on
@@ -136,6 +137,13 @@ def sharing_allowed() -> bool:
     return get().get("model_sharing", "_error" not in get()) is not False
 
 
+def machines_allowed() -> bool:
+    """May training data and models go to a rented GPU machine? Where the model endpoints are limited, only when the
+    policy says so expressly: a rented machine is one more place the data goes to."""
+    p = get()
+    return p.get("rented_machines", "_error" not in p and p.get("allowed_providers") is None) is True
+
+
 def audit_forced() -> bool:
     return bool((get().get("audit") or {}).get("enabled"))
 
@@ -159,4 +167,4 @@ def public() -> dict:
             "file_scope": p.get("file_scope"), "web_access": web_allowed(), "injection_guard": p.get("injection_guard"),
             "providers_limited": p.get("allowed_providers") is not None, "mcp_limited": p.get("mcp", True) is not True,
             "plugins": plugins_allowed(), "hub_downloads": hub_allowed(),
-            "model_sharing": sharing_allowed(), "incognito": incognito_allowed(), "audit": audit_forced()}
+            "model_sharing": sharing_allowed(), "rented_machines": machines_allowed(), "incognito": incognito_allowed(), "audit": audit_forced()}

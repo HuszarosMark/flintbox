@@ -3,6 +3,18 @@
 Versions follow `MAJOR.MINOR.PATCH`. Patch builds are usually not published separately: their changes are then listed
 under the minor version they belong to, and they are included in the next published release.
 
+## Unreleased
+
+- **Rented GPUs for Model Builder and Data Prep.** Add a machine of RunPod, Vast.ai, Lambda or any Linux server with SSH, then
+  train on it or let it run Data Prep's language model. Flintbox sets it up, sends only what the work needs and brings the
+  results home.
+- **It goes on without the connection.** Work on a rented machine survives a broken connection and a closed or crashed
+  Flintbox, transfers go on where they broke, and small checkpoints are also kept on this computer.
+- **A limit on what it costs.** Every run has a time limit that the machine itself keeps, and RunPod and Vast.ai machines stop when the
+  work is done or Flintbox is gone. Lambda machines cannot stop themselves; the page says so.
+- **Only confirmed machines.** A machine's identity is confirmed once and pinned, code and pickled files are not taken from it,
+  and an organization can forbid rented machines (`rented_machines` in the policy).
+
 ## 0.22.0 – 2026-12-26
 
 - **Model Builder: a stopped training run can continue.** Adapting a model now saves a checkpoint every 20 minutes. A run

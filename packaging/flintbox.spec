@@ -11,6 +11,7 @@ datas = [
     (str(ROOT / "flintbox" / "static"), "flintbox/static"),
     (str(ROOT / "flintbox" / "train_script.py"), "flintbox"),
     (str(ROOT / "flintbox" / "eval_script.py"), "flintbox"),
+    (str(ROOT / "flintbox" / "machine_agent.py"), "flintbox"),
     (str(ROOT / "flintbox" / "build_script.py"), "flintbox"),
     (str(ROOT / "flintbox" / "probe_script.py"), "flintbox"),
     (str(ROOT / "flintbox" / "hf_export.py"), "flintbox"),

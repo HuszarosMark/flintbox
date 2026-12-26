@@ -102,6 +102,9 @@ print(api.get(f"/api/sessions/{sid}").json()["messages"][-1]["content"])
 | `GET /api/train/jobs` | | the jobs with `status` (`running`, `done`, `failed`, `stopped`, `interrupted`) |
 | `GET /api/train/jobs/{id}` | | a job with its `metrics` and the end of its `log` |
 | `POST /api/train/jobs/{id}/stop` | | stops it |
+| `POST /api/train/jobs/{id}/resume` | | continues a stopped run |
+| `GET /api/machines` | | the [rented machines](rented-machines.md) |
+| `POST /api/machines/{id}/{action}` | | `check` connects and says what the machine has; `halt` stops it; `wipe` deletes Flintbox's files there |
 | `GET /api/data` | | the data files and their [backups](architecture.md#database-changes-backups-and-recovery) |
 | `POST /api/data/backup` | | copies of the data files now |
 | `POST /api/data/restore` | `file` (a backup's name) | puts it back; the present state is backed up first |

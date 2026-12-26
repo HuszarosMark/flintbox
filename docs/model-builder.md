@@ -152,6 +152,12 @@ later: `wsl --manage FlintboxTrain --move E:\somewhere`.
 
 The model inspector and the test bench always use the Windows environment (the inspector runs on the CPU).
 
+### On a rented machine
+
+*Train on* above the training environment also offers rented GPUs (RunPod, Vast.ai, Lambda or any Linux server with SSH). The run
+is the same; it goes on without the connection, keeps a time limit and stops the machine afterwards. See
+[Rented machines](rented-machines.md).
+
 ## 4 · Runs and results
 
 A run shows its method, the device (GPU or CPU, 4-bit, Linux), the data (examples, text blocks or pairs, and the

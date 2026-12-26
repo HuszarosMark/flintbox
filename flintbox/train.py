@@ -132,6 +132,11 @@ class Job:
                 self.proc.kill()
         self.save()
 
+    def _ending(self) -> bool:
+        """Stopped, but the rented machine is still saving its checkpoint."""
+        t = getattr(self, "task", None)
+        return bool(self.cfg.get("machine") and t and not t.done())
+
     def info(self) -> dict:
         metrics = []
         mf = self.dir / "metrics.jsonl"
@@ -150,7 +155,8 @@ class Job:
                 outs["gguf"] = self.cfg["gguf"]
             outs["folder"] = str(od)
         resumable = (self.kind == "train" and self.status in ("stopped", "failed", "interrupted")
-                     and bool(checkpoint(self.id, self.cfg)))
+                     and (bool(self.cfg.get("attempt")) if self.cfg.get("machine") else bool(checkpoint(self.id, self.cfg)))
+                     and not self._ending())
         return {"id": self.id, "kind": self.kind, "cfg": self.cfg, "status": self.status, "started": self.started,
                 "ended": self.ended, "metrics": metrics, "log": tail, "outputs": outs, "resumable": resumable}
 
@@ -301,7 +307,11 @@ def start_train(cfg: dict) -> Job:
     """Start a training run. cfg comes from adapt.validate (method, base model, a Data Prep folder or a dataset kept from
     Flintbox LoRA, settings); older clients send a LoRA dataset name or a Hugging Face dataset."""
     from . import trainenv
-    if not trainenv.ready():
+    machine = None
+    if cfg.get("machine"):
+        from . import rented
+        machine = rented.settings(cfg)
+    elif not trainenv.ready():
         raise RuntimeError("Training environment not installed")
     ds = DATASETS / f"{cfg['dataset']}.jsonl" if cfg.get("dataset") else None
     if not cfg.get("hf_dataset") and not cfg.get("data_dir") and not (ds and ds.exists()):
@@ -317,8 +327,11 @@ def start_train(cfg: dict) -> Job:
         cfg["method"] = "qlora" if cfg.get("load_in_4bit", True) else "lora"
     for k in ("engine_export", "engine_quant", "ollama_name"):  # pre-0.8 clients: running it is chosen later now
         cfg.pop(k, None)
-    wsl = trainenv.is_wsl()
-    job = Job("train", {**cfg, "backend": "wsl" if wsl else "windows"})
+    for k in ("attempt", "remote_at", "machine_name"):  # set by the run itself
+        cfg.pop(k, None)
+    wsl = not machine and trainenv.is_wsl()
+    job = Job("train", {**cfg, "backend": "machine" if machine else "wsl" if wsl else "windows",
+                        **({"machine_name": machine["name"]} if machine else {})})
     if root:
         slug = _safe(cfg.get("name") or "flintbox-model")
         od = Path(root).expanduser() / slug
@@ -331,6 +344,8 @@ def start_train(cfg: dict) -> Job:
     if wsl:
         job.cfg["wsl_pidfile"] = f"/tmp/flintbox-{job.id}.pid"
     job.save()
+    if machine:
+        return rented.start(job)
     full = {**job.cfg, "dataset_path": str(job.dir / "dataset.jsonl") if ds else "", "output_dir": str(job_out(job.id, job.cfg)),
             "metrics_path": str(job.dir / "metrics.jsonl"), "job_dir": str(job.dir), "merge": cfg["method"] != "full"}
     (job.dir / "config.json").write_text(json.dumps(trainenv.to_backend(full, wsl), indent=2), encoding="utf-8")
@@ -340,10 +355,16 @@ def start_train(cfg: dict) -> Job:
 def resume_train(jid: str) -> Job:
     """Continue a stopped, failed or interrupted training run from its newest checkpoint, in the same job and folder."""
     from . import trainenv
-    if jid in JOBS_LIVE and JOBS_LIVE[jid].status == "running":
+    if jid in JOBS_LIVE and (JOBS_LIVE[jid].status == "running" or JOBS_LIVE[jid]._ending()):
         raise RuntimeError("This run is still going")
     try:
         meta = json.loads((JOBS / jid / "job.json").read_text(encoding="utf-8"))
+        if meta["cfg"].get("machine"):  # on the machine it is, or from the last checkpoint there or here
+            from . import rented
+            if meta.get("status") == "done":
+                raise RuntimeError("This run has finished")
+            rented.settings(meta["cfg"])
+            return rented.start(Job("train", meta["cfg"], jid=jid), resume=True)
         full = json.loads((JOBS / jid / "config.json").read_text(encoding="utf-8"))
     except (OSError, ValueError) as e:
         raise RuntimeError("This run cannot be found any more") from e

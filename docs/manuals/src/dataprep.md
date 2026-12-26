@@ -648,6 +648,16 @@ Further points:
 
 [[fig:dp-model-check|*Check it answers*: the model answered.|60%]]
 
+## A model on a rented GPU
+
+A large model cleans better and a strong GPU answers many requests at once. Under **Connection** choose a rented machine
+(add it with **Rented machines…**), and enter the model's Hugging Face name, for example `Qwen/Qwen3-32B`. When you press
+**Prepare**, Flintbox starts the model there, works with it through an encrypted tunnel, and stops the machine at the end.
+
+Your own files and knowledge bases go there only after you switch on **Send my files and knowledge bases too**: the provider can
+see what is on its machine. If the run is cut off, the finished pieces are kept on your computer. Look at the provider's
+page afterwards: Lambda machines cannot stop themselves, and stopped machines still cost a little for storage.
+
 # Checking the quality of your data
 
 A training only learns what the data shows. Ten minutes spent here save hours of training and testing.

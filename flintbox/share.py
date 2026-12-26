@@ -105,6 +105,8 @@ def update(body: dict) -> dict:
 # ------------------------------------------------------------------ what is shared
 def is_local(p: dict) -> bool:
     """A model program on this computer (engine, Ollama, LM Studio ...), not a cloud service or another PC."""
+    if p.get("remote"):  # a rented machine: its address is this computer only because of the tunnel
+        return False
     return bool(p.get("engine")) or (urlparse(p.get("base_url") or "").hostname or "") in LOOPBACK
 
 

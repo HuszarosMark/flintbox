@@ -1,0 +1,105 @@
+# Rented machines
+
+Flintbox Model Builder can train on a rented GPU (an H200, a B300, an RTX 4090 …), and Flintbox Data Prep can run its
+language model there. You rent the machine on the provider's page and pay the provider; Flintbox connects to it over SSH,
+sets it up, does the work, brings the results home and stops it.
+
+> **State of testing.** The connection, transfers, interruptions, time limits and the watchdog are covered by tests
+> against a real SSH server and a simulated machine. A paid machine of RunPod, Vast.ai or Lambda has not been used in these
+> tests. Try a short, cheap run first, and look at the provider's page afterwards to see that the machine is really stopped.
+
+## Which providers
+
+| Provider | Stops by itself | What to know |
+|---|---|---|
+| **RunPod** | yes, with the pod's own restricted key | Use **SSH over exposed TCP** from the *Connect* tab: the `ssh.runpod.io` address cannot copy files. Give the pod a volume; only `/workspace` outlives a stop. After a restart the address can be another one. |
+| **Vast.ai** | yes, with the instance's own key | Use the direct SSH address. Machines belong to many different owners: choose secure cloud hosts for private data. |
+| **Lambda** | **no** | Lambda bills until you terminate the instance on its page, even after a shutdown. Flintbox ends the work at the time limit, but not the bill. |
+| **Other** | shutdown, on Linux with systemd and root (or `sudo` without a password) | Whether a shut-down machine is still billed depends on the provider. |
+
+A stopped machine still costs its storage at most providers. Delete it there when you no longer need it. Flintbox never
+deletes a machine.
+
+The machine needs Linux, an NVIDIA driver, Python 3.8 or newer (3.10 or newer for current training libraries), SSH with
+key login and room for the model. Images with PyTorch are set up faster: a PyTorch that works with the GPU is used as it is.
+
+## Add a machine
+
+*Adapt a model › Train on › Rented machines…* or *Data Prep › Model › Rented machines…*; both programs share the list.
+
+1. **Copy Flintbox's public key** and add it at the provider *before* you start the machine. The key pair is made for this
+   purpose only, and the private part never leaves your computer.
+2. Start the machine and paste its **SSH command**, for example `ssh root@203.0.113.7 -p 22022`.
+3. Set the **price per hour** (only for the estimate), the **time limit per run** (8 hours) and the **idle time** (15 minutes).
+4. **Save and check**. The first time, Flintbox shows the machine's identity. Compare it with the machine itself in the
+   provider's web terminal, then confirm. Flintbox then shows the GPU, the free space and whether the machine can stop itself.
+
+## Train on it
+
+Choose the machine under *Train on*, and switch on *Send the training data to this machine*. The size badges of the base
+models then count with its GPU. The first run sets up a Python environment there, which takes some minutes.
+
+- One GPU is used per training. On a machine with several, the others stay idle: rent one strong GPU rather than many.
+- Small checkpoints (up to 2 GB: LoRA and its relatives) are also copied to your computer. If the machine disappears, enter the
+  address of a new one under the same entry and press **Continue**.
+- The GGUF is made on your own computer, so the merged model has to be downloaded: about 2 GB per billion parameters, while the
+  machine is still billed. For large models, *Bring only the adapter home* saves that time; there is no standalone GGUF then.
+- *New model* cannot use rented machines yet.
+
+## Use it in Data Prep
+
+Choose the machine as the *Connection* and enter the model's Hugging Face name. When you press *Prepare*, Flintbox starts a
+[vLLM](https://docs.vllm.ai/) server there, uses it for this one preparation and ends it. With several GPUs the model is spread over them. 32 requests at a
+time are a good start on a large GPU. Finished pieces are cached on your computer, so a preparation that was cut off goes on from there.
+
+## What it can cost
+
+| What happens | What the machine does |
+|---|---|
+| The work is done | The results are checked and home, then it stops |
+| The connection breaks | The work goes on; Flintbox tries again for 30 minutes and reads on where it was |
+| Flintbox or your computer crashes or is closed | A training goes on until it is done or at its time limit, then the machine stops after the idle time. Start Model Builder again before that, and it brings the result home. A language model ends after the idle time |
+| The run fails, or you press *Stop* | It saves a checkpoint and stops after the idle time, so you can press *Continue* in between |
+| The time limit is reached | It saves a checkpoint (up to 5 minutes), then stops. Whatever still goes on 30 minutes after the limit is cut off |
+
+The time limit and the watchdog run **on the machine**, so they hold without Flintbox. They start with the first piece of
+work: a machine you rented but have not used yet costs money until you stop it. The limit counts from the start of a run,
+with setup and transfers, and *Continue* starts a new one. The estimate on the page does not include storage and traffic. If a stop request
+is refused, it is repeated every minute. Set a spending limit at the provider too: it is the only protection that also covers what
+Flintbox cannot see.
+
+## Security
+
+- **Connection:** the OpenSSH client of your computer, with key login only. Your own SSH configuration is not read, and there is
+  no agent, X11 or password. The machine's identity is pinned; another one at the same address is refused.
+- **What is sent:** the training script, its settings, and only the examples the training reads. The sources, the raw pages
+  and the cache of a Data Prep folder stay at home, and so do the paths of your computer. A run's data is deleted on the machine when the
+  results are home. Use *Delete Flintbox's files there* before you give a machine back.
+- **What comes back:** only safetensors, GGUF and text formats, each with a checksum. Python files and pickled weights are left
+  there, because they could run code on your computer. Pickled parts of a checkpoint are kept only to be sent to a rented machine
+  again; a run that began on one therefore continues only on one.
+- **Your files in Data Prep:** a rented machine counts as another computer, although its tunnel ends at 127.0.0.1. Your own files and
+  knowledge bases go there only after *Send my files and knowledge bases too*.
+- **The language model** listens only inside the machine, with a new key for every preparation, behind an SSH tunnel.
+- **Hugging Face token:** not sent, unless you allow it for a machine (for models with a licence gate). Use one that can only read.
+- **The provider can see everything on its machine**, in memory and on disk. SSH does not change that. Keep confidential data on
+  your own hardware, or choose a provider your organization has a contract with.
+- **Organizations:** `"rented_machines": false` in the [policy](security.md#organization-policy) forbids them. Where `allowed_providers` is set they
+  are forbidden unless the policy says `true`. Every connection for work, stop and change is in the audit log.
+
+## Files
+
+On your computer, in `~/.flintbox/machines/`: `machines.json` (the list), `id_ed25519` and `id_ed25519.pub` (the key pair), `known-…` (the
+confirmed identities). On the machine, in `/workspace/flintbox` or `~/flintbox-work`: `agent.py` (the helper), `env-train` and `env-llm`,
+`hf` (downloaded models), `runs` and `jobs`. `watch.log` says when and why the machine was stopped.
+
+## Problems
+
+| Message | What to do |
+|---|---|
+| *does not accept Flintbox's key* | Add the public key at the provider. Many providers copy keys only when a machine is created: start a new one, or add the key to `~/.ssh/authorized_keys` in the web terminal |
+| *another identity than the one you confirmed* | Normal after a new rental. Open *Edit*, save the new address, and compare the identity again |
+| *No SSH server answers* | The machine is still starting, is stopped, or has a new port: look at the provider's page |
+| *This machine is busy* | Another run or program uses it; one piece of work runs at a time |
+| *cannot stop itself* | See the table above. Stop the machine on the provider's page after every use |
+| *The language model failed* | `language-model.txt` in the run's folder has vLLM's own message; most often the model is too big for the GPU |

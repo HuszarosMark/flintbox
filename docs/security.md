@@ -265,6 +265,7 @@ without a restart. Every key is optional:
   "plugins": false,
   "hub_downloads": false,
   "model_sharing": false,
+  "rented_machines": false,
   "audit": {"enabled": true, "dir": "\\\\fileserver\\flintbox-audit"}
 }
 ```
@@ -282,6 +283,7 @@ without a restart. Every key is optional:
 | `plugins` | `false`: no plugin or skill installs from marketplaces |
 | `hub_downloads` | `false`: no model downloads from Hugging Face or Ollama pulls |
 | `model_sharing` | `false`: models cannot be shared on the network |
+| `rented_machines` | `false`: no work on [rented GPU machines](rented-machines.md#security). With `allowed_providers` set, they are forbidden unless this is `true` |
 | `incognito` | `false`: no incognito conversations (also when the audit log is mandatory) |
 | `audit` | `{"enabled": true}` makes the audit log mandatory; `dir` writes it to another folder (users need write access there) |
 

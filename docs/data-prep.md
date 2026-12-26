@@ -107,6 +107,7 @@ chosen in the **Model** panel for Data Prep only. *Check it answers* sends a one
 | Setting | Default | Meaning |
 |---|---|---|
 | Connection, Model | as in Settings › Models | Which model does the work. A faster one on another computer (a rented GPU, a paid service) only has to be added in *Settings › Models › New connection* |
+| Connection: a rented machine | – | Flintbox starts the model on a [rented GPU](rented-machines.md#use-it-in-data-prep) for this preparation and stops the machine afterwards |
 | Requests at a time | 2 | 2 suits one local GPU. A rented GPU or a service answers many at once: 16 to 64 (at most 64) |
 | Price per hour | 0 | Optional. The run then shows its cost so far and the cost of the rest of the stage |
 | Send my files and knowledge bases too | off | Shown for a model on another computer. Off: a setup whose own files or knowledge bases the model would read does not start; web pages and Hugging Face data may go there |

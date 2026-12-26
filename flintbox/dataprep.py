@@ -475,6 +475,9 @@ def _provider(choice: dict | None = None) -> tuple[dict, str]:
     """(the connection, the model name) that does the work."""
     from .config import load
     cfg, c = load(), model_opts(choice)
+    from . import rented
+    if rented.is_machine(c):
+        return rented.provider(c), c["model"]
     pid, name = (c["provider"], c["model"]) if c["provider"] else (cfg["active"]["provider"], cfg["active"]["model"])
     prov = next((p for p in cfg["providers"] if p["id"] == pid), None)
     if prov is None:
@@ -485,6 +488,8 @@ def _provider(choice: dict | None = None) -> tuple[dict, str]:
 def _llm(choice: dict | None = None):
     from .llm import LLM
     prov, name = _provider(choice)
+    if prov.get("remote"):
+        raise RuntimeError(f"The model starts on {prov['name']} when the data is prepared")
     return LLM(prov, name, timeout=900)
 
 
@@ -506,6 +511,9 @@ def privacy(spec: dict) -> str:
     prov, _ = _provider(spec["model"])
     if share.is_local(prov):
         return ""
+    if prov.get("remote"):
+        return (f"Your files and knowledge bases would be sent to {prov['name']}, a rented machine. Allow it with “Send my "
+                "files and knowledge bases too”, or choose a model on this computer.")
     return (f"Your files and knowledge bases would be sent to {prov.get('name') or prov['id']}, a model on another computer. "
             "Choose a model on this computer, or allow it with “Send my files and knowledge bases too”.")
 
@@ -685,8 +693,7 @@ async def prepare(spec: dict, out: Path, job, llm=None) -> dict:
     _write_json(out / MANIFEST, man)  # not complete yet: marks the folder as ours, so a stopped run can be started again
     dd = textclean.Dedupe() if q["dedupe"] else None
     model = None
-    text_sources = bool(src["files"] or src["rag"] or src["urls"] or src["hf_list"])
-    if text_sources and (q["llm"] != "off" or f_ != "text"):
+    if needs_model(spec):
         model = _Model(out / "cache" / "llm", job, llm or _llm(spec["model"]), spec["model"]["parallel"])
         job.phase("checking the language model")
         await check_model(model.llm)
@@ -1001,9 +1008,18 @@ async def prepare(spec: dict, out: Path, job, llm=None) -> dict:
     return man
 
 
+def needs_model(spec: dict) -> bool:
+    src = spec["sources"]
+    return bool(src["files"] or src["rag"] or src["urls"] or src["hf_list"]) and (spec["quality"]["llm"] != "off" or fmt(spec) != "text")
+
+
 def start(spec: dict) -> train.Job:
     """Prepare a spec as a job."""
+    from . import rented
     spec = validate(spec)
+    on_machine = rented.is_machine(spec["model"]) and needs_model(spec)
+    if on_machine:
+        rented.provider(spec["model"])  # says what is missing before anything starts
     if not has_sources(spec):
         raise RuntimeError("Add a source first: a web site, files, a knowledge base or a Hugging Face dataset")
     if why := privacy(spec):
@@ -1015,12 +1031,16 @@ def start(spec: dict) -> train.Job:
         if j.kind == "dataprep" and j.status == "running":
             raise RuntimeError("Data is already being prepared – wait for it or stop it")
     job = train.Job("dataprep", {"name": spec["name"], "base_model": TYPES[spec["type"]]["label"], "out_dir": str(out),
-                                 "type": spec["type"]})
+                                 "type": spec["type"], **({"on_machine": True} if on_machine else {})})
     train.JOBS_LIVE[job.id] = job
 
     async def run():
         try:
-            await prepare(spec, out, job)
+            if on_machine:
+                async with rented.language_model(job, spec["model"]) as llm:
+                    await prepare(spec, out, job, llm=llm)
+            else:
+                await prepare(spec, out, job)
             if job.status == "running":
                 job.status = "done"
         except Exception as e:  # noqa: BLE001
