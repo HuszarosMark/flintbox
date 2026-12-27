@@ -3,7 +3,7 @@
 Versions follow `MAJOR.MINOR.PATCH`. Patch builds are usually not published separately: their changes are then listed
 under the minor version they belong to, and they are included in the next published release.
 
-## Unreleased
+## 0.24.0 – 2026-12-27
 
 - **One place for models: *Settings › Models*,** in every program. The *Engine* section is gone: models that Flintbox runs itself
   are in the same list as the connections, each marked *llama.cpp* or *PolyStrata*, with start, stop, settings and log. Models
@@ -20,6 +20,7 @@ under the minor version they belong to, and they are included in the next publis
 - **Actions that can cost money always ask.** Tools and commands of services that rent out computers (Runpod, Vast.ai,
   Lambda), and tools whose name speaks of buying or paying, need your OK every time, also in *Fully automatic* and with the
   guard off.
+- **Manuals:** every PDF starts with an architecture diagram and the techniques behind the program.
 
 ## 0.23.0 – 2026-12-26
 
