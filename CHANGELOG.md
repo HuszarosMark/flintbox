@@ -3,7 +3,7 @@
 Versions follow `MAJOR.MINOR.PATCH`. Patch builds are usually not published separately: their changes are then listed
 under the minor version they belong to, and they are included in the next published release.
 
-## Unreleased
+## 0.24.1 – 2026-12-27
 
 - **The newest llama.cpp with one click.** *Settings › Models › Memory and llama.cpp* shows whether there is a newer version and gets it
   from the project's releases: the faster CUDA build for NVIDIA cards, so Ollama is no longer needed for it. The version before is
