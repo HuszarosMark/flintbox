@@ -15,10 +15,7 @@ graphics card you have, from 6 GB, and nothing leaves your computer unless you c
 **[VS Code extension](https://marketplace.visualstudio.com/items?itemName=flintbox.flintbox)** ·
 **[Quick start](#quick-start)**
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/architecture-dark.png">
-  <img src="docs/images/architecture-light.png" alt="Map of the five programs. On your computer: Flintbox RAG and Data Prep read your files and websites and fill knowledge bases and training data; Model Builder makes your own models from the training data; models also come from Hugging Face and Ollama; the engines (llama.cpp, PolyStrata) run them for every program. Web pages and connectors reach the Flintbox agent only through its guard, and other computers reach the models only through Flintbox Serve with a key.">
-</picture>
+<img src="docs/images/architecture.png" alt="Map of the five programs. On your computer: Flintbox RAG and Data Prep read your files and websites and fill knowledge bases and training data; Model Builder makes your own models from the training data; models also come from Hugging Face and Ollama; the engines (llama.cpp, PolyStrata) run them for every program. Web pages and connectors reach the Flintbox agent only through its guard, and other computers reach the models only through Flintbox Serve with a key.">
 
 ## User manuals
 

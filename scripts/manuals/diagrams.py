@@ -2,7 +2,7 @@
 
 The shape and the colour of a node say what it is (KINDS); an arrow is something that really goes from one to the other.
 render.py puts a diagram into a manual ([[arch:rag]] in a source file). Run as a program, this file makes the pictures of the
-repository's front page in docs/images/: the overview in a light and a dark version, the covers of the manuals and the picture
+repository's front page in docs/images/: the overview in the colours of the covers, the covers of the manuals and the picture
 that websites show for a link to the repository (GitHub › Settings › Social preview; it has to be uploaded there).
 
     uv run --no-project --with playwright --with markdown python scripts/manuals/diagrams.py
@@ -18,47 +18,59 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 OUT = HERE.parents[1] / "docs" / "images"
 
-# kind: (shape, light fill, light line, dark fill, dark line, name in the legend)
+# kind: (shape, fill, line, name in the legend)
 KINDS = {
-    "program": ("box", "#dff3e8", "#2f7d5b", "#12352a", "#4fb286", "Flintbox program"),
-    "step": ("box", "#f1f3f5", "#8a939d", "#1c232b", "#6e7a86", "step"),
-    "store": ("cylinder", "#dfeafb", "#3d6fb6", "#14294a", "#6ea0ea", "stored on your computer"),
-    "model": ("hexagon", "#ece6fb", "#6b5bb5", "#2a2150", "#a08df0", "language model"),
-    "gate": ("diamond", "#fdeacb", "#c27c0e", "#43300d", "#e0a63c", "check"),
-    "outside": ("cloud", "#fbe3df", "#b9503f", "#451d17", "#e58272", "outside your computer"),
-    "person": ("pill", "#d9f1f5", "#2a8796", "#0f3540", "#55b9ca", "you, and what you get"),
-    "file": ("page", "#fffbe6", "#a08a1f", "#38310f", "#d0b84a", "your files"),
+    "program": ("box", "#dff3e8", "#2f7d5b", "Flintbox program"),
+    "step": ("box", "#f1f3f5", "#8a939d", "step"),
+    "store": ("cylinder", "#dfeafb", "#3d6fb6", "stored on your computer"),
+    "model": ("hexagon", "#ece6fb", "#6b5bb5", "language model"),
+    "gate": ("diamond", "#fdeacb", "#c27c0e", "check"),
+    "outside": ("cloud", "#fbe3df", "#b9503f", "outside your computer"),
+    "person": ("pill", "#d9f1f5", "#2a8796", "you, and what you get"),
+    "file": ("page", "#fffbe6", "#a08a1f", "your files"),
 }
+# The front page wears the colours of the manuals' covers: black, grey and green. It has its own background, because GitHub shows
+# it on light, dark and dimmed pages. Green is what belongs to Flintbox; everything else is grey and told apart by its shape.
+COVER_KINDS = KINDS | {
+    "program": ("box", "#1b3a2d", "#4fb286", "Flintbox program"),
+    "store": ("cylinder", "#24282e", "#7d8691", "stored on your computer"),
+    "model": ("hexagon", "#24282e", "#7d8691", "runs the models"),
+    "gate": ("diamond", "#16181c", "#7fd1a8", "security check"),
+    "outside": ("outline", "none", "#7d8691", "outside your computer"),
+    "file": ("page", "#24282e", "#7d8691", "your files"),
+}
+PRINT = {"kinds": KINDS, "ink": "#1d2127", "soft": "#4d5560", "back": "#ffffff", "arrow": "#5b6570", "area": "#c3c9d0", "inside": "none", "letters": (16, 13), "line": 2}
+FRONT = {"kinds": COVER_KINDS, "ink": "#f2f3f5", "soft": "#b9bec7", "back": "#16181c", "arrow": "#8d96a1", "area": "#2f7d5b", "inside": "#1a1d21", "letters": (18, 14.5), "line": 1.6}
 
 # Each diagram: width, height, its areas (x, y, w, h, label), nodes and arrows.
 # node: name: (kind, centre x, centre y, w, h, title, text); arrow: (from, side, to, side, label, options).
 # Sides: l r t b, with an offset along the side: "r-12". Options: via=[(x, y), …] corners, dash, at=(x, y) place of the label.
 DIAGRAMS = {
     "overview": ("How the five Flintbox programs work together", 1240, 690, [(196, 18, 806, 654, "Your computer · closed to the network until you share something")], {
-        "web": ("outside", 92, 130, 150, 84, "Websites", ""),
-        "docs": ("file", 278, 222, 118, 62, "Your files", ""),
+        "web": ("outside", 92, 130, 150, 64, "Websites", ""),
+        "docs": ("file", 278, 223, 118, 60, "Your files", ""),
         "rag": ("program", 440, 130, 164, 72, "Flintbox RAG", "search with sources"),
         "kb": ("store", 648, 130, 140, 84, "Knowledge\nbases", ""),
         "agent": ("program", 836, 130, 164, 72, "Flintbox", "agent, also in VS Code"),
         "guard": ("gate", 1002, 130, 92, 82, "Guard", ""),
-        "mcp": ("outside", 1160, 130, 140, 92, "Web pages,\nconnectors", ""),
+        "mcp": ("outside", 1160, 130, 140, 72, "Web pages,\nconnectors", ""),
         "prep": ("program", 440, 316, 164, 72, "Data Prep", "cleans and checks"),
         "data": ("store", 648, 316, 140, 84, "Training\ndata", ""),
         "builder": ("program", 836, 316, 164, 72, "Model Builder", "adapts, builds, tests"),
-        "hf": ("outside", 92, 478, 154, 92, "Hugging Face,\nOllama", ""),
+        "hf": ("outside", 92, 478, 150, 72, "Hugging Face,\nOllama", ""),
         "models": ("store", 648, 478, 140, 84, "Models", "GGUF"),
-        "engine": ("model", 836, 478, 176, 84, "Engines", "llama.cpp, PolyStrata"),
-        "serve": ("program", 836, 610, 164, 66, "Flintbox Serve", "shares the models"),
+        "engine": ("model", 836, 478, 176, 84, "Engines", "llama.cpp,\nPolyStrata"),
+        "serve": ("program", 836, 610, 164, 72, "Flintbox Serve", "shares the models"),
         "key": ("gate", 1002, 610, 92, 82, "Key", ""),
-        "lan": ("outside", 1160, 610, 140, 92, "Other\ncomputers", ""),
+        "lan": ("outside", 1160, 610, 140, 72, "Other\ncomputers", ""),
     }, [
         ("web", "r-10", "rag", "l-10", "", {}), ("web", "b", "prep", "l+14", "", {"via": [(92, 330)]}),
-        ("docs", "r-10", "rag", "l+14", "", {}), ("docs", "r+10", "prep", "l-14", "", {}),
-        ("rag", "r", "kb", "l", "", {}), ("kb", "r", "agent", "l", "", {}), ("kb", "b", "prep", "t+20", "", {}),
+        ("docs", "t", "rag", "l+14", "", {"via": [(278, 144)]}), ("docs", "b", "prep", "l-14", "", {"via": [(278, 302)]}),
+        ("rag", "r", "kb", "l", "", {}), ("kb", "r", "agent", "l", "", {}), ("kb", "b", "prep", "t+20", "", {"via": [(648, 226), (460, 226)]}),
         ("mcp", "l", "guard", "r", "", {}), ("guard", "l", "agent", "r", "", {}),
         ("prep", "r", "data", "l", "", {}), ("data", "r", "builder", "l", "", {}),
-        ("hf", "r", "models", "l", "download a model", {"at": (330, 466)}), ("builder", "b-40", "models", "t+20", "your own model", {"at": (752, 398)}),
-        ("models", "r", "engine", "l", "", {}), ("engine", "r", "agent", "b+50", "answers for\nevery program", {"via": [(950, 478), (950, 226), (886, 226)], "at": (950, 384)}),
+        ("hf", "r", "models", "l", "download a model", {"at": (384, 466)}), ("builder", "b-40", "models", "t+20", "your own model", {"via": [(796, 394), (668, 394)], "at": (732, 384)}),
+        ("models", "r", "engine", "l", "", {}), ("engine", "r", "agent", "b+50", "answers for\nevery program", {"via": [(956, 478), (956, 226), (886, 226)], "at": (949, 388)}),
         ("engine", "b", "serve", "t", "", {}), ("serve", "r", "key", "l", "", {}), ("key", "r", "lan", "l", "", {}),
     ]),
     "flintbox": ("How Flintbox works on a request", 1000, 700, [], {
@@ -178,9 +190,9 @@ DIAGRAMS = {
 FONT = "'Segoe UI','Helvetica Neue',Arial,sans-serif"
 
 
-def _shape(kind: str, x: float, y: float, w: float, h: float, fill: str, line: str) -> str:
-    x0, y0, a = x - w / 2, y - h / 2, f'fill="{fill}" stroke="{line}" stroke-width="2" stroke-linejoin="round"'
-    shape = KINDS[kind][0]
+def _shape(kind: str, x: float, y: float, w: float, h: float, style: dict) -> str:
+    shape, fill, line, _ = style["kinds"][kind]
+    x0, y0, a = x - w / 2, y - h / 2, f'fill="{fill}" stroke="{line}" stroke-width="{style["line"]}" stroke-linejoin="round"'
     if shape == "cylinder":
         r = min(10, h / 4)
         return (f'<path d="M{x0},{y0 + r} v{h - 2 * r} a{w / 2},{r} 0 0 0 {w},0 v{-(h - 2 * r)}" {a}/>'
@@ -197,6 +209,8 @@ def _shape(kind: str, x: float, y: float, w: float, h: float, fill: str, line: s
     if shape == "page":
         c = min(16, h / 3)
         return f'<path d="M{x0},{y0} h{w - c} l{c},{c} v{h - c} h{-w} z M{x0 + w - c},{y0} v{c} h{c}" {a}/>'
+    if shape == "outline":
+        a += ' stroke-dasharray="5 4"'
     return f'<rect x="{x0}" y="{y0}" width="{w}" height="{h}" rx="{h / 2 if shape == "pill" else 9}" {a}/>'
 
 
@@ -229,8 +243,9 @@ def _path(a, b, via) -> str:
     return out + f" L{x2},{y2}"
 
 
-def _text(x: float, y: float, title: str, text: str, ink: str, soft: str) -> str:
-    rows = [(t, 16, 700, ink) for t in title.split("\n")] + [(t, 13, 400, soft) for t in text.split("\n") if t]
+def _text(x: float, y: float, title: str, text: str, style: dict) -> str:
+    big, small = style["letters"]
+    rows = [(t, big, 600, style["ink"]) for t in title.split("\n")] + [(t, small, 400, style["soft"]) for t in text.split("\n") if t]
     high = sum(s * 1.22 for _, s, _, _ in rows)
     y, out = y - high / 2, ""
     for t, size, weight, colour in rows:
@@ -239,39 +254,37 @@ def _text(x: float, y: float, title: str, text: str, ink: str, soft: str) -> str
     return out
 
 
-def draw(key: str, dark: bool = False) -> str:
+def draw(key: str, style: dict = PRINT) -> str:
     title, w, h, areas, nodes, edges = DIAGRAMS[key]
-    ink, soft, back, arrow, area = ("#e6edf3", "#b3bdc8", "#0d1117", "#8b98a5", "#30363d") if dark else ("#1d2127", "#4d5560", "#ffffff", "#5b6570", "#c3c9d0")
-    mark = f"a-{key}-{'d' if dark else 'l'}"
+    kinds, soft, back, arrow, small = style["kinds"], style["soft"], style["back"], style["arrow"], style["letters"][1]
+    mark = f"a-{key}"
     out = [f'<defs><marker id="{mark}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">'
            f'<path d="M0,0 L10,5 L0,10 z" fill="{arrow}"/></marker></defs>']
     for x, y, aw, ah, label in areas:
-        out.append(f'<rect x="{x}" y="{y}" width="{aw}" height="{ah}" rx="18" fill="none" stroke="{area}" stroke-width="2" stroke-dasharray="8 7"/>'
-                   f'<text x="{x + 22}" y="{y + 28}" font-size="14" font-weight="600" fill="{soft}">{html.escape(label)}</text>')
+        out.append(f'<rect x="{x}" y="{y}" width="{aw}" height="{ah}" rx="18" fill="{style["inside"]}" stroke="{style["area"]}" stroke-width="{style["line"]}" stroke-dasharray="8 7"/>'
+                   f'<text x="{x + 22}" y="{y + 28}" font-size="{small + 1}" font-weight="600" fill="{soft}">{html.escape(label)}</text>')
     labels = []
     for a, sa, b, sb, label, o in edges:
         d = _path(_port(nodes[a], sa), _port(nodes[b], sb), o.get("via"))
-        out.append(f'<path d="{d}" fill="none" stroke="{arrow}" stroke-width="2"{" stroke-dasharray=" + chr(34) + "6 5" + chr(34) if o.get("dash") else ""} marker-end="url(#{mark})"/>')
+        out.append(f'<path d="{d}" fill="none" stroke="{arrow}" stroke-width="{style["line"]}"{" stroke-dasharray=" + chr(34) + "6 5" + chr(34) if o.get("dash") else ""} marker-end="url(#{mark})"/>')
         if label:
             x, y = o["at"]
             for n, t in enumerate(label.split("\n")):
-                labels.append(f'<text x="{x}" y="{y + n * 16}" font-size="13" font-style="italic" fill="{soft}" text-anchor="middle" stroke="{back}" '
+                labels.append(f'<text x="{x}" y="{y + n * 17}" font-size="{small}" font-style="italic" fill="{soft}" text-anchor="middle" stroke="{style["inside"] if areas and style["inside"] != "none" else back}" '
                               f'stroke-width="5" stroke-linejoin="round" paint-order="stroke">{html.escape(t)}</text>')
     for kind, x, y, nw, nh, name, text in nodes.values():
-        fill, line = KINDS[kind][3:5] if dark else KINDS[kind][1:3]
-        out.append(_shape(kind, x, y, nw, nh, fill, line) + _text(x, y + (6 if KINDS[kind][0] == "cylinder" else 0), name, text, ink, soft))
+        out.append(_shape(kind, x, y, nw, nh, style) + _text(x, y + (6 if kinds[kind][0] == "cylinder" else 0), name, text, style))
     out += labels
     used = [k for k in KINDS if any(n[0] == k for n in nodes.values())]
-    wide = {k: 48 + len(KINDS[k][5]) * 6.7 for k in used}
+    wide = {k: 48 + len(kinds[k][3]) * small * .515 for k in used}
     lines = [used] if sum(wide.values()) < w - 20 else [used[:(len(used) + 1) // 2], used[(len(used) + 1) // 2:]]
     for n, some in enumerate(lines):
         x, y = (w - sum(wide[k] for k in some)) / 2 + 12, h + 22 + n * 26
         for k in some:
-            fill, line = KINDS[k][3:5] if dark else KINDS[k][1:3]
-            out.append(_shape(k, x + 11, y, 26, 18, fill, line) + f'<text x="{x + 31}" y="{y + 5}" font-size="13" fill="{soft}">{KINDS[k][5]}</text>')
+            out.append(_shape(k, x + 11, y, 26, 18, style) + f'<text x="{x + 31}" y="{y + 5}" font-size="{small}" fill="{soft}">{kinds[k][3]}</text>')
             x += wide[k]
     h += 18 + 26 * len(lines)
-    bg = f'<rect width="{w}" height="{h}" fill="{back}"/>' if dark else ""
+    bg = f'<rect width="{w}" height="{h}" rx="18" fill="{back}"/>' if style is FRONT else ""
     return (f'<svg class="arch" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {w} {h}" role="img" aria-label="{html.escape(title)}" font-family="{FONT}">'
             f"{bg}{''.join(out)}</svg>")
 
@@ -307,8 +320,7 @@ def main():
             page.locator("body > *").first.screenshot(path=str(OUT / name), omit_background=True)
             page.close()
             print(f"docs/images/{name}  {(OUT / name).stat().st_size / 1000:.0f} kB")
-        for dark in (False, True):
-            shot(draw("overview", dark), f"architecture-{'dark' if dark else 'light'}.png", DIAGRAMS["overview"][1])
+        shot(draw("overview", FRONT), "architecture.png", DIAGRAMS["overview"][1])
         for key in render.BOOKS:
             title, about, _ = render.BOOKS[key]
             shot(COVER % (title.removeprefix("Flintbox ") if title != "Flintbox" else "The agent", about), f"manual-{key}.png", 360, 480, 1.5)

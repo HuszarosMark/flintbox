@@ -3,10 +3,7 @@
 This document describes how the five Flintbox programs are put together, where they keep their data, which processes
 they start, and what crosses the network.
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="images/architecture-dark.png">
-  <img src="images/architecture-light.png" alt="Map of the five programs. On your computer: Flintbox RAG and Data Prep read your files and websites and fill knowledge bases and training data; Model Builder makes your own models from the training data; models also come from Hugging Face and Ollama; the engines (llama.cpp, PolyStrata) run them for every program. Web pages and connectors reach the Flintbox agent only through its guard, and other computers reach the models only through Flintbox Serve with a key.">
-</picture>
+<img src="images/architecture.png" alt="Map of the five programs. On your computer: Flintbox RAG and Data Prep read your files and websites and fill knowledge bases and training data; Model Builder makes your own models from the training data; models also come from Hugging Face and Ollama; the engines (llama.cpp, PolyStrata) run them for every program. Web pages and connectors reach the Flintbox agent only through its guard, and other computers reach the models only through Flintbox Serve with a key.">
 
 Each [manual](manuals/README.md) starts with a map like this of its own program.
 
