@@ -132,6 +132,9 @@ def safetensors_header(src: Source) -> dict:
     return json.loads(src.read(8, n))
 
 
+PER_LAYER = 2048  # a list of numbers up to this long has a value for each layer (heads, sliding windows): it is kept
+
+
 class _GGUFReader:
     def __init__(self, src: Source):
         self.s, self.p = src, 0
@@ -160,11 +163,11 @@ class _GGUFReader:
             return self.string()
         if t == 9:
             et, n = self.u32(), self.u64()
-            if et in self.SCALAR and not keep_arrays:  # skip big numeric arrays (token scores…) in one step
+            if et in self.SCALAR and not keep_arrays and n > PER_LAYER:  # skip big numeric arrays (token scores…) in one step
                 self.p += struct.calcsize(self.SCALAR[et]) * n
                 return {"_array_len": n}
             items = [self.value(et, keep_arrays) for _ in range(n)]
-            return items if keep_arrays or n <= 64 else {"_array_len": n}
+            return items if keep_arrays or et in self.SCALAR or n <= 64 else {"_array_len": n}
         raise RuntimeError(f"unknown GGUF value type {t}")
 
 

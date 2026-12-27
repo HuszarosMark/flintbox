@@ -3,6 +3,11 @@
 Versions follow `MAJOR.MINOR.PATCH`. Patch builds are usually not published separately: their changes are then listed
 under the minor version they belong to, and they are included in the next published release.
 
+## Unreleased
+
+- **Fixed: the memory planner failed on models that list a value per layer,** for example NVIDIA's Nemotron 3 and Cascade. llama.cpp
+  then placed them by itself, without Flintbox's expert cache, and part of the graphics memory could stay unused.
+
 ## 0.24.0 – 2026-12-27
 
 - **One place for models: *Settings › Models*,** in every program. The *Engine* section is gone: models that Flintbox runs itself

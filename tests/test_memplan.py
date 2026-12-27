@@ -274,3 +274,47 @@ def test_a_quantized_kv_cache_is_used_when_it_brings_more_layers_onto_the_card()
     p = mp.plan(prof, 65536, gpu=card(4500), ram_avail=64 * GiB, moe_share=True)
     f16 = mp.plan(prof, 65536, gpu=card(4500), ram_avail=64 * GiB, moe_share=True, kv="f16")
     assert p["mode"] == "partial" and p["kv"] == "q8_0" and p["layers"] > f16["layers"]
+
+
+def test_a_hybrid_model_with_a_value_per_layer_gets_a_plan(tmp_path):
+    """Nemotron 3 lists its key/value heads per layer (52 numbers, 0 for the Mamba and expert layers). The header reader
+    dropped such lists, the planner failed, and llama.cpp's own fitting left the card half empty."""
+    import struct
+
+    from flintbox.insight import PER_LAYER
+
+    def text(x):
+        return struct.pack("<Q", len(x)) + x.encode()
+
+    def item(k, kind, v):
+        return text(k) + struct.pack("<I", kind) + v
+
+    def numbers(v):
+        return struct.pack("<IQ", 5, len(v)) + struct.pack(f"<{len(v)}i", *v)
+    a, n = "nemotron_h_moe", 52
+    heads = [2 if i % 9 == 5 else 0 for i in range(n)]
+    meta = [item("general.architecture", 8, text(a)), item(f"{a}.block_count", 4, struct.pack("<I", n)),
+            item(f"{a}.embedding_length", 4, struct.pack("<I", 2688)), item(f"{a}.context_length", 4, struct.pack("<I", 1 << 20)),
+            item(f"{a}.attention.head_count", 4, struct.pack("<I", 32)), item(f"{a}.attention.head_count_kv", 9, numbers(heads)),
+            item(f"{a}.attention.key_length", 4, struct.pack("<I", 128)), item(f"{a}.attention.value_length", 4, struct.pack("<I", 128)),
+            item(f"{a}.expert_count", 4, struct.pack("<I", 128)), item(f"{a}.expert_used_count", 4, struct.pack("<I", 6)),
+            item("tokenizer.ggml.token_type", 9, numbers([1] * (PER_LAYER + 1)))]
+    tensors = [("token_embd.weight", (2688, 131072), 12)]
+    for i in range(n):
+        if heads[i]:
+            tensors.append((f"blk.{i}.attn_k.weight", (2688, 256), 8))
+        elif i % 2:
+            tensors.append((f"blk.{i}.ffn_up_exps.weight", (2688, 1856, 128), 12))
+            tensors.append((f"blk.{i}.ffn_down_exps.weight", (1856, 2688, 128), 12))
+        else:
+            tensors.append((f"blk.{i}.ssm_in.weight", (2688, 10304), 12))
+    raw = b"GGUF" + struct.pack("<IQQ", 3, len(tensors), len(meta)) + b"".join(meta)
+    for name, dims, kind in tensors:
+        raw += text(name) + struct.pack("<I", len(dims)) + struct.pack(f"<{len(dims)}Q", *dims) + struct.pack("<IQ", kind, 0)
+    f = tmp_path / "nemotron.gguf"
+    f.write_bytes(raw)
+    prof = mp.profile(f)
+    assert prof["attn_layers"] == sum(map(bool, heads)) and prof["kv_full"] == sum(heads) * 256 and prof["recurrent"]
+    p = mp.plan(prof, 16384, gpu={"name": "12 GB", "free_mib": 11500, "display": True}, ram_avail=48 << 30)
+    assert p["mode"] == "moe" and 0 < p["ncmoe"] < n
+    assert p["budget_mib"] - p["gpu"]["total_mib"] < 1100  # less than one more layer of experts would still fit
