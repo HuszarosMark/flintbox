@@ -383,12 +383,13 @@ def test_it_starts_answers_and_stops_with_everything_it_started(poly):
         await asyncio.sleep(0.5)
         assert not alive(h["child"])
         # another context: setup's own file stays as it is
+        before = Path(m["strata"]).read_text()
         engine.upsert({"id": eid, "ctx": 8192, "extra": "--kv q8_0"})
         await engine.ensure(eid)
         async with httpx.AsyncClient() as c:
             args = (await c.get(f"http://127.0.0.1:{m['port']}/health")).json()["args"]
         assert args[args.index("--max-context") + 1] == "8192" and args[args.index("--kv") + 1] == "q8_0" and args.count("--kv") == 1
-        assert "8192" not in Path(m["strata"]).read_text()
+        assert Path(m["strata"]).read_text() == before and json.loads(before).get("max_context") != 8192
         log = (engine.LOGS / f"engine-{eid}.log").read_text("utf-8", "replace")
         assert m["key"] not in log and "secret-of-the-file" not in log
         engine.stop(eid)

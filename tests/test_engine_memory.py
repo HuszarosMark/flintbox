@@ -313,3 +313,4 @@ def test_in_and_out_of_the_picker_leaves_a_running_model_alone(fake, monkeypatch
     assert stopped == [] and engine.get(m["id"])["gguf"] == "x.gguf"
     monkeypatch.setattr(engine, "ensure", lambda eid: asyncio.sleep(0))
     assert c.patch(f"/api/engine/models/{m['id']}", json={"ctx": 4096}).status_code == 200 and stopped == [m["id"]]
+    engine.remove(m["id"])
