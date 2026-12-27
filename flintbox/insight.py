@@ -29,7 +29,8 @@ GGML = {0: ("F32", 32), 1: ("F16", 16), 2: ("Q4_0", 4.5), 3: ("Q4_1", 5), 6: ("Q
         13: ("Q5_K", 5.5), 14: ("Q6_K", 6.5625), 15: ("Q8_K", 9.125), 16: ("IQ2_XXS", 2.0625), 17: ("IQ2_XS", 2.3125),
         18: ("IQ3_XXS", 3.0625), 19: ("IQ1_S", 1.5625), 20: ("IQ4_NL", 4.5), 21: ("IQ3_S", 3.4375), 22: ("IQ2_S", 2.5),
         23: ("IQ4_XS", 4.25), 24: ("I8", 8), 25: ("I16", 16), 26: ("I32", 32), 27: ("I64", 64), 28: ("F64", 64),
-        29: ("IQ1_M", 1.75), 30: ("BF16", 16), 34: ("TQ1_0", 1.6875), 35: ("TQ2_0", 2.0625), 39: ("MXFP4", 4.25)}
+        29: ("IQ1_M", 1.75), 30: ("BF16", 16), 34: ("TQ1_0", 1.6875), 35: ("TQ2_0", 2.0625), 39: ("MXFP4", 4.25), 40: ("NVFP4", 4.5),
+        41: ("Q1_0", 1.125), 42: ("Q2_0", 2.25), 43: ("F8_E4M3", 8)}
 BPW = {n: b for n, b in GGML.values()}
 ST_BITS = {"F64": 64, "F32": 32, "F16": 16, "BF16": 16, "F8_E4M3": 8, "F8_E5M2": 8, "I64": 64, "I32": 32, "I16": 16,
            "I8": 8, "U8": 8, "BOOL": 8, "U16": 16, "U32": 32}
@@ -186,8 +187,14 @@ def gguf_header(src: Source) -> tuple[dict, list[dict]]:
         name = r.string()
         dims = [r.u64() for _ in range(r.u32())]
         t = r.u32()
-        r.u64()  # offset
-        tensors.append({"name": name, "shape": dims, "type": GGML.get(t, (f"type{t}", 16))[0]})
+        tensors.append({"name": name, "shape": dims, "type": GGML.get(t, (f"type{t}", 16))[0], "offset": r.u64(), "known": t in GGML})
+    # new formats appear faster than new Flintboxes: a tensor of an unknown one is as big as the gap to the next tensor
+    align = int(meta.get("general.alignment") or 32)
+    end = src.size - (r.p + align - 1) // align * align if src.size else 0
+    order = sorted(tensors, key=lambda x: x["offset"])
+    for x, after in zip(order, [y["offset"] for y in order[1:]] + [end]):
+        if not x.pop("known") and after > x["offset"]:
+            x["bytes"] = after - x["offset"]
     return meta, tensors
 
 

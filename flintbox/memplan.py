@@ -143,6 +143,8 @@ def shards(path: str | Path) -> list[Path]:
 
 def _tensor_bytes(t: dict) -> int:
     from .insight import BPW
+    if t.get("bytes"):
+        return t["bytes"]
     n = 1
     for d in t["shape"]:
         n *= int(d)

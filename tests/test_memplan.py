@@ -318,3 +318,22 @@ def test_a_hybrid_model_with_a_value_per_layer_gets_a_plan(tmp_path):
     p = mp.plan(prof, 16384, gpu={"name": "12 GB", "free_mib": 11500, "display": True}, ram_avail=48 << 30)
     assert p["mode"] == "moe" and 0 < p["ncmoe"] < n
     assert p["budget_mib"] - p["gpu"]["total_mib"] < 1100  # less than one more layer of experts would still fit
+
+
+@pytest.mark.parametrize("kind, bits", [(42, 2.25), (99, 3.0)])  # Q2_0, and a format that does not exist yet
+def test_a_new_weight_format_is_not_taken_for_sixteen_bits(tmp_path, kind, bits):
+    """A 9.7 GB file of Nemotron in Q2_0 counted as 60 GB, so most of a model that fits on the card went to the CPU."""
+    import struct
+
+    def text(x):
+        return struct.pack("<Q", len(x)) + x.encode()
+    size = int(1024 * 1024 * bits / 8)
+    names = ["blk.0.ffn_up.weight", "blk.1.ffn_up.weight", "blk.2.ffn_up.weight"]
+    meta = text("general.architecture") + struct.pack("<I", 8) + text("t") + text("t.block_count") + struct.pack("<II", 4, 3)
+    raw = b"GGUF" + struct.pack("<IQQ", 3, 3, 2) + meta
+    for i, n in enumerate(names):
+        raw += text(n) + struct.pack("<I2Q", 2, 1024, 1024) + struct.pack("<IQ", kind, i * size)
+    raw += b"\0" * (-len(raw) % 32) + b"\0" * (3 * size)
+    f = tmp_path / "new.gguf"
+    f.write_bytes(raw)
+    assert mp.profile(f)["dense"] == [size] * 3
