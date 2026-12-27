@@ -94,7 +94,7 @@ class Runner:
         title = text.strip().split("\n")[0][:60] or "Session"
         try:
             t = await self.agent.llm().simple("Reply with ONLY a 3-6 word title for this request, in its language, "
-                                              "no quotes or punctuation at the end.", text[:1500], max_tokens=40)
+                                              "no quotes or punctuation at the end.", text[:1500], max_tokens=40, think=False)
             t = t.strip().strip('"').split("\n")[0]
             if 2 < len(t) < 70:
                 title = t

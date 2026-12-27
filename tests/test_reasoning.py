@@ -136,3 +136,23 @@ def test_an_incognito_conversation_keeps_its_protection(world, run, monkeypatch)
     monkeypatch.setattr(engine, "get", lambda _id: {"id": "e", "extra": "--log-file C:/x.log"})
     run(a.run_turn("third"))
     assert len(asked) == 2, "nothing was sent"
+
+
+@pytest.mark.parametrize("app", ["core", "rag"])
+def test_the_system_prompt_stays_the_same_from_minute_to_minute(world, monkeypatch, app):
+    """A local model keeps what it has read only as long as the beginning does not change."""
+    from datetime import datetime
+
+    from flintbox import agent
+    a, _ = world()
+    if app == "rag":
+        monkeypatch.setattr(a, "research", lambda: True)
+    seen = []
+    for t in (datetime(2026, 12, 27, 9, 59), datetime(2026, 12, 27, 23, 1)):
+        class Clock(datetime):
+            @classmethod
+            def now(cls, tz=None, t=t):
+                return t
+        monkeypatch.setattr(agent, "datetime", Clock)
+        seen.append(a.system_prompt())
+    assert seen[0] == seen[1] and "2026-12-27 (Sunday)" in seen[0]

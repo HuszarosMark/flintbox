@@ -128,7 +128,8 @@ llama-server's switches (`flintbox/memplan.py`):
 
 1. **Read the model.** The GGUF header (all shards) gives each tensor's size, so Flintbox knows how much is attention
    and dense FFN, MoE experts, the embedding table, the output head, and how many layers really keep a KV cache
-   (linear-attention / SSM layers keep a small state instead; sliding-window layers keep only their window).
+   (linear-attention / SSM layers keep a small state instead; sliding-window layers keep only their window; layers that a
+   looped model runs several times have one for every pass).
 2. **Read the machine.** Free VRAM comes from the NVIDIA driver (`nvidia-smi`, the same figure Task Manager shows),
    not from CUDA. On Windows CUDA reports a per-program budget that can be far off: with another model server holding
    5.1 GB of a 6 GB laptop card, CUDA still reported 4.6 GB free where the card had 0.9 GB. A plan made from CUDA's
@@ -150,6 +151,9 @@ llama-server's switches (`flintbox/memplan.py`):
    answers down. The cache and drafting can be switched off in *Settings › Models* (`engine.moe_cache`, `engine.mtp`).
    Drafting is also left out when the model has a draft model, a LoRA adapter or its own `--spec-type` flag, and
    a server that does not start with it is started once more without it.
+   Before the plan is final, Flintbox asks llama.cpp how much the model will really take (`llama-fit-params`, under a
+   second, nothing is loaded) and plans again when that is more. The work memory grows with the experts in RAM, because
+   they are copied to the card to read a prompt. A llama.cpp without this tool is planned with the estimate.
 4. **Size the prompt cache.** llama-server keeps earlier prompts in RAM so a follow-up does not re-read the whole
    conversation (`--cache-ram`). Its default is 8 GiB; Flintbox gives it half of what is free after the model and
    `engine.ram_keep_gib` (4 GB) for your own programs, at most 8 GiB, nothing below 1 GB spare.
@@ -174,6 +178,8 @@ No Sysmem Fallback* for `llama-server.exe`. A start that overfills the card then
 more room) instead of silently running slowly.
 
 ## Measured speeds
+
+Five models at real work, one of them also with PolyStrata, in Flintbox and Flintbox RAG: [Speed test](speed-test.md).
 
 An RTX 3060 Laptop (6 GB VRAM) with an i7-11800H, Qwen4-35B-A3B at about 3 bits (UD-Q3_K_XL: 15 GB of experts), 16k of
 context, llama.cpp from Ollama's CUDA build. One machine and one model: take the ratios, not the numbers.

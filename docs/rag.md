@@ -316,6 +316,11 @@ the chunks, where a question lands, and its nearest excerpts.
 
 Both recommended models can be pulled from Flintbox RAG with one click, or found in the Models hub under *Embedding*.
 
+## Choosing a chat model
+
+[Speed test](speed-test.md) compares five models on the same questions: speed, right answers and how long they search. Give the
+model 32k of context when it fits: with 16k a long search has to be summarized on the way.
+
 ## Limits
 
 - Text recognition needs Windows. It reads printed text; handwriting and poor scans give errors, and tables in scans or

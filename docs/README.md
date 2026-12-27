@@ -11,6 +11,7 @@ with screenshots and worked examples. The guides below are the reference: how ea
 | [Flintbox Model Builder](model-builder.md) | Start, adapting a model (QLoRA, LoRA, DoRA, full, continued pretraining, DPO, ORPO), base model search, the training environment (Windows or WSL), runs, the training assistant, sizing |
 | [Model Builder › Results](model-builder-results.md) | Output files, My models, test bench, insight |
 | [Flintbox engine](engine.md) | llama-server discovery, deployment modes, launch flags, the memory planner (VRAM / RAM), GGUF export, Ollama |
+| [Speed test](speed-test.md) | Five models bigger than the graphics card with Flintbox's engine and PolyStrata: speed and right answers in Flintbox and Flintbox RAG on an RTX 3060 laptop |
 | [Security](security.md) | Prompt-injection guard, access token, keys at rest, audit log, organization policy, a checklist for company use |
 | [Flintbox Data Prep](data-prep.md) | Sources, training types, cleaning, example writing and its checks, the output folder format |
 | [Rented machines](rented-machines.md) | Training and Data Prep on a rented GPU (RunPod, Vast.ai, Lambda, any SSH server): setup, costs and limits, security |

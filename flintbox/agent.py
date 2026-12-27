@@ -89,8 +89,10 @@ def _strings(x) -> list[str]:
 SUBAGENT_DENY = {"delegate_task", "verify_work", "ask_user", "session_notes", "memory", "skill_manage"}
 
 
-def _now():
-    return datetime.now().strftime("%Y-%m-%d %H:%M (%A)")
+def _today():
+    """The date without the time: a system prompt that changes every minute makes a local model read the whole
+    conversation again with every message (measured: 17 to 21 s instead of 0.6 s at 8,000 to 9,000 tokens)."""
+    return datetime.now().strftime("%Y-%m-%d (%A)")
 
 
 def _truncate(s: str, limit: int) -> str:
@@ -116,6 +118,9 @@ def _short_thought(text: str) -> str:
     """The beginning and the conclusion of a long reasoning, for when the context gets full. Never empty: models imitate
     empty reasoning and stop thinking."""
     return text if len(text) <= 700 else f"{text[:300]}\n…\n{text[-300:]}"
+
+
+REQUEST = "\n\n# The user's current request, word for word\n"
 
 
 def _plain(content) -> str:
@@ -328,7 +333,7 @@ class Agent:
             parts.append(RESEARCH_PROMPT)
             if self.guard_level() != "off":
                 parts.append(guard.SECURITY_PROMPT)
-            parts.append(f"# Environment\n- Date: {_now()}\n- Web access: "
+            parts.append(f"# Environment\n- Date: {_today()}\n- Web access: "
                          f"{'enabled' if self.web_on() else 'disabled (answer from the knowledge bases only)'}")
             colls = meta.get("collections") or []
             from . import rag
@@ -348,7 +353,7 @@ class Agent:
         if self.guard_level() != "off":
             parts.append(guard.SECURITY_PROMPT)
         shell = "PowerShell" if IS_WIN else "bash"
-        parts.append(f"# Environment\n- Date: {_now()}\n- OS: {platform.system()} {platform.release()}, shell: "
+        parts.append(f"# Environment\n- Date: {_today()}\n- OS: {platform.system()} {platform.release()}, shell: "
                      f"{shell}\n- Workspace: {self.workspace}")
         mode = self.setting("permission_mode")
         if mode == "plan" and self.depth == 0:
@@ -469,6 +474,8 @@ class Agent:
                 out.append({"role": "user", "content": list(pics)})
                 pics.clear()
         n = len(msgs)
+        # moves on in steps of six messages: every change of an earlier message makes a local model read all after it again
+        old = max(0, (n - 8) // 6 * 6)
         pending_ids: list[str] = []
         for i, m in enumerate(msgs):
             if m["role"] != "tool" and pending_ids:  # repair interrupted tool calls
@@ -480,7 +487,7 @@ class Agent:
                 a = {"role": "assistant", "content": m.get("content") or ""}
                 if thoughts and m.get("reasoning"):
                     r = guard.clean(m["reasoning"])[0]  # it may quote a web page
-                    short = i != newest and (thoughts == "short" or (trim_old_tools and i < n - 8))
+                    short = i != newest and (thoughts == "short" or (trim_old_tools and i < old))
                     a["reasoning_content"] = _short_thought(r) if short else r
                 if m.get("tool_calls"):
                     a["tool_calls"] = m["tool_calls"]
@@ -491,7 +498,7 @@ class Agent:
                     continue
                 pending_ids.remove(m["tool_call_id"])
                 c = m.get("content") or ""
-                if trim_old_tools and i < n - 8 and len(c) > 1200:
+                if trim_old_tools and i < old and len(c) > 1200:
                     c = c[:600] + f"\n… [old output trimmed, {len(c)} chars]"
                 if m.get("images") and i not in show:
                     c += ("\n(The pictures of this result are no longer shown.)" if images else
@@ -557,15 +564,19 @@ class Agent:
             api = assemble(True, "short")
             size = _est(api) + _est(tools_schema)
         if size > budget:
-            await self.compact(msgs, start, meta.get("summary", ""))
+            await self.compact(msgs, start, meta.get("summary", ""), int(budget * 0.4))
             meta = self.meta() if self.depth == 0 else {"compact_from": self._compact_from, "summary": self._summary}
             start = meta["compact_from"]
             api = assemble(True, keep and "short")
         return api
 
-    async def compact(self, msgs, start, prev_summary):
-        keep = 6
-        cut = len(msgs) - keep
+    async def compact(self, msgs, start, prev_summary, room: int = 0):
+        """Replace the older messages by a summary. The newest six stay as they are, or fewer when they need more than
+        `room` tokens: without space for the next steps every step would be summarized again."""
+        cut = len(msgs) - 6
+        while room and cut < len(msgs) - 2 and (msgs[max(cut, 0)]["role"] == "tool"  # a result stays with its call
+                                                or _est(self._api_msgs(msgs[max(cut, 0):], False)) > room):
+            cut += 1
         while cut > start and msgs[cut]["role"] == "tool":
             cut -= 1
         if cut <= start + 1:
@@ -576,14 +587,20 @@ class Agent:
                                + (f" [calls: {', '.join(tc['function']['name'] + tc['function']['arguments'][:200] for tc in m.get('tool_calls', []))}]"
                                   if m.get("tool_calls") else "") for m in chunk)
         transcript = _truncate(transcript, 40000)
+        prev_summary = prev_summary.partition(REQUEST)[0]
         prompt = ("Summarize this agent conversation so work can continue seamlessly. Keep: the user's goals and "
                   "instructions (verbatim if short), decisions, files created/changed (paths), commands and results "
                   "that matter, errors and fixes, current state, and next steps. Be dense; bullet points.\n\n"
                   + (f"PREVIOUS SUMMARY:\n{prev_summary}\n\n" if prev_summary else "") + "CONVERSATION:\n" + transcript)
         try:
-            summary = await self.llm().simple("You write precise working-memory summaries.", prompt, max_tokens=1500)
+            summary = await self.llm().simple("You write precise working-memory summaries.", prompt, max_tokens=1500, think=False)
         except LLMError:
+            summary = ""
+        if not summary.strip():  # never drop the conversation without a word
             summary = (prev_summary + "\n" + _truncate(transcript, 3000)).strip()
+        asked = max((i for i, m in enumerate(msgs) if m["role"] == "user"), default=-1)
+        if 0 <= asked < cut:  # the model is still working on it
+            summary += REQUEST + _truncate(_plain(msgs[asked].get("content")), 4000)
         if self.depth == 0:
             store.update_session(self.session_id, meta={"compact_from": cut, "summary": summary})
         else:

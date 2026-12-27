@@ -349,13 +349,49 @@ def make_plan(m: dict, extra_reserve: int = 0, own_mib: int = 0) -> dict | None:
     own_draft = bool(m.get("draft") or m.get("loras") or "--spec-type" in extra)
     if gpu and prof.get("mtp") and "mtp" in extra:
         reserve += prof["mtp"] // memplan.MiB  # the user drafts with the model's own prediction layers
-    p = memplan.plan(prof, int(m.get("ctx") or 8192), gpu=gpu, ram_avail=memplan.ram()["available"],
-                     kv=m.get("kv") or "auto", reserve_mib=reserve, ram_keep_gib=float(ec.get("ram_keep_gib", 4)),
-                     own_mib=own_mib, moe_cache=cache, cache_ram="--cache-ram" in fl,
-                     moe_share="--moe-cache-cpu-share" in fl,
-                     mtp="draft-mtp" in fl and ec.get("mtp", True) and not own_draft and m["id"] not in NO_MTP)
+    def plan(more: int = 0) -> dict:
+        return memplan.plan(prof, int(m.get("ctx") or 8192), gpu=gpu, ram_avail=memplan.ram()["available"],
+                            kv=m.get("kv") or "auto", reserve_mib=reserve, ram_keep_gib=float(ec.get("ram_keep_gib", 4)),
+                            own_mib=own_mib, moe_cache=cache, cache_ram="--cache-ram" in fl,
+                            moe_share="--moe-cache-cpu-share" in fl,
+                            mtp="draft-mtp" in fl and ec.get("mtp", True) and not own_draft and m["id"] not in NO_MTP, more_mib=more)
+    p, more = plan(), 0
+    for _ in range(3):  # more work memory can change the plan, and that what it needs
+        need = _need_mib(m["gguf"], p)
+        short = need - (p.get("plain_mib") or p["gpu"]["total_mib"]) if need else 0
+        if short <= 32:
+            break
+        more += short
+        p = plan(more)
     p["model"] = {k: prof[k] for k in ("arch", "n_layer", "moe", "n_experts", "ctx_train", "file_bytes")}
     return p
+
+
+_needs: dict[tuple, int] = {}
+
+
+def _need_mib(gguf: str, p: dict) -> int:
+    """What llama.cpp itself says it will take on the card for this plan, without the expert cache; 0 when it cannot be
+    asked. Its llama-fit-params reads only the header (under a second). An estimate is not enough: for a prompt the experts
+    in RAM are copied to the card too, 1.1 instead of 0.3 GB of work memory for a 24 GB file, and a card that is only a
+    little too full makes Windows move memory to RAM and the model read ten times slower."""
+    f = find()
+    exe = Path(f.get("server") or "").with_name(f"llama-fit-params{EXE}")
+    if p["mode"] == "cpu" or not p.get("gpu_name") or not f.get("server") or not exe.exists():
+        return 0
+    a = ["-c", str(p["ctx"]), "-ngl", "999" if p["ngl"] == "all" else str(p["ngl"]), "--n-cpu-moe", str(p["ncmoe"]),
+         "-ctk", p["kv"], "-ctv", p["kv"], "-fa", "on"]
+    try:
+        key = (str(exe), gguf, Path(gguf).stat().st_mtime, *a)
+        if key not in _needs:
+            r = subprocess.run([str(exe), "-m", gguf, *a, "--fit", "off", "--fit-print", "on"], capture_output=True, text=True,
+                               errors="replace", timeout=20, env=env(), creationflags=subprocess.CREATE_NO_WINDOW if IS_WIN else 0)
+            found = re.search(r"^CUDA0 (\d+) (\d+) (\d+)", r.stdout, re.M)
+            _needs[key] = sum(map(int, found.groups())) if found else 0
+        return _needs[key]
+    except (OSError, subprocess.SubprocessError) as e:
+        log.warning("llama-fit-params: %s", e)
+        return 0
 
 
 async def _settle():

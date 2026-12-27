@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 356" font-family="Segoe UI, Helvetica, Arial, sans-serif" role="img" aria-label="Writing speed, reading speed and time to a finished answer of five models on an RTX 3060 Laptop"><rect width="960" height="356" fill="#ffffff"/>
+<text x="232" y="28" font-size="15" font-weight="600" fill="#1b1f1c">Writes</text><text x="232" y="47" font-size="12" fill="#5c665f">tokens per second, more is better</text>
+<path d="M232 66h156.0a4 4 0 0 1 4 4v14a4 4 0 0 1 -4 4h-156.0z" fill="#2f7d4f"/><text x="400.0" y="82" font-size="14" fill="#1b1f1c">61</text>
+<path d="M232 113h77.3a4 4 0 0 1 4 4v14a4 4 0 0 1 -4 4h-77.3z" fill="#2f7d4f"/><text x="321.3" y="129" font-size="14" fill="#1b1f1c">31</text>
+<path d="M232 160h156.0a4 4 0 0 1 4 4v14a4 4 0 0 1 -4 4h-156.0z" fill="#2f7d4f"/><text x="400.0" y="176" font-size="14" fill="#1b1f1c">61</text>
+<path d="M232 207h121.9a4 4 0 0 1 4 4v14a4 4 0 0 1 -4 4h-121.9z" fill="#2f7d4f"/><text x="365.9" y="223" font-size="14" fill="#1b1f1c">48</text>
+<path d="M232 254h40.6a4 4 0 0 1 4 4v14a4 4 0 0 1 -4 4h-40.6z" fill="#2f7d4f"/><text x="284.6" y="270" font-size="14" fill="#1b1f1c">17</text>
+<path d="M232 301h66.8a4 4 0 0 1 4 4v14a4 4 0 0 1 -4 4h-66.8z" fill="#2f7d4f"/><text x="310.8" y="317" font-size="14" fill="#1b1f1c">27</text>
+<path d="M232 60V336" stroke="#b9c1bb"/>
+<text x="482" y="28" font-size="15" font-weight="600" fill="#1b1f1c">Reads</text><text x="482" y="47" font-size="12" fill="#5c665f">tokens per second, more is better</text>
+<path d="M482 66h156.0a4 4 0 0 1 4 4v14a4 4 0 0 1 -4 4h-156.0z" fill="#2f7d4f"/><text x="650.0" y="82" font-size="14" fill="#1b1f1c">1020</text>
+<path d="M482 113h58.9a4 4 0 0 1 4 4v14a4 4 0 0 1 -4 4h-58.9z" fill="#2f7d4f"/><text x="552.9" y="129" font-size="14" fill="#1b1f1c">401</text>
+<path d="M482 160h74.6a4 4 0 0 1 4 4v14a4 4 0 0 1 -4 4h-74.6z" fill="#2f7d4f"/><text x="568.6" y="176" font-size="14" fill="#1b1f1c">501</text>
+<path d="M482 207h48.5a4 4 0 0 1 4 4v14a4 4 0 0 1 -4 4h-48.5z" fill="#2f7d4f"/><text x="542.5" y="223" font-size="14" fill="#1b1f1c">335</text>
+<path d="M482 254h16.1a4 4 0 0 1 4 4v14a4 4 0 0 1 -4 4h-16.1z" fill="#2f7d4f"/><text x="510.1" y="270" font-size="14" fill="#1b1f1c">128</text>
+<path d="M482 301h24.4a4 4 0 0 1 4 4v14a4 4 0 0 1 -4 4h-24.4z" fill="#2f7d4f"/><text x="518.4" y="317" font-size="14" fill="#1b1f1c">181</text>
+<path d="M482 60V336" stroke="#b9c1bb"/>
+<text x="732" y="28" font-size="15" font-weight="600" fill="#1b1f1c">Answer from documents</text><text x="732" y="47" font-size="12" fill="#5c665f">median seconds, less is better</text>
+<path d="M732 66h38.2a4 4 0 0 1 4 4v14a4 4 0 0 1 -4 4h-38.2z" fill="#2f7d4f"/><text x="782.2" y="82" font-size="14" fill="#1b1f1c">19</text>
+<path d="M732 113h69.3a4 4 0 0 1 4 4v14a4 4 0 0 1 -4 4h-69.3z" fill="#2f7d4f"/><text x="813.3" y="129" font-size="14" fill="#1b1f1c">33</text>
+<path d="M732 160h33.8a4 4 0 0 1 4 4v14a4 4 0 0 1 -4 4h-33.8z" fill="#2f7d4f"/><text x="777.8" y="176" font-size="14" fill="#1b1f1c">17</text>
+<path d="M732 207h71.6a4 4 0 0 1 4 4v14a4 4 0 0 1 -4 4h-71.6z" fill="#2f7d4f"/><text x="815.6" y="223" font-size="14" fill="#1b1f1c">34</text>
+<path d="M732 254h67.1a4 4 0 0 1 4 4v14a4 4 0 0 1 -4 4h-67.1z" fill="#2f7d4f"/><text x="811.1" y="270" font-size="14" fill="#1b1f1c">32</text>
+<path d="M732 301h156.0a4 4 0 0 1 4 4v14a4 4 0 0 1 -4 4h-156.0z" fill="#2f7d4f"/><text x="900.0" y="317" font-size="14" fill="#1b1f1c">72</text>
+<path d="M732 60V336" stroke="#b9c1bb"/>
+<text x="216" y="76" text-anchor="end" font-size="14" fill="#1b1f1c">Qwen 4 · PolyStrata</text><text x="216" y="93" text-anchor="end" font-size="12" fill="#5c665f">30.9 GB</text>
+<text x="216" y="123" text-anchor="end" font-size="14" fill="#1b1f1c">Qwen 4 · Flintbox</text><text x="216" y="140" text-anchor="end" font-size="12" fill="#5c665f">30.9 GB</text>
+<text x="216" y="170" text-anchor="end" font-size="14" fill="#1b1f1c">Nemotron LayerFit-Q2_0</text><text x="216" y="187" text-anchor="end" font-size="12" fill="#5c665f">9.7 GB</text>
+<text x="216" y="217" text-anchor="end" font-size="14" fill="#1b1f1c">Nemotron LayerFit-Q2_0_M</text><text x="216" y="234" text-anchor="end" font-size="12" fill="#5c665f">13.8 GB</text>
+<text x="216" y="264" text-anchor="end" font-size="14" fill="#1b1f1c">Neutrino-2 Q5_0</text><text x="216" y="281" text-anchor="end" font-size="12" fill="#5c665f">18.6 GB</text>
+<text x="216" y="311" text-anchor="end" font-size="14" fill="#1b1f1c">Nemotron Q4_K_M</text><text x="216" y="328" text-anchor="end" font-size="12" fill="#5c665f">24.5 GB</text>
+</svg>

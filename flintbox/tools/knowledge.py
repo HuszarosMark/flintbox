@@ -29,4 +29,5 @@ async def knowledge_search(ctx: ToolContext, query: str, collection: str = "", k
     hits = await rag.search(query, ids, k=max(1, min(int(k or 6), 15)))
     if not hits:
         return "No matching excerpts. Try different keywords, or collection='*' to search everything."
-    return rag.format_hits(hits, 14000)
+    # a small context has no room for many long results: with 16k tokens three of them would already fill it
+    return rag.format_hits(hits, max(3000, min(14000, ctx.agent.llm().context_length // 2)))

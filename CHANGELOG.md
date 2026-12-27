@@ -3,6 +3,18 @@
 Versions follow `MAJOR.MINOR.PATCH`. Patch builds are usually not published separately: their changes are then listed
 under the minor version they belong to, and they are included in the next published release.
 
+## Unreleased
+
+- **Fixed: local models read the whole conversation again with every new minute.** The instructions to the model held the time; now only
+  the date. In our test the first word of a follow-up question came after 0.6 instead of 17.8 seconds.
+- **Fixed: with a small context, long searches were summarized at every step,** and a thinking model's summary could be empty. The
+  user's request is now kept word for word, summaries leave room for the next steps, and search results are shorter in a small context.
+- **Fixed: big Mixture-of-Experts files overfilled the graphics card.** The memory plan now asks llama.cpp how much the model will really
+  take, and counts the layers a looped model such as Neutrino-2 runs several times. Neutrino-2 reads 124 instead of 14 tokens per second on
+  a 6 GB card.
+- Titles and summaries are written without thinking first (models of Flintbox's own engine).
+- New: [Speed test](docs/speed-test.md) of five models and two engines in Flintbox and Flintbox RAG, and the program that measured them (`scripts/speedtest`).
+
 ## 0.24.4 – 2026-12-27
 
 - **Fixed: a model could start on the CPU although the card was about to be free.** After stopping a model Flintbox now waits

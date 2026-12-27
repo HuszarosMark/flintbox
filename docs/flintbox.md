@@ -174,9 +174,10 @@ messages restores every file changed after that message and truncates the conver
 ## Context management
 
 - The real token usage reported by the server is shown as a ring in the header.
-- When a request would exceed 60 % of its budget, old tool outputs (all but the last 8 messages) are cut to their
-  first 600 characters. The budget is `context_length × compact_at − max_tokens`, with `compact_at` = 0.78 by default.
-- When it would still exceed the full budget, everything except the last 6 messages is **summarised by the model**.
+- When a request would exceed 60 % of its budget, old tool outputs (all but about the last 8 to 13 messages) are cut to their
+  first 600 characters. The limit moves in steps of six messages, because a local model reads everything after a change again. The budget is `context_length × compact_at − max_tokens`, with `compact_at` = 0.78 by default.
+- When it would still exceed the full budget, everything except the last 6 messages, or fewer when these are long, is **summarised by the model**.
+  Your current request is kept word for word.
   The summary replaces them; the original messages stay in the database and in the UI.
 - **Lazy tool loading:** when the enabled MCP tools exceed `deferred_tools_threshold` (default **12**), their schemas
   are left out of the prompt. The agent sees their names and loads what it needs with `tool_search`. On a 32k-context

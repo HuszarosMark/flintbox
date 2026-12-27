@@ -153,6 +153,8 @@ class Website(_Server):
 
 
 class Program:
+    cuda = ""  # the tests never use the graphics card; scripts/speedtest does
+
     def __init__(self, home: Path, app: str = "core", model: ScriptedModel | None = None, **settings):
         self.home, self.app = home, app
         home.mkdir(parents=True, exist_ok=True)
@@ -173,7 +175,7 @@ class Program:
         self.port = free_port()
         self.log = self.home / f"{self.app}-{self.port}.out"
         env = {**os.environ, "FLINTBOX_HOME": str(self.home), "FLINTBOX_API_TOKEN": self.token,
-               "CUDA_VISIBLE_DEVICES": "", "PYTHONIOENCODING": "utf-8", "NO_PROXY": "*"}
+               "CUDA_VISIBLE_DEVICES": self.cuda, "PYTHONIOENCODING": "utf-8", "NO_PROXY": "*"}
         with open(self.log, "wb") as out:
             self.proc = subprocess.Popen(
                 [sys.executable, "-m", "flintbox", "--app", self.app, "--port", str(self.port), "--no-browser"],

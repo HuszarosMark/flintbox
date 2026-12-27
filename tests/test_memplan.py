@@ -234,6 +234,16 @@ def test_linear_attention_layers_keep_no_kv_cache(tmp_path):
     assert old["attn_layers"] == 1  # a combined tensor alone is usual attention
 
 
+def test_looped_layers_have_a_kv_cache_for_every_pass(tmp_path):
+    """Neutrino-2 runs its middle layers three times. Counted once, the plan filled the card too full, Windows moved the rest to
+    RAM, and the model read 16 instead of 134 tokens/s."""
+    layers = [("token_embd.weight", [64, 100]), *((f"blk.{i}.attn_k.weight", [64, 32]) for i in range(4))]
+    plain = mp.profile(write_gguf(tmp_path / "plain.gguf", {**META, "block_count": 4}, layers))
+    loop = mp.profile(write_gguf(tmp_path / "loop.gguf", {**META, "block_count": 4, "loop.start": 1, "loop.end": 3, "loop.count": 3}, layers))
+    assert loop["kv_layer"] == [k * n for k, n in zip(plain["kv_layer"], (1, 3, 3, 1))]
+    assert loop["kv_full"] == 2 * plain["kv_full"] and loop["dense"] == plain["dense"]
+
+
 def test_prediction_layers_are_not_planned_for(tmp_path):
     """llama-server does not load the multi-token-prediction layers at the end: they take no memory."""
     p = mp.profile(write_gguf(tmp_path / "mtp.gguf", {**META, "nextn_predict_layers": 1}, [

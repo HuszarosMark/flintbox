@@ -257,6 +257,9 @@ def profile(path: str | Path) -> dict:
             swa = {i for i in range(n_layer) if (i + 1) % pattern}
     if not attn_layers:  # unusual tensor names: assume every layer has attention
         attn_layers = set(range(n_layer))
+    # looped models (Neutrino-2) run some layers several times with the same weights, but every pass has its own KV cache
+    loop = range(int(g("loop.start") or 0), int(g("loop.end") or 0))
+    passes = max(1, int(g("loop.count") or 1))
     kv_full, kv_swa = 0, 0  # elements per token
     kv_layer = [0] * n_layer  # the same per layer
     for i in attn_layers:
@@ -265,6 +268,7 @@ def profile(path: str | Path) -> dict:
         else:
             e = per_layer(kvh, i, 1) * (k_len + v_len)
         e += per_layer(kvh, i, 1) * idx_keys.get(i, 0)
+        e *= passes if i in loop else 1
         if i < n_layer:
             kv_layer[i] = e
         if i in swa:
@@ -313,10 +317,12 @@ def compute_bytes(prof: dict, ubatch: int = 512, head_on_gpu: bool = True, recen
 # ------------------------------------------------------------------ the plan
 def plan(prof: dict, ctx: int, *, gpu: dict | None, ram_avail: int, kv: str = "auto", reserve_mib: int | None = None,
          ram_keep_gib: float = 4.0, own_mib: int = 0, moe_cache: bool = False, cache_ram: bool = False,
-         ubatch: int = 512, moe_share: bool = False, mtp: bool = False) -> dict:
+         ubatch: int = 512, moe_share: bool = False, mtp: bool = False, more_mib: int = 0) -> dict:
     """Pick llama-server switches so the model fits. `gpu` is one card from gpus() (None: CPU only); `own_mib` is
     VRAM this model already holds (a restart gives it back). `moe_share`: a CUDA llama-server whose expert cache leaves
-    misses to the CPU; `mtp`: it can draft with the model's own prediction layer."""
+    misses to the CPU; `mtp`: it can draft with the model's own prediction layer; `more_mib`: work memory llama.cpp needs
+    beyond the estimate, when it was asked (engine.make_plan)."""
+    work = lambda *a, **k: compute_bytes(prof, *a, **k) + more_mib * MiB  # noqa: E731
     notes: list[str] = []
     ctx = int(ctx or 8192)
     if prof["ctx_train"] and ctx > prof["ctx_train"]:
@@ -363,12 +369,12 @@ def plan(prof: dict, ctx: int, *, gpu: dict | None, ram_avail: int, kv: str = "a
     total_w = sum(dense) + sum(experts)
     # what the whole model would need on the card (with the smaller KV choice): decides whether evicting helps
     out["need_full_mib"] = int((total_w + head + rec + kv_bytes(prof, ctx, kvs[-1])
-                                + compute_bytes(prof, ubatch, recent=moe_share))
+                                + work(ubatch, recent=moe_share))
                                // MiB) + int(out.get("reserve_mib") or 0)
     if gpu:
         for kvt in kvs:  # 1) everything on the card
             kvb = kv_bytes(prof, ctx, kvt)
-            cb = compute_bytes(prof, ubatch, True, recent=moe_share)
+            cb = work(ubatch, True, recent=moe_share)
             if total_w + head + rec + kvb + cb <= budget:
                 if kvt != kvs[0]:
                     notes.append(f"KV cache in {kvt}: with f16 the model would not fit on the card.")
@@ -379,7 +385,7 @@ def plan(prof: dict, ctx: int, *, gpu: dict | None, ram_avail: int, kv: str = "a
             per_token = sum(experts) * prof["experts_used"] / prof["n_experts"]
             for kvt in kvs:
                 kvb = kv_bytes(prof, ctx, kvt)
-                cb = compute_bytes(prof, ubatch, True, recent=True)
+                cb = work(ubatch, True, recent=True)
                 w = sum(dense) + head + rec
                 room = budget - (w + kvb + cb)
                 if room >= 0.5 * sum(experts):
@@ -387,6 +393,7 @@ def plan(prof: dict, ctx: int, *, gpu: dict | None, ram_avail: int, kv: str = "a
                 if room < MOE_SHARED_MIN * per_token:
                     continue
                 draft = prof.get("mtp", 0) + kvb // max(prof["attn_layers"], 1) + MTP_WORK_MIB * MiB
+                plain = w + kvb + cb
                 use_mtp = bool(mtp and prof.get("mtp") and room - draft >= MTP_MIN * per_token)
                 if use_mtp:
                     w, cb, room = w + prof["mtp"], cb + draft - prof["mtp"], room - draft
@@ -396,12 +403,12 @@ def plan(prof: dict, ctx: int, *, gpu: dict | None, ram_avail: int, kv: str = "a
                 notes.append("The experts stay in RAM; the card caches the most used ones and the CPU computes most of "
                              "the others.")
                 r = finish(kvt, "all", n, w, kvb, cb, sum(experts) + prof["embd"] + ple_ram, 0, "moe")
-                r.update(moe_cache_mib=int(room // MiB), moe_cpu_share=MOE_CPU_SHARE, mtp=use_mtp)
+                r.update(moe_cache_mib=int(room // MiB), moe_cpu_share=MOE_CPU_SHARE, mtp=use_mtp, plain_mib=plain // MiB)
                 return r
         if prof["moe"]:  # 2b) MoE: dense parts and KV on the card, experts of the first layers in RAM
             for kvt in kvs:
                 kvb = kv_bytes(prof, ctx, kvt)
-                cb = compute_bytes(prof, ubatch, True)
+                cb = work(ubatch, True)
                 base = sum(dense) + head + rec + kvb + cb
                 if base > budget:
                     continue
@@ -421,7 +428,7 @@ def plan(prof: dict, ctx: int, *, gpu: dict | None, ram_avail: int, kv: str = "a
         # 3) whole layers on the card, the rest (and their KV) on the CPU. llama.cpp counts the output layer as one of
         # -ngl and puts it on the card first, then the last layers. Leaving it in RAM instead is slower even when it is
         # big (measured, 9B with a 1.9 GB head: 15 layers + head 11.9 tokens/s, 27 layers without it 11.2).
-        cb = compute_bytes(prof, ubatch, True, recent=moe_share)
+        cb = work(ubatch, True, recent=moe_share)
         best = None
         for kvt in kvs:
             per_kv = kv_by_layer(prof, ctx, kvt)

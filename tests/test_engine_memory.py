@@ -404,3 +404,31 @@ def test_a_model_on_the_cpu_moves_to_the_card_when_there_is_room(fake, run, monk
     assert r["started"] and r["plan"]["mode"] == "moe" and len(state["starts"]) == 2
     engine.CPU_CHECK.clear()
     assert not run(engine.ensure(m["id"]))["started"]
+
+
+def test_the_plan_leaves_the_work_memory_llama_cpp_asks_for(moe_mtp, monkeypatch, tmp_path):
+    """The experts in RAM are copied to the card for a prompt: more than the estimate knows about."""
+    state, m, found = moe_mtp
+    before = engine.make_plan(m)
+    exe = tmp_path / f"llama-fit-params{engine.EXE}"
+    exe.write_bytes(b"")
+    monkeypatch.setattr(engine, "find", lambda force=False: {**found, "server": str(tmp_path / f"llama-server{engine.EXE}")})
+    asked = []
+
+    def ask(args, **_kw):
+        asked.append(args)
+        return type("R", (), {"stdout": f"CUDA0 {before['plain_mib']} 0 700 \nHost 22002 0 37 \n"})()
+    monkeypatch.setattr(engine, "_needs", {})
+    monkeypatch.setattr(engine.subprocess, "run", ask)
+    p = engine.make_plan(m)
+    assert p["mode"] == "moe" and before["moe_cache_mib"] - p["moe_cache_mib"] in range(695, 706) and p["mtp"] == before["mtp"]
+    assert mp.held_mib(p) <= p["budget_mib"] and asked[0][asked[0].index("--n-cpu-moe") + 1] == str(p["ncmoe"])
+    n = len(asked)
+    engine.make_plan(m)
+    assert len(asked) == n  # remembered
+
+    def broken(*_a, **_k):
+        raise OSError("blocked")
+    monkeypatch.setattr(engine, "_needs", {})
+    monkeypatch.setattr(engine.subprocess, "run", broken)
+    assert engine.make_plan(m)["moe_cache_mib"] == before["moe_cache_mib"]

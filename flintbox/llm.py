@@ -307,7 +307,13 @@ class LLM:
                 "tool_calls": tool_calls, "usage": usage, "finish_reason": finish,
                 "speed": speed(usage, timings, t_last - t_first)}
 
-    async def simple(self, system: str, user: str, max_tokens=2048) -> str:
-        r = await self.complete([{"role": "system", "content": system}, {"role": "user", "content": user}],
-                                temperature=0.3, max_tokens=max_tokens)
+    async def simple(self, system: str, user: str, max_tokens=2048, think: bool = True) -> str:
+        """One question, one answer. A thinking model can use up `max_tokens` before it answers: `think=False` asks
+        Flintbox's own engine to answer directly, and an empty answer is asked for again that way."""
+        own = bool(self.provider.get("engine"))
+        msgs = [{"role": "system", "content": system}, {"role": "user", "content": user}]
+        direct = {"chat_template_kwargs": {"enable_thinking": False}}
+        r = await self.complete(msgs, temperature=0.3, max_tokens=max_tokens, extra=direct if own and not think else None)
+        if own and think and r["reasoning"] and not r["content"]:
+            r = await self.complete(msgs, temperature=0.3, max_tokens=max_tokens, extra=direct)
         return r["content"]
