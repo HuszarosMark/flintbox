@@ -17,7 +17,7 @@ import sys
 from pathlib import Path
 
 APPS = {
-    "core": {"name": "Flintbox", "exe": "Flintbox.exe", "port": 7860, "views": ["chat", "extensions", "hub"],
+    "core": {"name": "Flintbox", "exe": "Flintbox.exe", "port": 7860, "views": ["chat", "extensions"],
              "settings": ["models", "share", "soul", "personas", "secrets", "advanced"]},
     "rag": {"name": "Flintbox RAG", "exe": "Flintbox RAG.exe", "port": 7870, "views": ["chat", "knowledge", "graph"],
             "settings": ["models", "secrets"]},

@@ -14,7 +14,7 @@ const ago = ts => { const s = Date.now() / 1000 - ts; return s < 60 ? "just now"
 // One UI, four programs: Flintbox (agent), Flintbox RAG (knowledge bases), Flintbox Data Prep (training data),
 // Flintbox Model Builder (adapt a model or build a new one)
 const APP = document.documentElement.dataset.app || "core";
-const APP_VIEWS = { core: ["chat", "extensions", "hub"], rag: ["chat", "knowledge", "graph"], dataprep: ["dataprep"], modelbuilder: ["start", "training", "builder", "mymodels", "evals", "insight", "inspect"], serve: ["server", "offered", "keys", "usage", "network", "hub"] }[APP];
+const APP_VIEWS = { core: ["chat", "extensions"], rag: ["chat", "knowledge", "graph"], dataprep: ["dataprep"], modelbuilder: ["start", "training", "builder", "mymodels", "evals", "insight", "inspect"], serve: ["server", "offered", "keys", "usage", "network", "hub"] }[APP];
 const APP_NAMES = { core: "Flintbox", rag: "Flintbox RAG", dataprep: "Flintbox Data Prep", modelbuilder: "Flintbox Model Builder", serve: "Flintbox Serve" };
 const SOLO = ["dataprep", "modelbuilder", "serve"];  // programs without conversations
 const hasView = v => APP_VIEWS.includes(v);

@@ -1,4 +1,4 @@
-// PolyStrata: install it, get a model it can run and use it. Shown on the Models page and in the New model connection window
+// PolyStrata: install it, get a model it can run and use it. Shown on Flintbox Serve's Models page and in the New model connection window
 // of every Flintbox program.
 window.Poly = (() => {
   const P = { ctx: 32768, vision: false, open: null, pick: {}, where: null, by: "best", lo: "", hi: "", q: "", found: null, file: "", top: 0, more: null };
