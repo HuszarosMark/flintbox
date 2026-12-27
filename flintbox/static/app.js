@@ -630,30 +630,21 @@ const GUARD = [
   ["off", "Off", "No guard: outside content is not checked or marked, nothing asks because of it, and keys are not kept from being sent to the web. Only the permission mode decides."],
 ];
 const GUARD_OFF = "Switch the prompt-injection guard off? A web page, a file or a tool's answer could then steer the agent without a question, and keys are no longer kept from being sent out.";
-const SECTIONS = { models: "Models", share: "Network sharing", soul: "Identity and memory", personas: "Personas", secrets: "Keys and web", engine: "Engine (llama.cpp)", data: "Data and backups", advanced: "Advanced" };
-function openSettings(sec = "models") {
-  const allowed = { core: Object.keys(SECTIONS), rag: ["models", "secrets", "data"], lora: ["models", "engine", "secrets", "data"], dataprep: ["models", "secrets", "data"], modelbuilder: ["models", "engine", "secrets", "data"], serve: ["models", "engine", "secrets", "data"] }[APP];
+const SECTIONS = { models: "Models", share: "Network sharing", soul: "Identity and memory", personas: "Personas", secrets: "Keys and web", data: "Data and backups", advanced: "Advanced" };
+function openSettings(sec = "models", opts) {
+  const allowed = { core: Object.keys(SECTIONS) }[APP] || ["models", "secrets", "data"];
   if (!allowed.includes(sec)) sec = allowed[0];
   const nav = `<nav><h3>Settings</h3>${Object.entries(SECTIONS).filter(([k]) => allowed.includes(k)).map(([k, v]) => `<button data-s="${k}">${v}</button>`).join("")}</nav>`;
   const { root } = modal("", nav);
-  const go = s => { root.querySelectorAll("nav button").forEach(b => b.classList.toggle("on", b.dataset.s === s)); SET[s]($("#mcontent")); };
+  const go = s => { root.querySelectorAll("nav button").forEach(b => b.classList.toggle("on", b.dataset.s === s)); SET[s]($("#mcontent"), opts); };
   root.querySelectorAll("nav button").forEach(b => b.onclick = () => go(b.dataset.s));
   go(sec);
 }
 $("#openSettings").onclick = () => openSettings("models");
 const saveCfg = async (quiet) => { S.cfg = await api("/api/config", { method: "PUT", body: S.cfg }); renderModels(); renderGuard(); if (!quiet) toast("Saved"); };
 
-function planText(p) {
-  const g = p.gpu || {}, r = p.ram || {};
-  const where = { gpu: "Everything on the GPU", moe: `MoE split: the experts of ${p.ncmoe} layers stay in RAM`, partial: `${p.layers} layers and the output layer on the GPU, the rest on the CPU`, cpu: "CPU only" }[p.mode] || p.mode;
-  let t = `${where} · context ${p.ctx} · KV ${p.kv} · GPU ${g.total_mib || 0} MiB of ${p.budget_mib || 0} MiB usable · RAM ${r.total_mib || 0} MiB`;
-  if (p.moe_cache_mib) t += ` · expert cache ${p.moe_cache_mib} MiB`;
-  if (p.mtp) t += " · drafting (MTP)";
-  if (p.cache_ram_mib != null) t += ` · prompt cache ${p.cache_ram_mib} MiB`;
-  return t + ((p.notes || []).length ? " — " + p.notes.join(" ") : "");
-}
 const SET = {
-  models(c) { Conn.settings(c); },
+  models(c, opts) { ModelSettings.draw(c, opts); },
   share(c) { Share.settings(c); },
   async personas(c) {
     const ps = await api("/api/personas");
@@ -690,76 +681,6 @@ const SET = {
     draw();
     $("#addSec").onclick = () => { const n = $("#newSecName").value.trim().toUpperCase(); if (n) { cfg.secrets[n] = ""; draw(); } };
     $("#saveSec").onclick = () => { c.querySelectorAll("#sec input").forEach(i => cfg.secrets[i.dataset.k] = i.value); cfg.web.engine = $("#wEngine").value; cfg.web.searxng_url = $("#wSearx").value; saveCfg(); };
-  },
-  async engine(c) {
-    c.innerHTML = '<span class="faint">Searching…</span>';
-    let d;
-    try { d = await api("/api/engine"); } catch (e) { c.innerHTML = `<div class="errbox">${esc(e.message)}</div>`; return; }
-    const f = d.found || {};
-    const KV = [["auto", "auto (f16, q8_0 when that makes it fit)"], ["f16", "f16 (exact)"], ["q8_0", "q8_0 (half the memory)"], ["q4_0", "q4_0 (a quarter)"]];
-    const st = d.settings || {}, g0 = (d.gpus || [])[0];
-    const memBox = `<h2 style="margin-top:20px">Memory</h2><p class="lead">With automatic memory Flintbox reads the model's GGUF header and the card's real free VRAM before each start, and decides what goes on the GPU, what stays in RAM (MoE experts first) and how big the KV and prompt caches are. After the start it checks the card again and restarts with more room if it is too full.</p>
-      <div class="box"><div class="kv"><span>GPU</span><span>${g0 ? `${esc(g0.name)} · ${g0.free_mib} of ${g0.total_mib} MiB free${g0.display ? " · drives a display" : ""}` : '<span class="faint">no NVIDIA card found – llama.cpp fits the model itself</span>'}</span>
-        <span>RAM</span><span>${d.ram ? `${d.ram.available_gb} of ${d.ram.total_gb} GB free` : ""}</span>
-        <span>This llama-server</span><span class="faint">${["--moe-cache-mib", "--cache-ram"].map(x => (d.features || []).includes(x) ? `<span class="badge ok">${x}</span>` : `<span class="badge">${x} not available</span>`).join(" ")}</span></div>
-        <div class="grid2" style="margin-top:10px">
-          <div class="field"><label>VRAM to keep free (MiB, empty = automatic: 512 with a display, else 256)</label><input class="inp" id="mRes" type="number" min="0" step="64" value="${st.vram_reserve_mib ?? ""}"></div>
-          <div class="field"><label>RAM to leave for your programs (GB)</label><input class="inp" id="mKeep" type="number" min="0" step="0.5" value="${st.ram_keep_gib ?? 4}"></div>
-          <div class="field"><label>Stop a model after this many idle minutes (0 = never)</label><input class="inp" id="mIdle" type="number" min="0" step="1" value="${st.idle_unload_min ?? 20}"></div>
-          <div class="field"><label class="row" style="gap:6px"><input type="checkbox" id="mEvict" ${st.evict !== false ? "checked" : ""}> Stop idle Flintbox models when a new one needs their VRAM</label>
-            <label class="row" style="gap:6px"><input type="checkbox" id="mCache" ${st.moe_cache !== false ? "checked" : ""}> Use spare VRAM as a cache for MoE experts kept in RAM (CUDA)</label>
-            <label class="row" style="gap:6px"><input type="checkbox" id="mMtp" ${st.mtp !== false ? "checked" : ""}> Draft with the model's own prediction layer (MTP) when it has one</label></div></div>
-        <button class="btn sm pri" id="mSave">Save</button></div>`;
-    c.innerHTML = `<h2>Engine (llama.cpp)</h2><p class="lead">Flintbox's own runtime: GGUF models and LoRA adapters with llama.cpp's <code>llama-server</code>. Starts on first use and stops with the program. Models appear in the model picker as “llama.cpp · …”.</p>
-      <div class="box">${f.server ? `<div class="kv"><span>Runtime</span><span class="mono" style="font-size:12px">${esc(f.server)}</span><span>Source</span><span>${esc(f.source)}${f.version ? ` · ${esc(f.version)}` : ""}</span>
-        <span>Device</span><span>${f.devices?.length ? f.devices.map(esc).join("<br>") : '<span class="badge warn">CPU only</span>'}</span><span>Quantizer</span><span>${f.quantize ? '<span class="badge ok">llama-quantize</span>' : '<span class="faint">none – Q8_0 / F16 export only</span>'}</span></div>`
-        : `<div class="errbox">No llama-server found. Install Ollama (it ships one), or download a llama.cpp release and enter its folder.</div>`}
-        <div class="row" style="gap:6px;margin-top:10px"><input class="inp mono" id="eDir" placeholder="llama.cpp folder (optional – found automatically)" value="${esc(S.cfg.engine?.llama_dir || "")}"><button class="btn sm" id="eDirS">Save and search again</button></div></div>
-      ${memBox}
-      <h2 style="margin-top:20px">Models</h2><div id="eList"></div>
-      <h2 style="margin-top:20px">Add a GGUF</h2><div class="row" style="gap:6px"><select class="inp" id="eG"><option value="">– downloaded GGUF –</option>${(d.local_gguf || []).filter(m => /\.gguf$/i.test(m.path || "")).map(m => `<option value="${esc(m.path)}">${esc(m.name || m.path)}</option>`).join("")}</select><input class="inp mono" id="eGp" placeholder="or a full path, e.g. D:\\models\\model.gguf"><button class="btn sm pri" id="eAdd">Add</button></div>`;
-    $("#eDirS").onclick = async () => { S.cfg.engine = { ...(S.cfg.engine || {}), llama_dir: $("#eDir").value.trim() }; await api("/api/engine/settings", { method: "PUT", body: { llama_dir: S.cfg.engine.llama_dir } }); S.cfg = await api("/api/config"); SET.engine(c); };
-    $("#eAdd").onclick = async () => { try { await api("/api/engine/models", { method: "POST", body: { gguf: $("#eGp").value.trim() || $("#eG").value } }); S.cfg = await api("/api/config"); renderModels(); SET.engine(c); } catch (e) { toast(e.message, 6000); } };
-    $("#mSave").onclick = async () => {
-      try { await api("/api/engine/settings", { method: "PUT", body: { vram_reserve_mib: $("#mRes").value, ram_keep_gib: $("#mKeep").value, idle_unload_min: $("#mIdle").value, evict: $("#mEvict").checked, moe_cache: $("#mCache").checked, mtp: $("#mMtp").checked } }); toast("Saved"); } catch (e) { toast(e.message, 6000); }
-    };
-    const list = $("#eList");
-    if (!d.models.length) list.innerHTML = '<p class="faint">None yet. One is created after a LoRA training (“Run with llama.cpp”) or from a downloaded GGUF.</p>';
-    for (const m of d.models) {
-      const poly = m.kind === "polystrata";
-      const b = el("div", "box", `<div class="row"><span class="dot ${m.running ? "done" : ""}"></span><b>${esc(m.name || m.alias)}</b><span class="faint">${m.quant ? esc(m.quant) + " · " : ""}${m.size_gb != null ? m.size_gb + " GB" : '<span class="badge err">missing file</span>'}${m.loras?.length ? ` · ${m.loras.length} LoRA` : ""} · port ${m.port}</span><span class="spacer"></span>
-          <button class="btn sm" data-a="run">${m.running ? "Stop" : "Start"}</button><button class="btn sm ghost" data-a="log">Log</button><button class="btn sm ghost danger" data-a="del">Delete</button></div>
-        <div class="faint mono" style="font-size:11.5px;margin:6px 0">${esc(m.gguf)}${(m.loras || []).map(l => `<br>+ LoRA ${esc(l.path)} × ${l.scale}`).join("")}</div>
-        ${poly ? '<div class="faint" style="font-size:12px;margin:4px 0 8px">Runs with PolyStrata, which places the model in graphics memory and RAM itself.</div>' : ""}
-        <div class="faint" data-a="plan" style="font-size:12px;margin:4px 0 8px">${m.plan && m.plan.mode ? esc(planText(m.plan)) : ""}</div>
-        ${poly ? `<div class="grid2"><div class="field"><label>Context (tokens)</label><input class="inp" data-k="ctx" type="number" step="1024" value="${m.ctx || 32768}"></div>
-          <div class="field"><label>Extra flags for PolyStrata's engine</label><input class="inp mono" data-k="extra" value="${esc(m.extra || "")}" placeholder="e.g. --kv q8_0"></div></div>` : `<div class="grid2"><div class="field"><label>Memory</label><select class="inp" data-k="mem"><option value="auto" ${(m.mem || "auto") === "auto" ? "selected" : ""}>Automatic (planned before each start)</option><option value="manual" ${m.mem === "manual" ? "selected" : ""}>Manual (llama.cpp --fit and the fields below)</option></select></div>
-          <div class="field"><label>Context (tokens)</label><input class="inp" data-k="ctx" type="number" step="1024" value="${m.ctx || 8192}"></div>
-          <div class="field"><label>KV cache</label><select class="inp" data-k="kv">${KV.map(([v, l]) => `<option value="${v}" ${m.kv === v ? "selected" : ""}>${l}</option>`).join("")}</select></div>
-          <div class="field"><label>MoE experts on CPU (--n-cpu-moe, manual memory)</label><input class="inp" data-k="ncmoe" type="number" min="0" value="${m.ncmoe || 0}"></div>
-          <div class="field"><label>LoRA scale</label><input class="inp" data-k="scale" type="number" step="0.1" min="0" max="2" value="${m.loras?.[0]?.scale ?? 1}" ${m.loras?.length ? "" : "disabled"}></div>
-          <div class="field"><label>Draft model (speculative decoding, GGUF)</label><input class="inp mono" data-k="draft" value="${esc(m.draft || "")}"></div>
-          <div class="field"><label>Extra flags</label><input class="inp mono" data-k="extra" value="${esc(m.extra || "")}" placeholder="e.g. --temp 0.7"></div></div>`}
-        <button class="btn sm pri" data-a="save">Save</button> ${poly ? "" : '<button class="btn sm ghost" data-a="prev">Show the memory plan</button>'}<div class="logbox" data-a="lg" style="display:none;margin-top:8px"></div>`);
-      const v = k => b.querySelector(`[data-k="${k}"]`).value;
-      b.querySelector('[data-a="save"]').onclick = async () => {
-        const body = poly ? { ctx: +v("ctx"), extra: v("extra").trim() } : { mem: v("mem"), ctx: +v("ctx"), kv: v("kv"), ncmoe: v("mem") === "auto" ? 0 : +v("ncmoe"), draft: v("draft").trim(), extra: v("extra").trim() };
-        if (m.loras?.length) body.loras = m.loras.map((l, i) => i ? l : { ...l, scale: +v("scale") });
-        try { await api(`/api/engine/models/${m.id}`, { method: "PATCH", body }); S.cfg = await api("/api/config"); toast("Saved"); } catch (e) { toast(e.message, 6000); }
-      };
-      b.querySelector('[data-a="run"]').onclick = async e => {
-        e.target.disabled = true; e.target.textContent = m.running ? "Stopping…" : "Starting…";
-        try { await api(`/api/engine/models/${m.id}/${m.running ? "stop" : "start"}`, { method: "POST" }); } catch (er) { toast(er.message.slice(0, 400), 8000); }
-        SET.engine(c);
-      };
-      if (!poly) b.querySelector('[data-a="prev"]').onclick = async () => {
-        const out = b.querySelector('[data-a="plan"]');
-        try { const r = await api(`/api/engine/models/${m.id}/plan`); out.textContent = r.plan ? planText(r.plan) : (r.auto ? "No plan: no NVIDIA card or unreadable GGUF – llama.cpp fits the model itself." : "Manual memory: llama.cpp --fit and the fields below decide."); } catch (e) { out.textContent = e.message; }
-      };
-      b.querySelector('[data-a="log"]').onclick = async () => { const lg = b.querySelector('[data-a="lg"]'); lg.style.display = ""; lg.textContent = (await api(`/api/engine/models/${m.id}/log`)).log || "(empty)"; lg.scrollTop = lg.scrollHeight; };
-      b.querySelector('[data-a="del"]').onclick = async () => { if (!confirm(poly ? `Take ${m.name} out of the model picker? Its files are kept; delete them on the Models page.` : `Delete ${m.name}? (The GGUF file is kept.)`)) return; await api(`/api/engine/models/${m.id}`, { method: "DELETE" }); S.cfg = await api("/api/config"); renderModels(); SET.engine(c); };
-      list.append(b);
-    }
   },
   async data(c) {
     const size = b => b >= 1e9 ? `${(b / 1e9).toFixed(1)} GB` : b >= 1e6 ? `${(b / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1e3))} KB`;

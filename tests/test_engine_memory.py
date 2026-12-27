@@ -291,3 +291,25 @@ def test_a_model_that_answers_slowly_still_counts_as_running():
         assert asyncio.run(engine._healthy(srv.server_port))
     finally:
         srv.shutdown()
+
+
+def test_in_and_out_of_the_picker_leaves_a_running_model_alone(fake, monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from flintbox import auth
+    from flintbox.server import app
+    m = engine.upsert({"name": "Picker", "gguf": "x.gguf"})
+    monkeypatch.setitem(engine.PROCS, m["id"], FakeProc())
+    stopped = []
+    monkeypatch.setattr(engine, "stop", stopped.append)
+    c = TestClient(app, base_url="http://127.0.0.1", headers=auth.headers())
+
+    def offered():
+        return any(p.get("engine") == m["id"] for p in config.load()["providers"])
+    assert offered()
+    for on in (False, True):
+        r = c.patch(f"/api/engine/models/{m['id']}", json={"listed": on})
+        assert r.status_code == 200 and "key" not in r.json() and offered() == on
+    assert stopped == [] and engine.get(m["id"])["gguf"] == "x.gguf"
+    monkeypatch.setattr(engine, "ensure", lambda eid: asyncio.sleep(0))
+    assert c.patch(f"/api/engine/models/{m['id']}", json={"ctx": 4096}).status_code == 200 and stopped == [m["id"]]

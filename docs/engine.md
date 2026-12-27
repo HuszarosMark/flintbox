@@ -17,7 +17,7 @@ run any downloaded GGUF.
 ## Which models run
 
 The engine runs **GGUF files of every architecture that the llama-server it found supports**. Flintbox adds no list of
-its own: a newer llama.cpp (set its folder in *Settings › Engine*) brings its new architectures with it.
+its own: a newer llama.cpp (set its folder in *Settings › Models*) brings its new architectures with it.
 
 | | Supported |
 |---|---|
@@ -43,7 +43,7 @@ What the engine does *for* a model depends on the hardware:
 - **Quick download** on the Models page (`POST /api/hub/download` with `"engine": true`) downloads a GGUF and registers it.
   The registration is part of the download task on the server, so it does not depend on the open page.
 - ***New model connection* › Flintbox engine** lists the registered models and the downloaded files, and takes a path.
-- ***Settings › Engine › Add a GGUF***, and *My models* in Model Builder.
+- *My models* in Model Builder.
 
 A file is registered once: adding it again returns the existing model with its settings. The context is 16,384 tokens,
 or the trained length when that is shorter. The model starts when it is chosen in the picker of the app, or with the
@@ -56,7 +56,7 @@ Q4_K_M, then other Q4 variants, within VRAM + 70% of RAM, then larger ones, and 
 
 Flintbox looks for `llama-server` in this order, and uses the first one that can see a GPU:
 
-1. the llama.cpp folder set under Settings › Engine;
+1. the llama.cpp folder set under Settings › Models;
 2. `PATH`;
 3. `~/.flintbox/tools/llama.cpp-bin`;
 4. the copy bundled with **Ollama** (`%LOCALAPPDATA%\Programs\Ollama\lib\ollama`), which is a CUDA build;
@@ -72,7 +72,7 @@ Within a folder, the GPU backend subfolders are tried in this order:
 4. CPU.
 
 For each candidate, Flintbox runs `llama-server --list-devices` with that backend on `PATH` and `GGML_BACKEND_PATH`.
-The first backend that reports a device wins. The result, with the llama.cpp version, is shown under Settings › Engine.
+The first backend that reports a device wins. The result, with the llama.cpp version, is shown under Settings › Models.
 
 ## Deployment modes
 
@@ -146,7 +146,7 @@ llama-server's switches (`flintbox/memplan.py`):
 
    A llama-server that has the cache but not `--moe-cache-cpu-share` gets it next to the MoE split, and only when the
    VRAM left over holds at least 1.4 times the experts one token uses: a smaller one only swaps experts and slows the
-   answers down. The cache and drafting can be switched off in *Settings › Engine* (`engine.moe_cache`, `engine.mtp`).
+   answers down. The cache and drafting can be switched off in *Settings › Models* (`engine.moe_cache`, `engine.mtp`).
    Drafting is also left out when the model has a draft model, a LoRA adapter or its own `--spec-type` flag, and
    a server that does not start with it is started once more without it.
 4. **Size the prompt cache.** llama-server keeps earlier prompts in RAM so a follow-up does not re-read the whole
@@ -158,7 +158,7 @@ llama-server's switches (`flintbox/memplan.py`):
 6. **Make room.** When the plan is not "all on the GPU" and other Flintbox engine models are running idle, the least
    recently used ones are stopped first, as long as that frees enough VRAM for the whole model (`engine.evict`).
 
-The plan is shown in *Settings › Engine* (*Show the memory plan* works before a start too) and in the model's log.
+The plan is shown in *Settings › Models* (*Show the memory plan* works before a start too) and in the model's log.
 Fixing *GPU layers* or *MoE experts on CPU* by hand, or choosing *Manual* memory, turns the planner off for that model.
 
 Only NVIDIA cards are planned this way (the driver figure comes from `nvidia-smi`). With an AMD or Intel card, or a
@@ -268,7 +268,7 @@ every file's SHA-256, and puts the model into the model picker as `PolyStrata ·
 - **Two programs never install at the same time:** the second one waits for the first.
 - **Qwen4 on a card that does not hold it** gets `--kv q8_0 --tail-skip 4 --defer-rank 4`, the settings PolyStrata measured
   small cards with. They skip or defer the least important experts of a token, a small loss of accuracy for speed;
-  remove them in *Settings › Engine* if you prefer.
+  remove them in *Settings › Models* if you prefer.
 - **Never system software:** when a release has no ready-made engine for a computer, PolyStrata's setup would install the
   CUDA Toolkit and Visual Studio's build tools for the whole computer. Flintbox does not let it and says so instead.
 - **Windows' memory limit:** PolyStrata 0.2.20-poly.16 can mistake a routine change of Windows' video memory budget for a
@@ -282,7 +282,7 @@ every file's SHA-256, and puts the model into the model picker as `PolyStrata ·
 - **Speeds are estimates.** They start from PolyStrata's published measurements on two computers and are scaled by the
   share of the model your card holds, the card's memory bandwidth and the speed of your RAM. `GPU+RAM` means larger than
   the card, `tight` that it may not start, `little RAM` that parts are read from the disk all the time.
-- **Running:** it starts when chosen, listens on this computer only with a key, and stops when idle. *Settings › Engine*
+- **Running:** it starts when chosen, listens on this computer only with a key, and stops when idle. *Settings › Models*
   has the context length and extra engine flags. Other idle Flintbox models are stopped first, because PolyStrata fills
   the card.
 - **Your own PolyStrata** is found through its settings file. *Use now* runs its models as they are;

@@ -82,7 +82,7 @@ test("speeds are marked as estimates", () => { assert.equal(speed({ tps: 93 }), 
 test("every open panel is drawn again when an installation starts or ends, and only then", async () => {
   let tasks = [], draws = 0;
   const w = {}, ctx = {
-    window: w, $: () => null, esc: String, toast: () => {}, renderModels: () => {}, S: {}, setInterval: () => 1, clearInterval: () => {},
+    window: w, document: { querySelectorAll: () => [] }, $: () => null, esc: String, toast: () => {}, renderModels: () => {}, S: {}, setInterval: () => 1, clearInterval: () => {},
     api: async url => {
       if (url === "/api/tasks") return tasks;
       if (url.startsWith("/api/tasks?")) { draws++; throw new Error("stop here"); }

@@ -1,4 +1,5 @@
-// Model connections: Goose-style "custom provider" wizard + the Settings › Models list.
+// The New model connection window: a model for the Flintbox engine or PolyStrata (also downloaded here), a server or a
+// cloud service.
 window.Conn = (() => {
   const PRESETS = [
     { kind: "ollama", name: "Ollama", url: "http://127.0.0.1:11434/v1", local: true, hint: "Local models, easy downloads" },
@@ -60,6 +61,20 @@ window.Conn = (() => {
     }
   }
 
+  // the Hugging Face browser (hub.js) in a window of its own, or as a step of this one
+  function download(after, task) {
+    const { body, close } = modal(`<div id="cwz"></div>`);
+    browse(body, async pid => { close(); after?.(pid); }, null, task);
+  }
+  const wide = (body, on) => { const m = body.closest(".modal"); m.classList.toggle("small", !on); m.classList.toggle("plain", on); };
+  function browse(body, done, back, task) {
+    const c = body.querySelector("#cwz");
+    wide(body, true);
+    c.innerHTML = `<div class="row"><h2 class="grow">Download a model</h2>${back ? '<button class="btn sm" id="cwBack">Back</button>' : ""}</div><div id="cwHub"></div>`;
+    if (back) c.querySelector("#cwBack").onclick = () => { wide(body, false); back(); };
+    window.Hub.render(c.querySelector("#cwHub"), done, task);
+  }
+
   // the Flintbox engine: nothing to connect to – choose a model that is on this computer, or get one
   async function ownEngine(body, done) {
     const c = body.querySelector("#cwz");
@@ -70,10 +85,10 @@ window.Conn = (() => {
     const same = p => String(p || "").replace(/\\/g, "/").toLowerCase();
     const mine = (d.models || []).filter(m => m.listed !== false && m.kind !== "polystrata"), have = new Set(mine.map(m => same(m.gguf)));
     const files = (d.local_gguf || []).filter(f => !have.has(same(f.path)));
-    c.querySelector(".muted").outerHTML = `${d.found?.server ? "" : '<div class="errbox">No llama-server found. Install Ollama (it ships one), or set a llama.cpp folder in Settings › Engine.</div>'}
-      ${hasView("hub") ? `<div class="btns"><button class="btn pri" id="ceGet">${icon("download", 14)} Download a model</button><span class="faint">from Hugging Face, ready to use when it has arrived</span></div>` : ""}
+    c.querySelector(".muted").outerHTML = `${d.found?.server ? "" : '<div class="errbox">No llama-server found. Install Ollama (it ships one), or <a href="#" id="ceDir">set a llama.cpp folder</a>.</div>'}
+      <div class="btns"><button class="btn pri" id="ceGet">${icon("download", 14)} Download a model</button><span class="faint">from Hugging Face, ready to use when it has arrived</span></div>
       <label class="lbl" style="margin-top:14px">Models on this computer</label><div class="list" id="ceList"></div>
-      <label class="lbl" style="margin-top:16px">A GGUF file somewhere else</label><div class="row" style="gap:6px"><input class="inp mono" id="cePath" placeholder="full path, e.g. D:\\models\\model.gguf"><button class="btn" id="ceAdd">Add and use</button></div>`;
+      <label class="lbl" style="margin-top:16px">A GGUF file somewhere else</label><div class="row" style="gap:6px"><input class="inp mono" id="cePath" placeholder="full path, e.g. D:\\models\\model.gguf"><button class="btn" id="ceOnly">Only add</button><button class="btn" id="ceAdd">Add and use</button></div>`;
     const list = c.querySelector("#ceList");
     const use = async (btn, gguf, m) => {
       btn.disabled = true;
@@ -83,15 +98,23 @@ window.Conn = (() => {
         await chooseModel(pid, m.alias); done(pid);
       } catch (e) { btn.disabled = false; toast(e.message, 6000); }
     };
-    const row = (name, info, label, fn) => {
-      const li = el("div", "li", `<div class="grow" style="min-width:0"><div class="nm" style="overflow-wrap:anywhere">${esc(name)}</div><div class="faint">${info}</div></div>`);
-      const b = el("button", "btn sm pri", label); b.onclick = () => fn(b); li.append(b); list.append(li);
+    const add = async (btn, gguf) => {  // without starting it
+      btn.disabled = true;
+      try { const m = await api("/api/engine/models", { method: "POST", body: { gguf } }); toast(`${m.name} is in the model picker`); done(); }
+      catch (e) { btn.disabled = false; toast(e.message, 6000); }
     };
+    const row = (name, info, label, fn, more) => {
+      const li = el("div", "li", `<div class="grow" style="min-width:0"><div class="nm" style="overflow-wrap:anywhere">${esc(name)}</div><div class="faint">${info}</div></div>`);
+      const b = el("button", "btn sm pri", label); b.onclick = () => fn(b); if (more) li.append(more); li.append(b); list.append(li);
+    };
+    const only = path => { const b = el("button", "btn sm", "Only add"); b.title = "Adds it to the model picker without starting it"; b.onclick = () => add(b, path); return b; };
     for (const m of mine) row(m.name || m.alias, `${m.size_gb != null ? m.size_gb + " GB" : "missing file"} · context ${(m.ctx || 0).toLocaleString()}${m.running ? " · running" : ""}`, "Use", b => use(b, "", m));
-    for (const f of files) row(f.path.split(/[\\/]/).pop(), `${f.size_gb} GB · downloaded, not added yet`, "Add and use", b => use(b, f.path));
+    for (const f of files) row(f.path.split(/[\\/]/).pop(), `${f.size_gb} GB · downloaded, not added yet`, "Add and use", b => use(b, f.path), only(f.path));
     if (!mine.length && !files.length) list.append(el("div", "li", '<span class="muted">None yet.</span>'));
-    c.querySelector("#ceGet")?.addEventListener("click", () => { $("#modalRoot").innerHTML = ""; showView("hub"); });
-    c.querySelector("#ceAdd").onclick = e => { const p = c.querySelector("#cePath").value.trim(); if (p) use(e.target, p); else toast("Enter the path of a .gguf file"); };
+    c.querySelector("#ceGet").onclick = () => browse(body, done, () => ownEngine(body, done));
+    c.querySelector("#ceDir")?.addEventListener("click", e => { e.preventDefault(); openSettings("models", { memory: true }); });
+    const typed = fn => e => { const p = c.querySelector("#cePath").value.trim(); if (p) fn(e.target, p); else toast("Enter the path of a .gguf file"); };
+    c.querySelector("#ceAdd").onclick = typed(use); c.querySelector("#ceOnly").onclick = typed(add);
   }
 
   function form(body, p, done, autoConnect) {
@@ -206,43 +229,5 @@ window.Conn = (() => {
     if (autoConnect || (!isNew && p.base_url)) $c("#cwConn").click();
   }
 
-  // ---------------- settings list ----------------
-  function settings(c) {
-    const cfg = S.cfg;
-    c.innerHTML = `<div class="row"><div class="grow"><h2>Model connections</h2><p class="lead" style="margin:0">Local servers (Ollama, LM Studio, llama.cpp…) or cloud APIs. Any OpenAI-compatible endpoint.</p></div>
-      <button class="btn pri" id="cAdd" data-ic="plus">New connection</button></div>
-      <div class="list" id="cList" style="margin-top:12px"></div>
-      <div class="btns"><button class="btn ghost" id="impGoose">Import from Goose</button></div>
-      <div ${typeof APP !== "undefined" && APP !== "core" ? 'style="display:none"' : ""}><h2 style="margin-top:24px">Subagent model</h2><p class="lead">Empty means the same model. On a weaker machine it can be a smaller, faster one.</p>
-      <div class="grid2"><div class="field"><label>Connection</label><select class="inp" id="subProv"><option value="">Same</option>${cfg.providers.map(p => `<option value="${esc(p.id)}" ${cfg.subagent?.provider === p.id ? "selected" : ""}>${esc(p.name)}</option>`).join("")}</select></div>
-      <div class="field"><label>Model</label><input class="inp" id="subModel" value="${esc(cfg.subagent?.model || "")}"></div></div>
-      <div class="grid2"><div class="field"><label>Temperature</label><input class="inp" id="temp" type="number" step="0.05" value="${cfg.temperature}"></div>
-      <div class="field"><label>Max. output tokens</label><input class="inp" id="maxTok" type="number" value="${cfg.max_tokens}"></div></div>
-      <button class="btn" id="saveM">Save</button></div>`;
-    hydrateIcons(c);
-    const list = c.querySelector("#cList");
-    const draw = () => {
-      list.innerHTML = "";
-      if (!S.cfg.providers.length) list.append(el("div", "li", '<span class="muted">No connections yet.</span>'));
-      S.cfg.providers.forEach((p, i) => {
-        const act = S.cfg.active.provider === p.id;
-        const li = el("div", "li", `<span class="dot" style="margin-top:7px"></span><div class="grow"><div class="nm">${esc(p.name)} ${act ? '<span class="badge ok">active</span>' : ""}</div>
-          <div class="faint mono" style="font-size:12px">${esc(p.base_url)}</div><div class="faint">${(p.models || []).length} model${p.models?.length === 1 ? "" : "s"}${p.models?.length ? ": " + esc(p.models.slice(0, 3).join(", ")) + (p.models.length > 3 ? "…" : "") : ""} · ${(p.context_length || 0).toLocaleString()} token context</div></div>`);
-        const bt = el("div", "row", ""); bt.style.gap = "4px";
-        const ed = el("button", "btn sm", "Edit"); ed.onclick = () => open(p, () => openSettings("models"));
-        const us = el("button", "btn sm", "Use"); us.disabled = act;
-        us.onclick = async () => { await chooseModel(p.id, (p.models || [])[0] || ""); draw(); };
-        const del = el("button", "ibtn", icon("trash", 15)); del.title = "Delete";
-        del.onclick = async () => { if (!confirm(`Delete ${p.name}?`)) return; S.cfg.providers.splice(i, 1); if (act && S.cfg.providers[0]) S.cfg.active = { provider: S.cfg.providers[0].id, model: S.cfg.providers[0].models?.[0] || "" }; await saveCfg(true); draw(); };
-        bt.append(ed, us, del); li.append(bt); list.append(li);
-        api(`/api/models/${p.id}`).then(r => { li.querySelector(".dot").className = "dot " + (r.idle ? "" : r.error ? "error" : "connected"); li.querySelector(".dot").title = r.idle ? "Flintbox engine – starts on first use" : r.error || "reachable"; }).catch(() => { });
-      });
-    };
-    draw();
-    c.querySelector("#cAdd").onclick = () => open(null, () => openSettings("models"));
-    c.querySelector("#impGoose").onclick = async () => { const r = await api("/api/import/goose_providers", { method: "POST" }); S.cfg = await api("/api/config"); toast(`Imported: ${r.added.join(", ") || "nothing new"}`); settings(c); renderModels(); };
-    c.querySelector("#saveM").onclick = () => { S.cfg.subagent = { provider: c.querySelector("#subProv").value, model: c.querySelector("#subModel").value }; S.cfg.temperature = +c.querySelector("#temp").value; S.cfg.max_tokens = +c.querySelector("#maxTok").value; saveCfg(); };
-  }
-
-  return { open, settings, PRESETS };
+  return { open, download, PRESETS };
 })();

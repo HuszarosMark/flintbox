@@ -5,6 +5,12 @@ under the minor version they belong to, and they are included in the next publis
 
 ## Unreleased
 
+- **One place for models: *Settings › Models*,** in every program. The *Engine* section is gone: models that Flintbox runs itself
+  are in the same list as the connections, each marked *llama.cpp* or *PolyStrata*, with start, stop, settings and log. Models
+  that are not in the model picker are shown too, and the memory settings are below the list.
+- **Hugging Face search in *New connection*.** *Flintbox engine › Download a model* now searches and downloads in the window
+  itself, also in RAG, Data Prep and Model Builder. The *Models* page is therefore no longer in Flintbox's sidebar; Flintbox
+  Serve keeps it.
 - **Sign in to connectors in the browser.** Servers that want an OAuth sign-in, such as Runpod's, show **Sign in** at
   *Extensions › Connectors* instead of an error. The browser opens only when you press it, the sign-in is kept encrypted on
   this computer, and *Sign out* deletes it.

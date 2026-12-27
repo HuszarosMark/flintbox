@@ -274,7 +274,7 @@ def _args(m: dict, plan: dict | None = None) -> list[str]:
     f = find()
     if not f.get("server"):
         raise RuntimeError("llama.cpp (llama-server) not found. Install Ollama, or set the llama.cpp "
-                           "folder under Settings › Engine.")
+                           "folder under Settings › Models › Memory and llama.cpp.")
     a = [f["server"], "-m", m["gguf"], "--host", "127.0.0.1", "--port", str(m["port"]),
          "-np", str(parallel(m)), "--jinja", "-fa", "auto", "-a", m["alias"], "--no-webui"]
     if plan:

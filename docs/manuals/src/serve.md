@@ -176,7 +176,7 @@ One model can answer several requests at the same time. They share the speed and
 | more | For many short questions and a strong card |
 
 The context is shared: with 65,536 tokens and two long conversations, each can use about half. Raise the context of the model in
-*Settings › Engine* if long conversations break off, as far as the memory allows. A loaded model starts again when you change the number.
+*Settings › Models* if long conversations break off, as far as the memory allows. A loaded model starts again when you change the number.
 
 PolyStrata answers one request at a time.
 
@@ -260,7 +260,7 @@ Prometheus; it needs a key with *May read the server's figures*.
 | *Could not start*, certificate | The certificate or its key cannot be read | Check the files, or make a new certificate |
 | *Wrong or missing API key* | A typing error, or the key was replaced | Send the key again, or replace it |
 | *This computer's network may not use this server* | The computer is not in an allowed network | Add its network |
-| *The model could not be started* | Not enough memory, or the file is gone | *Settings › Engine* shows the log of the model |
+| *The model could not be started* | Not enough memory, or the file is gone | *Settings › Models* shows the log of the model |
 | *The server is busy* | The waiting line is full | Allow more requests at once, or a longer line |
 | The first answer takes very long | The model is being loaded | Switch on *Stays loaded* |
 | Everything is slow | The model does not fit into the graphics memory | Choose a smaller model or size on the *Models* page |

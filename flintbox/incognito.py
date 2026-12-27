@@ -71,7 +71,7 @@ def blocked(provider: dict, images: bool = False) -> str:
     found += [k for k in _ENV if os.environ.get(k)]
     if found:
         return (f"Incognito: this model is set up to write conversations to the disk ({', '.join(sorted(set(found)))}), so nothing "
-                "was sent. Remove that in Settings › Engine, or choose another model.")
+                "was sent. Remove that in Settings › Models, or choose another model.")
     return ""
 
 

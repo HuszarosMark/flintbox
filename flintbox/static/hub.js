@@ -1,4 +1,4 @@
-// Models view: Hugging Face browser (trending / latest) with parameter-count and quantization filters,
+// Hugging Face browser (trending / latest), in the New model connection window and as a page of Flintbox Serve, with parameter-count and quantization filters,
 // quick download (a GGUF that then runs with the Flintbox engine), Ollama pulls and plain GGUF downloads.
 window.Hub = (() => {
   const H = { q: "", sort: "trending", task: "text-generation", psize: "", pmin: "", pmax: "", fmt: "", quant: "", fit: "",
@@ -8,7 +8,7 @@ window.Hub = (() => {
   const PSIZES = { "": "All", "0-1.5": "≤ 1.5B", "1.5-4.5": "2–4B", "4.5-9.5": "7–9B", "9.5-16": "10–15B", "16-40": "16–40B", "40-0": "40B+" };
   const FORMATS = { "": "All formats", gguf: "GGUF (llama.cpp, Ollama, LM Studio)", safetensors: "Original weights (for training)", mlx: "MLX", awq: "AWQ", gptq: "GPTQ", exl: "EXL2/EXL3", fp8: "FP8", bnb: "bitsandbytes" };
   const QUANTS = ["", "Q2", "Q3", "Q4", "Q4_K_M", "Q4_K_S", "IQ4_XS", "Q5", "Q5_K_M", "Q6_K", "Q8_0", "BF16"];
-  const root = () => $("#hubRoot");
+  const root = () => H.box?.isConnected ? H.box : $("#hubRoot"), at = s => root().querySelector(s);
   const fmtN = n => n >= 1e6 ? (n / 1e6).toFixed(1).replace(".0", "") + "M" : n >= 1e3 ? (n / 1e3).toFixed(1).replace(".0", "") + "k" : String(n || 0);
   const pLabel = m => m.params_b == null ? "" : (m.params_b < 1 ? Math.round(m.params_b * 1000) + "M" : (+m.params_b.toFixed(1)) + "B") + (m.active_b ? ` · ${m.active_b}B active` : "");
   const isoAgo = s => s ? ago(Date.parse(s) / 1000) : "";
@@ -50,14 +50,17 @@ window.Hub = (() => {
     return v ? { ...q, files: v.files, size_gb: v.size_gb } : q;
   }
 
-  async function render() {
-    const r = root();
+  // box: where to draw, the page when it is left out; after(providerId): called when a model was chosen, instead of going to
+  // the conversation; task: what to look for first
+  async function render(box, after, task) {
+    H.box = box || null; H.after = after || null; if (box) H.task = task || "text-generation";
+    const r = root(), page = !box;
     if (!r.dataset.init) {
       r.dataset.init = 1;
-      r.innerHTML = `<div class="row"><div class="grow"><h1>Models</h1><p class="lead">Trending and fresh open models from Hugging Face – filter by size and quantization. Quick download fetches a model and puts it into the model picker, run by the Flintbox engine.</p></div></div>
+      r.innerHTML = `<div class="row"><div class="grow">${page ? "<h1>Models</h1>" : ""}<p class="lead">Trending and fresh open models from Hugging Face – filter by size and quantization. Quick download fetches a model and puts it into the model picker, run by the Flintbox engine.</p></div></div>
         <div class="sysbar" id="hSys"><span class="muted">Checking this machine…</span></div>
         <div id="hDl"></div>
-        <div id="hPoly"></div>
+        ${page ? '<div id="hPoly"></div>' : ""}
         <div class="filters">
           <div class="row" style="gap:8px"><input class="inp grow" id="hQ" placeholder="Search: e.g. qwen, llama, gemma, coder…"><select class="inp" id="hTask" style="width:auto">${Object.entries(TASKS).map(([k, v]) => `<option value="${k}">${v}</option>`).join("")}</select></div>
           <div class="frow"><span class="flbl">Sort</span><div class="chips" id="hSort">${Object.entries(SORTS).map(([k, v]) => `<button class="chip" data-v="${k}">${v}</button>`).join("")}</div></div>
@@ -69,6 +72,7 @@ window.Hub = (() => {
         </div>
         <div class="ext nodetail" id="hBody"><div id="hList"></div><div class="detail" id="hDetail" style="display:none"></div></div>`;
       const $r = s => r.querySelector(s);
+      $r("#hQ").value = H.q; $r("#hTask").value = H.task; $r("#hFmt").value = H.fmt; $r("#hQuant").value = H.quant; $r("#hFit").value = H.fit; $r("#hPmin").value = H.pmin; $r("#hPmax").value = H.pmax;
       let t; $r("#hQ").oninput = e => { clearTimeout(t); t = setTimeout(() => { H.q = e.target.value.trim(); search(); }, 400); };
       $r("#hTask").onchange = e => { H.task = e.target.value; search(); };
       $r("#hSort").onclick = e => { const v = e.target.dataset?.v; if (v) { H.sort = v; search(); } };
@@ -82,12 +86,12 @@ window.Hub = (() => {
       drawSys();
       search();
     }
-    window.Poly?.draw($("#hPoly"));
+    if (page) window.Poly?.draw(at("#hPoly"));
     drawDownloads();
   }
 
   function drawSys() {
-    const s = H.sys, b = $("#hSys"); if (!b) return;
+    const s = H.sys, b = at("#hSys"); if (!b) return;
     if (!s) { b.innerHTML = '<span class="muted">Machine info is not available.</span>'; return; }
     const o = s.ollama;
     b.innerHTML = `<span>${icon("activity", 14)} ${s.gpu?.name ? `${esc(s.gpu.name)} · <b>${s.gpu.vram_gb} GB</b> VRAM` : "no NVIDIA GPU"}</span><span>RAM <b>${s.ram_gb ?? "?"} GB</b></span>
@@ -107,17 +111,17 @@ window.Hub = (() => {
     const r = root(), id = ++H.reqId;
     r.querySelectorAll("#hSort .chip").forEach(c => c.classList.toggle("on", c.dataset.v === H.sort));
     r.querySelectorAll("#hP .chip").forEach(c => c.classList.toggle("on", c.dataset.v === H.psize && !H.pmin && !H.pmax));
-    const list = $("#hList");
+    const list = at("#hList"); if (!list) return;  // the window was closed meanwhile
     list.innerHTML = `<div class="list"><div class="li"><span class="muted">Searching Hugging Face…${H.quant || H.fit ? " (the quantization and size filters also scan file lists, this takes a few seconds)" : ""}</span></div></div>`;
     try {
       const res = await api("/api/hub/search?" + params());
-      if (id !== H.reqId) return;
+      if (id !== H.reqId || !list.isConnected) return;
       H.results = res; drawList();
     } catch (e) { if (id === H.reqId) list.innerHTML = `<div class="errbox">${esc(e.message)}</div>`; }
   }
 
   function drawList() {
-    const list = $("#hList"); list.innerHTML = "";
+    const list = at("#hList"); list.innerHTML = "";
     const box = el("div", "list");
     if (!H.results.length) box.append(el("div", "li", '<span class="muted">No results with these filters.</span>'));
     for (const m of H.results) {
@@ -135,10 +139,10 @@ window.Hub = (() => {
   }
 
   async function detail(id) {
-    const d = $("#hDetail"); d.style.display = ""; $("#hBody").classList.remove("nodetail"); d.innerHTML = '<span class="muted">Loading…</span>';
+    const d = at("#hDetail"); d.style.display = ""; at("#hBody").classList.remove("nodetail"); d.innerHTML = '<span class="muted">Loading…</span>';
     let m;
     try { m = await api(`/api/hub/model?id=${encodeURIComponent(id)}`); } catch (e) { d.innerHTML = `<div class="errbox">${esc(e.message)}</div>`; return; }
-    if (H.sel !== id) return;
+    if (H.sel !== id || !d.isConnected) return;
     const o = H.sys?.ollama || {};
     const quants = m.quants || [];
     const trainable = m.format === "safetensors" && m.params_b && m.params_b <= 15 && ["text-generation", "image-text-to-text", ""].includes(m.task);
@@ -169,10 +173,10 @@ window.Hub = (() => {
       }
     }
     quick(m, d.querySelector("#hQuick"));
-    d.querySelector("#hTrain")?.addEventListener("click", () => { showView("training"); window.Train?.useBase(m.id); });
-    d.querySelector("#hFindGguf")?.addEventListener("click", e => { e.preventDefault(); $("#hQ").value = H.q = m.id.split("/")[1]; H.fmt = "gguf"; $("#hFmt").value = "gguf"; search(); });
-    $("#hReadme").innerHTML = m.readme ? MD.render(m.readme.slice(0, 20000).replace(/<!--[\s\S]*?-->/g, "").replace(/<\/?[a-zA-Z][^>]*>/g, "").replace(/\n{3,}/g, "\n\n")) : '<span class="faint">No description.</span>';
-    $("#hReadme").querySelectorAll("a").forEach(a => { a.target = "_blank"; a.rel = "noopener"; });
+    d.querySelector("#hTrain")?.addEventListener("click", () => { $("#modalRoot").innerHTML = ""; showView("training"); window.Train?.useBase(m.id); });
+    d.querySelector("#hFindGguf")?.addEventListener("click", e => { e.preventDefault(); at("#hQ").value = H.q = m.id.split("/")[1]; H.fmt = "gguf"; at("#hFmt").value = "gguf"; search(); });
+    at("#hReadme").innerHTML = m.readme ? MD.render(m.readme.slice(0, 20000).replace(/<!--[\s\S]*?-->/g, "").replace(/<\/?[a-zA-Z][^>]*>/g, "").replace(/\n{3,}/g, "\n\n")) : '<span class="faint">No description.</span>';
+    at("#hReadme").querySelectorAll("a").forEach(a => { a.target = "_blank"; a.rel = "noopener"; });
   }
 
   // the main button: this model, or its GGUF version from another repository, for the Flintbox engine
@@ -204,7 +208,7 @@ window.Hub = (() => {
     catch (e) { toast(e.message, 5000); }
   }
   async function download(repo, files, engine = false) {
-    try { await api("/api/hub/download", { method: "POST", body: { repo, files, engine } }); toast(engine ? "Downloading – it will appear in the model picker" : "Download started", 4000); await drawDownloads(); $("#hDl")?.scrollIntoView({ behavior: "smooth", block: "nearest" }); }
+    try { await api("/api/hub/download", { method: "POST", body: { repo, files, engine } }); toast(engine ? "Downloading – it will appear in the model picker" : "Download started", 4000); await drawDownloads(); at("#hDl")?.scrollIntoView({ behavior: "smooth", block: "nearest" }); }
     catch (e) { toast(e.message, 5000); }
   }
 
@@ -212,9 +216,11 @@ window.Hub = (() => {
     const ts = (await api("/api/tasks").catch(() => null))?.filter(t => ["download", "polystrata"].includes(t.kind));
     if (!ts) return;  // the server is busy: the timer asks again
     await watchTasks(ts);
-    const box = $("#hDl"); if (!box) return;
     const show = ts.filter(t => t.status === "running" || Date.now() / 1000 - (t.ended || 0) < 900);
-    box.innerHTML = show.length ? `<div class="card" style="margin-bottom:14px"><b>Downloads</b><div id="hDlList"></div></div>` : "";
+    for (const box of document.querySelectorAll("#hDl, [data-downloads]")) drawInto(box, show);
+  }
+  function drawInto(box, show) {
+    box.innerHTML = show.length ? `<div class="card" style="margin-bottom:14px"><b>Downloads</b><div class="hDlList"></div></div>` : "";
     for (const t of show) {
       const pct = t.total ? Math.min(100, t.done / t.total * 100) : 0;
       const gb = x => (x / 1e9).toFixed(2);
@@ -229,14 +235,16 @@ window.Hub = (() => {
           e.disabled = true;
           try {
             const m = added ? { id: t.result.engine, alias: t.result.alias } : await api("/api/engine/models", { method: "POST", body: { gguf: t.result.path } });
-            await chooseModel(`flintbox-engine-${m.id}`, m.alias); showView("chat");
+            const pid = `flintbox-engine-${m.id}`;
+            await chooseModel(pid, m.alias);
+            if (box.hasAttribute("data-downloads")) window.ModelSettings.refresh(); else if (H.after) H.after(pid); else showView("chat");
           } catch (er) { e.disabled = false; toast(er.message, 6000); }
         };
         r.querySelector(".row").append(e);
       }
       if (t.again && ["failed", "stopped"].includes(t.status)) { const s = el("button", "btn sm", "Continue"); s.title = "What has arrived is kept"; s.onclick = () => { s.disabled = true; download(t.again.repo, t.again.files, t.again.engine); }; r.querySelector(".row").append(s); }
       if (t.status === "running") { const s = el("button", "btn sm ghost", "Cancel"); s.onclick = async () => { await api(`/api/tasks/${t.id}/stop`, { method: "POST" }); drawDownloads(); }; r.querySelector(".row").append(s); }
-      box.querySelector("#hDlList").append(r);
+      box.querySelector(".hDlList").append(r);
     }
   }
 
@@ -249,12 +257,12 @@ window.Hub = (() => {
     if (!now.length && H.timer) { clearInterval(H.timer); H.timer = null; }
     window.Poly?.refresh(ts);
     if (!ended.length) return;
-    S.cfg = await api("/api/config"); renderModels();
+    S.cfg = await api("/api/config"); renderModels(); window.ModelSettings?.refresh();
     for (const t of ended) {
       if (t.status === "done") toast(t.result?.name ? `${t.result.name} is ready – choose it in the model picker` : `Finished: ${t.title}`, 7000);
       else if (t.status === "failed") toast(`${t.title}: ${t.error}`, 9000);
     }
-    if ($("#hSys")) { H.sys = await api("/api/hub/system").catch(() => H.sys); drawSys(); }
+    if (root() && at("#hSys")) { H.sys = await api("/api/hub/system").catch(() => H.sys); drawSys(); }
   }
 
   return { render, watch: drawDownloads, pickQuant, oversized };

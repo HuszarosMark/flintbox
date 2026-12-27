@@ -37,7 +37,7 @@ which is also shown in the job view. Start there.
 
 | Symptom | Cause | Fix |
 |---|---|---|
-| A MoE model is slower than expected on an NVIDIA card | The bundled Vulkan build runs it, without the expert cache | *Settings › Engine* shows the runtime. Install Ollama (its CUDA build is then used by itself), or set the folder of a CUDA llama.cpp build |
+| A MoE model is slower than expected on an NVIDIA card | The bundled Vulkan build runs it, without the expert cache | *Settings › Models* shows the runtime. Install Ollama (its CUDA build is then used by itself), or set the folder of a CUDA llama.cpp build |
 | A model is much slower than others of its size | The file keeps its output layer uncompressed (*MAX* files): it fills the card instead of other layers | *Show the memory plan* says so. Download a usual quantization of the same model |
 | The first answers are slower than later ones | The expert cache fills while the model works | Normal; measure from the second answer on |
 | The model gets slower with a longer context | A larger KV cache leaves less VRAM for layers or experts | Lower the model's context to what you need; *Show the memory plan* shows the difference |
@@ -83,7 +83,7 @@ which is also shown in the job view. Start there.
 
 | Symptom | Cause | Fix |
 |---|---|---|
-| `llama-quantize not found` | The `tools` folder of the installation is damaged | Reinstall Flintbox, or set a llama.cpp folder under Settings › Engine |
+| `llama-quantize not found` | The `tools` folder of the installation is damaged | Reinstall Flintbox, or set a llama.cpp folder under Settings › Models |
 | Export fails on a new architecture | The shipped converter is older than the model | Put a current converter in `~/.flintbox/tools/llama.cpp` (it takes precedence): `& "$env:LOCALAPPDATA\Programs\Flintbox\tools\git\cmd\git.exe" clone --depth 1 https://github.com/ggml-org/llama.cpp "$env:USERPROFILE\.flintbox\tools\llama.cpp"` |
 | A model built before 0.9.2 with output F16 has no GGUF | Fixed export defect | *My models* › **Export GGUF** |
 | A tiny test model fails to convert | It has no real tokenizer | Expected for synthetic models; use a real base model |

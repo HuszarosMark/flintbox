@@ -1258,10 +1258,11 @@ async def engine_add(body: dict = Body(...)):
 async def engine_update(eid: str, body: dict = Body(...)):
     if not engine.get(eid):
         raise HTTPException(404, "Unknown engine model")
-    was = eid in engine.PROCS
-    engine.stop(eid)
+    was = eid in engine.PROCS and set(body) != {"listed"}
+    if set(body) != {"listed"}:  # only in or out of the model picker: a running model goes on
+        engine.stop(eid)
     m = engine.upsert({**{k: v for k, v in body.items() if k in ("name", "ctx", "kv", "ncmoe", "ngl", "draft", "extra", "loras",
-                                                                 "mem", "idle_min", "parallel")}, "id": eid})
+                                                                 "mem", "idle_min", "parallel", "listed")}, "id": eid})
     if was:
         asyncio.create_task(engine.ensure(eid))
     return _pub_engine(m)

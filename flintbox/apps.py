@@ -18,16 +18,16 @@ from pathlib import Path
 
 APPS = {
     "core": {"name": "Flintbox", "exe": "Flintbox.exe", "port": 7860, "views": ["chat", "extensions", "hub"],
-             "settings": ["models", "share", "soul", "personas", "secrets", "engine", "advanced"]},
+             "settings": ["models", "share", "soul", "personas", "secrets", "advanced"]},
     "rag": {"name": "Flintbox RAG", "exe": "Flintbox RAG.exe", "port": 7870, "views": ["chat", "knowledge", "graph"],
             "settings": ["models", "secrets"]},
     "dataprep": {"name": "Flintbox Data Prep", "exe": "Flintbox Data Prep.exe", "port": 7900, "views": ["dataprep"],
                  "settings": ["models", "secrets"]},
     "modelbuilder": {"name": "Flintbox Model Builder", "exe": "Flintbox Model Builder.exe", "port": 7880,
                      "views": ["start", "training", "builder", "mymodels", "evals", "insight", "inspect"],
-                     "settings": ["models", "engine", "secrets"]},
+                     "settings": ["models", "secrets"]},
     "serve": {"name": "Flintbox Serve", "exe": "Flintbox Serve.exe", "port": 7890, "views": ["server", "offered", "keys", "usage", "network", "hub"],
-              "settings": ["models", "engine", "secrets"]},
+              "settings": ["models", "secrets"]},
 }
 ALIASES = {"lora": "modelbuilder", "builder": "modelbuilder"}  # the programs Flintbox Model Builder replaced
 

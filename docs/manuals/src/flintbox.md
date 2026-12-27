@@ -40,7 +40,7 @@ through menus is written with ›, for example *Settings › Models*. Text you t
     - a local model server on this computer – Ollama, LM Studio, llama.cpp, vLLM, Jan, KoboldCpp and others;
     - a model server on another computer in your network;
     - a cloud service with an OpenAI-compatible API, such as OpenRouter, OpenAI, Mistral or DeepSeek;
-    - Flintbox's own engine, which runs GGUF model files with llama.cpp (see *Settings › Engine*).
+    - Flintbox's own engine, which runs GGUF model files with llama.cpp (see *Settings › Models*).
 - For good results with tools: a model that supports **tool calling**, for example Qwen3, Qwen3-Coder, Qwen 3.5/3.6,
   Llama 3.1+ or Mistral Small. Models of about 7B parameters and up work well; smaller models can do simple tasks.
 
@@ -564,7 +564,7 @@ Flintbox can run model files itself, without another model server. Its engine is
 finds it, decides how the model is spread over the graphics card and the main memory, starts it when it is needed and
 stops it afterwards.
 
-[[fig:core-settings-engine|*Settings › Engine*: the llama.cpp runtime that was found, and its device.]]
+[[fig:core-settings-engine|*Settings › Models*: the llama.cpp runtime that was found, and its device.]]
 
 ## Which models run
 
@@ -606,7 +606,7 @@ picker as *llama.cpp · …*. Choose it there and it starts; a large model takes
 A GGUF that is already on your disk: *New model connection* (the last entry of the model picker) › **Flintbox engine**.
 The window lists the models on this computer; for a file in another folder enter its full path and press **Add and use**.
 
-To fine-tune a model, open *Settings › Engine*:
+To fine-tune a model, open *Settings › Models*:
 
 1. Set the **context**. 16,384 tokens are a sensible minimum for agent work, 32,768 are comfortable.
 2. Press **Show the memory plan** to see where the parts of the model will go. Nothing is started yet.
@@ -701,7 +701,7 @@ not as large as possible.
 
 ## Memory settings
 
-[[fig:core-engine-memory|*Settings › Engine › Memory*: the card, the free memory and the settings for all models.]]
+[[fig:core-engine-memory|*Settings › Models › Memory and llama.cpp*: the card, the free memory and the settings for all models.]]
 
 | Setting | Default | Meaning |
 |---|---|---|
@@ -721,7 +721,7 @@ With an AMD or Intel card, llama.cpp fits the model itself; the plan is not show
 
 ### Example: a 35B model on a 6 GB laptop
 
-1. Close games, browsers with video and other model servers. *Settings › Engine* shows the free VRAM.
+1. Close games, browsers with video and other model servers. *Settings › Models* shows the free VRAM.
 2. Add the GGUF of a mixture-of-experts model that fits into your **main memory** with 4 GB to spare: with 32 GB of
     RAM, a file of up to about 20 GB.
 3. Set the context to 16384 and press **Show the memory plan**. It should say *MoE split* and *expert cache*.
@@ -1195,7 +1195,7 @@ conversation starts clean, and the *Guard* menu below the message box sets how o
 GGUF files of every family that your llama.cpp build supports. See *The Flintbox engine*.
 
 **Why is a large model slower than in another program?**
-Compare the same file, the same context and the second answer. Check in *Settings › Engine* that a CUDA build is used on an
+Compare the same file, the same context and the second answer. Check in *Settings › Models* that a CUDA build is used on an
 NVIDIA card. For large mixture-of-experts models try *PolyStrata* on the Models page: it is written for them.
 
 **I copied my settings to a new computer and the keys are gone.**
@@ -1215,7 +1215,7 @@ No – only the files Flintbox's own tools wrote. Use git for anything a command
 | Everything is slow with subagents | A single-slot server processes one request at a time. Set *Parallel subagents* to 1. |
 | Too many approval cards | Use *Always, in this conversation* for tools you trust, or switch to *Edit files freely*. |
 | Another computer cannot reach the shared address | On the sharing computer, set the network to *Private* in Windows and allow Flintbox through the firewall for private networks. Both must be in the same network (not a guest Wi-Fi). |
-| An engine model does not start | Open its **Log** in *Settings › Engine*. *unknown model architecture*: llama.cpp is too old for the model – update Ollama. *out of memory*: close other programs that use the card, or lower the context. |
+| An engine model does not start | Open its **Log** in *Settings › Models*. *unknown model architecture*: llama.cpp is too old for the model – update Ollama. *out of memory*: close other programs that use the card, or lower the context. |
 | An engine model is very slow | The runtime is the Vulkan build on an NVIDIA card (install Ollama), the card is overfull (raise *VRAM to keep free*), or the model does not fit into the RAM (choose a smaller file). |
 | The VS Code panel cannot connect | The extension is older than the app. Update it, then run *Flintbox: Restart the Flintbox server*. |
 | A PolyStrata model does not start | Close programs that use the graphics card. The panel's requirements must be met: an RTX card and driver 580 or newer. The installation log is `polystrata-install.log` in the log folder. |

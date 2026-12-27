@@ -47,13 +47,13 @@ window.KB = (() => {
   function drawEmbHint() {
     const b = $("#kbEmb");
     if (hasEmb()) { b.innerHTML = ""; return; }
-    b.innerHTML = `<div class="note" style="margin-bottom:14px">Tip: with an embedding model, search also finds passages by meaning, not only by matching words. Download into Ollama: <a href="#" class="kbPull" data-m="bge-m3">bge-m3</a> (multilingual, recommended for non-English text, ~1.2 GB) · <a href="#" class="kbPull" data-m="nomic-embed-text">nomic-embed-text</a> (English, ~270 MB)${hasView("hub") ? ' – or find another on the <a href="#" id="kbHubEmb">Models</a> page (Embedding filter)' : ""}.</div>`;
+    b.innerHTML = `<div class="note" style="margin-bottom:14px">Tip: with an embedding model, search also finds passages by meaning, not only by matching words. Download into Ollama: <a href="#" class="kbPull" data-m="bge-m3">bge-m3</a> (multilingual, recommended for non-English text, ~1.2 GB) · <a href="#" class="kbPull" data-m="nomic-embed-text">nomic-embed-text</a> (English, ~270 MB)– or <a href="#" id="kbHubEmb">find another</a>.</div>`;
     b.querySelectorAll(".kbPull").forEach(a => a.onclick = async e => {
       e.preventDefault();
       try { await api("/api/hub/ollama-pull", { method: "POST", body: { name: a.dataset.m } }); toast("Download starting…", 4000); waitEmb(a.dataset.m); }
       catch (err) { toast(err.message, 5000); }
     });
-    $("#kbHubEmb")?.addEventListener("click", e => { e.preventDefault(); showView("hub"); });
+    $("#kbHubEmb").onclick = e => { e.preventDefault(); Conn.download(null, "feature-extraction"); };
   }
   async function waitEmb(name) {
     for (let i = 0; i < 300; i++) {
