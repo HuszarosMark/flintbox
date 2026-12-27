@@ -4,11 +4,11 @@ This document describes how the five Flintbox programs are put together, where t
 they start, and what crosses the network.
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="images/architecture-overview-dark.png">
-  <img src="images/architecture-overview-light.png" alt="Flintbox: from your material to a model at work. 1. Material: Your documents, Hugging Face, Your conversations. 2. Knowledge and data: Flintbox RAG, Flintbox Data Prep. 3. Models of your own: Adapt, Build, Test and inspect. 4. Run: Flintbox engine, PolyStrata, Any other server. 5. Use: Flintbox, VS Code, Flintbox Serve.">
+  <source media="(prefers-color-scheme: dark)" srcset="images/architecture-dark.png">
+  <img src="images/architecture-light.png" alt="Map of the five programs. On your computer: Flintbox RAG and Data Prep read your files and websites and fill knowledge bases and training data; Model Builder makes your own models from the training data; models also come from Hugging Face and Ollama; the engines (llama.cpp, PolyStrata) run them for every program. Web pages and connectors reach the Flintbox agent only through its guard, and other computers reach the models only through Flintbox Serve with a key.">
 </picture>
 
-The same picture for each program is in the [README](../README.md#inside-each-program) and at the beginning of its [manual](manuals/README.md).
+Each [manual](manuals/README.md) starts with a map like this of its own program.
 
 ## Process model
 

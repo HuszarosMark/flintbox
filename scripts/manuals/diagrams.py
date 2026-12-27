@@ -1,8 +1,9 @@
-"""The architecture diagrams: one description of each program, drawn for the PDF manuals and for the README.
+"""The architecture diagrams: nodes and arrows, drawn as SVG for the PDF manuals and as pictures for the README.
 
-render.py puts them into the manuals ([[arch:rag]] in a source file). Run as a program, this file makes the pictures of the
-repository's front page in docs/images/: the diagrams in a light and a dark version, the covers of the manuals and the
-picture that websites show for a link to the repository (GitHub › Settings › Social preview; it has to be uploaded there).
+The shape and the colour of a node say what it is (KINDS); an arrow is something that really goes from one to the other.
+render.py puts a diagram into a manual ([[arch:rag]] in a source file). Run as a program, this file makes the pictures of the
+repository's front page in docs/images/: the overview in a light and a dark version, the covers of the manuals and the picture
+that websites show for a link to the repository (GitHub › Settings › Social preview; it has to be uploaded there).
 
     uv run --no-project --with playwright --with markdown python scripts/manuals/diagrams.py
 
@@ -17,162 +18,262 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 OUT = HERE.parents[1] / "docs" / "images"
 
-# key: (title, [row, …], what holds for all rows). Row: (step, [(box, text, techniques), …]); the rows are read from top to bottom.
-DIAGRAMS = {
-    "overview": ("Flintbox: from your material to a model at work", [
-        ("Material", [
-            ("Your documents", "Files, folders, whole websites", []),
-            ("Hugging Face", "Open-weight models and datasets", []),
-            ("Your conversations", "What the agent did for you, as examples", [])]),
-        ("Knowledge and data", [
-            ("Flintbox RAG", "Knowledge bases with sources. They attach directly to every chat below", ["hybrid search", "rank fusion", "reranking", "knowledge graph"]),
-            ("Flintbox Data Prep", "Clean text, chat examples and preference pairs, each one checked", ["LLM cleaning", "grounding check"])]),
-        ("Models of your own", [
-            ("Adapt", "Flintbox Model Builder retrains an open model", ["QLoRA", "DoRA", "DPO", "ORPO"]),
-            ("Build", "A new small model that learns from a teacher", ["block influence", "distillation"]),
-            ("Test and inspect", "Same questions before and after; a look inside", ["logit lens", "attention maps"])]),
-        ("Run", [
-            ("Flintbox engine", "llama.cpp with a plan for your graphics card", ["MoE split", "expert cache", "MTP drafting"]),
-            ("PolyStrata", "Mixture-of-experts models larger than the card", ["MoE offloading"]),
-            ("Any other server", "Ollama, LM Studio, vLLM, cloud services", ["OpenAI API"])]),
-        ("Use", [
-            ("Flintbox", "An agent with tools, on your files", ["MCP", "skills", "subagents"]),
-            ("VS Code", "The same agent in the open folder", ["diffs", "approvals"]),
-            ("Flintbox Serve", "The models for your whole network", ["keys", "fair queue", "HTTPS"])]),
-    ], "Runs on your computer · no telemetry · every server on 127.0.0.1 until you share it · keys encrypted · prompt-injection guard"),
-    "flintbox": ("How Flintbox works on a request", [
-        ("Request", [
-            ("You", "A task in plain language, with files or pictures", []),
-            ("Context", "Identity, memory, project rules, attached knowledge bases", ["AGENTS.md", "personas"])]),
-        ("Think", [
-            ("Language model", "Local or in the cloud; answers, or asks for a tool", ["native tool calls", "Hermes parser"]),
-            ("Context management", "Long conversations keep fitting", ["compaction by the model", "tools on demand"])]),
-        ("Check", [
-            ("Prompt-injection guard", "Cleans and marks what was read; risky actions ask", ["taint tracking", "secret filter"]),
-            ("Permission mode", "Plan, ask, edit freely or fully automatic", ["approval cards"]),
-            ("Repetition check", "Stops a model that goes in circles", [])]),
-        ("Act", [
-            ("Built-in tools", "Files, commands, web, knowledge, memory", ["checkpoints", "rewind"]),
-            ("Connectors", "Other programs and services", ["MCP: stdio, HTTP, SSE", "OAuth"]),
-            ("Subagents", "Parallel work, each with a fresh context", ["worker", "explorer"])]),
-        ("Verify", [
-            ("Independent verifier", "When switched on: checks the result against the real files; a failure goes back to the agent", ["self-check"]),
-            ("Answer", "Every step stays visible; edits by the file tools can be undone", [])]),
-    ], "Audit log with a hash chain · incognito chats in memory only · organization policy"),
-    "rag": ("How Flintbox RAG finds an answer", [
-        ("Read", [
-            ("Files and folders", "56 file types; scanned pages are read too", ["OCR", "folder watching"]),
-            ("Websites", "Every page below an address", ["sitemaps", "robots.txt"])]),
-        ("Index", [
-            ("Chunking", "Along headings and pages; every part of a table keeps its column names", ["structure-aware", "source line in every chunk"]),
-            ("Word index", "Always there, needs no model", ["SQLite FTS5", "BM25"]),
-            ("Meaning index", "With an embedding model of your choice", ["embeddings", "1-bit pre-search"])]),
-        ("Search", [
-            ("By words", "The 40 best passages, also inflected forms", ["BM25"]),
-            ("By code or number", "KX-40 or E12 exactly as written", ["counts double"]),
-            ("By meaning", "The 40 nearest passages", ["cosine similarity"])]),
-        ("Rank", [
-            ("Fusion", "The three lists become one; a passage high in several wins", ["reciprocal rank fusion"]),
-            ("Second look", "A small model reads question and passage together", ["cross-encoder reranking", "on the processor"])]),
-        ("Answer", [
-            ("Research chat", "Thinks, searches, rewords the question, then the web if allowed", ["agentic RAG", "citations [n]"]),
-            ("Knowledge graph", "Terms, connections and topics, counted without a model", ["NPMI", "Louvain"])]),
-    ], "Everything in one local SQLite file · works without an embedding model · shared with Flintbox and Data Prep"),
-    "dataprep": ("How Flintbox Data Prep makes training data", [
-        ("Collect", [
-            ("Websites and files", "The same reader as Flintbox RAG", ["crawler", "OCR"]),
-            ("Datasets", "Streamed from Hugging Face, mixed by weight", ["streaming"]),
-            ("Conversations", "The agent's real work, with its tool calls", [])]),
-        ("Clean", [
-            ("Rules", "Menus, cookie notices and broken lines out", ["boilerplate detection"]),
-            ("Duplicates", "The same document or paragraph only once", ["deduplication"]),
-            ("Your model", "Rewrites a page into clean running text, content unchanged", ["LLM cleaning", "answer cache"])]),
-        ("Write", [
-            ("Chat examples", "Questions and answers from every piece of text", ["synthetic data", "JSON output"]),
-            ("Preference pairs", "The grounded answer against one written without the source", ["for DPO and ORPO"])]),
-        ("Check", [
-            ("Grounding", "The answer must be found in the source", ["word overlap"]),
-            ("Judge", "A pair stays only when one answer is clearly worse", ["LLM as a judge"]),
-            ("Split", "Test questions never appear in training", ["held-out set"])]),
-        ("Hand over", [
-            ("One folder", "Text, examples, pairs and a manifest that says what was dropped and why", ["JSONL", "manifest"]),
-            ("Flintbox Model Builder", "Lists the folder for every method it suits", [])]),
-    ], "The model can be local, on a rented GPU or a paid service · your own files go to another computer only after you allow it"),
-    "modelbuilder": ("How Flintbox Model Builder makes a model", [
-        ("Start", [
-            ("Base or teacher model", "Search with a memory estimate for your card", ["Hugging Face"]),
-            ("Training data", "A folder from Flintbox Data Prep", ["chat", "pairs", "text"]),
-            ("Computer", "Windows, WSL or a rented GPU over SSH", ["pinned host key", "time limit"])]),
-        ("Adapt or build", [
-            ("Adapters", "Small additions to a frozen model", ["QLoRA 4-bit NF4", "LoRA", "DoRA", "rsLoRA"]),
-            ("Preferences", "From better and worse answers", ["DPO", "ORPO"]),
-            ("New model", "Inherits the most influential layers, or learns from scratch", ["block influence", "logit distillation", "Gated DeltaNet"])]),
-        ("Fit the card", [
-            ("Less memory", "Large models on a small card", ["gradient checkpointing", "8-bit AdamW", "layer-wise training"]),
-            ("More speed", "Kernels for the slow parts", ["Liger", "Triton"]),
-            ("Safe runs", "A stopped training goes on", ["checkpoints", "Continue"])]),
-        ("Judge", [
-            ("Test bench", "Base model and trainings side by side", ["token F1", "ROUGE-L", "perplexity", "LLM judge"]),
-            ("Insight", "What the training changed", ["ΔW heat maps", "effective rank"]),
-            ("Inspector", "What happens while it reads", ["logit lens", "attention maps"])]),
-        ("Run", [
-            ("Standard files", "Use them anywhere, also without Flintbox", ["GGUF", "safetensors"]),
-            ("My models", "One click into Flintbox, llama.cpp or Ollama", ["merged", "base + adapter"])]),
-    ], "PyTorch runs as a process of its own: a failed training cannot take the program down"),
-    "serve": ("How Flintbox Serve answers a request", [
-        ("Clients", [
-            ("Flintbox", "On the other computers of the network", ["certificate pinning"]),
-            ("Any program", "That can use an OpenAI-compatible server", ["/v1", "streaming"])]),
-        ("Gate", [
-            ("Encryption", "Your certificate, or one made here", ["HTTPS"]),
-            ("Access key", "Per person, with an end date and allowed models", ["SHA-256 hashed"]),
-            ("Limits", "Requests per minute, tokens per day, networks", ["429 with Retry-After"])]),
-        ("Queue", [
-            ("Waiting line", "Priority first, then whoever has the fewest running", ["fair scheduling"]),
-            ("Names of your own", "company-chat stays, the model behind it can change", ["fallback model"])]),
-        ("Run", [
-            ("Flintbox engine", "llama.cpp, several requests at once", ["parallel slots", "shared KV cache"]),
-            ("PolyStrata", "Mixture-of-experts models larger than the card", ["MoE offloading"]),
-            ("Other servers", "Ollama, LM Studio, another Flintbox", [])]),
-        ("Watch", [
-            ("Usage", "Tokens, waiting time and speed per key; never the texts", ["CSV export"]),
-            ("Monitoring", "For your own dashboards", ["Prometheus /metrics", "/health"])]),
-    ], "One background process without a window · starts with the computer · no cloud account"),
+# kind: (shape, light fill, light line, dark fill, dark line, name in the legend)
+KINDS = {
+    "program": ("box", "#dff3e8", "#2f7d5b", "#12352a", "#4fb286", "Flintbox program"),
+    "step": ("box", "#f1f3f5", "#8a939d", "#1c232b", "#6e7a86", "step"),
+    "store": ("cylinder", "#dfeafb", "#3d6fb6", "#14294a", "#6ea0ea", "stored on your computer"),
+    "model": ("hexagon", "#ece6fb", "#6b5bb5", "#2a2150", "#a08df0", "language model"),
+    "gate": ("diamond", "#fdeacb", "#c27c0e", "#43300d", "#e0a63c", "check"),
+    "outside": ("cloud", "#fbe3df", "#b9503f", "#451d17", "#e58272", "outside your computer"),
+    "person": ("pill", "#d9f1f5", "#2a8796", "#0f3540", "#55b9ca", "you, and what you get"),
+    "file": ("page", "#fffbe6", "#a08a1f", "#38310f", "#d0b84a", "your files"),
 }
 
-CSS = """
-.arch { --bg:#fff; --row:#f4f6f8; --box:#fff; --line:#d5dae0; --text:#1d2127; --soft:#59616b; --acc:#2f7d5b; --tag:#e6f2ec; --tagt:#1f6446;
-  font-family:'Segoe UI','Helvetica Neue',Arial,sans-serif; color:var(--text); background:var(--bg); text-align:left; }
-.arch.dark { --bg:#0d1117; --row:#161b22; --box:#0d1117; --line:#30363d; --text:#e6edf3; --soft:#9aa4af; --acc:#4fb286; --tag:#12352a; --tagt:#8fe0bb; }
-.arch .r { display:grid; grid-template-columns:8.6em 1fr; background:var(--row); border:1px solid var(--line); border-radius:.7em; break-inside:avoid; }
-.arch .s { display:flex; align-items:center; gap:.6em; padding:.7em .4em .7em .8em; font-weight:700; line-height:1.2; }
-.arch .s i { flex:none; width:1.75em; height:1.75em; border-radius:50%; background:var(--acc); color:var(--bg); font-style:normal; display:grid; place-items:center; font-size:.86em; }
-.arch .b { display:grid; grid-auto-flow:column; grid-auto-columns:1fr; gap:.6em; padding:.6em; }
-.arch .x { background:var(--box); border:1px solid var(--line); border-radius:.5em; padding:.55em .7em .6em; }
-.arch .x b { display:block; } .arch .x p { margin:.1em 0 0; color:var(--soft); font-size:.9em; line-height:1.38; }
-.arch .t { display:flex; flex-wrap:wrap; gap:.3em; margin-top:.45em; }
-.arch .t span { background:var(--tag); color:var(--tagt); border-radius:.35em; padding:.1em .5em; font-size:.79em; font-weight:600; line-height:1.45; }
-.arch .a { height:1em; margin-left:4.3em; width:2px; background:var(--acc); position:relative; }
-.arch .a::after { content:""; position:absolute; left:-.25em; bottom:-1px; border:.33em solid transparent; border-top-color:var(--acc); border-bottom:0; }
-.arch .f { margin-top:.7em; border:1px dashed var(--acc); border-radius:.6em; padding:.5em .8em; color:var(--soft); font-size:.88em; text-align:center; }
-"""
+# Each diagram: width, height, its areas (x, y, w, h, label), nodes and arrows.
+# node: name: (kind, centre x, centre y, w, h, title, text); arrow: (from, side, to, side, label, options).
+# Sides: l r t b, with an offset along the side: "r-12". Options: via=[(x, y), …] corners, dash, at=(x, y) place of the label.
+DIAGRAMS = {
+    "overview": ("How the five Flintbox programs work together", 1240, 690, [(196, 18, 806, 654, "Your computer · closed to the network until you share something")], {
+        "web": ("outside", 92, 130, 150, 84, "Websites", ""),
+        "docs": ("file", 278, 222, 118, 62, "Your files", ""),
+        "rag": ("program", 440, 130, 164, 72, "Flintbox RAG", "search with sources"),
+        "kb": ("store", 648, 130, 140, 84, "Knowledge\nbases", ""),
+        "agent": ("program", 836, 130, 164, 72, "Flintbox", "agent, also in VS Code"),
+        "guard": ("gate", 1002, 130, 92, 82, "Guard", ""),
+        "mcp": ("outside", 1160, 130, 140, 92, "Web pages,\nconnectors", ""),
+        "prep": ("program", 440, 316, 164, 72, "Data Prep", "cleans and checks"),
+        "data": ("store", 648, 316, 140, 84, "Training\ndata", ""),
+        "builder": ("program", 836, 316, 164, 72, "Model Builder", "adapts, builds, tests"),
+        "hf": ("outside", 92, 478, 154, 92, "Hugging Face,\nOllama", ""),
+        "models": ("store", 648, 478, 140, 84, "Models", "GGUF"),
+        "engine": ("model", 836, 478, 176, 84, "Engines", "llama.cpp, PolyStrata"),
+        "serve": ("program", 836, 610, 164, 66, "Flintbox Serve", "shares the models"),
+        "key": ("gate", 1002, 610, 92, 82, "Key", ""),
+        "lan": ("outside", 1160, 610, 140, 92, "Other\ncomputers", ""),
+    }, [
+        ("web", "r-10", "rag", "l-10", "", {}), ("web", "b", "prep", "l+14", "", {"via": [(92, 330)]}),
+        ("docs", "r-10", "rag", "l+14", "", {}), ("docs", "r+10", "prep", "l-14", "", {}),
+        ("rag", "r", "kb", "l", "", {}), ("kb", "r", "agent", "l", "", {}), ("kb", "b", "prep", "t+20", "", {}),
+        ("mcp", "l", "guard", "r", "", {}), ("guard", "l", "agent", "r", "", {}),
+        ("prep", "r", "data", "l", "", {}), ("data", "r", "builder", "l", "", {}),
+        ("hf", "r", "models", "l", "download a model", {"at": (330, 466)}), ("builder", "b-40", "models", "t+20", "your own model", {"at": (752, 398)}),
+        ("models", "r", "engine", "l", "", {}), ("engine", "r", "agent", "b+50", "answers for\nevery program", {"via": [(950, 478), (950, 226), (886, 226)], "at": (950, 384)}),
+        ("engine", "b", "serve", "t", "", {}), ("serve", "r", "key", "l", "", {}), ("key", "r", "lan", "l", "", {}),
+    ]),
+    "flintbox": ("How Flintbox works on a request", 1000, 700, [], {
+        "you": ("person", 110, 300, 170, 74, "You", "ask, approve, stop"),
+        "mem": ("store", 330, 80, 150, 84, "Memory", "skills, project rules"),
+        "kb": ("store", 530, 80, 150, 84, "Knowledge\nbases", ""),
+        "llm": ("model", 430, 300, 216, 120, "Language model", "thinks, then answers\nor asks for a tool"),
+        "guard": ("gate", 720, 300, 168, 140, "Allowed?", "guard +\npermissions"),
+        "undo": ("store", 910, 130, 150, 84, "Copies", "to undo edits"),
+        "files": ("step", 910, 300, 150, 62, "Files", "and commands"),
+        "web": ("outside", 900, 440, 160, 96, "Web,\nconnectors", "MCP"),
+        "sub": ("model", 720, 560, 176, 84, "Subagents", "work in parallel"),
+        "clean": ("gate", 430, 500, 168, 130, "Clean and\nmark", "injection\ncheck"),
+        "verify": ("model", 110, 500, 176, 84, "Verifier", "if switched on"),
+        "answer": ("person", 110, 630, 170, 62, "Answer", ""),
+    }, [
+        ("you", "r", "llm", "l", "request", {"at": (258, 286)}), ("mem", "b", "llm", "t-40", "", {}), ("kb", "b", "llm", "t+40", "", {}),
+        ("llm", "r", "guard", "l", "tool call", {"at": (587, 286)}),
+        ("guard", "t", "you", "t", "asks you when it matters", {"via": [(720, 176), (110, 176)], "at": (222, 164), "dash": True}),
+        ("guard", "r", "files", "l", "yes", {"at": (818, 288)}), ("guard", "b+30", "web", "l", "", {}), ("guard", "b-4", "sub", "t", "", {}),
+        ("files", "r", "clean", "r+20", "", {"via": [(994, 300), (994, 640), (560, 640), (560, 520)]}),
+        ("files", "t", "undo", "b", "", {}), ("web", "b", "clean", "r+20", "results", {"via": [(900, 640), (560, 640), (560, 520)], "at": (650, 654)}),
+        ("sub", "l", "clean", "r-10", "", {}), ("clean", "t", "llm", "b", "next step", {"at": (474, 398)}),
+        ("llm", "b-70", "verify", "t+30", "finished", {"at": (232, 404)}), ("verify", "b", "answer", "t", "", {}),
+        ("verify", "r", "llm", "b-40", "not right yet", {"at": (282, 508), "dash": True}),
+    ]),
+    "rag": ("How Flintbox RAG finds an answer", 1000, 720, [], {
+        "files": ("file", 100, 70, 140, 72, "Your files", "56 types"),
+        "web": ("outside", 100, 190, 160, 84, "Websites", ""),
+        "read": ("step", 310, 130, 150, 68, "Read", "text, tables, OCR"),
+        "chunk": ("step", 510, 130, 150, 68, "Cut", "along headings"),
+        "graph": ("person", 780, 60, 230, 64, "Knowledge graph", "topics and connections"),
+        "embed": ("model", 780, 170, 210, 78, "Embedding model", "optional: text to numbers"),
+        "words": ("store", 510, 300, 160, 92, "Word index", "BM25 + exact codes"),
+        "sense": ("store", 780, 300, 160, 92, "Meaning index", "vectors"),
+        "ask": ("person", 110, 300, 170, 70, "Your question", ""),
+        "fuse": ("step", 645, 440, 190, 68, "Join the lists", "rank fusion (RRF)"),
+        "rank": ("model", 645, 560, 210, 82, "Ranking model", "optional: re-reads the\nbest 12"),
+        "chat": ("model", 330, 560, 210, 100, "Chat model", "writes from the\nbest passages"),
+        "answer": ("person", 110, 660, 170, 70, "Answer", "with sources [1] [2]"),
+        "net": ("outside", 110, 480, 150, 84, "The web", "only if allowed"),
+    }, [
+        ("files", "r", "read", "l-12", "", {}), ("web", "r", "read", "l+12", "", {}), ("read", "r", "chunk", "l", "", {}),
+        ("chunk", "b", "words", "t", "", {}), ("chunk", "r+8", "embed", "l", "", {}), ("chunk", "r-12", "graph", "l", "", {}), ("embed", "b", "sense", "t", "", {}),
+        ("ask", "r", "words", "l", "searches by words…", {"at": (318, 288)}), ("ask", "b+30", "sense", "b", "…and by meaning", {"via": [(140, 392), (780, 392)], "at": (290, 380)}),
+        ("words", "b", "fuse", "l", "", {}), ("sense", "b+40", "fuse", "r", "", {}), ("fuse", "b", "rank", "t", "", {}),
+        ("rank", "l", "chat", "r", "best 8", {"at": (488, 546)}), ("chat", "t", "ask", "b-20", "searches again in other words", {"via": [(330, 432), (90, 432)], "at": (322, 420), "dash": True}),
+        ("net", "r", "chat", "l-16", "", {}), ("chat", "b", "answer", "r", "", {}),
+    ]),
+    "dataprep": ("How Flintbox Data Prep makes training data", 1000, 700, [], {
+        "web": ("outside", 100, 80, 160, 84, "Websites", ""),
+        "docs": ("file", 100, 200, 140, 72, "Your files", ""),
+        "kb": ("store", 100, 320, 150, 84, "Knowledge\nbases", ""),
+        "hf": ("outside", 100, 450, 164, 92, "Hugging Face", "datasets"),
+        "chats": ("store", 100, 590, 160, 84, "Conversations", "with the agent"),
+        "rules": ("step", 330, 200, 176, 76, "Rules", "menus, cookie notices,\nduplicates out"),
+        "bin": ("person", 560, 60, 210, 66, "Left out", "counted, with the reason"),
+        "clean": ("model", 560, 200, 200, 92, "Your model", "cleans the text"),
+        "text": ("store", 830, 200, 150, 92, "Clean text", ""),
+        "write": ("model", 830, 380, 210, 92, "Your model", "writes questions\nand answers"),
+        "check": ("gate", 560, 380, 190, 140, "In the\nsource?", "every example"),
+        "judge": ("gate", 560, 550, 190, 124, "Clearly\nbetter?", "only for pairs"),
+        "folder": ("store", 830, 590, 170, 92, "Training folder", "with a test part"),
+        "mb": ("program", 330, 640, 180, 72, "Model Builder", ""),
+    }, [
+        ("web", "r", "rules", "l-20", "", {}), ("docs", "r", "rules", "l", "", {}), ("kb", "r", "rules", "l+20", "", {}), ("hf", "r", "rules", "b", "", {}),
+        ("rules", "t", "bin", "l", "", {"dash": True}), ("rules", "r", "clean", "l", "", {}), ("clean", "t", "bin", "b", "", {"dash": True}), ("clean", "r", "text", "l", "", {}),
+        ("text", "b", "write", "t", "", {}), ("write", "l", "check", "r", "", {}), ("check", "t", "bin", "l+18", "no", {"via": [(560, 286), (440, 286), (440, 78)], "at": (428, 300), "dash": True}),
+        ("text", "r", "folder", "r", "", {"via": [(962, 200), (962, 590)]}),
+        ("check", "b", "judge", "t", "yes", {"at": (580, 470)}), ("judge", "r", "folder", "l", "", {}),
+        ("chats", "r", "folder", "b", "as they are", {"via": [(230, 590), (230, 688), (830, 688)], "at": (560, 682)}), ("folder", "l+22", "mb", "r", "", {}),
+    ]),
+    "modelbuilder": ("How Flintbox Model Builder makes a model", 1000, 720, [], {
+        "hf": ("outside", 110, 80, 180, 96, "Hugging Face", "base or teacher model"),
+        "data": ("store", 110, 250, 170, 92, "Training data", "from Data Prep"),
+        "way": ("gate", 330, 165, 180, 130, "Which\nway?", ""),
+        "adapt": ("step", 560, 80, 230, 76, "Adapt a model", "QLoRA, LoRA, DoRA, DPO, ORPO"),
+        "build": ("step", 560, 250, 230, 76, "Build a new one", "keep the best layers, distill"),
+        "train": ("model", 840, 165, 220, 116, "Training", "PyTorch, in a\nprocess of its own"),
+        "where": ("person", 840, 330, 210, 70, "Windows or WSL", "your graphics card"),
+        "rent": ("outside", 840, 450, 190, 100, "Rented GPU", "SSH, time limit"),
+        "save": ("store", 560, 370, 170, 84, "Checkpoints", "stop and continue"),
+        "model": ("store", 560, 520, 170, 92, "Your model", "GGUF + safetensors"),
+        "test": ("gate", 330, 450, 190, 140, "Better than\nbefore?", "test bench"),
+        "look": ("person", 330, 640, 200, 70, "Look inside", "Insight, Inspector"),
+        "run": ("model", 560, 650, 200, 84, "Engine", "llama.cpp, Ollama"),
+        "use": ("program", 840, 650, 180, 72, "Flintbox", "and every other program"),
+        "set": ("person", 110, 450, 170, 70, "You", "change data or settings"),
+    }, [
+        ("hf", "r", "way", "l-14", "", {}), ("data", "r", "way", "l+14", "", {}), ("way", "t", "adapt", "l", "", {}), ("way", "b", "build", "l", "", {}),
+        ("adapt", "r", "train", "l-20", "", {}), ("build", "r", "train", "l+20", "", {}), ("where", "t", "train", "b", "runs on", {"at": (872, 262)}),
+        ("rent", "r", "train", "r", "or on", {"via": [(975, 450), (975, 165)], "at": (950, 388), "dash": True}),
+        ("train", "b-80", "save", "r-12", "", {"via": [(760, 264), (700, 264), (700, 358)]}), ("save", "b", "model", "t", "", {}), ("model", "l", "test", "r", "", {}),
+        ("test", "l", "set", "r", "no", {"at": (220, 438), "dash": True}), ("set", "t", "data", "b", "", {"dash": True}), ("model", "l+26", "look", "t+40", "", {}),
+        ("model", "b", "run", "t", "", {}), ("run", "r", "use", "l", "", {}),
+    ]),
+    "serve": ("How Flintbox Serve answers a request", 1000, 620, [(250, 20, 730, 580, "The server")], {
+        "pc": ("person", 115, 110, 180, 72, "Flintbox", "on another computer"),
+        "app": ("person", 115, 230, 180, 72, "Any program", "with the OpenAI API"),
+        "tls": ("gate", 330, 170, 130, 120, "HTTPS", "if switched\non"),
+        "key": ("gate", 510, 170, 170, 130, "Key and\nlimits", ""),
+        "no": ("person", 510, 330, 200, 66, "Refused", "with the reason"),
+        "line": ("step", 720, 170, 180, 92, "Waiting line", "priority, then fair\nfor everyone"),
+        "name": ("step", 860, 300, 190, 76, "Your model names", "company-chat → model"),
+        "first": ("model", 860, 430, 200, 86, "Engine", "llama.cpp, PolyStrata"),
+        "second": ("model", 860, 545, 200, 76, "Second model", "if the first fails"),
+        "use": ("store", 510, 500, 170, 92, "Usage", "numbers, never texts"),
+        "mon": ("person", 115, 500, 190, 72, "Monitoring", "Prometheus, CSV"),
+    }, [
+        ("pc", "r", "tls", "l-12", "", {}), ("app", "r", "tls", "l+12", "", {}), ("tls", "r", "key", "l", "", {}), ("key", "b", "no", "t", "no", {"at": (528, 266), "dash": True}),
+        ("key", "r", "line", "l", "yes", {"at": (610, 158)}), ("line", "r", "name", "t", "", {}), ("name", "b", "first", "t", "", {}), ("first", "b", "second", "t", "", {"dash": True}),
+        ("first", "l-14", "app", "b", "the answer, word by word", {"via": [(690, 416), (115, 416)], "at": (300, 404)}),
+        ("first", "l+22", "use", "r", "", {}), ("use", "l", "mon", "r", "", {}),
+    ]),
+}
+
+FONT = "'Segoe UI','Helvetica Neue',Arial,sans-serif"
+
+
+def _shape(kind: str, x: float, y: float, w: float, h: float, fill: str, line: str) -> str:
+    x0, y0, a = x - w / 2, y - h / 2, f'fill="{fill}" stroke="{line}" stroke-width="2" stroke-linejoin="round"'
+    shape = KINDS[kind][0]
+    if shape == "cylinder":
+        r = min(10, h / 4)
+        return (f'<path d="M{x0},{y0 + r} v{h - 2 * r} a{w / 2},{r} 0 0 0 {w},0 v{-(h - 2 * r)}" {a}/>'
+                f'<ellipse cx="{x}" cy="{y0 + r}" rx="{w / 2}" ry="{r}" {a}/>')
+    if shape == "hexagon":
+        c = min(22, w / 6)
+        return f'<path d="M{x0 + c},{y0} h{w - 2 * c} l{c},{h / 2} l{-c},{h / 2} h{-(w - 2 * c)} l{-c},{-h / 2} z" {a}/>'
+    if shape == "diamond":
+        return f'<path d="M{x},{y0} L{x + w / 2},{y} L{x},{y + h / 2} L{x0},{y} z" {a}/>'
+    if shape == "cloud":
+        s = f"translate({x0} {y0}) scale({w / 100} {h / 60})"
+        return (f'<path transform="{s}" vector-effect="non-scaling-stroke" d="M22,58 C4,60 -4,42 8,33 C0,18 18,6 31,13 C39,-3 66,-3 73,11 '
+                f'C90,6 104,22 95,35 C106,48 92,61 78,57 C66,63 36,63 22,58 z" {a}/>')
+    if shape == "page":
+        c = min(16, h / 3)
+        return f'<path d="M{x0},{y0} h{w - c} l{c},{c} v{h - c} h{-w} z M{x0 + w - c},{y0} v{c} h{c}" {a}/>'
+    return f'<rect x="{x0}" y="{y0}" width="{w}" height="{h}" rx="{h / 2 if shape == "pill" else 9}" {a}/>'
+
+
+def _port(node, side: str):
+    """(x, y, direction) of a place on the edge of a node: "r" the middle of the right side, "r-12" 12 above it."""
+    kind, x, y, w, h = node[:5]
+    s, off = side[0], float(side[1:] or 0)
+    cut = abs(off) / (h if s in "lr" else w) * (w if s in "lr" else h) if KINDS[kind][0] == "diamond" else 0  # its sides are slanted
+    if KINDS[kind][0] == "hexagon" and s in "lr":
+        cut = abs(off) / (h / 2) * min(22, w / 6)
+    return {"l": (x - w / 2 + cut, y + off, (-1, 0)), "r": (x + w / 2 - cut, y + off, (1, 0)),
+            "t": (x + off, y - h / 2 + cut, (0, -1)), "b": (x + off, y + h / 2 - cut, (0, 1))}[s]
+
+
+def _path(a, b, via) -> str:
+    (x1, y1, d1), (x2, y2, d2) = a, b
+    if not via:
+        if abs(x1 - x2) < 1 or abs(y1 - y2) < 1:
+            return f"M{x1},{y1} L{x2},{y2}"
+        k = max(28, (abs(x2 - x1) + abs(y2 - y1)) * .3)
+        return f"M{x1},{y1} C{x1 + d1[0] * k},{y1 + d1[1] * k} {x2 + d2[0] * k},{y2 + d2[1] * k} {x2},{y2}"
+    pts, out, r = [(x1, y1), *via, (x2, y2)], f"M{x1},{y1}", 14
+    for (px, py), (cx, cy), (nx, ny) in zip(pts, pts[1:], pts[2:]):  # round corners
+        def towards(tx, ty, cx=cx, cy=cy):
+            d = max(1e-6, ((tx - cx) ** 2 + (ty - cy) ** 2) ** .5)
+            q = min(r, d / 2)
+            return cx + (tx - cx) / d * q, cy + (ty - cy) / d * q
+        (ax, ay), (bx, by) = towards(px, py), towards(nx, ny)
+        out += f" L{ax:.1f},{ay:.1f} Q{cx},{cy} {bx:.1f},{by:.1f}"
+    return out + f" L{x2},{y2}"
+
+
+def _text(x: float, y: float, title: str, text: str, ink: str, soft: str) -> str:
+    rows = [(t, 16, 700, ink) for t in title.split("\n")] + [(t, 13, 400, soft) for t in text.split("\n") if t]
+    high = sum(s * 1.22 for _, s, _, _ in rows)
+    y, out = y - high / 2, ""
+    for t, size, weight, colour in rows:
+        y += size * 1.22
+        out += f'<text x="{x}" y="{y - size * .3:.1f}" font-size="{size}" font-weight="{weight}" fill="{colour}" text-anchor="middle">{html.escape(t)}</text>'
+    return out
 
 
 def draw(key: str, dark: bool = False) -> str:
-    _, rows, foot = DIAGRAMS[key]
-    e = html.escape
-    out = []
-    for n, (step, boxes) in enumerate(rows, 1):
-        cells = "".join(f'<div class="x"><b>{e(name)}</b><p>{e(text)}</p>' + (
-            '<div class="t">' + "".join(f"<span>{e(t)}</span>" for t in tags) + "</div>" if tags else "") + "</div>" for name, text, tags in boxes)
-        out.append(f'<div class="r"><div class="s"><i>{n}</i>{e(step)}</div><div class="b">{cells}</div></div>')
-    return f'<div class="arch{" dark" if dark else ""}">' + '<div class="a"></div>'.join(out) + f'<div class="f">{e(foot)}</div></div>'
-
-
-def in_words(key: str) -> str:
-    """The diagram as a sentence, for those who do not see the picture."""
-    title, rows, _ = DIAGRAMS[key]
-    return title + ". " + " ".join(f"{n}. {step}: {', '.join(b[0] for b in boxes)}." for n, (step, boxes) in enumerate(rows, 1))
+    title, w, h, areas, nodes, edges = DIAGRAMS[key]
+    ink, soft, back, arrow, area = ("#e6edf3", "#b3bdc8", "#0d1117", "#8b98a5", "#30363d") if dark else ("#1d2127", "#4d5560", "#ffffff", "#5b6570", "#c3c9d0")
+    mark = f"a-{key}-{'d' if dark else 'l'}"
+    out = [f'<defs><marker id="{mark}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">'
+           f'<path d="M0,0 L10,5 L0,10 z" fill="{arrow}"/></marker></defs>']
+    for x, y, aw, ah, label in areas:
+        out.append(f'<rect x="{x}" y="{y}" width="{aw}" height="{ah}" rx="18" fill="none" stroke="{area}" stroke-width="2" stroke-dasharray="8 7"/>'
+                   f'<text x="{x + 22}" y="{y + 28}" font-size="14" font-weight="600" fill="{soft}">{html.escape(label)}</text>')
+    labels = []
+    for a, sa, b, sb, label, o in edges:
+        d = _path(_port(nodes[a], sa), _port(nodes[b], sb), o.get("via"))
+        out.append(f'<path d="{d}" fill="none" stroke="{arrow}" stroke-width="2"{" stroke-dasharray=" + chr(34) + "6 5" + chr(34) if o.get("dash") else ""} marker-end="url(#{mark})"/>')
+        if label:
+            x, y = o["at"]
+            for n, t in enumerate(label.split("\n")):
+                labels.append(f'<text x="{x}" y="{y + n * 16}" font-size="13" font-style="italic" fill="{soft}" text-anchor="middle" stroke="{back}" '
+                              f'stroke-width="5" stroke-linejoin="round" paint-order="stroke">{html.escape(t)}</text>')
+    for kind, x, y, nw, nh, name, text in nodes.values():
+        fill, line = KINDS[kind][3:5] if dark else KINDS[kind][1:3]
+        out.append(_shape(kind, x, y, nw, nh, fill, line) + _text(x, y + (6 if KINDS[kind][0] == "cylinder" else 0), name, text, ink, soft))
+    out += labels
+    used = [k for k in KINDS if any(n[0] == k for n in nodes.values())]
+    wide = {k: 48 + len(KINDS[k][5]) * 6.7 for k in used}
+    lines = [used] if sum(wide.values()) < w - 20 else [used[:(len(used) + 1) // 2], used[(len(used) + 1) // 2:]]
+    for n, some in enumerate(lines):
+        x, y = (w - sum(wide[k] for k in some)) / 2 + 12, h + 22 + n * 26
+        for k in some:
+            fill, line = KINDS[k][3:5] if dark else KINDS[k][1:3]
+            out.append(_shape(k, x + 11, y, 26, 18, fill, line) + f'<text x="{x + 31}" y="{y + 5}" font-size="13" fill="{soft}">{KINDS[k][5]}</text>')
+            x += wide[k]
+    h += 18 + 26 * len(lines)
+    bg = f'<rect width="{w}" height="{h}" fill="{back}"/>' if dark else ""
+    return (f'<svg class="arch" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {w} {h}" role="img" aria-label="{html.escape(title)}" font-family="{FONT}">'
+            f"{bg}{''.join(out)}</svg>")
 
 
 SOCIAL = """<div style="width:1280px;height:640px;background:#0d1117;color:#e6edf3;font-family:'Segoe UI',sans-serif;padding:70px 80px;box-sizing:border-box;
@@ -200,15 +301,14 @@ def main():
     with sync_playwright() as pw:
         browser = pw.chromium.launch(channel="msedge", headless=True)
 
-        def shot(body: str, name: str, width: int, height: int = 100, scale: float = 2, css: str = "", what: str = "body > *"):
+        def shot(body: str, name: str, width: int, height: int = 100, scale: float = 2):
             page = browser.new_page(viewport={"width": width, "height": height}, device_scale_factor=scale)
-            page.set_content(f"<!DOCTYPE html><meta charset='utf-8'><style>{css}\nbody{{margin:0}}</style>{body}")
-            page.locator(what).first.screenshot(path=str(OUT / name), omit_background=True)
+            page.set_content(f"<!DOCTYPE html><meta charset='utf-8'><style>body{{margin:0}} svg{{display:block}}</style>{body}")
+            page.locator("body > *").first.screenshot(path=str(OUT / name), omit_background=True)
             page.close()
             print(f"docs/images/{name}  {(OUT / name).stat().st_size / 1000:.0f} kB")
-        for key in DIAGRAMS:
-            for dark in (False, True):
-                shot(draw(key, dark), f"architecture-{key}-{'dark' if dark else 'light'}.png", 1000, css=CSS + ".arch{font-size:15px;padding:4px}")
+        for dark in (False, True):
+            shot(draw("overview", dark), f"architecture-{'dark' if dark else 'light'}.png", DIAGRAMS["overview"][1])
         for key in render.BOOKS:
             title, about, _ = render.BOOKS[key]
             shot(COVER % (title.removeprefix("Flintbox ") if title != "Flintbox" else "The agent", about), f"manual-{key}.png", 360, 480, 1.5)

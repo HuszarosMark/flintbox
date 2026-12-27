@@ -8,13 +8,14 @@ Markdown → HTML (Python-Markdown) → PDF (headless Microsoft Edge through Pla
 Besides standard Markdown (tables, `!!! note` admonitions) the sources use one shortcode:
 
     [[fig:image-name|Caption text]]          a screenshot from docs/manuals/images, full width
-    [[fig:image-name|Caption text|60%]]      the same, at the given width
+    [[fig:image-name|Caption text|60%]]      the same, at most as wide as given
     [[arch:rag]]                             an architecture diagram (diagrams.py)
 """
 from __future__ import annotations
 
 import html
 import re
+import struct
 import sys
 import tomllib
 from datetime import date
@@ -84,7 +85,7 @@ table { border-collapse: collapse; width: 100%%; margin: 2mm 0 4mm; font-size: 9
 th { text-align: left; background: #eef0f3; font-weight: 600; }
 th, td { padding: 1.6mm 2.4mm; border-bottom: 0.25mm solid #d9dde2; vertical-align: top; }
 figure { margin: 3mm 0 5mm; page-break-inside: avoid; text-align: center; }
-figure img { max-width: 100%%; max-height: 150mm; border-radius: 2mm; border: 0.3mm solid #c9ced5;
+figure img { height: auto; border-radius: 2mm; border: 0.3mm solid #c9ced5;
   box-shadow: 0 0.6mm 2mm rgba(0,0,0,.12); }
 figcaption { font-size: 8.6pt; color: #5d636c; margin-top: 1.8mm; }
 figcaption b { color: #2f7d5b; }
@@ -100,8 +101,20 @@ kbd { font: 8.5pt Consolas, monospace; border: 0.3mm solid #b9bec7; border-botto
 """
 
 
+PAGE = 174.0    # mm: the width of the text
+TALLEST = 150.0  # mm: a picture leaves room for its caption and some text
+LARGEST = 0.2   # mm per pixel of the program's window: a small detail is not blown up beyond readable letters
+SCALE = 1.5     # capture.py takes the screenshots at this many pixels per pixel of the window
+
+
+def width_of(png: Path, share: float) -> float:
+    """How wide a screenshot is printed, in mm. The height follows from it, so nothing is ever stretched."""
+    w, h = struct.unpack(">II", png.read_bytes()[16:24])
+    return round(min(PAGE * share, TALLEST * w / h, w / SCALE * LARGEST), 1)
+
+
 def css(key: str) -> str:
-    return CSS % {"title": BOOKS[key][0], "version": VERSION} + diagrams.CSS + ".arch { font-size: 8.5pt; margin: 2mm 0 5mm; }\n.arch p { orphans: 1; widows: 1; }\n"
+    return CSS % {"title": BOOKS[key][0], "version": VERSION} + ".arch { display: block; width: 100%; margin: 3mm 0 5mm; page-break-inside: avoid; }\n"
 
 
 def figures(text: str, base: str) -> str:
@@ -112,10 +125,10 @@ def figures(text: str, base: str) -> str:
         nonlocal n
         n += 1
         name, cap = m.group(1), m.group(2)
-        width = m.group(3) or "100%"
-        img = (MANUALS / "images" / f"{name}.png").as_uri()
+        png = MANUALS / "images" / f"{name}.png"
+        width = width_of(png, float((m.group(3) or "100%")[:-1]) / 100)
         cap_html = markdown.markdown(cap).removeprefix("<p>").removesuffix("</p>")
-        return (f'\n<figure><img src="{img}" style="width:{width}" alt="{html.escape(cap)}">'
+        return (f'\n<figure><img src="{png.as_uri()}" style="width:{width}mm" alt="{html.escape(cap)}">'
                 f"<figcaption><b>Figure {n}.</b> {cap_html}</figcaption></figure>\n")
     return re.sub(r"\[\[fig:([\w-]+)\|([^|\]]+)(?:\|([\d.]+%))?\]\]", fig, text)
 

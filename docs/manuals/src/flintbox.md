@@ -4,7 +4,7 @@
 
 [[arch:flintbox]]
 
-Read it from top to bottom. The green words name the technique behind a step.
+Follow the arrows. The shape and the colour of a box say what it is; a dashed arrow is a way that is only taken sometimes.
 
 ## The techniques, and where to read more
 

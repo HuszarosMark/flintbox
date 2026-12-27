@@ -11,15 +11,18 @@ graphics card you have, from 6 GB, and nothing leaves your computer unless you c
 
 **[Download for Windows](https://github.com/HuszarosMark/flintbox/releases/latest)** ·
 **[User manuals](#user-manuals)** ·
-**[Architecture](#architecture)** ·
+**[Under the hood](#under-the-hood)** ·
 **[VS Code extension](https://marketplace.visualstudio.com/items?itemName=flintbox.flintbox)** ·
 **[Quick start](#quick-start)**
 
-![Flintbox's agent after a finished task: its plan, the steps it took and the answer](docs/manuals/images/core-done.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/architecture-dark.png">
+  <img src="docs/images/architecture-light.png" alt="Map of the five programs. On your computer: Flintbox RAG and Data Prep read your files and websites and fill knowledge bases and training data; Model Builder makes your own models from the training data; models also come from Hugging Face and Ollama; the engines (llama.cpp, PolyStrata) run them for every program. Web pages and connectors reach the Flintbox agent only through its guard, and other computers reach the models only through Flintbox Serve with a key.">
+</picture>
 
 ## User manuals
 
-Step by step, with screenshots and worked examples. Each one starts with the architecture of its program. Click a cover to open the PDF.
+Step by step, with screenshots and worked examples. Each one starts with a map of how its program works. Click a cover to open the PDF.
 
 <p align="center">
   <a href="docs/manuals/Flintbox-User-Manual.pdf"><img src="docs/images/manual-flintbox.png" width="18%" alt="Flintbox user manual (PDF)"></a>
@@ -43,71 +46,7 @@ They share one data folder, one list of models and one training environment, so 
 
 The agent also works **in VS Code**, as a chat panel for the open folder ([guide](docs/vscode.md)).
 
-## Architecture
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/architecture-overview-dark.png">
-  <img src="docs/images/architecture-overview-light.png" alt="Flintbox: from your material to a model at work. 1. Material: Your documents, Hugging Face, Your conversations. 2. Knowledge and data: Flintbox RAG, Flintbox Data Prep. 3. Models of your own: Adapt, Build, Test and inspect. 4. Run: Flintbox engine, PolyStrata, Any other server. 5. Use: Flintbox, VS Code, Flintbox Serve.">
-</picture>
-
-### Inside each program
-
-<details>
-<summary><b>Flintbox</b>: how it works on a request</summary>
-<br>
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/architecture-flintbox-dark.png">
-  <img src="docs/images/architecture-flintbox-light.png" alt="How Flintbox works on a request. 1. Request: You, Context. 2. Think: Language model, Context management. 3. Check: Prompt-injection guard, Permission mode, Repetition check. 4. Act: Built-in tools, Connectors, Subagents. 5. Verify: Independent verifier, Answer.">
-</picture>
-
-</details>
-
-<details>
-<summary><b>Flintbox RAG</b>: how it finds an answer</summary>
-<br>
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/architecture-rag-dark.png">
-  <img src="docs/images/architecture-rag-light.png" alt="How Flintbox RAG finds an answer. 1. Read: Files and folders, Websites. 2. Index: Chunking, Word index, Meaning index. 3. Search: By words, By code or number, By meaning. 4. Rank: Fusion, Second look. 5. Answer: Research chat, Knowledge graph.">
-</picture>
-
-</details>
-
-<details>
-<summary><b>Flintbox Data Prep</b>: how it makes training data</summary>
-<br>
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/architecture-dataprep-dark.png">
-  <img src="docs/images/architecture-dataprep-light.png" alt="How Flintbox Data Prep makes training data. 1. Collect: Websites and files, Datasets, Conversations. 2. Clean: Rules, Duplicates, Your model. 3. Write: Chat examples, Preference pairs. 4. Check: Grounding, Judge, Split. 5. Hand over: One folder, Flintbox Model Builder.">
-</picture>
-
-</details>
-
-<details>
-<summary><b>Flintbox Model Builder</b>: how it makes a model</summary>
-<br>
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/architecture-modelbuilder-dark.png">
-  <img src="docs/images/architecture-modelbuilder-light.png" alt="How Flintbox Model Builder makes a model. 1. Start: Base or teacher model, Training data, Computer. 2. Adapt or build: Adapters, Preferences, New model. 3. Fit the card: Less memory, More speed, Safe runs. 4. Judge: Test bench, Insight, Inspector. 5. Run: Standard files, My models.">
-</picture>
-
-</details>
-
-<details>
-<summary><b>Flintbox Serve</b>: how it answers a request</summary>
-<br>
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/architecture-serve-dark.png">
-  <img src="docs/images/architecture-serve-light.png" alt="How Flintbox Serve answers a request. 1. Clients: Flintbox, Any program. 2. Gate: Encryption, Access key, Limits. 3. Queue: Waiting line, Names of your own. 4. Run: Flintbox engine, PolyStrata, Other servers. 5. Watch: Usage, Monitoring.">
-</picture>
-
-</details>
-
-### Techniques
+## Under the hood
 
 | Area | What is in it |
 |---|---|
