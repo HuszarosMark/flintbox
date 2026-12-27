@@ -19,7 +19,7 @@ The manuals are generated, so they can be rebuilt after every UI change:
 ```
 src/*.md          the text (Markdown; [[fig:name|caption|width]] inserts a numbered figure)
 images/*.png      screenshots taken from the running programs
-scripts/manuals/  mock_server.py, demo_data.py, capture.py, render.py
+scripts/manuals/  mock_server.py, demo_data.py, capture.py, render.py, diagrams.py
 ```
 
 1. **Screenshots** – `capture.py` creates a demonstration data folder in `build/manual-demo`, starts a scripted
@@ -36,6 +36,9 @@ scripts/manuals/  mock_server.py, demo_data.py, capture.py, render.py
    ```
    PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 uv run --with playwright --with markdown python scripts/manuals/render.py [flintbox rag dataprep modelbuilder serve]
    ```
+
+3. **Architecture diagrams** – `diagrams.py` describes them once for the manuals (`[[arch:rag]]`) and the README. Run it to make the
+   pictures in `docs/images/` again; GitHub's *Social preview* takes `social-preview.png` only by hand (*Settings › General*).
 
 ## Privacy
 

@@ -1,43 +1,130 @@
-# Flintbox
+# Flintbox: run, fine-tune and build open-weight LLMs on your own PC
 
 [![Tests](https://github.com/HuszarosMark/flintbox/actions/workflows/tests.yml/badge.svg)](https://github.com/HuszarosMark/flintbox/actions/workflows/tests.yml)
 [![Release](https://img.shields.io/github/v/release/HuszarosMark/flintbox)](https://github.com/HuszarosMark/flintbox/releases/latest)
-[![VS Code Marketplace](https://img.shields.io/visual-studio-marketplace/v/flintbox.flintbox?label=VS%20Code)](https://marketplace.visualstudio.com/items?itemName=flintbox.flintbox)
+[![VS Code extension](https://img.shields.io/badge/VS_Code-extension-0a7bbb)](https://marketplace.visualstudio.com/items?itemName=flintbox.flintbox)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
-**A desktop suite for getting the most out of open-weight language models on your own hardware:
-run them, connect them to tools and knowledge, adapt them, build new small ones, and look inside them.**
+**A free, open-source Windows suite for local language models.** An AI agent with tools and MCP, document search with sources (RAG),
+training data preparation, fine-tuning (QLoRA, DPO), building small models, and a model server for your network. It is made for the
+graphics card you have, from 6 GB, and nothing leaves your computer unless you connect something that does.
 
-Flintbox is one code base that ships as five Windows programs. They share one data folder, one model registry and one
-training environment, so a model or knowledge base produced in one program can be used in the others at once.
+**[Download for Windows](https://github.com/HuszarosMark/flintbox/releases/latest)** ·
+**[User manuals](#user-manuals)** ·
+**[Architecture](#architecture)** ·
+**[VS Code extension](https://marketplace.visualstudio.com/items?itemName=flintbox.flintbox)** ·
+**[Quick start](#quick-start)**
 
-| Program | Role in the model lifecycle | Guide |
+![Flintbox's agent after a finished task: its plan, the steps it took and the answer](docs/manuals/images/core-done.png)
+
+## User manuals
+
+Step by step, with screenshots and worked examples. Each one starts with the architecture of its program. Click a cover to open the PDF.
+
+<p align="center">
+  <a href="docs/manuals/Flintbox-User-Manual.pdf"><img src="docs/images/manual-flintbox.png" width="18%" alt="Flintbox user manual (PDF)"></a>
+  <a href="docs/manuals/Flintbox-RAG-User-Manual.pdf"><img src="docs/images/manual-rag.png" width="18%" alt="Flintbox RAG user manual (PDF)"></a>
+  <a href="docs/manuals/Flintbox-Data-Prep-User-Manual.pdf"><img src="docs/images/manual-dataprep.png" width="18%" alt="Flintbox Data Prep user manual (PDF)"></a>
+  <a href="docs/manuals/Flintbox-Model-Builder-User-Manual.pdf"><img src="docs/images/manual-modelbuilder.png" width="18%" alt="Flintbox Model Builder user manual (PDF)"></a>
+  <a href="docs/manuals/Flintbox-Serve-User-Manual.pdf"><img src="docs/images/manual-serve.png" width="18%" alt="Flintbox Serve user manual (PDF)"></a>
+</p>
+
+## Five programs, one suite
+
+They share one data folder, one list of models and one training environment, so what one program makes, the others can use at once.
+
+| Program | What it is for | Guide |
 |---|---|---|
-| **Flintbox** | *Use.* An agent for local models: tool calling, MCP plugins, skills, subagents, permissions, memory. | [docs/flintbox.md](docs/flintbox.md) |
-| **Flintbox RAG** | *Ground.* Knowledge bases from files and whole websites, hybrid keyword + vector search, a research chat with citations, a knowledge graph. | [docs/rag.md](docs/rag.md) |
-| **Flintbox Data Prep** | *Prepare.* Training data from web sites, documents and datasets, cleaned by your local model into clean text, chat examples or preference pairs. | [docs/data-prep.md](docs/data-prep.md) |
-| **Flintbox Model Builder** | *Adapt and build.* Retrain an existing model (QLoRA, LoRA, DoRA, full, continued pretraining, DPO, ORPO) with a filtered model search, or build a new small one (inherit, distill, from scratch); Windows or WSL training, test bench, insight, model inspector. | [docs/model-builder.md](docs/model-builder.md) |
-| **Flintbox Serve** | *Serve.* A model server for the other computers on the network: access keys with limits, a fair waiting line, HTTPS, usage, monitoring. | [docs/serve.md](docs/serve.md) |
+| **Flintbox** | *Use.* An agent for local models that works on your files: tool calling, MCP connectors, skills, subagents, permissions, memory | [Guide](docs/flintbox.md) |
+| **Flintbox RAG** | *Ground.* Knowledge bases from files and whole websites, hybrid search with reranking, answers with citations, a knowledge graph | [Guide](docs/rag.md) |
+| **Flintbox Data Prep** | *Prepare.* Training data from websites, documents and datasets, cleaned and written by your own model, every example checked | [Guide](docs/data-prep.md) |
+| **Flintbox Model Builder** | *Adapt and build.* QLoRA, LoRA, DoRA, full fine-tuning, continued pretraining, DPO, ORPO, or a new small model; on Windows, in WSL or on a rented GPU; test bench and inspector | [Guide](docs/model-builder.md) |
+| **Flintbox Serve** | *Serve.* A model server for the other computers on the network: access keys with limits, a fair queue, HTTPS, usage, monitoring | [Guide](docs/serve.md) |
 
-Flintbox's agent is also available **in VS Code**, as a chat panel that works in the open folder
-([docs/vscode.md](docs/vscode.md)).
+The agent also works **in VS Code**, as a chat panel for the open folder ([guide](docs/vscode.md)).
 
-Shared by all: the **Flintbox engine** (llama.cpp runtime, [docs/engine.md](docs/engine.md)), **My models**, the
-**Model inspector** and the **Hugging Face browser**.
+## Architecture
 
-```mermaid
-flowchart LR
-    HF[Hugging Face<br/>Ollama · GGUF] -->|discover, download| RUN[Run<br/>Flintbox engine · Ollama]
-    RUN --> USE[Use<br/>Flintbox agent]
-    KB[Ground<br/>Flintbox RAG] --> USE
-    WEB[Web sites · documents] --> PREP[Prepare<br/>Data Prep]
-    KB --> PREP
-    PREP -->|chat examples · preference pairs| ADAPT[Adapt<br/>Model Builder]
-    PREP -->|training text| BUILD[Build<br/>Model Builder]
-    ADAPT -->|GGUF + adapter| RUN
-    BUILD -->|GGUF| RUN
-    ADAPT & BUILD --> INSPECT[Inspect<br/>insight · inspector]
-```
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/architecture-overview-dark.png">
+  <img src="docs/images/architecture-overview-light.png" alt="Flintbox: from your material to a model at work. 1. Material: Your documents, Hugging Face, Your conversations. 2. Knowledge and data: Flintbox RAG, Flintbox Data Prep. 3. Models of your own: Adapt, Build, Test and inspect. 4. Run: Flintbox engine, PolyStrata, Any other server. 5. Use: Flintbox, VS Code, Flintbox Serve.">
+</picture>
+
+### Inside each program
+
+<details>
+<summary><b>Flintbox</b>: how it works on a request</summary>
+<br>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/architecture-flintbox-dark.png">
+  <img src="docs/images/architecture-flintbox-light.png" alt="How Flintbox works on a request. 1. Request: You, Context. 2. Think: Language model, Context management. 3. Check: Prompt-injection guard, Permission mode, Repetition check. 4. Act: Built-in tools, Connectors, Subagents. 5. Verify: Independent verifier, Answer.">
+</picture>
+
+</details>
+
+<details>
+<summary><b>Flintbox RAG</b>: how it finds an answer</summary>
+<br>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/architecture-rag-dark.png">
+  <img src="docs/images/architecture-rag-light.png" alt="How Flintbox RAG finds an answer. 1. Read: Files and folders, Websites. 2. Index: Chunking, Word index, Meaning index. 3. Search: By words, By code or number, By meaning. 4. Rank: Fusion, Second look. 5. Answer: Research chat, Knowledge graph.">
+</picture>
+
+</details>
+
+<details>
+<summary><b>Flintbox Data Prep</b>: how it makes training data</summary>
+<br>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/architecture-dataprep-dark.png">
+  <img src="docs/images/architecture-dataprep-light.png" alt="How Flintbox Data Prep makes training data. 1. Collect: Websites and files, Datasets, Conversations. 2. Clean: Rules, Duplicates, Your model. 3. Write: Chat examples, Preference pairs. 4. Check: Grounding, Judge, Split. 5. Hand over: One folder, Flintbox Model Builder.">
+</picture>
+
+</details>
+
+<details>
+<summary><b>Flintbox Model Builder</b>: how it makes a model</summary>
+<br>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/architecture-modelbuilder-dark.png">
+  <img src="docs/images/architecture-modelbuilder-light.png" alt="How Flintbox Model Builder makes a model. 1. Start: Base or teacher model, Training data, Computer. 2. Adapt or build: Adapters, Preferences, New model. 3. Fit the card: Less memory, More speed, Safe runs. 4. Judge: Test bench, Insight, Inspector. 5. Run: Standard files, My models.">
+</picture>
+
+</details>
+
+<details>
+<summary><b>Flintbox Serve</b>: how it answers a request</summary>
+<br>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/architecture-serve-dark.png">
+  <img src="docs/images/architecture-serve-light.png" alt="How Flintbox Serve answers a request. 1. Clients: Flintbox, Any program. 2. Gate: Encryption, Access key, Limits. 3. Queue: Waiting line, Names of your own. 4. Run: Flintbox engine, PolyStrata, Other servers. 5. Watch: Usage, Monitoring.">
+</picture>
+
+</details>
+
+### Techniques
+
+| Area | What is in it |
+|---|---|
+| **Retrieval** | Structure-aware chunking · BM25 (SQLite FTS5) + embeddings + exact identifiers · reciprocal rank fusion · cross-encoder reranking on the processor · 1-bit vector pre-search · agentic retrieval with citations · knowledge graph with NPMI and Louvain communities |
+| **Agent** | Native tool calls with a Hermes/Qwen fallback parser · MCP (stdio, HTTP, SSE) with browser sign-in · context compaction · tools loaded on demand · parallel subagents · independent verifier · file checkpoints and rewind |
+| **Security** | Prompt-injection guard with taint tracking · secret filter · keys encrypted with Windows DPAPI · hash-chained audit log · organization policy · chats kept in memory only |
+| **Training data** | Boilerplate detection · cleaning by a language model · synthetic examples with a grounding check · preference pairs chosen by a judge · held-out split |
+| **Training** | QLoRA (4-bit NF4), LoRA, DoRA, rsLoRA · DPO, ORPO · gradient checkpointing · Liger and Triton kernels · layer-wise training · checkpoints that continue · rented GPUs over SSH with a pinned host key |
+| **New models** | Layer inheritance by block influence · logit distillation · Qwen 3.5 hybrid with Gated DeltaNet, Qwen 3 and Llama layouts |
+| **Inference** | A memory planner for real free VRAM and RAM · MoE split with a hot-expert cache · multi-token-prediction drafting · KV-cache quantization · [PolyStrata](https://github.com/simplexai-labs/PolyStrata) for MoE models larger than the card |
+| **Looking inside** | Logit lens · attention maps · neuron activations · LoRA ΔW spectra and effective rank |
+
+**Measured, not promised.** A 35B mixture-of-experts model (Qwen4-35B-A3B, about 3 bits, 16k context) writes 37–42 tokens per second on a laptop RTX 3060 with
+6 GB ([how](docs/engine.md#measured-speeds)). In our retrieval test the right passage came first for 67 % of the questions with reranking and 55 % without
+([how](docs/rag.md#how-good-is-it)).
+
+Processes, ports, the shared data folder and the security model are described in [docs/architecture.md](docs/architecture.md).
 
 ## Design principles
 
@@ -58,7 +145,7 @@ flowchart LR
 | Area | Highlights |
 |---|---|
 | Model connections | Detects local servers (Ollama, LM Studio, llama.cpp, vLLM, Jan, KoboldCpp, text-generation-webui, LocalAI); cloud presets (OpenRouter, OpenAI, Anthropic, Gemini, Groq, Mistral, DeepSeek, Together); context-size detection; test message with latency; custom HTTP headers. |
-| Agent | 22 built-in tools (files, shell, web, knowledge, memory, skills, orchestration); native tool calls with a fallback parser for Hermes/Qwen text formats; 4 permission modes; checkpoints and rewind; automatic context compaction; parallel subagents; an independent verifier; incognito chats kept in memory only; a performance bar with writing speed, graphics memory, RAM and processor load. |
+| Agent | 23 built-in tools (files, shell, web, knowledge, memory, skills, orchestration); native tool calls with a fallback parser for Hermes/Qwen text formats; 4 permission modes; checkpoints and rewind; automatic context compaction; parallel subagents; an independent verifier; incognito chats kept in memory only; a performance bar with writing speed, graphics memory, RAM and processor load. |
 | Extensions | MCP over stdio, streamable HTTP and SSE, with pictures for models that read images; the Claude Desktop `mcpServers` format; import from Claude Desktop, Claude Code, Cursor, VS Code and Goose; the Claude plugin and skill marketplaces; lazy tool loading above 12 MCP tools. |
 | Knowledge | 56 file types (documents, office formats, code, subtitles); site crawler with sitemaps and robots.txt; incremental re-indexing by modification time and content hash; optional folder watching that re-indexes changed files as they change; SQLite FTS5 (BM25) fused with embedding search by reciprocal rank; a knowledge graph of terms, connections and topics, made without a model. |
 | Fine-tuning | QLoRA (4-bit NF4), LoRA, DoRA, rsLoRA, full fine-tuning, continued pretraining, DPO and ORPO; data from Flintbox Data Prep (cleaned web sites and documents, checked chat examples, preference pairs, your conversations); evaluation loss before and after; training on Windows or in WSL with Liger kernels; a standalone GGUF and an adapter GGUF from every run. |
@@ -146,17 +233,11 @@ settings. You choose whether it may change files only in the open folder or anyw
 
 ## Documentation
 
-**User manuals (PDF)**, step by step with screenshots and worked examples:
-[Flintbox](docs/manuals/Flintbox-User-Manual.pdf) ·
-[Flintbox RAG](docs/manuals/Flintbox-RAG-User-Manual.pdf) ·
-[Flintbox Data Prep](docs/manuals/Flintbox-Data-Prep-User-Manual.pdf) ·
-[Flintbox Model Builder](docs/manuals/Flintbox-Model-Builder-User-Manual.pdf) ·
-[Flintbox Serve](docs/manuals/Flintbox-Serve-User-Manual.pdf)
-
-Reference guides:
+**[User manuals (PDF)](#user-manuals)** are at the top of this page. Reference guides:
 
 | Document | Contents |
 |---|---|
+| [Rented machines](docs/rented-machines.md) | Training and Data Prep on a rented GPU: providers, costs, security |
 | [Architecture](docs/architecture.md) | Processes, ports, the shared data folder, runtimes, jobs, security model |
 | [Flintbox](docs/flintbox.md) | Agent loop, tools, permissions, context, memory and skills, subagents, MCP and extensions |
 | [Flintbox RAG](docs/rag.md) | Sources, extraction, chunking, crawler, embeddings, hybrid search, research chat, knowledge graph, database schema |
@@ -216,7 +297,8 @@ flintbox/
   store.py          SQLite: sessions, messages, FTS5 search, checkpoints
   incognito.py      conversations that are kept in memory only
   perf.py           readings of the performance bar (graphics memory, RAM, processor)
-  mcp_manager.py    MCP client (stdio / streamable HTTP / SSE)
+  repeats.py        stops a model that repeats the same call without a new result
+  mcp_manager.py    MCP client (stdio / streamable HTTP / SSE); mcp_auth.py: sign-in in the browser (OAuth)
   logos.py          logos of plugins, skills and connectors
   plugins.py        plugin and skill marketplaces, MCP registry, slash commands
   mcpb.py           MCP bundles (.mcpb): download, check, unpack, settings
@@ -236,6 +318,7 @@ flintbox/
   memplan.py        the engine's memory planner: GGUF sizes + real free VRAM/RAM -> where each part goes
   adapt.py          Model Builder › Adapt: methods, validation, VRAM estimate, model search, training assistant
   train.py          training environment, training jobs, GGUF export, My models (train_script.py runs in the training env)
+  machines.py       rented GPU machines over SSH; rented.py: work on them; machine_agent.py runs there
   trainenv.py       where training runs: the Windows environment or WSL (commands, paths, setup)
   evals.py          test bench                                         (eval_script.py runs in the training env)
   insight.py        model insight from file headers, LoRA ΔW, vector space

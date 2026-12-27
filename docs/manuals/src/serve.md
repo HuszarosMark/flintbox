@@ -1,3 +1,23 @@
+# Architecture at a glance
+
+<p class="lead">What happens to a request on its way to the model and back. Several people share one graphics card, so the order, the limits and the keys matter as much as the model.</p>
+
+[[arch:serve]]
+
+Read it from top to bottom. The green words name the technique behind a step.
+
+## The techniques, and where to read more
+
+| Technique | What it does for you | Chapter |
+|---|---|---|
+| **OpenAI-compatible API** | Every program that speaks this protocol can use your server | *Connecting the other computers* |
+| **Certificate pinning** | Flintbox on the other computers accepts exactly the certificate you confirmed | *Network and security* |
+| **Hashed keys with limits** | The server stores only a fingerprint of a key; each key has its own models, limits and end date | *Access keys* |
+| **Fair queue** | Priority first, then whoever has the fewest requests running, so one user cannot block the rest | *The waiting line* |
+| **Parallel slots with a shared KV cache** | The engine answers several requests at once within the same memory | *Models offered* |
+| **Fallback models** | A name of your own can stand for two models; the second takes over when the first fails | *Models offered* |
+| **Prometheus metrics** | Figures for your own monitoring, never the texts | *Usage and monitoring* |
+
 # About this manual
 
 <p class="lead">Flintbox Serve turns a computer into a model server: one strong machine runs the language models, and the

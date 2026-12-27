@@ -1,3 +1,23 @@
+# Architecture at a glance
+
+<p class="lead">How a question finds its passage. Searching by words alone misses other wordings, and searching by meaning alone misses part numbers. Flintbox RAG does both, joins the lists, and can let a second model sort the best ones.</p>
+
+[[arch:rag]]
+
+Read it from top to bottom. The green words name the technique behind a step.
+
+## The techniques, and where to read more
+
+| Technique | What it does for you | Chapter |
+|---|---|---|
+| **Structure-aware chunking** | Passages follow headings and pages, and a table keeps its column names in every part | *How a question is answered* |
+| **Hybrid search** | BM25 word search and embedding vectors, plus a search for codes and numbers | *Search modes and embeddings* |
+| **Reciprocal rank fusion** | Joins the lists by rank, so that scores which cannot be compared do not have to be | *How a question is answered* |
+| **Cross-encoder reranking** | A small model reads question and passage together. In our test the right passage came first in 67 % of the questions instead of 55 % | *Search modes and embeddings* |
+| **1-bit vectors** | Large knowledge bases are searched roughly first, then exactly, and need far less memory | *Search modes and embeddings* |
+| **Agentic retrieval** | The research chat rewords the question and searches again when the first passages do not answer it | *Asking questions* |
+| **Knowledge graph** | Word statistics (NPMI) and community detection (Louvain) show topics, without a language model | *The knowledge graph* |
+
 # About this manual
 
 <p class="lead">Flintbox RAG turns your documents – folders, files, whole websites – into searchable knowledge bases,

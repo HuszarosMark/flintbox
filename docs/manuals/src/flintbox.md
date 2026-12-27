@@ -1,3 +1,23 @@
+# Architecture at a glance
+
+<p class="lead">What happens between your request and the answer. Flintbox does not only pass text to a model: it chooses what the model sees, checks what the model wants to do, and keeps you in control.</p>
+
+[[arch:flintbox]]
+
+Read it from top to bottom. The green words name the technique behind a step.
+
+## The techniques, and where to read more
+
+| Technique | What it does for you | Chapter |
+|---|---|---|
+| **Agent loop with tool calls** | The model works in steps: it reads, runs, looks at the result and decides again | *Working with the agent* |
+| **Context compaction** | Long conversations keep fitting: old tool results are shortened, then the model writes a summary | *Long conversations and the context* |
+| **Tools on demand** | With many connectors only their names are sent, and the agent loads what it needs | *Long conversations and the context* |
+| **MCP** | The open standard for connecting other programs and services | *Extensions and plugins* |
+| **Taint tracking** | After the agent has read a web page, risky actions ask you, whatever the permission mode (guard level *strict*) | *Security and privacy* |
+| **Subagents and a verifier** | Separate helpers with a fresh context work in parallel, and one checks the result | *Working with the agent* |
+| **MoE split, expert cache, MTP drafting** | Models larger than the graphics memory still answer fluently | *The Flintbox engine*, *PolyStrata* |
+
 # About this manual
 
 <p class="lead">Flintbox is an agent for language models that run on your own computer. You describe a task in plain

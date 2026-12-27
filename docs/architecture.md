@@ -3,6 +3,13 @@
 This document describes how the five Flintbox programs are put together, where they keep their data, which processes
 they start, and what crosses the network.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/architecture-overview-dark.png">
+  <img src="images/architecture-overview-light.png" alt="Flintbox: from your material to a model at work. 1. Material: Your documents, Hugging Face, Your conversations. 2. Knowledge and data: Flintbox RAG, Flintbox Data Prep. 3. Models of your own: Adapt, Build, Test and inspect. 4. Run: Flintbox engine, PolyStrata, Any other server. 5. Use: Flintbox, VS Code, Flintbox Serve.">
+</picture>
+
+The same picture for each program is in the [README](../README.md#inside-each-program) and at the beginning of its [manual](manuals/README.md).
+
 ## Process model
 
 Each program is the same executable code with a different *app* setting. A program runs as **one process** that
@@ -20,7 +27,7 @@ Flintbox Model Builder.exe
 
 | Program | `--app` | Exe | Port | Views |
 |---|---|---|---|---|
-| Flintbox | `core` | `Flintbox.exe` | 7860 | chat, extensions, models hub |
+| Flintbox | `core` | `Flintbox.exe` | 7860 | chat, extensions |
 | Flintbox RAG | `rag` | `Flintbox RAG.exe` | 7870 | research chat, knowledge bases |
 | Flintbox Data Prep | `dataprep` | `Flintbox Data Prep.exe` | 7900 | data preparation |
 | Flintbox Model Builder | `modelbuilder` | `Flintbox Model Builder.exe` | 7880 | start, adapt a model, new model, My models, test bench, insight, inspector |

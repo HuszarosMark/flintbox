@@ -1,3 +1,23 @@
+# Architecture at a glance
+
+<p class="lead">From an open model and your data to a file that runs anywhere. Every stage is built for a normal graphics card: the methods, the memory savings and the tests afterwards.</p>
+
+[[arch:modelbuilder]]
+
+Read it from top to bottom. The green words name the technique behind a step.
+
+## The techniques, and where to read more
+
+| Technique | What it does for you | Chapter |
+|---|---|---|
+| **QLoRA, LoRA, DoRA, rsLoRA** | Small adapters are trained while the model itself stays frozen; with QLoRA it is held in 4 bits (NF4) | *How training works* |
+| **DPO and ORPO** | The model learns to prefer better answers from pairs | *Choosing method, model and settings* |
+| **Layer inheritance by block influence** | A new small model keeps the layers of its teacher that matter most | *New model* |
+| **Logit distillation** | The new model learns from the teacher's whole probability distribution, not only its words | *New model* |
+| **Gated DeltaNet** | Linear attention, as in Qwen 3.5, keeps long contexts cheap | *New model* |
+| **Layer-wise training, Liger and Triton kernels** | Larger models fit into the same memory, or train faster | *New model*, *Adapt a model* |
+| **Logit lens, attention maps, ΔW spectra** | A look at what the model thinks layer by layer and what the training changed | *The Inspector*, *Insight* |
+
 # About this manual
 
 <p class="lead">Flintbox Model Builder makes a language model your own. Adapt an existing open-weight model to your data

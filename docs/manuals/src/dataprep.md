@@ -1,3 +1,23 @@
+# Architecture at a glance
+
+<p class="lead">How raw pages become training data. Each stage throws something away and writes down why, so that at the end you know what your model will learn from.</p>
+
+[[arch:dataprep]]
+
+Read it from top to bottom. The green words name the technique behind a step.
+
+## The techniques, and where to read more
+
+| Technique | What it does for you | Chapter |
+|---|---|---|
+| **Boilerplate detection** | A line that appears on many pages of a site is a menu or a footer, and goes | *Cleaning and examples* |
+| **Cleaning by a language model** | Your model rewrites a page into clean text; an answer that is no cleaned version of the page is refused | *Cleaning and examples* |
+| **Synthetic examples** | The model writes questions and answers from your text, as strict JSON | *Cleaning and examples* |
+| **Grounding check** | An answer whose words are not in the source is dropped | *Checking the quality of your data* |
+| **Preference pairs with a judge** | A grounded answer against one without the source; a judge keeps only clear cases | *Training types* |
+| **Held-out split** | The same question always lands on the same side, so that tests stay honest | *Output folder* |
+| **Answer cache** | A preparation that was interrupted continues instead of starting again | *Preparing* |
+
 # About this manual
 
 <p class="lead">Flintbox Data Prep turns websites, documents, knowledge bases and public datasets into training data.

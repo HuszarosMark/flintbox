@@ -9,6 +9,7 @@ Besides standard Markdown (tables, `!!! note` admonitions) the sources use one s
 
     [[fig:image-name|Caption text]]          a screenshot from docs/manuals/images, full width
     [[fig:image-name|Caption text|60%]]      the same, at the given width
+    [[arch:rag]]                             an architecture diagram (diagrams.py)
 """
 from __future__ import annotations
 
@@ -21,6 +22,9 @@ from pathlib import Path
 
 import markdown
 from playwright.sync_api import sync_playwright
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import diagrams  # noqa: E402
 
 REPO = Path(__file__).resolve().parents[2]
 MANUALS = REPO / "docs" / "manuals"
@@ -96,8 +100,13 @@ kbd { font: 8.5pt Consolas, monospace; border: 0.3mm solid #b9bec7; border-botto
 """
 
 
+def css(key: str) -> str:
+    return CSS % {"title": BOOKS[key][0], "version": VERSION} + diagrams.CSS + ".arch { font-size: 8.5pt; margin: 2mm 0 5mm; }\n.arch p { orphans: 1; widows: 1; }\n"
+
+
 def figures(text: str, base: str) -> str:
     n = 0
+    text = re.sub(r"\[\[arch:(\w+)\]\]", lambda m: "\n" + diagrams.draw(m.group(1)) + "\n", text)
 
     def fig(m):
         nonlocal n
@@ -123,9 +132,8 @@ def build_html(key: str) -> str:
       <p class="sub">{html.escape(sub)}</p><div class="spacer"></div>
       <div class="meta">Version {VERSION} · {date.today():%B %Y}<br>Windows 10 / 11<br>
       github.com/HuszarosMark/flintbox · MIT License</div></section>"""
-    css = CSS % {"title": title, "version": VERSION}
     return (f'<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>{html.escape(title)} – User Manual'
-            f"</title><style>{css}</style></head><body>{cover}{toc}{body}</body></html>")
+            f"</title><style>{css(key)}</style></head><body>{cover}{toc}{body}</body></html>")
 
 
 def main():
