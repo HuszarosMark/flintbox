@@ -68,7 +68,7 @@ The long ones are questions where the model kept searching with new words, mostl
 
 ## What the test found in Flintbox
 
-The first runs were much slower than they should have been. Four causes, all fixed in the next version:
+The first runs were much slower than they should have been. Four causes, all fixed in Flintbox 0.24.5:
 
 | Cause | Before | After |
 |---|---|---|

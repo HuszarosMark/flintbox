@@ -3,7 +3,7 @@
 Versions follow `MAJOR.MINOR.PATCH`. Patch builds are usually not published separately: their changes are then listed
 under the minor version they belong to, and they are included in the next published release.
 
-## Unreleased
+## 0.24.5 – 2026-12-27
 
 - **Fixed: local models read the whole conversation again with every new minute.** The instructions to the model held the time; now only
   the date. In our test the first word of a follow-up question came after 0.6 instead of 17.8 seconds.
