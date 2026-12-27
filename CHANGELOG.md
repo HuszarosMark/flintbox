@@ -3,6 +3,13 @@
 Versions follow `MAJOR.MINOR.PATCH`. Patch builds are usually not published separately: their changes are then listed
 under the minor version they belong to, and they are included in the next published release.
 
+## 0.24.3 – 2026-12-27
+
+- **Fixed: thinking models stopped thinking after the first answers.** Flintbox's own engine now gives a model its earlier reasoning
+  back, as the chat templates of Qwen 4, Nemotron and others expect. Without it they saw empty thoughts and imitated them. Older
+  reasoning is shortened when the context fills up. Other servers and online services never get it, and in incognito
+  conversations it stays in memory like everything else.
+
 ## 0.24.2 – 2026-12-27
 
 - **Fixed: files in new weight formats counted as 16 bits.** A 9.7 GB file of Nemotron Cascade in Q2_0 was taken for 60 GB, and most of

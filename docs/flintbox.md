@@ -75,8 +75,11 @@ What protects it is described in [Security](security.md#network-sharing).
 
 **Tool calling.** Flintbox uses native OpenAI tool calls when the server supports them. When a model writes tool calls as
 text instead, a fallback parser reads Hermes/Qwen `<tool_call>{…}</tool_call>` blocks and `<function=…>` blocks.
-Reasoning (`reasoning_content`, or `<think>` blocks) is shown on a separate, collapsible channel and is not sent back to
-the model.
+Reasoning (`reasoning_content`, or `<think>` blocks) is shown on a separate, collapsible channel.
+Models that run in Flintbox's own engine (llama.cpp or PolyStrata) also get it back with the next request: templates such as those
+of Qwen 4 and Nemotron expect it, and without it these models soon stop thinking. When the context fills up, older reasoning is
+shortened first. It is never sent to other servers or online services, not even when you change the model in the middle of a
+conversation. In an incognito conversation it is kept in memory only, like the rest of the conversation.
 
 ## The agent loop
 

@@ -112,6 +112,12 @@ def _est(obj) -> int:
     return int((len(json.dumps(obj, ensure_ascii=False)) - sum(map(len, urls))) / 3.2) + IMAGE_TOKENS * len(urls)
 
 
+def _short_thought(text: str) -> str:
+    """The beginning and the conclusion of a long reasoning, for when the context gets full. Never empty: models imitate
+    empty reasoning and stop thinking."""
+    return text if len(text) <= 700 else f"{text[:300]}\n…\n{text[-300:]}"
+
+
 def _plain(content) -> str:
     """The text of a message; pictures become a note."""
     if isinstance(content, list):
@@ -445,10 +451,12 @@ class Agent:
             return self.messages
         return store.get_messages(self.session_id)
 
-    def _api_msgs(self, msgs: list[dict], trim_old_tools: bool, images: bool = False) -> list[dict]:
+    def _api_msgs(self, msgs: list[dict], trim_old_tools: bool, images: bool = False, thoughts: str = "") -> list[dict]:
         """The messages as the model gets them. images: also the pictures tools returned, the newest few. They follow the
-        tool results in a user message, because the API takes only text in a tool message."""
+        tool results in a user message, because the API takes only text in a tool message. thoughts: also the model's own
+        reasoning, "full" (with trim_old_tools the older ones shortened) or "short" (only the newest whole)."""
         out = []
+        newest = max((i for i, m in enumerate(msgs) if m["role"] == "assistant"), default=-1)
         left, show = KEEP_IMAGES if images else 0, {}
         for i in range(len(msgs) - 1, -1, -1):
             if msgs[i]["role"] == "tool" and msgs[i].get("images") and left:
@@ -470,6 +478,10 @@ class Agent:
                 flush()
             if m["role"] == "assistant":
                 a = {"role": "assistant", "content": m.get("content") or ""}
+                if thoughts and m.get("reasoning"):
+                    r = guard.clean(m["reasoning"])[0]  # it may quote a web page
+                    short = i != newest and (thoughts == "short" or (trim_old_tools and i < n - 8))
+                    a["reasoning_content"] = _short_thought(r) if short else r
                 if m.get("tool_calls"):
                     a["tool_calls"] = m["tool_calls"]
                     pending_ids = [tc["id"] for tc in m["tool_calls"]]
@@ -512,7 +524,7 @@ class Agent:
         """Send pictures from tools? Asks the model's server only when there are any."""
         return any(m["role"] == "tool" and m.get("images") for m in msgs) and await llm.vision() is not False
 
-    async def build_context(self, tools_schema: list, images: bool = True) -> list[dict]:
+    async def build_context(self, tools_schema: list, images: bool = True, thoughts: bool = True) -> list[dict]:
         llm = self.llm()
         ctx_len = llm.context_length
         meta = self.meta() if self.depth == 0 else {"compact_from": getattr(self, "_compact_from", 0),
@@ -522,9 +534,13 @@ class Agent:
         sys_msg = {"role": "system", "content": self.system_prompt()}
         images = images and await self._show_images(llm, msgs[start:])
         self._images_sent = images
+        # Chat templates (Qwen 4, Nemotron, …) write an empty thought before every earlier answer that comes without one, and the
+        # model then stops thinking. Only to Flintbox's own engine: other services may refuse the field, and need not see it.
+        keep = "full" if thoughts and llm.provider.get("engine") else ""
+        self._thoughts_sent = bool(keep)
 
-        def assemble(trim):
-            body = self._api_msgs(msgs[start:], trim, images)
+        def assemble(trim, keep=keep):
+            body = self._api_msgs(msgs[start:], trim, images, keep)
             pre = [sys_msg]
             if meta.get("summary"):
                 pre.append({"role": "user", "content": "[Summary of earlier conversation]\n" + meta["summary"]})
@@ -537,11 +553,14 @@ class Agent:
         if size > budget * 0.6:
             api = assemble(True)
             size = _est(api) + _est(tools_schema)
+        if size > budget and keep:  # shorter thoughts before the conversation itself is summarized
+            api = assemble(True, "short")
+            size = _est(api) + _est(tools_schema)
         if size > budget:
             await self.compact(msgs, start, meta.get("summary", ""))
             meta = self.meta() if self.depth == 0 else {"compact_from": self._compact_from, "summary": self._summary}
             start = meta["compact_from"]
-            api = assemble(True)
+            api = assemble(True, keep and "short")
         return api
 
     async def compact(self, msgs, start, prev_summary):
@@ -904,10 +923,13 @@ class Agent:
                 try:
                     r = await ask(api)
                 except LLMError as e:  # a server that did not say whether its model reads images
-                    if not (self._images_sent and _IMAGE_ERROR.search(str(e))):
+                    if self._images_sent and _IMAGE_ERROR.search(str(e)):
+                        r = await ask(await self.build_context(schema, images=False))
+                        llm.set_vision(False)
+                    elif self._thoughts_sent and str(e).startswith("HTTP "):  # a chat template that cannot take reasoning
+                        r = await ask(await self.build_context(schema, thoughts=False))
+                    else:
                         raise
-                    r = await ask(await self.build_context(schema, images=False))
-                    llm.set_vision(False)
             except LLMError as e:
                 await self.emit({"type": "error", "text": str(e)})
                 final = f"[model error] {e}"
