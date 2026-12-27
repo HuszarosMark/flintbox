@@ -3,7 +3,7 @@
 Versions follow `MAJOR.MINOR.PATCH`. Patch builds are usually not published separately: their changes are then listed
 under the minor version they belong to, and they are included in the next published release.
 
-## Unreleased
+## 0.24.2 – 2026-12-27
 
 - **Fixed: files in new weight formats counted as 16 bits.** A 9.7 GB file of Nemotron Cascade in Q2_0 was taken for 60 GB, and most of
   it went to the processor although it fits on a 12 GB card. Sizes of unknown formats now come from the file itself.
