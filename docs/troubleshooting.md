@@ -39,6 +39,8 @@ which is also shown in the job view. Start there.
 |---|---|---|
 | A MoE model is slower than expected on an NVIDIA card | The bundled Vulkan build runs it, without the expert cache | *Settings › Models* shows the runtime. Press **Get llama.cpp** under *Memory and llama.cpp* for the CUDA build |
 | A model is much slower than others of its size | The file keeps its output layer uncompressed (*MAX* files): it fills the card instead of other layers | *Show the memory plan* says so. Download a usual quantization of the same model |
+| A model runs *on the CPU: the graphics card was full* | Another program holds the graphics memory, often a model started in another Flintbox program | The memory plan names the programs. Close them; the model moves to the card at one of its next requests, or press **Stop** and **Start** |
+| The CPU is busy although the model uses the card | The file is bigger than the graphics memory: the rest of a MoE model's experts are computed by the CPU | Normal. A file that fits on the card entirely is several times faster |
 | The first answers are slower than later ones | The expert cache fills while the model works | Normal; measure from the second answer on |
 | The model gets slower with a longer context | A larger KV cache leaves less VRAM for layers or experts | Lower the model's context to what you need; *Show the memory plan* shows the difference |
 | Speed drops sharply when another program starts | The card is overfull and Windows uses shared memory | Close the program, or raise *VRAM to keep free* and restart the model |

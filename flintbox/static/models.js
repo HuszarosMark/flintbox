@@ -3,7 +3,7 @@
 // New model connection window (connect.js).
 window.ModelSettings = (() => {
   const M = { box: null, engine: null, error: "", llama: null, open: new Set(), memory: false, n: 0 };
-  const KV = [["auto", "auto (f16, q8_0 when that makes it fit)"], ["f16", "f16 (exact)"], ["q8_0", "q8_0 (half the memory)"], ["q4_0", "q4_0 (a quarter)"]];
+  const KV = [["auto", "Automatic (recommended)"], ["f16", "f16: exact, the most memory"], ["q8_0", "q8_0: half the memory, hardly any loss"], ["q4_0", "q4_0: a quarter, less exact"]];
   const LOCAL = /^(localhost|127\.\d+\.\d+\.\d+|\[?::1\]?)$/, NETWORK = /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|169\.254\.)|^[^.]+$|\.(local|lan|home)$/;
 
   // every connection, and after them the models that have a setup but are not in the model picker
@@ -22,11 +22,13 @@ window.ModelSettings = (() => {
   }
   const title = ({ p, m }) => m ? m.name || m.alias : p.name.replace(/^(llama\.cpp|PolyStrata) · /, "");
 
+  // a computer with a card, but the model had to go to the processor
+  const onCpu = m => !!(m.running && m.plan?.mode === "cpu" && m.plan.gpu_name);
+
   function planText(p) {
     const g = p.gpu || {}, r = p.ram || {};
     const where = { gpu: "Everything on the GPU", moe: `MoE split: the experts of ${p.ncmoe} layers stay in RAM`, partial: `${p.layers} layers and the output layer on the GPU, the rest on the CPU`, cpu: "CPU only" }[p.mode] || p.mode;
-    let t = `${where} · context ${p.ctx} · KV ${p.kv} · GPU ${g.total_mib || 0} MiB of ${p.budget_mib || 0} MiB usable · RAM ${r.total_mib || 0} MiB`;
-    if (p.moe_cache_mib) t += ` · expert cache ${p.moe_cache_mib} MiB`;
+    let t = `${where} · context ${p.ctx} · conversation memory (KV) ${p.kv} · GPU ${(g.total_mib || 0) + (p.moe_cache_mib || 0)} MiB of ${p.budget_mib || 0} MiB usable${p.moe_cache_mib ? ` (${p.moe_cache_mib} MiB of it hold the most used experts)` : ""} · RAM ${r.total_mib || 0} MiB`;
     if (p.cache_ram_mib != null) t += ` · prompt cache ${p.cache_ram_mib} MiB`;
     return t + ((p.notes || []).length ? " — " + p.notes.join(" ") : "");
   }
@@ -100,7 +102,7 @@ window.ModelSettings = (() => {
   function own(r) {
     const { p, m } = r;
     if (!m) return line(r, "", `<div class="faint">${M.error ? esc(M.error) : "Loading…"}</div>`);
-    const li = line(r, m.running ? "done" : "", `<div class="faint">${m.running ? "running" : "starts on first use"} · ${m.quant ? esc(m.quant) + " · " : ""}${m.size_gb != null ? m.size_gb + " GB" : '<span class="badge err">missing file</span>'}${m.loras?.length ? ` · ${m.loras.length} LoRA` : ""} · ${(m.ctx || 0).toLocaleString()} token context</div>`);
+    const li = line(r, m.running ? "done" : "", `<div class="faint">${m.running ? "running" : "starts on first use"}${onCpu(m) ? ' <span class="badge warn" title="The card had no room when the model started. The settings of this model say what holds it.">on the CPU: the graphics card was full</span>' : ""} · ${m.quant ? esc(m.quant) + " · " : ""}${m.size_gb != null ? m.size_gb + " GB" : '<span class="badge err">missing file</span>'}${m.loras?.length ? ` · ${m.loras.length} LoRA` : ""} · ${(m.ctx || 0).toLocaleString()} token context</div>`);
     const ctl = el("div", "row mctl");
     if (p) ctl.append(useButton(r));
     else ctl.append(button("Add to the picker", "btn sm", b => change(b, () => api(`/api/engine/models/${m.id}`, { method: "PATCH", body: { listed: true } }))));
@@ -127,7 +129,7 @@ window.ModelSettings = (() => {
       <div class="grid2">${poly ? field("Context (tokens)", num("ctx", m.ctx || 32768, 'step="1024"')) + field("Extra flags for PolyStrata's engine", `<input class="inp mono" data-k="extra" value="${esc(m.extra || "")}" placeholder="e.g. --kv q8_0">`)
         : field("Memory", `<select class="inp" data-k="mem"><option value="auto">Automatic (planned before each start)</option><option value="manual" ${m.mem === "manual" ? "selected" : ""}>Manual (llama.cpp --fit and the fields below)</option></select>`)
           + field("Context (tokens)", num("ctx", m.ctx || 8192, 'step="1024"'))
-          + field("KV cache", `<select class="inp" data-k="kv">${KV.map(([v, l]) => `<option value="${v}" ${m.kv === v ? "selected" : ""}>${l}</option>`).join("")}</select>`)
+          + field("Conversation memory (KV cache): its precision, not that of the model file", `<select class="inp" data-k="kv">${KV.map(([v, l]) => `<option value="${v}" ${m.kv === v ? "selected" : ""}>${l}</option>`).join("")}</select>`)
           + field("MoE experts on CPU (--n-cpu-moe, manual memory)", num("ncmoe", m.ncmoe || 0, 'min="0"'))
           + field("LoRA scale", num("scale", m.loras?.[0]?.scale ?? 1, `step="0.1" min="0" max="2" ${m.loras?.length ? "" : "disabled"}`))
           + field("Draft model (speculative decoding, GGUF)", `<input class="inp mono" data-k="draft" value="${esc(m.draft || "")}">`)
@@ -206,5 +208,5 @@ window.ModelSettings = (() => {
   }
 
   const tooOld = e => /Get the newest one in Settings/.test(e.message);
-  return { draw, refresh, rows, runs, tooOld };
+  return { draw, refresh, rows, runs, tooOld, planText, onCpu };
 })();

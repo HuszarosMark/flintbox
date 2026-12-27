@@ -9,7 +9,7 @@ const vm = require("node:vm");
 const dir = path.resolve(__dirname, "../../flintbox/static"), window = {};
 const page = { window, URL };
 for (const f of ["connect.js", "models.js"]) vm.runInNewContext(fs.readFileSync(path.join(dir, f), "utf8"), page);
-const { rows, runs } = window.ModelSettings;
+const { rows, runs, planText, onCpu } = window.ModelSettings;
 const conn = (kind, base_url, more = {}) => ({ id: "x", kind, name: "n", base_url, ...more });
 
 test("a model that Flintbox runs is one entry, not a connection and a setup", () => {
@@ -41,4 +41,13 @@ test("a connection says what it is and where, when that is not this computer", (
 test("every program loads the page's scripts in an order that works", () => {
   const html = fs.readFileSync(path.join(dir, "index.html"), "utf8"), order = [...html.matchAll(/static\/(\w+)\.js/g)].map(m => m[1]);
   assert.ok(order.indexOf("app") < order.indexOf("connect") && order.includes("models") && order.includes("hub"));
+});
+test("the expert cache counts as used graphics memory", () => {
+  const p = { mode: "moe", ncmoe: 52, ctx: 16384, kv: "f16", budget_mib: 10688, moe_cache_mib: 8845, gpu: { total_mib: 1842 }, ram: { total_mib: 22002 } };
+  assert.match(planText(p), /GPU 10687 MiB of 10688 MiB usable \(8845 MiB of it/);
+});
+test("a model on the processor is marked only when there is a card and it runs", () => {
+  const m = (running, mode, gpu_name) => ({ running, plan: { mode, gpu_name } });
+  assert.equal(onCpu(m(true, "cpu", "RTX")), true);
+  for (const x of [m(false, "cpu", "RTX"), m(true, "moe", "RTX"), m(true, "cpu", ""), { running: true, plan: null }]) assert.equal(onCpu(x), false);
 });

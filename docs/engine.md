@@ -108,7 +108,7 @@ flintbox plan: MoE split: experts of 40 layers in RAM · context 16384 · KV f16
 |---|---|---|---|
 | Memory | see [Memory](#memory) | Automatic | *Manual* gives the choice back to llama.cpp's `--fit` and the fields below |
 | Context | `-c` | 16384 (8192 for models from Model Builder) | Capped at the context the model was trained for |
-| KV cache | `-ctk` / `-ctv` | auto | `auto`: f16, or q8_0 when that makes the model fit or brings more layers onto the card; `q8_0` halves the KV cache with negligible loss; `q4_0` cuts it to under a third |
+| Conversation memory (KV cache) | `-ctk` / `-ctv` | Automatic | What the model remembers of the conversation; its precision has nothing to do with the quantization of the file (Q4, Q5 …). *Automatic*: f16, or q8_0 when that makes the model fit or brings more layers onto the card; `q8_0` halves the KV cache with negligible loss; `q4_0` cuts it to under a third |
 | MoE experts on CPU | `--n-cpu-moe` | planned | Manual memory only: keeps the expert weights of the first *n* layers in RAM |
 | LoRA | `--lora`, `--lora-scaled` | scale 1 | Base + adapter mode |
 | Draft model | `-md` | none | Speculative decoding with a small model of the same tokenizer |
@@ -158,6 +158,10 @@ llama-server's switches (`flintbox/memplan.py`):
    error is retried with 1 GB more reserve, then once more with llama.cpp's own `--fit`.
 6. **Make room.** When the plan is not "all on the GPU" and other Flintbox engine models are running idle, the least
    recently used ones are stopped first, as long as that frees enough VRAM for the whole model (`engine.evict`).
+   After stopping a model Flintbox waits until the driver has really given the memory back before it plans the next one.
+7. **Say who holds the card.** Each Flintbox program stops only its own models. When other programs hold a good part of
+   the card, the plan names them. A model that had to start on the CPU for that reason is marked in the list, and moves
+   to the card by itself at one of its next requests once there is room.
 
 The plan is shown in *Settings › Models* (*Show the memory plan* works before a start too) and in the model's log.
 Fixing *GPU layers* or *MoE experts on CPU* by hand, or choosing *Manual* memory, turns the planner off for that model.

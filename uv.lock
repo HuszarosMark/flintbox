@@ -324,7 +324,7 @@ wheels = [
 
 [[package]]
 name = "flintbox"
-version = "0.24.3"
+version = "0.24.4"
 source = { editable = "." }
 dependencies = [
     { name = "cryptography" },

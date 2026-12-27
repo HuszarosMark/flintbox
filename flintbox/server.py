@@ -1265,11 +1265,8 @@ async def engine_plan(eid: str):
     m = engine.get(eid)
     if not m:
         raise HTTPException(404, "Unknown engine model")
-    own = 0
-    if eid in engine.PROCS and (engine.PLANS.get(eid) or {}).get("gpu"):
-        own = engine.PLANS[eid]["gpu"]["total_mib"]
     from . import memplan
-    p = await asyncio.to_thread(engine.make_plan, m, 0, own) if engine.auto_mem(m) else None
+    p = await engine.preview(m) if engine.auto_mem(m) else None
     return {"auto": engine.auto_mem(m), "plan": p, "text": memplan.describe(p) if p else ""}
 
 

@@ -89,7 +89,7 @@ _HOLDERS = ("Get-CimInstance Win32_PerfFormattedData_GPUPerformanceCounters_GPUP
 _NOT_USERS = {"dwm", "csrss", "explorer", "strata-poly", "llama-server", "nvidia overlay"}  # nothing the user could close
 
 
-def holders(total_mib: int, n: int = 3) -> list[str]:
+def holders(total_mib: int, n: int = 3, skip: set[str] = _NOT_USERS) -> list[str]:
     """Names of the programs that hold the most VRAM, largest first (Windows only). No amounts: Windows counts what a
     program reserved, which can add up to more than the card has. Empty when unknown."""
     if not IS_WIN:
@@ -102,9 +102,26 @@ def holders(total_mib: int, n: int = 3) -> list[str]:
     use: dict[str, int] = {}
     for line in r.stdout.splitlines():
         size, _, name = line.strip().partition("|")
-        if size.isdigit() and name and name.lower() not in _NOT_USERS and int(size) <= total_mib * MiB:  # more is a miscount
+        if size.isdigit() and name and name.lower() not in skip and int(size) <= total_mib * MiB:  # more is a miscount
             use[name] = use.get(name, 0) + int(size)
     return sorted(use, key=use.get, reverse=True)[:n]
+
+
+_holders_cache: dict = {"t": 0.0, "v": []}
+
+
+def full_note(p: dict, gpu: dict, own_mib: int = 0) -> str:
+    """When other programs hold much of the card and the model does not fit beside them: how much, and which programs.
+    '' when the card is free enough or the model fits anyway. Models of other Flintbox programs are among them."""
+    taken = gpu["total_mib"] - gpu["free_mib"] - own_mib
+    if p["mode"] == "gpu" or taken < max(2048, gpu["total_mib"] // 4):
+        return ""
+    if time.time() - _holders_cache["t"] > 30:  # asking Windows takes a second or two
+        _holders_cache.update(v=holders(gpu["total_mib"], 4, _NOT_USERS - {"llama-server", "strata-poly"}), t=time.time())
+    names = ["another model (llama-server), perhaps of another Flintbox program" if n.lower() == "llama-server" else
+             "PolyStrata (strata-poly)" if n.lower() == "strata-poly" else n for n in _holders_cache["v"]]
+    return (f"{taken / 1024:.1f} of {gpu['total_mib'] / 1024:.1f} GB of graphics memory are taken by other programs"
+            + (f": {', '.join(names)}" if names else "") + ". Close them, then stop and start this model: it will be faster.")
 
 
 def ram() -> dict:
@@ -442,6 +459,11 @@ def plan(prof: dict, ctx: int, *, gpu: dict | None, ram_avail: int, kv: str = "a
         notes.append(f"Context lowered to {ctx}: the KV cache for more would not fit in RAM.")
         out["ctx"] = ctx
     return finish(kvt, 0, 0, 0, 0, 0, total_w + head + prof["embd"] + ple_ram, kv_bytes(prof, ctx, kvt), "cpu")
+
+
+def held_mib(p: dict | None) -> int:
+    """VRAM a model started with this plan holds: its own parts and the expert cache beside them."""
+    return ((p or {}).get("gpu") or {}).get("total_mib", 0) + ((p or {}).get("moe_cache_mib") or 0)
 
 
 def args(p: dict, flags: set[str]) -> list[str]:

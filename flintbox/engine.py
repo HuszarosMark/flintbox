@@ -58,6 +58,8 @@ NO_MTP: set[str] = set()  # engine ids whose llama-server did not start with dra
 POLY_TIMEOUT = 600  # PolyStrata's first start of a big model takes minutes
 ROOM: dict[str, int] = {}  # engine id -> smaller VRAM reserve (MiB) of the running PolyStrata, after it ran out beside other programs
 ROOM_MIB = 512  # PolyStrata refuses a longer context when less than half its reserve would stay free
+FREED = {"t": 0.0}  # when a model that held VRAM was last stopped: the driver gives the memory back a moment later
+CPU_CHECK: dict[str, float] = {}  # engine id -> when a model that runs on the CPU was last checked for a better place
 MIN_FREE_MIB = 192  # less free VRAM than this after a start: Windows starts paging VRAM to RAM (very slow)
 
 
@@ -356,6 +358,74 @@ def make_plan(m: dict, extra_reserve: int = 0, own_mib: int = 0) -> dict | None:
     return p
 
 
+async def _settle():
+    """After a model was stopped, wait until the driver has given its VRAM back: a plan made too early sees a full card
+    and puts the next model on the CPU."""
+    if time.time() - FREED["t"] > 10:
+        return
+    last, calm = -1, 0
+    for _ in range(12):
+        await asyncio.sleep(0.4)
+        cards = await asyncio.to_thread(memplan.gpus, 0)
+        if not cards:
+            break
+        free = cards[0]["free_mib"]
+        calm = calm + 1 if last >= 0 and free - last < 64 else 0
+        if calm >= 2:
+            break
+        last = free
+    FREED["t"] = 0.0
+
+
+def evictable(eid: str) -> list[str]:
+    """Other models of this program that a start of `eid` may stop, least recently used first."""
+    if not _engine_cfg().get("evict", True):
+        return []
+    from . import serve
+    return sorted((e for e in PROCS if e != eid and PROCS[e].poll() is None and e not in serve.kept()),
+                  key=lambda e: LAST_USED.get(e, 0))
+
+
+async def _say_full(p: dict, own_mib: int = 0) -> dict:
+    """Put into the plan's notes which other programs hold the card, when that is why the model does not fit."""
+    if p.get("gpu_name") and p["mode"] != "gpu" and (cards := await asyncio.to_thread(memplan.gpus, 5)):
+        if note := await asyncio.to_thread(memplan.full_note, p, cards[0], own_mib):
+            p["notes"].append(note)
+    return p
+
+
+async def preview(m: dict) -> dict | None:
+    """The plan if the model started now: with the VRAM it holds itself, and that of idle models which would be stopped for it."""
+    own = memplan.held_mib(PLANS.get(m["id"])) if m["id"] in PROCS else 0
+    p = await asyncio.to_thread(make_plan, m, 0, own)
+    if not p or p["mode"] == "gpu" or not p.get("gpu_name"):
+        return p
+    others = [e for e in evictable(m["id"]) if not await _busy(e)]
+    if not others:
+        return await _say_full(p, own)
+    names = ", ".join((get(e) or {}).get("name") or e for e in others)
+    own += sum(memplan.held_mib(PLANS.get(e)) for e in others)
+    p = await asyncio.to_thread(make_plan, m, 0, own) or p
+    p["notes"].append(f"{names} will be stopped first to make room.")
+    if any(not PLANS.get(e) for e in others):  # PolyStrata and manual memory: no plan says how much they hold
+        p["notes"].append("How much memory that gives back is not known before, so the model can get more than shown here.")
+        return p
+    return await _say_full(p, own)
+
+
+async def _better_place(m: dict) -> bool:
+    """A model that had to start on the CPU because the card was full: is there room on the card now? Asked once a minute."""
+    p = PLANS.get(m["id"]) or {}
+    if p.get("mode") != "cpu" or not p.get("gpu_name") or m["id"] not in PROCS or time.time() - CPU_CHECK.get(m["id"], 0) < 60:
+        return False
+    CPU_CHECK[m["id"]] = time.time()
+    cards = await asyncio.to_thread(memplan.gpus, 0)
+    if not cards or cards[0]["free_mib"] < p.get("free_mib", 0) + 1024 or await _busy(m["id"]):
+        return False
+    new = await asyncio.to_thread(make_plan, m)
+    return bool(new and new["mode"] != "cpu")
+
+
 async def running_map(eids: list[str]) -> dict[str, bool]:
     """Which engine models answer right now, probed in parallel."""
     ms = [m for m in models() if m["id"] in eids]
@@ -421,13 +491,8 @@ TOO_OLD_RE = re.compile(r"unknown (?:model architecture|pre-tokenizer type): '([
 
 async def _evict_for(m: dict, need_mib: int) -> list[str]:
     """Stop idle Flintbox engine models (least recently used first) until `need_mib` of VRAM is free."""
-    if not _engine_cfg().get("evict", True):
-        return []
     stopped = []
-    from . import serve
-    others = sorted((eid for eid in PROCS if eid != m["id"] and PROCS[eid].poll() is None and eid not in serve.kept()),
-                    key=lambda e: LAST_USED.get(e, 0))
-    for eid in others:
+    for eid in evictable(m["id"]):
         cards = memplan.gpus(0)
         if not cards or cards[0]["free_mib"] >= need_mib:
             break
@@ -468,7 +533,10 @@ async def ensure(eid: str, timeout: float = 240) -> dict:
     lock = _locks.setdefault(eid, asyncio.Lock())
     async with lock:
         if await _healthy(m["port"]):
-            return {"running": True, "port": m["port"], "started": False, "plan": PLANS.get(eid) or None}
+            if not await _better_place(m):
+                return {"running": True, "port": m["port"], "started": False, "plan": PLANS.get(eid) or None}
+            _note(eid, "there is room on the graphics card again: moving the model from the CPU to it")
+            await asyncio.to_thread(stop, eid)
         p = PROCS.get(eid)
         if p and p.poll() is None:  # started, still loading
             return await _wait_up(m, p, max(timeout, POLY_TIMEOUT) if is_poly(m) else timeout, PLANS.get(eid))
@@ -482,6 +550,7 @@ async def ensure(eid: str, timeout: float = 240) -> dict:
         while attempts:
             kind, add = attempts.pop(0)
             plan = None
+            await _settle()
             if kind == "plan":
                 plan = await asyncio.to_thread(make_plan, m, extra + add)
                 if plan is None:
@@ -489,7 +558,9 @@ async def ensure(eid: str, timeout: float = 240) -> dict:
                 if plan["mode"] != "gpu" and plan.get("gpu") is not None and plan.get("free_mib") is not None:
                     # a better plan may exist once other idle Flintbox models give their VRAM back
                     if await _evict_for(m, plan["need_full_mib"]):
+                        await _settle()
                         plan = await asyncio.to_thread(make_plan, m, extra + add)
+                await _say_full(plan)
             elif auto:
                 m = {**m, "_fit_target": 1024 + extra}
             p = _start(m, plan)
@@ -503,6 +574,7 @@ async def ensure(eid: str, timeout: float = 240) -> dict:
                     attempts.insert(0, (kind, add))
                     continue
                 if OOM_RE.search(_log_tail(eid, 6000)) and kind != "fit":
+                    FREED["t"] = time.time()
                     extra += 1024
                     continue
                 raise
@@ -532,6 +604,7 @@ async def _ensure_poly(m: dict) -> dict:
     cards = memplan.gpus(0)
     if cards:
         await _evict_for(m, cards[0]["total_mib"])
+        await _settle()
     if m["id"] in ROOM:  # for this start only, and no larger reserve even if the engine caps itself: that is what failed
         return await _wait_up(m, _start({**m, "extra": polystrata.with_reserve(m, ROOM[m["id"]])}, None), POLY_TIMEOUT, None)
     for last in (False, False, True):
@@ -637,7 +710,7 @@ async def idle_check(now: float | None = None) -> list[str]:
 
 def stop(eid: str):
     ROOM.pop(eid, None)
-    PLANS.pop(eid, None)
+    plan = PLANS.pop(eid, None)
     p = PROCS.pop(eid, None)
     if p and p.poll() is None and is_poly(get(eid) or {}):
         from . import polystrata
@@ -648,6 +721,8 @@ def stop(eid: str):
             p.wait(5)
         except subprocess.TimeoutExpired:
             p.kill()
+    if p and (not plan or plan.get("mode") != "cpu"):
+        FREED["t"] = time.time()
 
 
 async def status() -> list[dict]:

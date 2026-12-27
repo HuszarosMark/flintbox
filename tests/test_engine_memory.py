@@ -45,6 +45,7 @@ def fake(monkeypatch, tmp_path):
     monkeypatch.setattr(mp, "profile", lambda p: prof)
     monkeypatch.setattr(mp, "gpus", lambda *_a: [{"name": "Fake", "free_mib": state["free"], "total_mib": 6144,
                                                    "display": False, "used_mib": 0, "index": 0}])
+    monkeypatch.setattr(mp, "holders", lambda *_a: [])
     monkeypatch.setattr(mp, "ram", lambda: {"total": 64 * GiB, "available": 48 * GiB})
     monkeypatch.setattr(engine, "find", lambda force=False: {"server": "llama-server", "devices": ["CUDA0: Fake"],
                                                             "flags": ["--moe-cache-mib", "--cache-ram", "--fit", "--device"],
@@ -91,6 +92,8 @@ def fake(monkeypatch, tmp_path):
     engine.PROCS.clear()
     engine.PLANS.clear()
     engine.LAST_USED.clear()
+    engine.CPU_CHECK.clear()
+    engine.FREED["t"] = 0.0
 
 
 def test_new_engine_models_get_a_key_and_automatic_memory(fake):
@@ -314,3 +317,90 @@ def test_in_and_out_of_the_picker_leaves_a_running_model_alone(fake, monkeypatch
     monkeypatch.setattr(engine, "ensure", lambda eid: asyncio.sleep(0))
     assert c.patch(f"/api/engine/models/{m['id']}", json={"ctx": 4096}).status_code == 200 and stopped == [m["id"]]
     engine.remove(m["id"])
+
+
+def _slow_driver(state, monkeypatch, levels):
+    """After a stop the driver gives the memory back step by step, one step per reading."""
+    levels = list(levels)
+
+    def gpus(*_a):
+        if engine.FREED["t"] and levels:
+            state["free"] = levels.pop(0)
+        return [{"name": "Fake", "free_mib": state["free"], "total_mib": 6144, "display": False, "used_mib": 0, "index": 0}]
+    monkeypatch.setattr(mp, "gpus", gpus)
+
+
+def test_a_new_start_waits_until_the_driver_gave_the_memory_back(fake, run, monkeypatch):
+    state, m = fake
+    run(engine.ensure(m["id"]))
+    state["free"] = 300
+    engine.stop(m["id"])
+    _slow_driver(state, monkeypatch, [300, 2500, 6000])
+    r = run(engine.ensure(m["id"]))
+    assert r["plan"]["mode"] == "moe" and r["plan"]["free_mib"] == 6000
+
+
+def test_the_restart_of_a_too_full_card_waits_too(fake, run, monkeypatch):
+    state, m = fake
+    state["after_start_free"] = [60, 900]
+    _slow_driver(state, monkeypatch, [60, 3000, 6000])
+    r = run(engine.ensure(m["id"]))
+    assert len(state["starts"]) == 2 and r["plan"]["mode"] == "moe" and r["plan"]["free_mib"] == 6000
+
+
+def test_the_preview_of_a_running_model_counts_its_expert_cache(moe_mtp, run):
+    state, m, found = moe_mtp
+    found["flags"] = ["--moe-cache-mib", "--moe-cache-cpu-share", "--fit"]
+    before = run(engine.ensure(m["id"]))["plan"]
+    assert before["moe_cache_mib"] > 500
+    state["free"] = 6000 - mp.held_mib(before)
+    now = run(engine.preview(m))
+    assert now["budget_mib"] == before["budget_mib"] and now["moe_cache_mib"] == before["moe_cache_mib"]
+
+
+def test_the_preview_counts_idle_models_that_a_start_would_stop(fake, run, monkeypatch):
+    state, m = fake
+    other = engine.upsert({"name": "Other", "gguf": m["gguf"], "ctx": 4096})
+    engine.PROCS[other["id"]] = FakeProc()
+    engine.PLANS[other["id"]] = {"mode": "gpu", "gpu": {"total_mib": 5000}}
+    state["free"] = 1000
+    p = run(engine.preview(m))
+    assert p["mode"] == "moe" and "Other will be stopped first" in " ".join(p["notes"])
+    assert other["id"] in engine.PROCS  # only a preview
+
+    async def busy(eid):
+        return True
+    monkeypatch.setattr(engine, "_busy", busy)
+    assert run(engine.preview(m))["mode"] == "cpu"
+
+
+def test_the_plan_names_who_holds_the_card(fake, run, monkeypatch):
+    state, m = fake
+    monkeypatch.setattr(mp, "holders", lambda *_a: ["llama-server", "game"])
+    monkeypatch.setitem(mp._holders_cache, "t", 0.0)
+    state["free"] = 1000
+    notes = " ".join(run(engine.ensure(m["id"]))["plan"]["notes"])
+    assert "5.0 of 6.0 GB" in notes and "another Flintbox program" in notes and "game" in notes
+    engine.stop(m["id"])
+    state["free"] = 6000
+    assert "taken by other programs" not in " ".join(run(engine.ensure(m["id"]))["plan"]["notes"])
+
+
+def test_a_model_on_the_cpu_moves_to_the_card_when_there_is_room(fake, run, monkeypatch):
+    state, m = fake
+    state["free"] = 1000
+    assert run(engine.ensure(m["id"]))["plan"]["mode"] == "cpu"
+    state["free"] = 6000
+
+    async def busy(eid):
+        return True
+    idle = engine._busy
+    monkeypatch.setattr(engine, "_busy", busy)
+    assert not run(engine.ensure(m["id"]))["started"]  # never while it answers
+    monkeypatch.setattr(engine, "_busy", idle)
+    assert not run(engine.ensure(m["id"]))["started"]  # asked at most once a minute
+    engine.CPU_CHECK.clear()
+    r = run(engine.ensure(m["id"]))
+    assert r["started"] and r["plan"]["mode"] == "moe" and len(state["starts"]) == 2
+    engine.CPU_CHECK.clear()
+    assert not run(engine.ensure(m["id"]))["started"]

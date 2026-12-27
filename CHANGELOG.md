@@ -3,6 +3,16 @@
 Versions follow `MAJOR.MINOR.PATCH`. Patch builds are usually not published separately: their changes are then listed
 under the minor version they belong to, and they are included in the next published release.
 
+## 0.24.4 – 2026-12-27
+
+- **Fixed: a model could start on the CPU although the card was about to be free.** After stopping a model Flintbox now waits
+  until the driver has given the graphics memory back before it plans the next start. A model that had to start on the CPU
+  because the card was full is marked in the list, and moves to the card once there is room.
+- **Fixed: the memory plan of a running model showed far too little graphics memory.** The expert cache was left out, so a full 12 GB
+  card looked like "1842 of 2330 MiB". The plan also counts idle models that a start would stop.
+- The memory plan names the programs that hold the graphics card when a model does not fit beside them.
+- The *KV cache* setting says what it is: the precision of the conversation memory, not of the model file.
+
 ## 0.24.3 – 2026-12-27
 
 - **Fixed: thinking models stopped thinking after the first answers.** Flintbox's own engine now gives a model its earlier reasoning
