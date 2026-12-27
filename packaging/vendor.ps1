@@ -13,7 +13,7 @@ $V = @{
     git    = "v2.56.1.windows.2"; mingit = "MinGit-2.56.1.2-64-bit.zip"
     node   = "v26.15.1"
     rg     = "16.0.0"
-    llama  = "b13435"
+    llama  = "b13726"
 }
 $cache = "build\vendor-cache"
 $tools = "build\dist\Flintbox\tools"

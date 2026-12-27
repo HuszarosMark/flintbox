@@ -5,6 +5,11 @@ under the minor version they belong to, and they are included in the next publis
 
 ## Unreleased
 
+- **The newest llama.cpp with one click.** *Settings › Models › Memory and llama.cpp* shows whether there is a newer version and gets it
+  from the project's releases: the faster CUDA build for NVIDIA cards, so Ollama is no longer needed for it. The version before is
+  kept, and *Remove the downloaded version* goes back to it.
+- **A model that is too new for llama.cpp says so,** and where to get a newer one, instead of the end of a log.
+- The installer brings llama.cpp b13726 (was b13435).
 - **Fixed: the memory planner failed on models that list a value per layer,** for example NVIDIA's Nemotron 3 and Cascade. llama.cpp
   then placed them by itself, without Flintbox's expert cache, and part of the graphics memory could stay unused.
 

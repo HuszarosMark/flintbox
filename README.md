@@ -142,8 +142,8 @@ optional: if it is present, the Flintbox engine prefers its CUDA build of `llama
 | MinGit | 2.56.1 | Plugin and marketplace installs |
 | Node.js | 26.15.1 | `npx` MCP servers |
 | ripgrep | 16.0.0 | The agent's `grep` tool |
-| llama.cpp (Vulkan + CPU) | b13435 | Flintbox engine: `llama-server`, `llama-quantize`; runs on NVIDIA, AMD and Intel GPUs |
-| llama.cpp GGUF converters | b13435 | GGUF export of trained and built models |
+| llama.cpp (Vulkan + CPU) | b13726 | Flintbox engine: `llama-server`, `llama-quantize`; runs on NVIDIA, AMD and Intel GPUs |
+| llama.cpp GGUF converters | b13726 | GGUF export of trained and built models |
 
 Upgrades install over the previous version. Settings, conversations, knowledge bases, models and the training
 environment are kept. Uninstalling removes the programs and their tools; your data in `%USERPROFILE%\.flintbox`

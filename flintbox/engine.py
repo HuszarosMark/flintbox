@@ -4,7 +4,7 @@ Why not only Ollama: llama-server can load a LoRA adapter on top of a shared bas
 switchable / scalable), supports speculative decoding with a draft model, MoE expert offload (--n-cpu-moe),
 quantized KV cache and fits itself to the GPU (--fit). Ollama remains available as an export target.
 
-The llama-server binary is looked up in: the folder set in Settings, PATH, ~/.flintbox/tools/llama.cpp-bin, and the
+The llama-server binary is looked up in: the folder set in Settings, the versions fetched by llamacpp.py, PATH, ~/.flintbox/tools/llama.cpp-bin, and the
 llama-server that ships inside Ollama (lib/ollama, with its CUDA backend in cuda_v12 / cuda_v13).
 
 Each engine model has a fixed port; any Flintbox program that needs it (chat in Flintbox, tests in Model Builder) starts
@@ -67,6 +67,8 @@ def _candidate_dirs() -> list[tuple[Path, str]]:
     user = (config.load().get("engine") or {}).get("llama_dir") or ""
     if user:
         out.append((Path(user), "setting"))
+    from . import llamacpp
+    out += [(d, "Flintbox download") for d in llamacpp.installed()]  # asked for by the user, so before what happens to be there
     w = shutil.which("llama-server")
     if w:
         out.append((Path(w).parent, "PATH"))
@@ -273,8 +275,8 @@ def remove(eid: str, delete_files: bool = False):
 def _args(m: dict, plan: dict | None = None) -> list[str]:
     f = find()
     if not f.get("server"):
-        raise RuntimeError("llama.cpp (llama-server) not found. Install Ollama, or set the llama.cpp "
-                           "folder under Settings › Models › Memory and llama.cpp.")
+        raise RuntimeError("llama.cpp (llama-server) not found. Get it in Settings › "
+                           "Models › Memory and llama.cpp.")
     a = [f["server"], "-m", m["gguf"], "--host", "127.0.0.1", "--port", str(m["port"]),
          "-np", str(parallel(m)), "--jinja", "-fa", "auto", "-a", m["alias"], "--no-webui"]
     if plan:
@@ -321,7 +323,8 @@ def make_plan(m: dict, extra_reserve: int = 0, own_mib: int = 0) -> dict | None:
     try:
         prof = memplan.profile(m["gguf"])
     except Exception as e:  # noqa: BLE001
-        log.info("memory plan: cannot read %s (%s)", m.get("gguf"), e)
+        log.warning("memory plan: cannot read %s (%s: %s)", m.get("gguf"), type(e).__name__, e)
+        _note(m["id"], f"no memory plan ({type(e).__name__}: {e}): llama.cpp decides where the model goes, which can be much slower")
         return None
     cards = memplan.gpus(0)
     f = find()
@@ -411,6 +414,9 @@ def _start(m: dict, plan: dict | None):
 
 OOM_RE = re.compile(r"out of memory|failed to allocate|cudaMalloc failed|unable to allocate|ErrorOutOfDeviceMemory|"
                     r"not enough memory", re.I)
+
+
+TOO_OLD_RE = re.compile(r"unknown (?:model architecture|pre-tokenizer type): '([^']+)'|unknown (?:projector|tensor) type:? (\S+)", re.I)
 
 
 async def _evict_for(m: dict, need_mib: int) -> list[str]:
@@ -582,6 +588,12 @@ async def _wait_up(m: dict, p: subprocess.Popen, timeout: float, plan: dict | No
     end, name = time.time() + timeout, "PolyStrata" if is_poly(m) else "llama-server"
     while time.time() < end:
         if p.poll() is not None:
+            tail = _log_tail(m["id"], 6000).rpartition("\n$ ")[2]  # of this start only
+            if not is_poly(m) and (old := TOO_OLD_RE.search(tail)):
+                f = find()
+                raise RuntimeError(f"llama.cpp does not know this kind of model ({old[1] or old[2]}). It is probably too old for it: "
+                                   f"{f.get('version') or 'unknown version'}, from {f.get('source')}. Get the newest one in Settings › "
+                                   "Models › Memory and llama.cpp.")
             raise RuntimeError(f"{name} exited:\n" + _log_tail(m["id"], 1500))
         if await _healthy(m["port"]):
             return {"running": True, "port": m["port"], "started": True, "plan": plan}

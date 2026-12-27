@@ -525,7 +525,7 @@ function warmUp(pid) {
   toast(`Starting ${name}… a large model takes up to a minute or two`, 5000);
   api(`/api/engine/models/${p.engine}/start`, { method: "POST" })
     .then(() => { if (S.cfg.active.provider === pid) toast(`${name} is ready`, 4000); })
-    .catch(e => toast(`${name} did not start: ${e.message.slice(0, 400)}`, 10000));
+    .catch(e => { toast(`${name} did not start: ${e.message.slice(0, 400)}`, 10000); if (ModelSettings.tooOld(e)) openSettings("models", { memory: true }); });
   return true;
 }
 async function chooseModel(provider, model) {

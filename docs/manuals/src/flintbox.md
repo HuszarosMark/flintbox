@@ -602,23 +602,34 @@ llama.cpp supports.
 | **Additions** | LoRA adapters from Model Builder, with adjustable strength; a small draft model |
 | **Not directly** | Models in *safetensors* format. Look for a GGUF version of the model, or run it on another server and connect to that |
 
-A very new model needs a llama.cpp that knows it. If the log says *unknown model architecture*, update Ollama (Flintbox
-uses the llama.cpp inside it) or enter the folder of a newer llama.cpp build under *Memory and llama.cpp*, below the list.
+A very new model needs a llama.cpp that knows it. If the log says *unknown model architecture*, get the
+newest one: *Settings › Models*, **Memory and llama.cpp**, below the list.
 
 For work as an agent the model also needs **tool calling**; see *Choosing a local model for Flintbox*.
+
+## Getting the newest llama.cpp
+
+llama.cpp changes almost every day, and new kinds of models often need a version that is only days old. *Settings › Models › Memory
+and llama.cpp* shows whether there is a newer one than yours:
+
+1. Press **Get llama.cpp**. With an NVIDIA card this is the CUDA build (about 650 MB), otherwise the Vulkan build (about 30 MB). It comes
+    from the project's page on GitHub, and its checksum is compared.
+2. Models that run go on; they use the new version from their next start.
+3. If something does not work with it, **Remove the downloaded version** goes back to the one before.
 
 ## Which llama.cpp is used
 
 Flintbox takes the first one that can use your graphics card:
 
 1. the folder you enter under *Memory and llama.cpp*;
-2. one on the `PATH`, or in `%USERPROFILE%\.flintbox\tools\llama.cpp-bin`;
-3. the one inside **Ollama** – a CUDA build, the fastest choice on NVIDIA cards;
-4. the one that ships with Flintbox – a Vulkan build that runs on NVIDIA, AMD and Intel cards.
+2. the one you got with **Get llama.cpp**;
+3. one on the `PATH`, or in `%USERPROFILE%\.flintbox\tools\llama.cpp-bin`;
+4. the one inside **Ollama** – a CUDA build, the fastest choice on NVIDIA cards;
+5. the one that ships with Flintbox – a Vulkan build that runs on NVIDIA, AMD and Intel cards.
 
-!!! tip "NVIDIA card? Install Ollama"
-    You do not have to use Ollama itself. Its CUDA build of llama.cpp makes the engine considerably faster, and only
-    with it can Flintbox use the expert cache and drafting described below. In our test a 35B model wrote about 40
+!!! tip "NVIDIA card? Get the CUDA build"
+    Press **Get llama.cpp**, or install Ollama, which has one inside. A CUDA build makes the engine considerably faster, and only
+    with one can Flintbox use the expert cache and drafting described below. In our test a 35B model wrote about 40
     tokens per second with it, and about 11 with the Vulkan build.
 
 ## Adding and starting a model
@@ -1241,8 +1252,8 @@ No – only the files Flintbox's own tools wrote. Use git for anything a command
 | Everything is slow with subagents | A single-slot server processes one request at a time. Set *Parallel subagents* to 1. |
 | Too many approval cards | Use *Always, in this conversation* for tools you trust, or switch to *Edit files freely*. |
 | Another computer cannot reach the shared address | On the sharing computer, set the network to *Private* in Windows and allow Flintbox through the firewall for private networks. Both must be in the same network (not a guest Wi-Fi). |
-| An engine model does not start | Open its **Log** in *Settings › Models*. *unknown model architecture*: llama.cpp is too old for the model – update Ollama. *out of memory*: close other programs that use the card, or lower the context. |
-| An engine model is very slow | The runtime is the Vulkan build on an NVIDIA card (install Ollama), the card is overfull (raise *VRAM to keep free*), or the model does not fit into the RAM (choose a smaller file). |
+| An engine model does not start | Open its **Log** in *Settings › Models*. *llama.cpp does not know this kind of model*: press **Get llama.cpp** in *Settings › Models › Memory and llama.cpp*. *out of memory*: close other programs that use the card, or lower the context. |
+| An engine model is very slow | The runtime is the Vulkan build on an NVIDIA card (press **Get llama.cpp**), the card is overfull (raise *VRAM to keep free*), or the model does not fit into the RAM (choose a smaller file). |
 | The VS Code panel cannot connect | The extension is older than the app. Update it, then run *Flintbox: Restart the Flintbox server*. |
 | A PolyStrata model does not start | Close programs that use the graphics card. The panel's requirements must be met: an RTX card and driver 580 or newer. The installation log is `polystrata-install.log` in the log folder. |
 | The agent does not see a picture from a plugin | The model cannot read images. Choose one that can, run by Ollama or by PolyStrata with *Read images* ticked before the download. The Flintbox engine runs models without their image part. |

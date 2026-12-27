@@ -57,10 +57,11 @@ Q4_K_M, then other Q4 variants, within VRAM + 70% of RAM, then larger ones, and 
 Flintbox looks for `llama-server` in this order, and uses the first one that can see a GPU:
 
 1. the llama.cpp folder set under *Settings › Models › Memory and llama.cpp*;
-2. `PATH`;
-3. `~/.flintbox/tools/llama.cpp-bin`;
-4. the copy bundled with **Ollama** (`%LOCALAPPDATA%\Programs\Ollama\lib\ollama`), which is a CUDA build;
-5. the copy **shipped with Flintbox** (`<install folder>\tools\llama.cpp`), a Vulkan + CPU build.
+2. the newest version fetched with *Get llama.cpp* (`~/.flintbox/tools/llama.cpp-bin/b<build>-<cuda|vulkan>`);
+3. `PATH`;
+4. `~/.flintbox/tools/llama.cpp-bin`;
+5. the copy bundled with **Ollama** (`%LOCALAPPDATA%\Programs\Ollama\lib\ollama`), which is a CUDA build;
+6. the copy **shipped with Flintbox** (`<install folder>\tools\llama.cpp`), a Vulkan + CPU build.
 
 Nothing has to be installed: the shipped Vulkan build runs on NVIDIA, AMD and Intel GPUs. If Ollama is installed, its
 CUDA build is preferred, because on NVIDIA GPUs it is usually faster.

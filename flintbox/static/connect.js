@@ -85,7 +85,7 @@ window.Conn = (() => {
     const same = p => String(p || "").replace(/\\/g, "/").toLowerCase();
     const mine = (d.models || []).filter(m => m.listed !== false && m.kind !== "polystrata"), have = new Set(mine.map(m => same(m.gguf)));
     const files = (d.local_gguf || []).filter(f => !have.has(same(f.path)));
-    c.querySelector(".muted").outerHTML = `${d.found?.server ? "" : '<div class="errbox">No llama-server found. Install Ollama (it ships one), or <a href="#" id="ceDir">set a llama.cpp folder</a>.</div>'}
+    c.querySelector(".muted").outerHTML = `${d.found?.server ? "" : '<div class="errbox">No llama.cpp found. <a href="#" id="ceDir">Get it in the settings</a>.</div>'}
       <div class="btns"><button class="btn pri" id="ceGet">${icon("download", 14)} Download a model</button><span class="faint">from Hugging Face, ready to use when it has arrived</span></div>
       <label class="lbl" style="margin-top:14px">Models on this computer</label><div class="list" id="ceList"></div>
       <label class="lbl" style="margin-top:16px">A GGUF file somewhere else</label><div class="row" style="gap:6px"><input class="inp mono" id="cePath" placeholder="full path, e.g. D:\\models\\model.gguf"><button class="btn" id="ceOnly">Only add</button><button class="btn" id="ceAdd">Add and use</button></div>`;

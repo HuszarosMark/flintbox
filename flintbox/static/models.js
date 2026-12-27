@@ -2,7 +2,7 @@
 // PolyStrata) can be started, stopped and tuned here; servers and cloud services are connections. New ones come from the
 // New model connection window (connect.js).
 window.ModelSettings = (() => {
-  const M = { box: null, engine: null, error: "", open: new Set(), memory: false, n: 0 };
+  const M = { box: null, engine: null, error: "", llama: null, open: new Set(), memory: false, n: 0 };
   const KV = [["auto", "auto (f16, q8_0 when that makes it fit)"], ["f16", "f16 (exact)"], ["q8_0", "q8_0 (half the memory)"], ["q4_0", "q4_0 (a quarter)"]];
   const LOCAL = /^(localhost|127\.\d+\.\d+\.\d+|\[?::1\]?)$/, NETWORK = /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|169\.254\.)|^[^.]+$|\.(local|lan|home)$/;
 
@@ -62,6 +62,8 @@ window.ModelSettings = (() => {
     try { M.engine = await api("/api/engine"); M.error = ""; } catch (e) { M.error = e.message; }
     if (n !== M.n || !M.box?.isConnected) return;
     list(); memory();
+    try { M.llama = await api("/api/engine/llama"); } catch { return; }  // asks GitHub: the rest does not wait for it
+    if (n === M.n && M.box?.isConnected) update();
   }
   // something changed elsewhere, for example a download has ended
   const refresh = () => M.box?.isConnected && M.box.querySelector("#cList") ? load() : null;
@@ -112,7 +114,7 @@ window.ModelSettings = (() => {
 
   async function change(btn, fn) {
     btn.disabled = true;
-    try { await fn(); } catch (e) { toast(e.message.slice(0, 400), 8000); }
+    try { await fn(); } catch (e) { toast(e.message.slice(0, 400), 8000); if (tooOld(e)) return openSettings("models", { memory: true }); }
     S.cfg = await api("/api/config"); renderModels(); await load();
   }
 
@@ -148,6 +150,27 @@ window.ModelSettings = (() => {
     return b;
   }
 
+  // the newest llama.cpp: what is in use, what there is, and one button
+  function update() {
+    const at = M.box.querySelector("#mLlama"), d = M.llama; if (!at || !d?.supported) return;
+    const what = d.kind === "cuda" ? "CUDA build for your NVIDIA card" : "Vulkan build";
+    at.innerHTML = d.busy ? '<div class="note">llama.cpp is being downloaded. The models can be used meanwhile.</div>'
+      : d.update ? `<div class="quick"><button class="btn pri">${icon("download", 14)} Get llama.cpp ${esc(d.newest)} · ${d.mb} MB</button>
+          <div class="faint">${d.faster ? "Faster on your card than the one in use, with the expert cache. " : ""}The newest version, ${what}, from the project's page on GitHub. It knows the newest models. Running models are not disturbed; they use it from their next start.</div>
+          ${d.fixed ? '<div class="note" style="margin-top:8px">The folder set below is used first. Empty it to use the downloaded version.</div>' : ""}</div>`
+      : d.newest ? `<div class="faint">This is the newest version (${esc(d.newest)}).</div>` : "";
+    at.querySelector("button")?.addEventListener("click", async e => {
+      e.target.disabled = true;
+      try { await api("/api/engine/llama", { method: "POST" }); toast("Downloading llama.cpp"); await window.Hub.watch(); await load(); } catch (er) { e.target.disabled = false; toast(er.message, 8000); }
+    });
+    if (d.installed.length && !d.busy) at.append(button("Remove the downloaded version", "btn sm ghost", async b => {
+      if (!confirm(`Remove llama.cpp ${d.installed[0]}? Flintbox then uses the one from before.`)) return;
+      b.disabled = true;
+      try { const r = await api("/api/engine/llama", { method: "DELETE" }); toast(`In use now: ${r.source} ${r.version}`, 6000); } catch (er) { toast(er.message, 8000); }
+      await load();
+    }));
+  }
+
   // ---------------- what holds for all models that run here ----------------
   function memory() {
     const box = M.box.querySelector("#mBody"), head = M.box.querySelector("#mHead"), d = M.engine;
@@ -158,7 +181,8 @@ window.ModelSettings = (() => {
       <div class="grid2"><div class="field"><label>Stop a model after this many idle minutes (0 = never)</label><input class="inp" id="mIdle" type="number" min="0" step="1" value="${st.idle_unload_min ?? 20}"></div>
         <div class="field"><label class="row" style="gap:6px"><input type="checkbox" id="mEvict" ${st.evict !== false ? "checked" : ""}> Stop idle Flintbox models when a new one needs their VRAM</label></div></div>
       <h3>llama.cpp</h3><p class="faint">With automatic memory Flintbox reads the model's GGUF header and the card's real free VRAM before each start, and decides what goes on the GPU, what stays in RAM (MoE experts first) and how big the KV and prompt caches are. After the start it checks the card again and restarts with more room if it is too full. PolyStrata does this itself.</p>
-      ${f.server ? "" : '<div class="errbox">No llama-server found. Install Ollama (it ships one), or download a llama.cpp release and enter its folder.</div>'}
+      ${f.server ? "" : '<div class="errbox">No llama.cpp found. Get the newest one here, or install Ollama, which ships one.</div>'}
+      <div id="mLlama" style="margin-bottom:10px"></div>
       <div class="kv">${f.server ? `<span>Runtime</span><span class="mono" style="font-size:12px">${esc(f.server)}</span><span>Source</span><span>${esc(f.source)}${f.version ? ` · ${esc(f.version)}` : ""}</span>
         <span>Device</span><span>${f.devices?.length ? f.devices.map(esc).join("<br>") : '<span class="badge warn">CPU only</span>'}</span><span>Quantizer</span><span>${f.quantize ? '<span class="badge ok">llama-quantize</span>' : '<span class="faint">none – Q8_0 / F16 export only</span>'}</span>
         <span>Features</span><span class="faint">${["--moe-cache-mib", "--cache-ram"].map(x => (d.features || []).includes(x) ? `<span class="badge ok">${x}</span>` : `<span class="badge">${x} not available</span>`).join(" ")}</span>` : ""}
@@ -171,6 +195,7 @@ window.ModelSettings = (() => {
       <label class="row" style="gap:6px"><input type="checkbox" id="mMtp" ${st.mtp !== false ? "checked" : ""}> Draft with the model's own prediction layer (MTP) when it has one</label>
       <div class="btns"><button class="btn sm pri" id="mSave">Save</button></div>
       <div class="field" style="margin-top:14px"><label>llama.cpp folder (optional, found automatically)</label><div class="row" style="gap:6px"><input class="inp mono" id="eDir" value="${esc(S.cfg.engine?.llama_dir || "")}"><button class="btn sm" id="eDirS">Save and search again</button></div></div>`;
+    update();
     const q = s => box.querySelector(s);
     const put = async (btn, body) => {
       btn.disabled = true;
@@ -180,5 +205,6 @@ window.ModelSettings = (() => {
     q("#eDirS").onclick = e => put(e.target, { llama_dir: q("#eDir").value.trim() });
   }
 
-  return { draw, refresh, rows, runs };
+  const tooOld = e => /Get the newest one in Settings/.test(e.message);
+  return { draw, refresh, rows, runs, tooOld };
 })();

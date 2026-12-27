@@ -213,7 +213,7 @@ window.Hub = (() => {
   }
 
   async function drawDownloads() {
-    const ts = (await api("/api/tasks").catch(() => null))?.filter(t => ["download", "polystrata"].includes(t.kind));
+    const ts = (await api("/api/tasks").catch(() => null))?.filter(t => ["download", "polystrata", "llamacpp"].includes(t.kind));
     if (!ts) return;  // the server is busy: the timer asks again
     await watchTasks(ts);
     const show = ts.filter(t => t.status === "running" || Date.now() / 1000 - (t.ended || 0) < 900);

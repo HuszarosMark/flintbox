@@ -1227,6 +1227,38 @@ async def engine_settings(body: dict = Body(...)):
     return await engine_info("llama_dir" in body)
 
 
+@app.get("/api/engine/llama")
+async def llama_info():
+    """The llama.cpp in use and the newest release of its project."""
+    from . import llamacpp, policy
+    d = await llamacpp.info()
+    return d if policy.hub_allowed() else {**d, "update": False}
+
+
+@app.post("/api/engine/llama")
+async def llama_install():
+    _hub_policy()
+    from . import audit, llamacpp
+    try:
+        t = llamacpp.start_install()
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from e
+    audit.log("engine_update", engine="llama.cpp")
+    return t.info()
+
+
+@app.delete("/api/engine/llama")
+async def llama_back():
+    """Back to the llama.cpp used before the last download."""
+    from . import audit, llamacpp
+    try:
+        f = await asyncio.to_thread(llamacpp.go_back)
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from e
+    audit.log("engine_update", engine="llama.cpp", back=True)
+    return {"version": f.get("version", ""), "source": f.get("source", "")}
+
+
 @app.get("/api/engine/models/{eid}/plan")
 async def engine_plan(eid: str):
     """Where the model would go if it started now (nothing is started)."""

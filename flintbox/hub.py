@@ -400,7 +400,7 @@ async def _again(t: tasks.Task, tries: int, e: Exception):
     """Wait before the next try, or give up."""
     log.warning("download %s: %s %s (%d)", t.title, type(e).__name__, e, tries)
     if tries > RETRIES:
-        raise RuntimeError("The connection to Hugging Face keeps breaking off. What has arrived is kept: start the download "
+        raise RuntimeError("The connection keeps breaking off. What has arrived is kept: start the download "
                            "again and it continues there.") from e
     wait = min(60, 2 ** tries)
     t.note = f"Connection lost, trying again in {wait} s"
@@ -425,9 +425,11 @@ async def _size(c: httpx.AsyncClient, url: str, t: tasks.Task) -> int:
             await _again(t, tries, e)
 
 
-async def _get(c: httpx.AsyncClient, url: str, part: Path, size: int, t: tasks.Task, report):
+async def _get(c: httpx.AsyncClient, url: str, part: Path, size: int, t: tasks.Task, report,
+               headers: dict | None = None):
     """Download into `part`, continuing what is there. A connection that breaks or hangs is made again: with files of many
-    GB that is normal, and no reason to give up. report(bytes of this file that are there)."""
+    GB that is normal, and no reason to give up. report(bytes of this file that are there). `headers`: for another site than
+    Hugging Face, which must not get its token."""
     tries = 0
     while True:
         have = part.stat().st_size if part.exists() else 0
@@ -437,7 +439,7 @@ async def _get(c: httpx.AsyncClient, url: str, part: Path, size: int, t: tasks.T
             return report(have)
         start = have
         try:
-            hdr = {**_headers(), "Accept-Encoding": "identity", **({"Range": f"bytes={have}-"} if have else {})}
+            hdr = {**(_headers() if headers is None else headers), "Accept-Encoding": "identity", **({"Range": f"bytes={have}-"} if have else {})}
             async with c.stream("GET", url, headers=hdr, timeout=httpx.Timeout(30, read=STALL)) as r:
                 if r.status_code in (401, 403):
                     raise RuntimeError("Access denied – gated model: set HF_TOKEN")
