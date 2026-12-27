@@ -564,7 +564,10 @@ Flintbox can run model files itself, without another model server. Its engine is
 finds it, decides how the model is spread over the graphics card and the main memory, starts it when it is needed and
 stops it afterwards.
 
-[[fig:core-settings-engine|*Settings › Models*: the llama.cpp runtime that was found, and its device.]]
+You find it in *Settings › Models*, in every program. The list there holds the models that Flintbox runs itself, each marked
+with its engine, and your other connections.
+
+[[fig:core-engine-model|A model of the engine in *Settings › Models*, with its settings open.]]
 
 ## Which models run
 
@@ -580,7 +583,7 @@ llama.cpp supports.
 | **Not directly** | Models in *safetensors* format. Look for a GGUF version of the model, or run it on another server and connect to that |
 
 A very new model needs a llama.cpp that knows it. If the log says *unknown model architecture*, update Ollama (Flintbox
-uses the llama.cpp inside it) or enter the folder of a newer llama.cpp build at the top of the page.
+uses the llama.cpp inside it) or enter the folder of a newer llama.cpp build under *Memory and llama.cpp*, below the list.
 
 For work as an agent the model also needs **tool calling**; see *Choosing a local model for Flintbox*.
 
@@ -588,7 +591,7 @@ For work as an agent the model also needs **tool calling**; see *Choosing a loca
 
 Flintbox takes the first one that can use your graphics card:
 
-1. the folder you enter on the page;
+1. the folder you enter under *Memory and llama.cpp*;
 2. one on the `PATH`, or in `%USERPROFILE%\.flintbox\tools\llama.cpp-bin`;
 3. the one inside **Ollama** – a CUDA build, the fastest choice on NVIDIA cards;
 4. the one that ships with Flintbox – a Vulkan build that runs on NVIDIA, AMD and Intel cards.
@@ -600,21 +603,19 @@ Flintbox takes the first one that can use your graphics card:
 
 ## Adding and starting a model
 
-The short way: open **Models**, choose a model and press **Quick download**. When it has arrived it is in the model
+The short way: *New connection › Flintbox engine › **Download a model***, choose one and press **Quick download**. When it has arrived it is in the model
 picker as *llama.cpp · …*. Choose it there and it starts; a large model takes up to a minute or two to load.
 
 A GGUF that is already on your disk: *New model connection* (the last entry of the model picker) › **Flintbox engine**.
-The window lists the models on this computer; for a file in another folder enter its full path and press **Add and use**.
+The window lists the models on this computer; for a file in another folder enter its full path and press **Add and use**, or **Only add** to choose it later.
 
-To fine-tune a model, open *Settings › Models*:
+To fine-tune a model, open *Settings › Models* and press the sliders button at the model:
 
 1. Set the **context**. 16,384 tokens are a sensible minimum for agent work, 32,768 are comfortable.
 2. Press **Show the memory plan** to see where the parts of the model will go. Nothing is started yet.
 3. **Save**. The change applies from the next start.
 
 Models trained or built in Flintbox Model Builder are added from its *My models* page.
-
-[[fig:core-engine-model|A model of the engine: the running state, the memory plan, and its settings.]]
 
 | Setting | Default | Meaning |
 |---|---|---|
@@ -626,8 +627,9 @@ Models trained or built in Flintbox Model Builder are added from its *My models*
 | **Draft model** | empty | A small GGUF with the same tokenizer that guesses words ahead for the large one |
 | **Extra flags** | empty | Further options of `llama-server`, for example `--mmproj <file>` for a vision model's projector |
 
-**Start** and **Stop** work by hand, **Log** shows the output of `llama-server`, **Delete** removes the entry and keeps
-the file.
+**Start** and **Stop** work by hand, and **Log** shows the output of `llama-server`. **Take out of the picker** only hides the model
+where you choose one; it stays in the list, and **Add to the picker** brings it back. **Delete the setup** removes it from
+Flintbox with its settings and keeps the file.
 
 ## How automatic memory works
 
@@ -701,6 +703,8 @@ not as large as possible.
 
 ## Memory settings
 
+They are in *Settings › Models*, under **Memory and llama.cpp**. The two about idle models hold for PolyStrata too.
+
 [[fig:core-engine-memory|*Settings › Models › Memory and llama.cpp*: the card, the free memory and the settings for all models.]]
 
 | Setting | Default | Meaning |
@@ -732,7 +736,7 @@ With an AMD or Intel card, llama.cpp fits the model itself; the plan is not show
 
 PolyStrata is an open-source engine (MIT license) made for one job: running large mixture-of-experts models that do not
 fit on the graphics card. For those models it is usually faster than llama.cpp. Flintbox installs it, finds models for it and
-starts and stops it like its own engine. You find it on the **Models** page and in *New model connection*, in every program.
+starts and stops it like its own engine. You find it in *New connection*, in every program.
 
 [[fig:core-polystrata|The PolyStrata panel before the first installation, filtered with `unsloth q4_k_m`:
 the models with *unsloth* in their name or publisher that have a Q4_K_M file.]]
@@ -754,7 +758,7 @@ most graphics memory. Save your work, close or restart them, and send the messag
 
 ## Getting a model
 
-1. Open **Models** and unfold **PolyStrata**.
+1. Open *Settings › Models › New connection* and choose **PolyStrata**.
 2. Choose a model and press **Download**. If PolyStrata is not installed yet, it is installed first, into the folder
     shown at the top. Plan 10–60 GB for a model.
 3. When it is ready it is in the model picker as *PolyStrata · …*. Press **Use now**, or choose it in the picker, and it
@@ -907,11 +911,13 @@ The model can run Python in Blender with your rights. Save your work first and l
     A local MCP server is a program running on your computer. Install plugins only from sources you trust. Plugin tools
     always ask for approval in *Ask before changes* and *Edit files freely*.
 
-# Models page (Hugging Face)
+# Finding models (Hugging Face)
 
-Open **Models** in the sidebar to find and download open models.
+To find and download open models, choose *+ New model connection…* in the model picker, or *Settings › Models › New
+connection*. Then press **Flintbox engine** and **Download a model**. This works in every program. The downloads are also shown in
+*Settings › Models*.
 
-[[fig:core-hub|The Models page, searching for Qwen3 models sorted by downloads.]]
+[[fig:core-hub|*Download a model*, searching for Qwen3 models sorted by downloads.]]
 
 - The top line shows your GPU and memory, whether Ollama is running, and whether a Hugging Face token is set.
 - **Search** by name, and filter by **parameters**, **format** (GGUF or original safetensors), **quantization** and
@@ -1196,7 +1202,7 @@ GGUF files of every family that your llama.cpp build supports. See *The Flintbox
 
 **Why is a large model slower than in another program?**
 Compare the same file, the same context and the second answer. Check in *Settings › Models* that a CUDA build is used on an
-NVIDIA card. For large mixture-of-experts models try *PolyStrata* on the Models page: it is written for them.
+NVIDIA card. For large mixture-of-experts models try *PolyStrata* (*New connection*): it is written for them.
 
 **I copied my settings to a new computer and the keys are gone.**
 They are encrypted for the old Windows account. Enter them again.

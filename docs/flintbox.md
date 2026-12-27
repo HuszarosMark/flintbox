@@ -19,7 +19,8 @@ Flintbox is an agent for local and open-weight models. It drives any OpenAI-comp
 
 ## Model connections
 
-Settings › Models › *Add connection* opens a wizard:
+*Settings › Models* lists everything a conversation can run on: models that Flintbox runs itself (marked *llama.cpp* or
+*PolyStrata*, with start, stop, settings and log), other servers and cloud services. **New connection** opens a wizard:
 
 - **Local discovery.** It probes the default ports of these servers and lists the ones that answer:
   - Ollama

@@ -39,7 +39,7 @@ window.Conn = (() => {
       <label class="lbl" style="margin-top:16px">Local servers found</label><div class="list" id="cwFound"><div class="li"><span class="muted">Scanning this machine…</span></div></div>
       <label class="lbl" style="margin-top:16px">Type</label><div class="tiles" id="cwTiles"></div>`;
     c.querySelector("#cwOwn").onclick = () => ownEngine(body, done);
-    c.querySelector("#cwPoly").addEventListener("click", () => { c.innerHTML = "<div></div>"; Poly.draw(c.firstElementChild, done, true); });
+    c.querySelector("#cwPoly").addEventListener("click", () => { wide(body, true); c.innerHTML = "<div></div>"; Poly.draw(c.firstElementChild, done, true); });
     const tiles = c.querySelector("#cwTiles");
     for (const p of PRESETS) {
       const t = el("button", "tile", `<b>${esc(p.name)}</b><span>${esc(p.hint || (p.local ? "local" : "cloud · API key"))}</span>`);

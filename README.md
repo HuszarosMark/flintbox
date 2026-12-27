@@ -136,7 +136,7 @@ settings. You choose whether it may change files only in the open folder or anyw
 
 ## Quick start
 
-1. **Connect a model.** Flintbox › Settings › Models › *Add connection*. Running local servers are found automatically.
+1. **Connect a model.** Flintbox › Settings › Models › *New connection*. Running local servers are found automatically.
 2. **Chat.** Pick a working folder and a permission mode, then ask. Start in *Ask* mode: every change waits for your approval.
 3. **Add knowledge.** Flintbox RAG › *New knowledge base*, add folders or a website, choose an embedding model
    (`bge-m3` for multilingual text) and index. Attach the knowledge base to any Flintbox chat from the Context tab.

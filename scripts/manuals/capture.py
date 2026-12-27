@@ -342,16 +342,20 @@ def close_modal(page: Page):
 
 
 def hub_search(page: Page, q: str = "Qwen/Qwen3"):
-    """The Models page, searched for a well-known family (the trending list changes by the hour)."""
-    nav(page, "hub", 2500)
-    box = page.locator('#hubRoot input[placeholder^="Search"]').first
+    """The Hugging Face search, for a well-known family (the trending list changes by the hour)."""
+    settings(page, "models")
+    page.click("#cAdd")
+    page.click("#cwOwn")
+    page.click("#ceGet")
+    page.wait_for_timeout(2500)
+    box = page.locator('#cwHub input[placeholder^="Search"]').first
     box.fill(q)
     box.press("Enter")
     page.wait_for_timeout(3000)
-    page.locator("#hubRoot").get_by_text("Downloads", exact=True).first.click()
+    page.locator("#cwHub").get_by_text("Downloads", exact=True).first.click()
     page.wait_for_timeout(4000)
     # third-party fine-tunes with edgy names come and go in the results; the manual shows the plain models
-    page.evaluate("""() => document.querySelectorAll('#hubRoot .li, #hubRoot .card, #hubRoot [class*=row]').forEach(e => {
+    page.evaluate("""() => document.querySelectorAll('#cwHub .li, #cwHub .card, #cwHub [class*=row]').forEach(e => {
       if (/abliterat|uncensor|heretic/i.test(e.textContent) && e.textContent.length < 400) e.remove(); })""")
 
 
@@ -367,12 +371,6 @@ def hub_quick(page: Page, repo: str = "Qwen/Qwen3-8B-GGUF"):
 def scroll_to(page: Page, text: str):
     """Scroll the page so that the first element with this text is at the top."""
     page.get_by_text(text, exact=False).first.evaluate("e => e.scrollIntoView({block: 'start'})")
-    page.wait_for_timeout(400)
-
-
-def modal_to(page: Page, heading: str):
-    """Scroll the settings window to a section heading."""
-    page.locator("#mcontent h2").get_by_text(heading, exact=True).first.evaluate("e => e.scrollIntoView({block: 'start'})")
     page.wait_for_timeout(400)
 
 
@@ -395,15 +393,16 @@ def guard_scene(page: Page):
 
 
 def polystrata_panel(page: Page):
-    """The PolyStrata panel of the Models page, filtered to one family. Nothing is installed or downloaded."""
-    nav(page, "hub", 2500)
+    """The PolyStrata panel, filtered to one family. Nothing is installed or downloaded."""
+    settings(page, "models")
+    page.click("#cAdd")
+    page.click("#cwPoly")
     page.locator("#pyMain").wait_for(timeout=30000)
     page.get_by_text("Loading the models from Hugging Face").wait_for(state="hidden", timeout=60000)
     page.fill("#pyQ", "unsloth q4_k_m")  # a publisher with plain model names
     page.wait_for_timeout(1200)
-    shot(page, "core-polystrata", ".poly")
-    page.fill("#pyQ", "")
-    page.locator(".poly summary").click()  # folded, so that the next pictures show the search below it
+    shot(page, "core-polystrata", "#modalRoot .modal")
+    close_modal(page)
 
 
 # ------------------------------------------------------------------ Flintbox
@@ -436,19 +435,20 @@ def core(ctx):
     step("incognito", lambda: (p.click("#newIncognito"), p.wait_for_timeout(1800)))
     shot(p, "core-incognito")
 
-    for sec in ("models", "share", "soul", "personas", "secrets", "engine", "data", "advanced"):
+    for sec in ("models", "share", "soul", "personas", "secrets", "data", "advanced"):
         step(f"settings {sec}", settings, p, sec)
         if sec == "data":  # a backup made now, so that the list has something in it
             step("back up", lambda: (p.click("#dNow"), p.get_by_text("files backed up").first.wait_for(timeout=20000),
                                      p.wait_for_timeout(1200)))
-        if sec == "engine":
-            step("engine wait", lambda: p.get_by_text("Searching").first.wait_for(state="hidden", timeout=60000))
+        if sec == "models":  # the state of the models that run here arrives after the list
+            step("models wait", lambda: p.locator(".mrow [aria-expanded]").first.wait_for(timeout=60000))
         shot(p, f"core-settings-{sec}", "#modalRoot .modal")
-        if sec == "engine":
-            step("engine memory", modal_to, p, "Memory")
-            shot(p, "core-engine-memory", "#modalRoot .modal")
-            step("engine model", modal_to, p, "Models")
+        if sec == "models":
+            step("engine model", lambda: (p.locator(".mrow [aria-expanded]").first.click(), p.wait_for_timeout(500)))
             shot(p, "core-engine-model", "#modalRoot .modal")
+            step("engine memory", lambda: (p.locator(".mrow [aria-expanded]").first.click(), p.locator("#mMem summary").click(),
+                                           p.locator("#mMem").evaluate("e => e.scrollIntoView()"), p.wait_for_timeout(500)))
+            shot(p, "core-engine-memory", "#modalRoot .modal")
     step("add connection", lambda: (settings(p, "models"), p.click("#cAdd"), p.wait_for_timeout(2500)))
     shot(p, "core-connect-wizard", "#modalRoot .modal")
     close_modal(p)
@@ -461,7 +461,7 @@ def core(ctx):
     shot(p, "core-connectors")
     step("polystrata", polystrata_panel, p)
     step("hub", hub_search, p)
-    shot(p, "core-hub")
+    shot(p, "core-hub", "#modalRoot .modal")
     step("hub quick", hub_quick, p)
     shot(p, "core-hub-quick", "#hDetail")
     p.close()

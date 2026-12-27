@@ -760,7 +760,7 @@ For larger models:
 
 An engine stops after 20 minutes without use and gives its memory back; the next message starts it again. A model with a
 LoRA adapter does not draft with a prediction layer (MTP), and models built in *New model* have none. The plan and all
-settings are in Flintbox, *Settings › Models*; the *Flintbox User Manual* has a chapter about them.
+settings are in *Settings › Models*; the *Flintbox User Manual* has a chapter about them.
 
 ## GGUF quantization in numbers
 
@@ -1148,7 +1148,7 @@ add a Hugging Face access token as `HF_TOKEN` in *Settings › Keys*.
 | A gated model cannot be downloaded | Accept its licence on Hugging Face and set `HF_TOKEN` in *Settings › Keys*. |
 | WSL: *wsl --install failed* | WSL itself is not enabled: in an administrator PowerShell run `wsl --install --no-distribution`, restart Windows, try again. |
 | WSL: *no GPU seen* | Update the NVIDIA driver in Windows (not inside Linux). |
-| A model's engine does not start, or is slow | Open its log in Flintbox, *Settings › Models*, and press *Show the memory plan*: another program may hold the video memory. |
+| A model's engine does not start, or is slow | Open its log in *Settings › Models*, and press *Show the memory plan*: another program may hold the video memory. |
 | *The assistant is paused while a model is training* | The GPU belongs to the training; ask again when it is done. |
 
 Every run writes a log (shown on the run) and keeps its files in its folder, which **Open** shows in Explorer.

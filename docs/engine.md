@@ -40,7 +40,7 @@ What the engine does *for* a model depends on the hardware:
 
 ## Adding a model
 
-- **Quick download** on the Models page (`POST /api/hub/download` with `"engine": true`) downloads a GGUF and registers it.
+- **Quick download** in *New connection › Flintbox engine › Download a model* (in Flintbox Serve also the *Models* page; `POST /api/hub/download` with `"engine": true`) downloads a GGUF and registers it.
   The registration is part of the download task on the server, so it does not depend on the open page.
 - ***New model connection* › Flintbox engine** lists the registered models and the downloaded files, and takes a path.
 - *My models* in Model Builder.
@@ -56,7 +56,7 @@ Q4_K_M, then other Q4 variants, within VRAM + 70% of RAM, then larger ones, and 
 
 Flintbox looks for `llama-server` in this order, and uses the first one that can see a GPU:
 
-1. the llama.cpp folder set under Settings › Models;
+1. the llama.cpp folder set under *Settings › Models › Memory and llama.cpp*;
 2. `PATH`;
 3. `~/.flintbox/tools/llama.cpp-bin`;
 4. the copy bundled with **Ollama** (`%LOCALAPPDATA%\Programs\Ollama\lib\ollama`), which is a CUDA build;
@@ -235,7 +235,7 @@ is therefore still the faster choice.
 
 ### Using PolyStrata from Flintbox
 
-The *Models* page and *New model connection* have a PolyStrata panel, in every program. *Install PolyStrata* fetches the newest stable
+*New connection › PolyStrata* has its panel, in every program; in Flintbox Serve it is also on the *Models* page. *Install PolyStrata* fetches the newest stable
 release from the project's GitHub page and sets it up in a folder you choose (by default `Flintbox\PolyStrata` on the drive with the
 most room). *Download* on a model installs PolyStrata too when it is missing, runs PolyStrata's own setup, which checks
 every file's SHA-256, and puts the model into the model picker as `PolyStrata · …`. An interrupted download continues.
