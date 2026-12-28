@@ -146,7 +146,9 @@
     else { S.modelSel = ""; if (m.model) patchMeta({ model: null }); }
     if (S.cfg) fillModels();
     for (const msg of s.messages || []) {
-      if (msg.role === "user") { addUser(msg.display || textOf(msg.content), imagesOf(msg.content)); S.newTurn = true; }
+      if (msg.role === "user" && typeof msg.content === "string" && /^\[(Automatic self-check FAILED|Your output was cut off|Your tool call could not be read)/.test(msg.content)) {
+        if (msg.content.startsWith("[Automatic")) log.append(el("div", "faint status", "The self-check found a problem; the agent is fixing it."));
+      } else if (msg.role === "user") { addUser(msg.display || textOf(msg.content), imagesOf(msg.content)); S.newTurn = true; }
       else if (msg.role === "assistant") {
         const b = assistantBlock();
         if (msg.content) b.text.innerHTML = md(msg.content);

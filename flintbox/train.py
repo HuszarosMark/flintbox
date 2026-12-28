@@ -629,7 +629,7 @@ def _session_examples(sid: str, include_tools: bool, split_turns: bool) -> list[
             c = m.get("display") or m["content"]
             if isinstance(c, list):
                 c = " ".join(p.get("text", "") for p in c if isinstance(p, dict) and p.get("type") == "text")
-            if c.startswith(("[Automatic self-check", "[Your output was cut")):
+            if c.startswith(("[Automatic self-check", "[Your output was cut", "[Your tool call could not be read")):
                 continue
             conv.append({"role": "user", "content": c})
         elif role == "assistant":

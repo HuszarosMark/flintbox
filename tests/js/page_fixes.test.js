@@ -225,6 +225,13 @@ test("vscode a message does not go to the chat before", async () => {
   const sending = p.submit(); await settle(); go(); await opening; await sending; await settle();
   assert.deepEqual(plain(Socket.all.filter(w => w.url.includes("/ws/a")).flatMap(w => w.sent)), []);
 });
+// The agent's own notes to the model are not shown as messages of the user.
+test("vscode internal messages are not shown as the users", async () => {
+  const messages = [{ role: "user", content: "do it" }, { role: "assistant", content: "done" }, { role: "user", content: "[Automatic self-check FAILED — independent verifier report below. Fix every problem.]\n\nVERDICT: FAIL" }];
+  const p = panel((m, u) => u === "/api/sessions/a" ? session("a", { messages, running: true }) : undefined);
+  await p.openSession("a");
+  assert.equal(p.log.querySelectorAll(".msg.user").length, 1);
+});
 // The README describes what "Always in this chat" really does.
 test("vscode readme describes always as it is", () => {
   assert.doesNotMatch(read("vscode/README.md"), /stops asking for commands in this chat/);

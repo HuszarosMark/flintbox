@@ -221,7 +221,7 @@ function userBubble(content, turn, display) {
   if (Array.isArray(content)) { text = content.filter(p => p.type === "text").map(p => p.text).join("\n"); imgs = content.filter(p => p.type === "image_url").map(p => p.image_url.url); }
   if (display) text = display;
   if (typeof text === "string" && text.startsWith("[Automatic self-check FAILED")) { const d = el("div", "note", "The self-check found a problem; the agent is fixing it."); thread().append(d); return d; }
-  if (typeof text === "string" && text.startsWith("[Your output was cut off")) return null;
+  if (typeof text === "string" && /^\[Your (output was cut off|tool call could not be read)/.test(text)) return null;
   const b = el("div", "msg-user");
   const m = typeof text === "string" && text.match(/^(\/[\w:\-.]+)([\s\S]*)$/);
   if (m) { b.append(el("span", "slash", esc(m[1]))); b.append(document.createTextNode(m[2])); } else b.append(document.createTextNode(text || ""));
