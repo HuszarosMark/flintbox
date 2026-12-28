@@ -144,7 +144,7 @@ async def _drain(cid: str):
                 await asyncio.sleep(RETRY_AFTER)
             else:
                 if w:
-                    w["error"], w["last"] = "", time.time()
+                    w["error"], w["last"] = w.get("missing", ""), time.time()
                     _write_state()
                 if again := set(t.result.get("retry") or ()):  # open in another program: a little later
                     if w:
@@ -169,7 +169,7 @@ async def _watch(cid: str, roots: list[str], stop: asyncio.Event):
     poll = False
     while not stop.is_set():
         try:
-            w["state"], w["error"] = ("polling" if poll else "watching"), ""
+            w["state"], w["error"] = ("polling" if poll else "watching"), w.get("missing", "")
             _write_state()
             async for changes in awatch(*targets, watch_filter=_filter(roots), debounce=DEBOUNCE_MS, step=200,
                                         stop_event=stop, recursive=True, force_polling=poll,
@@ -231,8 +231,8 @@ async def _sync():
             continue
         stop = asyncio.Event()
         missing = [r for r in roots if r not in live]
-        _watchers[cid] = {"roots": roots, "live": live, "stop": stop, "state": "starting",
-                          "error": f"not available: {', '.join(missing)}" if missing else ""}
+        missing = f"not available: {', '.join(missing)}" if missing else ""
+        _watchers[cid] = {"roots": roots, "live": live, "stop": stop, "state": "starting", "error": missing, "missing": missing}
         _watchers[cid]["task"] = asyncio.create_task(_watch(cid, live, stop))
         # catch up with whatever changed while nothing was watching (Flintbox closed, drive unplugged, just switched
         # on): one normal incremental index, which skips unchanged files by their modification time and leaves websites alone

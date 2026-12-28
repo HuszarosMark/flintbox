@@ -284,6 +284,14 @@ def test_a_folder_with_a_dot_in_its_name_is_noticed(kb, watcher, tmp_path):
     assert "valves.md" in _names(cid)
 
 
+def test_the_page_says_which_drive_is_missing(kb, watcher, tmp_path):
+    """While one of several sources is not there, the watcher's state names it."""
+    cid, _ = kb
+    rag.set_sources(cid, add=[str(tmp_path / "unplugged")])
+    state = watcher(lambda: None, lambda: False, 1)
+    assert "unplugged" in state["error"], state
+
+
 def test_a_row_of_an_html_table_is_one_line(tmp_path):
     """The usual ways to write a table (a line per cell, paragraphs in the cells) give "| a | b |" rows, as for Word."""
     f = tmp_path / "prices.html"
