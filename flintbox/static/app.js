@@ -353,7 +353,7 @@ function handle(ev) {
     case "assistant_start": if (!S.cur) S.cur = aiBlock(); newSegment(S.cur); statusLine("Answering…"); break;
     case "thinking": if (S.cur) { addThinking(S.cur, ev.delta); statusLine("Thinking…"); } break;
     case "text": if (S.cur) addText(S.cur, ev.delta); break;
-    case "assistant_end": if (S.cur) { finishSegment(S.cur, ev.content); speedLine(S.cur, S.cur.last); S.cur.last = null; scroll(); } break;
+    case "assistant_end": if (S.cur) { finishSegment(S.cur, ev.content); speedLine(S.cur, S.cur.last); S.cur.last = null; if (ev.cut_off) S.cur.body.append(el("div", "note", "The answer was cut off at the token limit (Max. output tokens in Settings › Models). Send “continue” for the rest.")); scroll(); } break;
     case "tool_call": toolCard(S.cur.body, ev.id, ev.name, ev.args); statusLine((TOOL_LABEL[ev.name] || ev.name) + "…"); scroll(); break;
     case "tool_result": toolResult(ev.id, ev.output, ev.is_error, ev.ms, ev.guard, ev.images); break;
     case "subagent": handleSub(ev); break;
@@ -371,7 +371,7 @@ function handle(ev) {
     case "usage": updateCtx(ev.prompt_tokens, ev.context_length); break;
     case "speed": S.cur && (S.cur.last = ev); break;
     case "files_changed": S.changed = [...new Set([...S.changed, ...ev.files])]; if (S.rtab === "files") renderRight(); break;
-    case "compacted": thread().append(el("div", "note", "The earlier conversation was compacted to fit the context.")); break;
+    case "compacted": thread().append(el("div", "note", "The earlier conversation was compacted to fit the context." + (ev.hint ? ` ${esc(ev.hint)}` : ""))); break;
     case "status": statusLine(ev.text); break;
     case "rag": if (S.cur) ragNote(S.cur.body, ev.hits, ev.error); break;
     case "error": (S.cur ? S.cur.body : thread()).append(el("div", "errbox", esc(ev.text))); scroll(); break;

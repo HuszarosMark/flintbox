@@ -30,6 +30,24 @@ class LLMError(Exception):
 _NO_VRAM = re.compile(r"not enough VRAM", re.I)  # PolyStrata: no room for the conversation beside other programs
 
 
+async def or_stop(work, stop_event, grace: float = 0) -> tuple[bool, object]:
+    """(True, its result) of `work`, or (False, None) when the user pressed Stop first: it is cancelled then, after `grace`
+    seconds in which it may still end by itself."""
+    if stop_event is None:
+        return True, await work
+    job, stop = asyncio.ensure_future(work), asyncio.ensure_future(stop_event.wait())
+    try:
+        await asyncio.wait({job, stop}, return_when=asyncio.FIRST_COMPLETED)
+        if not job.done() and grace:
+            await asyncio.wait({job}, timeout=grace)
+        return (True, job.result()) if job.done() else (False, None)
+    finally:
+        stop.cancel()
+        if not job.done():
+            job.cancel()
+            await asyncio.gather(job, return_exceptions=True)
+
+
 class ThinkSplitter:
     """Streams text while routing <think>...</think> blocks to the thinking channel."""
 
@@ -88,6 +106,13 @@ def parse_text_tool_calls(text: str) -> tuple[str, list[dict]]:
     return text.strip(), calls
 
 
+def _is_object(args) -> bool:
+    try:
+        return isinstance(json.loads(args) if isinstance(args, str) else args, dict)
+    except ValueError:
+        return False
+
+
 def _mk_call(name, args) -> dict:
     if not isinstance(args, str):
         args = json.dumps(args, ensure_ascii=False)
@@ -124,6 +149,10 @@ class LLM:
         self._proc = None
         self.private = False  # an incognito conversation: refuse a server that would write it to the disk
         self.context_length = int(provider.get("context_length") or 32768)
+        if provider.get("engine"):  # the memory plan may have given the model less than its settings ask for
+            from . import engine
+            planned = (engine.PLANS.get(provider["engine"]) or {}).get("ctx")
+            self.context_length = min(self.context_length, int(planned or self.context_length))
 
     async def _engine(self):
         from . import policy
@@ -216,7 +245,9 @@ class LLM:
                            for m in messages if isinstance(m.get("content"), list) for p in m["content"])
             if why := incognito.blocked(self.provider, pictures):
                 raise LLMError(why)
-        await self._engine()
+        nothing = {"content": "", "reasoning": "", "tool_calls": [], "usage": {}, "finish_reason": "stopped", "speed": {}}
+        if not (await or_stop(self._engine(), stop_event))[0]:  # it goes on loading and is there for the next message
+            return nothing
         if self.provider.get("engine"):
             from . import engine
             self._proc = engine.PROCS.get(self.provider["engine"])  # the process that gets this request
@@ -237,15 +268,14 @@ class LLM:
             if on_delta and s:
                 await on_delta(kind, s)
 
-        try:
+        async def read():
+            nonlocal usage, finish, timings, t_first, t_last
             async with httpx.AsyncClient(timeout=httpx.Timeout(self.timeout, connect=15), verify=tls.verify(self.provider)) as c:
                 async with c.stream("POST", f"{self.base}/chat/completions", headers=self.headers, json=body) as r:
                     if r.status_code >= 400:
                         txt = (await r.aread()).decode("utf-8", "replace")
                         raise LLMError(f"HTTP {r.status_code}: {txt[:800]}")
                     async for line in r.aiter_lines():
-                        if stop_event is not None and stop_event.is_set():
-                            break
                         if not line.startswith("data:"):
                             continue
                         data = line[5:].strip()
@@ -285,6 +315,10 @@ class LLM:
                                 if fn.get("arguments"):
                                     a = fn["arguments"]
                                     slot["function"]["arguments"] += a if isinstance(a, str) else json.dumps(a)
+
+        try:
+            if not (await or_stop(read(), stop_event))[0]:  # closing the connection makes the server stop too
+                finish = "stopped"
         except httpx.HTTPError as e:
             raise LLMError(f"Connection to model failed ({self.base}): {e}") from e
         for kind, s in splitter.flush():
@@ -294,19 +328,24 @@ class LLM:
         tool_calls = [calls[i] for i in sorted(calls)]
         for tc in tool_calls:
             tc["id"] = tc["id"] or "call_" + uuid.uuid4().hex[:12]
+        if "</think>" in text:  # the template had opened the thought already, so its beginning was not marked
+            before, _, text = text.partition("</think>")
+            reasoning.append(before)
+        if finish == "stopped":
+            tool_calls = [tc for tc in tool_calls if _is_object(tc["function"]["arguments"])]  # the last one may be half
         if not tool_calls and ("<tool_call>" in text or "<function=" in text):
             text, tool_calls = parse_text_tool_calls(text)
         return {"content": text.strip(), "reasoning": "".join(reasoning).strip(),
                 "tool_calls": tool_calls, "usage": usage, "finish_reason": finish,
                 "speed": speed(usage, timings, t_last - t_first)}
 
-    async def simple(self, system: str, user: str, max_tokens=2048, think: bool = True) -> str:
+    async def simple(self, system: str, user: str, max_tokens=2048, think: bool = True, stop_event=None) -> str:
         """One question, one answer. A thinking model can use up `max_tokens` before it answers: `think=False` asks
         Flintbox's own engine to answer directly, and an empty answer is asked for again that way."""
         own = bool(self.provider.get("engine"))
         msgs = [{"role": "system", "content": system}, {"role": "user", "content": user}]
         direct = {"chat_template_kwargs": {"enable_thinking": False}}
-        r = await self.complete(msgs, temperature=0.3, max_tokens=max_tokens, extra=direct if own and not think else None)
+        r = await self.complete(msgs, temperature=0.3, max_tokens=max_tokens, stop_event=stop_event, extra=direct if own and not think else None)
         if own and think and r["reasoning"] and not r["content"]:
-            r = await self.complete(msgs, temperature=0.3, max_tokens=max_tokens, extra=direct)
+            r = await self.complete(msgs, temperature=0.3, max_tokens=max_tokens, stop_event=stop_event, extra=direct)
         return r["content"]

@@ -320,7 +320,7 @@
       case "assistant_start": S.cur = assistantBlock(); break;
       case "text": if (!S.cur) S.cur = assistantBlock(); S.cur.raw += ev.delta; S.cur.text.innerHTML = md(S.cur.raw); scroll(); break;
       case "thinking": if (!S.cur) S.cur = assistantBlock(); S.cur.think.hidden = false; S.cur.rraw += ev.delta; S.cur.think.querySelector(".tbody").textContent = S.cur.rraw; break;
-      case "assistant_end": break;
+      case "assistant_end": if (ev.cut_off) toast("The answer was cut off at the token limit. Send “continue” for the rest."); break;
       case "tool_call": toolCard(S.cur, ev); break;
       case "tool_result": toolResult(ev); break;
       case "approval": approvalCard(ev); break;

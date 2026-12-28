@@ -5,7 +5,7 @@ import json
 import httpx
 import pytest
 from flintbox import assistant, config, dataprep, llm, policy, rag, store
-from flintbox.agent import Agent
+from flintbox.agent import Agent, _est
 from flintbox.tools import REGISTRY, Tool, ToolContext, ToolError, fs, hermes
 
 
@@ -53,6 +53,15 @@ def scripted(monkeypatch, fn):
     return asked
 
 
+def slow_server(monkeypatch, seconds):
+    """A model server that needs `seconds` to read the prompt before it sends its first byte."""
+    async def handler(request):
+        await asyncio.sleep(seconds)
+        return httpx.Response(200, text='data: {"choices":[{"delta":{"content":"late"}}]}\n\ndata: [DONE]\n\n')
+    real = httpx.AsyncClient
+    monkeypatch.setattr(llm.httpx, "AsyncClient", lambda **kw: real(transport=httpx.MockTransport(handler), **kw))
+
+
 def test_edit_keeps_the_letters_of_a_file_that_is_not_utf8(ctx, workspace, run):
     """edit_file and other encodings"""
     f = workspace / "régi.txt"
@@ -84,12 +93,95 @@ def test_rewind_restores_or_names_a_big_file(ctx, workspace, run):
         "the file is still overwritten and nothing says so"
 
 
+def test_a_cut_off_tool_call_is_not_sent_back_as_broken_json(make, monkeypatch, run):
+    """broken arguments in the history"""
+    a, _, _ = make()
+    asked = scripted(monkeypatch, lambda m, n: answer(calls=[tc("write_file", '{"path": "a.txt", "content": "half of')], finish="length")
+                     if n == 1 else answer("done"))
+    run(a.run_turn("write a file"))
+    for m in asked[1]:
+        for c in m.get("tool_calls") or []:
+            json.loads(c["function"]["arguments"])  # chat templates of llama.cpp parse it; a broken one fails every later request
+
+
+def test_the_model_is_told_when_its_tool_call_was_cut_off_by_the_token_limit(make, monkeypatch, run):
+    """cut-off tool call"""
+    a, _, _ = make()
+    asked = scripted(monkeypatch, lambda m, n: answer(calls=[tc("write_file", '{"path": "a.txt", "content": "half of')], finish="length")
+                     if n == 1 else answer("done"))
+    run(a.run_turn("write a big file"))
+    new = json.dumps(asked[1][2:]).lower()
+    assert "token limit" in new or "cut off" in new, asked[1][-1]["content"]
+
+
+def test_a_model_that_only_thinks_is_not_asked_sixty_times(make, monkeypatch, run):
+    """endless 'cut off' rounds"""
+    a, _, _ = make()
+    asked = scripted(monkeypatch, lambda m, n: answer(finish="length", reasoning="hm"))
+    run(a.run_turn("think"))
+    assert len(asked) <= 10
+
+
+def test_the_user_is_told_that_an_answer_is_incomplete(make, monkeypatch, run):
+    """cut-off answer"""
+    a, _, events = make()
+    scripted(monkeypatch, lambda m, n: answer("The three steps are: first", finish="length"))
+    run(a.run_turn("explain"))
+    ends = [e for e in events if e["type"] not in ("assistant_start", "text", "usage", "speed")]
+    assert any(w in json.dumps(ends).lower() for w in ("length", "limit", "cut off", "truncated")), ends
+
+
 def test_text_tool_call_can_write_a_json_file(ctx, workspace, run):
     """values of <parameter=...>"""
     _, calls = llm.parse_text_tool_calls('<tool_call>\n<function=write_file>\n<parameter=path>\npackage.json\n</parameter>\n'
                                          '<parameter=content>\n{"name": "x"}\n</parameter>\n</function>\n</tool_call>')
     args = json.loads(calls[0]["function"]["arguments"])
     assert isinstance(args["content"], str), f"content became {type(args['content']).__name__}"
+
+
+def test_thinking_without_an_opening_tag_is_not_part_of_the_answer(monkeypatch, run):
+    """</think> without <think>"""
+    def handler(request):
+        parts = ["The user wants", " a number.\n</think>\n\n", "42"]
+        return httpx.Response(200, text="".join(f"data: {json.dumps({'choices': [{'delta': {'content': p}}]})}\n\n" for p in parts))
+    real = httpx.AsyncClient
+    monkeypatch.setattr(llm.httpx, "AsyncClient", lambda **kw: real(transport=httpx.MockTransport(handler), **kw))
+    r = run(llm.LLM({"base_url": "http://127.0.0.1:1/v1"}, "m").complete([{"role": "user", "content": "q"}]))
+    assert r["content"] == "42"
+
+
+def test_stop_works_while_the_model_reads_the_prompt(make, monkeypatch, run):
+    """stop during prompt processing"""
+    a, _, _ = make()
+    slow_server(monkeypatch, 4)
+
+    async def go():
+        t = asyncio.create_task(a.run_turn("q"))
+        await asyncio.sleep(0.3)
+        a.stop_event.set()
+        done, _ = await asyncio.wait({t}, timeout=1.5)
+        t.cancel()
+        return bool(done)
+    assert run(go())
+
+
+def test_stop_works_while_a_tool_waits(make, monkeypatch, run):
+    """stop during a tool"""
+    a, _, _ = make()
+    scripted(monkeypatch, lambda m, n: answer(calls=[tc("web_fetch", {"url": "https://example.org"})]))
+
+    async def hang(ctx, url):
+        await asyncio.sleep(4)
+    monkeypatch.setitem(REGISTRY, "web_fetch", Tool("web_fetch", "d", {"type": "object", "properties": {}}, hang, "read"))
+
+    async def go():
+        t = asyncio.create_task(a.run_turn("open https://example.org"))
+        await asyncio.sleep(0.5)
+        a.stop_event.set()
+        done, _ = await asyncio.wait({t}, timeout=1.5)
+        t.cancel()
+        return bool(done)
+    assert run(go())
 
 
 def test_a_web_tool_that_is_switched_off_does_not_run(make, monkeypatch, run):
@@ -149,6 +241,69 @@ def test_attached_excerpts_with_injection_signals_taint_the_conversation(make, m
     assert a.tainted()
 
 
+def results(n, size, calls_each=1):
+    out = [{"role": "user", "content": "q"}]
+    for i in range(n):
+        out.append({"role": "assistant", "content": "", "tool_calls": [tc("read_file", {"path": "a"}, f"c{i}-{k}") for k in range(calls_each)]})
+        out += [{"role": "tool", "tool_call_id": f"c{i}-{k}", "name": "read_file", "content": "x" * size} for k in range(calls_each)]
+    return out
+
+
+def test_the_context_fits_after_several_parallel_calls(make, monkeypatch, run):
+    """one message with many calls is never shortened"""
+    a, _, _ = make(context=16384)
+    monkeypatch.setattr(a, "system_prompt", lambda: "s" * 6000)
+    scripted(monkeypatch, lambda m, n: answer("summary"))
+    for m in results(1, 11000, calls_each=6):
+        store.add_message(a.session_id, m, 1)
+    assert _est(run(a.build_context([]))) < 16384
+
+
+def test_a_small_context_is_not_summarized_at_every_step(make, monkeypatch, run):
+    """compaction at every step with the standard 8192 tokens"""
+    a, _, _ = make(context=8192)
+    asked = scripted(monkeypatch, lambda m, n: answer("short summary"))
+    schema = [t.schema() for t in a.active_tools()]
+    msgs = results(12, 600)
+    store.add_message(a.session_id, msgs[0], 1)
+    for i in range(1, len(msgs), 2):
+        for m in msgs[i:i + 2]:
+            store.add_message(a.session_id, m, 1)
+        run(a.build_context(schema))
+    assert len(asked) <= 4, f"{len(asked)} summaries in 12 steps with results of 600 characters"
+
+
+def test_the_request_for_a_summary_fits_into_the_context(make, monkeypatch, run):
+    """summary request larger than the context"""
+    a, _, _ = make(context=8192)
+    monkeypatch.setattr(a, "system_prompt", lambda: "s" * 1000)
+    asked = scripted(monkeypatch, lambda m, n: answer("summary"))
+    for i in range(40):
+        store.add_message(a.session_id, {"role": "assistant" if i % 2 else "user", "content": "word " * 400}, i // 2)
+    run(a.build_context([]))
+    assert asked and max(_est(m) for m in asked) <= 8192
+
+
+def test_a_malformed_task_leaves_no_subagent_running(make, monkeypatch, run):
+    """orphaned subagents"""
+    a, ctx, _ = make()
+    finished = []
+
+    async def turn(self, prompt, **kw):
+        await asyncio.sleep(0.4)
+        finished.append(prompt)
+        return "ok"
+    monkeypatch.setattr(Agent, "run_turn", turn)
+
+    async def go():
+        out, err = await a.exec_tool(tc("delegate_task", {"tasks": [{"goal": "edit the files"}, {"task": "no goal"}]}), ctx)
+        n = len(finished)
+        await asyncio.sleep(0.8)
+        return out, n, len(finished)
+    out, at_return, later = run(go())
+    assert later == at_return, f"a subagent went on after the tool had returned: {out}"
+
+
 class Model:
     model, provider, context_length = "fake", {"id": "x", "base_url": "https://cloud.example/v1"}, 16384
 
@@ -206,3 +361,25 @@ def test_page_assistant_does_not_follow_a_redirect_into_the_local_network(monkey
     except RuntimeError:
         pass
     assert "192.168.1.1" not in got
+
+
+def test_page_assistant_sends_the_template_switch_only_to_the_own_engine():
+    """chat_template_kwargs to every service"""
+    m = Model([])
+    ask(m)
+    assert "chat_template_kwargs" not in (m.asked[0]["extra"] or {})
+
+
+def test_page_assistant_stops_while_the_model_is_writing():
+    """stop of the page assistants"""
+    assert ask(Model([], wait=4), stop_after=0.3, limit=1.5)["done"]
+
+
+def test_page_assistant_keeps_its_messages_within_the_context(monkeypatch):
+    """context of the page assistants"""
+    async def fetch(run, url, offset=0):
+        return "y" * 6000
+    monkeypatch.setitem(assistant.COMMON, "web_fetch", (fetch, *assistant.COMMON["web_fetch"][1:]))
+    m = Model([answer(calls=[tc("web_fetch", {"url": f"https://example.org/{i}"})]) for i in range(14)])
+    ask(m)
+    assert max(_est(x["messages"]) for x in m.asked) < m.context_length

@@ -15,7 +15,7 @@ from pathlib import Path
 
 from . import audit, config, guard, incognito, policy, store
 from .config import DATA_DIR, IS_WIN, PERSONAS_DIR
-from .llm import LLM, LLMError
+from .llm import LLM, LLMError, _is_object, or_stop
 from .mcp_manager import MANAGER
 from .repeats import Repeats
 from .tools import REGISTRY, Tool, ToolContext, ToolError, fit_args
@@ -493,8 +493,9 @@ class Agent:
                     r = guard.clean(m["reasoning"])[0]  # it may quote a web page
                     short = i != newest and (thoughts == "short" or (trim_old_tools and i < old))
                     a["reasoning_content"] = _short_thought(r) if short else r
-                if m.get("tool_calls"):
-                    a["tool_calls"] = m["tool_calls"]
+                if m.get("tool_calls"):  # a call that was cut off is no JSON: templates that parse it would refuse every request
+                    a["tool_calls"] = [tc if _is_object(tc["function"].get("arguments") or "{}") else
+                                       {**tc, "function": {**tc["function"], "arguments": "{}"}} for tc in m["tool_calls"]]
                     pending_ids = [tc["id"] for tc in m["tool_calls"]]
                 out.append(a)
             elif m["role"] == "tool":
@@ -558,7 +559,11 @@ class Agent:
                 pre.append({"role": "assistant", "content": "Understood, continuing from the summary."})
             return pre + body
 
-        budget = ctx_len * float(self.cfg.get("compact_at", 0.78)) - int(self.cfg.get("max_tokens", 4096))
+        fixed = _est([sys_msg]) + _est(tools_schema)
+        budget = ctx_len * float(self.cfg.get("compact_at", 0.78)) - min(int(self.cfg.get("max_tokens", 4096)), ctx_len // 4)
+        # in a small context the instructions and tools alone can take that much: then three quarters of what they leave,
+        # or every step would be summarized
+        budget = max(budget, fixed + 0.75 * (ctx_len - fixed - 1024))
         api = assemble(False)
         size = _est(api) + _est(tools_schema)
         if size > budget * 0.6:
@@ -568,13 +573,27 @@ class Agent:
             api = assemble(True, "short")
             size = _est(api) + _est(tools_schema)
         if size > budget:
-            await self.compact(msgs, start, meta.get("summary", ""), int(budget * 0.4))
+            await self.compact(msgs, start, meta.get("summary", ""), max(300, int((budget - fixed) * 0.4)), ctx_len,
+                               "" if ctx_len - fixed > 4000 else f"This model has a context of {ctx_len:,} tokens, and Flintbox's instructions and "
+                               f"tools take about {fixed:,} of them. With 16,384 or more (Settings › Models) long tasks work much better.")
             meta = self.meta() if self.depth == 0 else {"compact_from": self._compact_from, "summary": self._summary}
             start = meta["compact_from"]
             api = assemble(True, keep and "short")
+        return self._squeeze(api, ctx_len - _est(tools_schema) - 1024)
+
+    @staticmethod
+    def _squeeze(api: list[dict], most: int) -> list[dict]:
+        """The last resort when the newest step alone is too long, for example six files read at once: shorten the longest
+        results until the request fits. A request that is too long would be refused, and every one after it."""
+        while _est(api) > most:
+            long = [m for m in api[1:] if isinstance(m.get("content"), str) and len(m["content"]) > 900]
+            if not long:
+                break
+            m = max([x for x in long if x["role"] == "tool"] or long, key=lambda x: len(x["content"]))
+            m["content"] = _truncate(m["content"], len(m["content"]) * 2 // 3)
         return api
 
-    async def compact(self, msgs, start, prev_summary, room: int = 0):
+    async def compact(self, msgs, start, prev_summary, room: int = 0, ctx_len: int = 32768, hint: str = ""):
         """Replace the older messages by a summary. The newest six stay as they are, or fewer when they need more than
         `room` tokens: without space for the next steps every step would be summarized again."""
         cut = len(msgs) - 6
@@ -590,16 +609,20 @@ class Agent:
         transcript = "\n".join(f"{m['role'].upper()}: {_plain(m.get('content'))[:2000]}"
                                + (f" [calls: {', '.join(tc['function']['name'] + tc['function']['arguments'][:200] for tc in m.get('tool_calls', []))}]"
                                   if m.get("tool_calls") else "") for m in chunk)
-        transcript = _truncate(transcript, 40000)
-        prev_summary = prev_summary.partition(REQUEST)[0]
+        most = max(4000, min(40000, int((ctx_len - 2300) * 2.6)))  # the request for the summary has to fit too
+        prev_summary = _truncate(prev_summary.partition(REQUEST)[0], most // 4)
+        transcript = _truncate(transcript, most * 3 // 4)
         prompt = ("Summarize this agent conversation so work can continue seamlessly. Keep: the user's goals and "
                   "instructions (verbatim if short), decisions, files created/changed (paths), commands and results "
                   "that matter, errors and fixes, current state, and next steps. Be dense; bullet points.\n\n"
                   + (f"PREVIOUS SUMMARY:\n{prev_summary}\n\n" if prev_summary else "") + "CONVERSATION:\n" + transcript)
         try:
-            summary = await self.llm().simple("You write precise working-memory summaries.", prompt, max_tokens=1500, think=False)
+            summary = await self.llm().simple("You write precise working-memory summaries.", prompt, max_tokens=1500, think=False,
+                                              stop_event=self.stop_event)
         except LLMError:
             summary = ""
+        if self.stop_event.is_set():
+            return
         if not summary.strip():  # never drop the conversation without a word
             summary = (prev_summary + "\n" + _truncate(transcript, 3000)).strip()
         asked = max((i for i, m in enumerate(msgs) if m["role"] == "user"), default=-1)
@@ -609,7 +632,7 @@ class Agent:
             store.update_session(self.session_id, meta={"compact_from": cut, "summary": summary})
         else:
             self._compact_from, self._summary = cut, summary
-        await self.emit({"type": "compacted", "summary": summary})
+        await self.emit({"type": "compacted", "summary": summary, "hint": hint})
 
     def _save(self, msg: dict, turn: int):
         if self.depth == 0:
@@ -925,7 +948,7 @@ class Agent:
         ctx = ToolContext(self.session_id, self.workspace, turn, self.emit, self, self.depth,
                           extra={"stop_event": self.stop_event, "changed": set()})
         final, n_calls, hinted = "", 0, False
-        repeats, circling = Repeats(), ""
+        repeats, circling, cut = Repeats(), "", 0
         max_iter = int(self.cfg.get("max_iterations", 60)) if self.depth == 0 else 30
         for it in range(max_iter):
             if self.stop_event.is_set():
@@ -973,10 +996,18 @@ class Agent:
             if r["tool_calls"]:
                 msg["tool_calls"] = r["tool_calls"]
             self._save(msg, turn)
-            await self.emit({"type": "assistant_end", "content": r["content"], "tool_calls": r["tool_calls"]})
+            full = r["finish_reason"] == "length"
+            await self.emit({"type": "assistant_end", "content": r["content"], "tool_calls": r["tool_calls"],
+                             "finish_reason": r["finish_reason"], "cut_off": full and bool(r["content"]) and not r["tool_calls"]})
             if not r["tool_calls"]:
-                final = r["content"]
-                if r["finish_reason"] == "length" and not final:
+                final = r["content"] + ("\n[cut off at the token limit]" if full and r["content"] and self.depth > 0 else "")
+                if full and not final:
+                    cut += 1
+                    if cut >= 3:
+                        final = "[stopped: no answer within the token limit]"
+                        await self.emit({"type": "error", "text": f"The model used up its {int(self.cfg.get('max_tokens', 4096)):,} tokens three times "
+                                         "without answering, probably while thinking. Raise Max. output tokens in Settings › Models, or use another model."})
+                        break
                     self._save({"role": "user", "content": "[Your output was cut off by the token limit. Continue, "
                                 "being more concise; split large files into several edits.]"}, turn)
                     continue
@@ -999,7 +1030,14 @@ class Agent:
                                  "args": call["function"]["arguments"]})
                 t0 = self._exec_start = time.time()
                 self._guard, self._images = None, []
-                out, err = await self.exec_tool(call, ctx)
+                if full and not _is_object(call["function"].get("arguments") or "{}"):
+                    out, err = ("Error: your output was cut off by the token limit in the middle of this call, so it did not run. Do not send the "
+                                "same call again: it would be cut off again. Write long files in parts (write_file with the first part, then "
+                                "edit_file to add the next ones)."), True
+                else:  # commands and subagents end by themselves when Stop is pressed, and tidy up; others are given up
+                    grace = 10 if call["function"]["name"] in ("run_command", "delegate_task", "verify_work") else 1
+                    ended, res = await or_stop(self.exec_tool(call, ctx), self.stop_event, grace)
+                    out, err = res if ended else ("Stopped by the user before it was finished. It may have taken effect.", True)
                 gmeta = getattr(self, "_guard", None)
                 t0 = max(t0, self._exec_start)
                 tool = self.all_tools().get(call["function"]["name"])
@@ -1042,7 +1080,7 @@ class Agent:
 
         async def one(i, t):
             async with sem:
-                role = t.get("role") or "worker"
+                role = str(t.get("role") or "worker")
                 label = f"{role}-{i + 1}-{uuid.uuid4().hex[:4]}"
                 sub = Agent(self.session_id, self._emit if self.depth == 0 else self.emit, depth=self.depth + 1,
                             role=role, workspace=str(self.workspace), parent=self, stop_event=self.stop_event,

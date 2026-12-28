@@ -528,14 +528,26 @@ def _context(kind: str, state: dict) -> str:
     return "\n\nThe page right now (call the tools for details):\n" + json.dumps(s, ensure_ascii=False)[:5000]
 
 
+def _fit(msgs: list[dict], most: int):
+    """Shorten the oldest results of tools until the request fits into the context; the newest one stays whole as long as possible."""
+    from .agent import _est
+    while _est(msgs) > max(most, 1500):
+        old = [m for m in msgs if m.get("role") == "tool" and len(m["content"]) > 700]
+        if not old:
+            return
+        old[0]["content"] = old[0]["content"][:500] + "\n… (shortened; read it again if you need the rest)"
+
+
 async def _loop(run: dict, llm=None):
     from .config import get_provider, load
-    from .llm import LLM
+    from .llm import LLM, or_stop
     kind = run["kind"]
     if llm is None:
         cfg = load()
         llm = LLM(get_provider(cfg, cfg["active"]["provider"]), cfg["active"]["model"], timeout=600)
     tools = _tools(kind)
+    own = bool((getattr(llm, "provider", None) or {}).get("engine"))  # other services may refuse a field they do not know
+    stop = run.setdefault("_stop", asyncio.Event())
     msgs = [{"role": "system", "content": SYSTEMS[kind] + COMMON_RULES + _context(kind, run["state"])}] + _messages(run["history"])
     seen: set[str] = set()
     for step in range(MAX_STEPS):
@@ -551,13 +563,19 @@ async def _loop(run: dict, llm=None):
         if last:
             msgs.append({"role": "user", "content": "(Flintbox: no more tools now. Answer the user: what you found, what "
                          "you changed on the page, and what is still open.)"})
-        r = await llm.complete(msgs, tools=None if last else schemas(kind), temperature=0.3, max_tokens=4000,
-                               extra={"chat_template_kwargs": {"enable_thinking": False}})
+        _fit(msgs, getattr(llm, "context_length", 32768) - 4000 - len(json.dumps(schemas(kind))) // 3)
+        r = await llm.complete(msgs, tools=None if last else schemas(kind), temperature=0.3, max_tokens=4000, stop_event=stop,
+                               extra={"chat_template_kwargs": {"enable_thinking": False}} if own else None)
+        if run.get("stop"):
+            run["reply"] = "(stopped)"
+            break
         if last or not r.get("tool_calls"):
             run["reply"] = re.sub(r"(?s)<think>.*?</think>", "", r.get("content") or "").strip() or "(no answer)"
             break
         msgs.append({"role": "assistant", "content": r.get("content") or "", "tool_calls": r["tool_calls"]})
         for tc in r["tool_calls"]:
+            if run.get("stop"):
+                break
             name = tc["function"]["name"]
             try:
                 args = json.loads(tc["function"].get("arguments") or "{}")
@@ -573,7 +591,8 @@ async def _loop(run: dict, llm=None):
                                   "t": time.time()})
             fn = tools.get(name, (None,))[0]
             try:
-                res = await fn(run, **args) if fn else f"Unknown tool {name}"
+                ended, res = (await or_stop(fn(run, **args), stop)) if fn else (True, f"Unknown tool {name}")
+                res = res if ended else "(stopped)"
             except TypeError as e:
                 res = f"Wrong arguments for {name}: {e}"
             except Exception as e:  # noqa: BLE001 – the model sees the error and can try something else
@@ -621,3 +640,5 @@ def view(rid: str) -> dict:
 def stop(rid: str) -> None:
     if rid in RUNS:
         RUNS[rid]["stop"] = True
+        if "_stop" in RUNS[rid]:
+            RUNS[rid]["_stop"].set()

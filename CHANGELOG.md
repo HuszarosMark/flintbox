@@ -9,6 +9,12 @@ under the minor version they belong to, and they are included in the next publis
   of older versions are recognised and made again; downloads with missing parts are no longer offered.
 - **Fixed in *Insight* and the inspector:** split GGUF files are read whole, weights that a repository stores twice are counted once, full fine-tunings can be opened,
   and the inspector opens its model again after a break. The test bench works with base models that have no chat template.
+- **Fixed: *Stop* works at once,** also while the model reads a long prompt, while the conversation is summarized, and while a tool or connector waits.
+- **Fixed: with 8,192 tokens of context the conversation was summarized at almost every step.** Several files read at once no longer make the request too long, the
+  request for the summary fits too, and Flintbox says when a context is too small for its tools.
+- **Fixed: calls that were cut off by the token limit** no longer block the conversation, and the model is told to write long files in parts. An answer that was cut off
+  says so, a model that only thinks is stopped after three rounds, and reasoning without an opening tag is not shown as the answer.
+- The page assistants of Data Prep and Model Builder keep within the context, stop at once and work with services that refuse unknown fields.
 
 ## 0.24.10 – 2026-12-28
 

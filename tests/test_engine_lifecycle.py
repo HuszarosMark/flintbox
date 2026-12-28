@@ -8,7 +8,7 @@ import threading
 import time
 from pathlib import Path
 import pytest
-from flintbox import config, engine, hub
+from flintbox import config, engine, hub, llm
 from flintbox import memplan as mp
 from tests.test_engine_memory import FakeProc, fake, moe_mtp  # noqa: F401
 from tests.test_polystrata import NEWER, install, poly, source_zip  # noqa: F401
@@ -197,6 +197,16 @@ def test_the_llama_server_search_never_shows_a_half_result(monkeypatch, tmp_path
         t.join(5)
     assert seen
     assert all("flags" in f for f in seen), "a start in this moment is planned as if llama-server knew no switch"
+
+
+def test_a_lowered_context_reaches_the_conversation(fake, run, monkeypatch):  # noqa: F811
+    _, m = fake
+    prof = {**mp.profile(""), "ctx_train": 8192}
+    monkeypatch.setattr(mp, "profile", lambda p: prof)
+    engine.upsert({"id": m["id"], "ctx": 32768})
+    plan = run(engine.ensure(m["id"]))["plan"]
+    got = llm.LLM(config.get_provider(config.load(), engine.provider_id(m["id"])), "").context_length
+    assert got <= plan["ctx"], f"the server has {plan['ctx']} tokens, the conversation is built for {got}"
 
 
 def test_a_model_on_the_cpu_is_not_stopped_for_graphics_memory(fake, run):  # noqa: F811

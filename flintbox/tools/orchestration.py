@@ -22,6 +22,11 @@ async def delegate_task(ctx: ToolContext, tasks: list):
         raise ToolError("Subagents cannot delegate further. Do the work yourself.")
     if not tasks or len(tasks) > 6:
         raise ToolError("Provide 1-6 tasks")
+    tasks = [{"goal": t} if isinstance(t, str) else t for t in tasks]
+    for i, t in enumerate(tasks, 1):  # before any of them starts: one that fails later would leave the others working unseen
+        if not isinstance(t, dict) or not str(t.get("goal") or "").strip():
+            raise ToolError(f"Task {i} has no goal. Each task is an object with \"goal\" (what to do), and optionally \"context\" and \"role\".")
+        t["goal"] = str(t["goal"])
     results = await ctx.agent.run_subagents(tasks, ctx)
     return "\n\n".join(f"### Subagent {i + 1} ({t.get('role', 'worker')}): {t['goal'][:80]}\n{r}"
                        for i, (t, r) in enumerate(zip(tasks, results)))
