@@ -228,3 +228,13 @@ def test_a_trained_adapter_stays_selectable_behind_many_other_jobs(run, monkeypa
         old_job(f"p{i}", kind="dataprep", started=100 + i)
     assert [m["id"] for m in train.my_models()] == ["the-adapter"]
     assert [j["id"] for j in run(insight.sources())["jobs"]] == ["the-adapter"]
+
+
+def test_an_adapter_whose_export_was_cut_off_is_offered_for_testing(run, monkeypatch):
+    """After the program was closed during a job, that run is "interrupted" everywhere; the pages hide "running" ones."""
+    async def no_ollama():
+        return {"models": []}
+    monkeypatch.setattr(insight.hub, "ollama_status", no_ollama)
+    old_job("r", status="running")
+    assert train.list_jobs()[0]["status"] == "interrupted"
+    assert run(insight.sources())["jobs"][0]["status"] == "interrupted"

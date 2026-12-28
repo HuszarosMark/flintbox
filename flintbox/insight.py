@@ -525,7 +525,7 @@ async def sources() -> dict:
             if b and b not in bases:
                 bases.append(b)
             if (train.job_out(m["id"], m["cfg"]) / "adapter").exists():
-                jobs.append({"id": m["id"], "name": m["cfg"].get("name", ""), "base": b, "status": m["status"],
+                jobs.append({"id": m["id"], "name": m["cfg"].get("name", ""), "base": b, "status": train.JOBS_LIVE[m["id"]].status if m["id"] in train.JOBS_LIVE else m["status"],
                              "started": m["started"]})
     ol = await hub.ollama_status()
     return {"jobs": jobs, "bases": bases[:12], "ollama": ol.get("models", []), "local": hub.local_models()}
