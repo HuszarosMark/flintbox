@@ -3,8 +3,10 @@
 from __future__ import annotations
 import asyncio
 import json
+import time
 import pytest
 from flintbox import config, engine, llm, rented, train
+from flintbox import memplan as mp
 from test_engine_lifecycle import REAL_BUSY, REAL_HEALTHY, REAL_START, reply, server  # noqa: F401
 from test_engine_memory import FakeProc, fake  # noqa: F401
 from test_polystrata import NEWER, install, poly, source_zip  # noqa: F401
@@ -75,3 +77,16 @@ def test_a_model_on_the_cpu_is_loaded_once(fake, run):  # noqa: F811
     r = run(engine.ensure(m["id"]))
     modes = [(s["plan"] or {}).get("mode", "fit") for s in state["starts"]]
     assert r["running"] and modes == ["cpu"], f"the model was loaded {len(modes)} times: {modes}"
+
+
+def test_several_cards_an_idle_model_makes_room(fake, run, monkeypatch):  # noqa: F811
+    """With two cards too, an idle model is stopped when the next one needs its graphics memory."""
+    state, m = fake
+    card = lambda i: {"name": "Fake", "free_mib": state["free"], "total_mib": 6144, "display": False, "used_mib": 0, "index": i}
+    monkeypatch.setattr(mp, "gpus", lambda *_a: [card(0), card(1)])
+    idle = engine.upsert({"name": "Idle", "gguf": m["gguf"], "ctx": 4096})
+    engine.PROCS[idle["id"]], engine.PLANS[idle["id"]] = FakeProc(), {}
+    engine.LAST_USED[idle["id"]] = time.time() - 600
+    state["free"] = 300  # the idle model fills both
+    run(engine.ensure(m["id"]))
+    assert idle["id"] not in engine.PROCS, "the idle model keeps both cards, the new one has to run on the CPU"

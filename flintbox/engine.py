@@ -566,12 +566,13 @@ OOM_RE = re.compile(r"out of memory|failed to allocate|cudaMalloc failed|unable 
 TOO_OLD_RE = re.compile(r"unknown (?:model architecture|pre-tokenizer type): '([^']+)'|unknown (?:projector|tensor) type:? (\S+)", re.I)
 
 
-async def _evict_for(m: dict, need_mib: int) -> list[str]:
-    """Stop idle Flintbox engine models (least recently used first) until `need_mib` of VRAM is free."""
+async def _evict_for(m: dict, need_mib: int, together: bool = False) -> list[str]:
+    """Stop idle Flintbox engine models (least recently used first) until `need_mib` of VRAM is free, on the first card or on all
+    cards `together`."""
     stopped = []
     for eid in evictable(m["id"]):
         cards = await asyncio.to_thread(memplan.gpus, 0)
-        if not cards or cards[0]["free_mib"] >= need_mib:
+        if not cards or (sum(c["free_mib"] for c in cards) if together else cards[0]["free_mib"]) >= need_mib:
             break
         if await _busy(eid) or _in_use(eid):
             continue
@@ -680,6 +681,10 @@ async def ensure(eid: str, timeout: float = 240) -> dict:
                         plan = await asyncio.to_thread(make_plan, m, extra + add)
                 await _say_full(plan)
             elif auto:
+                if len(cards := await asyncio.to_thread(memplan.gpus, 0)) > 1:  # llama.cpp divides it between them, into what is free
+                    need = sum(x.stat().st_size for x in memplan.shards(m["gguf"]) if x.exists()) / memplan.MiB * 1.15 + 1024 * len(cards)
+                    if await _evict_for(m, int(need), together=True):
+                        await _settle()
                 m = {**m, "_fit_target": 1024 + extra}
             p = _start(m, plan)
             try:
