@@ -300,6 +300,19 @@ def test_stop_says_when_the_model_runs_in_another_program(fake, monkeypatch):  #
     assert not (r.status_code == 200 and r.json() == {"ok": True}), "reported as stopped, but it still runs"
 
 
+def test_new_openai_models_can_be_connected(server):
+    def openai(h):
+        body = json.loads(h.rfile.read(int(h.headers.get("Content-Length") or 0)) or b"{}")
+        if h.path == "/v1/models":
+            return reply(h, 200, {"data": [{"id": "gpt-5"}]})
+        if "max_tokens" in body:
+            return reply(h, 400, {"error": {"message": "Unsupported parameter: 'max_tokens' is not supported with this model. "
+                                                       "Use 'max_completion_tokens' instead.", "code": "unsupported_parameter"}})
+        reply(h, 200, {"choices": [{"message": {"content": "OK"}}]})
+    r = asyncio.run(connect.test(f"http://127.0.0.1:{server(openai)}/v1", "key", "gpt-5"))
+    assert r["ok"], r.get("error")
+
+
 @pytest.mark.parametrize("host", ["0.0.0.0", "0.0.0.0:11434"])
 def test_ollamas_own_listen_address_is_understood(host, tmp_path):
     out = subprocess.run([sys.executable, "-c", "from flintbox import hub; print(hub.OLLAMA)"], capture_output=True, text=True,

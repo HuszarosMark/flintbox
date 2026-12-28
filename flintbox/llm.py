@@ -27,6 +27,33 @@ class LLMError(Exception):
     pass
 
 
+_other: dict[tuple[str, str], set[str]] = {}  # (address, model) -> what this service refused: "max_tokens", "temperature"
+
+
+def learn(base: str, model: str, error: str) -> bool:
+    """Does the answer refuse a parameter that can be sent another way? It is remembered; True: ask again."""
+    if not error.startswith(("HTTP 400", "HTTP 422")):
+        return False
+    known, new = _other.setdefault((base, model), set()), set()
+    if "max_completion_tokens" in error:
+        new.add("max_tokens")
+    if re.search(r"temperature", error) and re.search(r"unsupported|not support|only the default|deprecated", error, re.I):
+        new.add("temperature")
+    new -= known
+    known |= new
+    return bool(new)
+
+
+def adapt(body: dict, base: str) -> dict:
+    """The request as this service wants it for this model."""
+    no = _other.get((base, body.get("model")), ())
+    if "max_tokens" in no and "max_tokens" in body:
+        body["max_completion_tokens"] = body.pop("max_tokens")
+    if "temperature" in no:
+        body.pop("temperature", None)
+    return body
+
+
 _NO_VRAM = re.compile(r"not enough VRAM", re.I)  # PolyStrata: no room for the conversation beside other programs
 
 
@@ -239,6 +266,15 @@ class LLM:
                 + "then send the message again. A new conversation or a smaller model also needs less.")
 
     async def _complete(self, messages, tools, temperature, max_tokens, on_delta, stop_event, extra) -> dict:
+        for _ in range(3):  # a service may refuse one parameter after the other
+            try:
+                return await self._request(messages, tools, temperature, max_tokens, on_delta, stop_event, extra)
+            except LLMError as e:
+                if self.provider.get("engine") or not learn(self.base, self.model, str(e)):
+                    raise
+        return await self._request(messages, tools, temperature, max_tokens, on_delta, stop_event, extra)
+
+    async def _request(self, messages, tools, temperature, max_tokens, on_delta, stop_event, extra) -> dict:
         if self.private:
             from . import incognito
             pictures = any(isinstance(p, dict) and p.get("type") == "image_url"
@@ -254,6 +290,7 @@ class LLM:
         body = {"model": self.model, "messages": messages, "stream": True,
                 "temperature": temperature, "max_tokens": max_tokens,
                 "stream_options": {"include_usage": True}, **(extra or {})}
+        adapt(body, self.base)
         if tools:
             body["tools"] = tools
             body["tool_choice"] = "auto"

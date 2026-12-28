@@ -10,6 +10,8 @@ under the minor version they belong to, and they are included in the next publis
 - The Vulkan build is asked for its work memory too, extra flags may hold a path with spaces in quotes, and the
   conversation memory of DeepSeek-type models is counted in full.
 - "Fits in the GPU" on the Models page cannot be chosen without a graphics card; it showed everything.
+- Newer OpenAI models (the o series, GPT-5) can be connected and used. They want `max_completion_tokens` instead of
+  `max_tokens` and refuse a temperature; Flintbox now learns that from the first answer.
 
 ## 0.24.11 – 2026-12-28
 

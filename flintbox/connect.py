@@ -7,7 +7,7 @@ import time
 
 import httpx
 
-from . import tls
+from . import llm, tls
 
 LOCAL = [  # kind, label, base url
     ("ollama", "Ollama", "http://127.0.0.1:11434/v1"),
@@ -150,9 +150,12 @@ async def test(base_url: str, api_key: str = "", model: str = "", headers: dict 
         if chat and model:
             t0 = time.time()
             try:
-                r = await c.post(base + "/chat/completions", headers=h, json={
-                    "model": model, "max_tokens": 24, "temperature": 0, "stream": False,
-                    "messages": [{"role": "user", "content": "Reply with exactly: OK"}]})
+                for _ in range(3):  # some services want other parameters for their newer models
+                    r = await c.post(base + "/chat/completions", headers=h, json=llm.adapt({
+                        "model": model, "max_tokens": 24, "temperature": 0, "stream": False,
+                        "messages": [{"role": "user", "content": "Reply with exactly: OK"}]}, base))
+                    if r.status_code < 400 or not llm.learn(base, model, f"HTTP {r.status_code}: {r.text[:800]}"):
+                        break
                 out["latency_ms"] = int((time.time() - t0) * 1000)
                 if r.status_code >= 400:
                     out["error"] = f"HTTP {r.status_code}: {r.text[:300]}"
