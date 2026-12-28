@@ -571,6 +571,7 @@ def _start(m: dict, plan: dict | None):
     p = subprocess.Popen(a, stdout=fh, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, env=e, cwd=cwd,
                          start_new_session=is_poly(m) and not IS_WIN,
                          creationflags=subprocess.CREATE_NO_WINDOW if IS_WIN else 0)
+    p.poly = is_poly(m)  # how to end it, also when its entry is gone by then
     PROCS[m["id"]] = p
     PLANS[m["id"]] = plan or {}
     return p
@@ -881,7 +882,7 @@ def stop(eid: str):
     ROOM.pop(eid, None)
     plan = PLANS.pop(eid, None)
     p = PROCS.pop(eid, None)
-    if p and p.poll() is None and is_poly(get(eid) or {}):
+    if p and p.poll() is None and getattr(p, "poly", None) or p and p.poll() is None and is_poly(get(eid) or {}):
         from . import polystrata
         polystrata.kill_tree(p)
     elif p and p.poll() is None:

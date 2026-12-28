@@ -174,3 +174,21 @@ def test_a_model_another_program_uses_is_not_idle(server, run, monkeypatch, tmp_
     finally:
         engine.PROCS.pop(m["id"], None)
         engine.remove(m["id"])
+
+
+def test_polystrata_ends_completely_when_its_entry_is_gone(poly, run):  # noqa: F811
+    """The engine under PolyStrata's server ends with it, also when another program deleted the model from the list."""
+    eid = install().result["engine"]
+    run(engine.ensure(eid))
+    import httpx
+    child = httpx.get(f"http://127.0.0.1:{engine.get(eid)['port']}/health", trust_env=False).json()["child"]
+    c = config.load()
+    c["engines"] = [e for e in c["engines"] if e["id"] != eid]  # Delete in another Flintbox program
+    config.save(c)
+    assert engine.get(eid) is None
+    engine.stop(eid)
+    time.sleep(0.5)
+    alive = str(child) in subprocess.run(["tasklist", "/FI", f"PID eq {child}", "/NH"], capture_output=True, text=True).stdout
+    if alive:
+        subprocess.run(["taskkill", "/PID", str(child), "/F"], capture_output=True)  # started by this test
+    assert not alive, "the engine process goes on and keeps the graphics memory; nobody knows it any more"
