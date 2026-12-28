@@ -51,7 +51,7 @@ A knowledge base has any number of sources:
 - source code: `.py .js .ts .tsx .jsx .java .kt .c .h .cpp .hpp .cs .go .rs .rb .php .swift .scala .sql .sh .ps1 .bat .lua .r .m`.
 
 How the text is extracted (`doctext.py`):
-- **PDF** with `pypdf`, page by page; headers and footers that repeat on most pages are left out. Pages without text
+- **PDF** with `pypdf`, page by page; headers and footers that repeat on most pages are kept once. Pages without text
   (scans) are read with the **text recognition built into Windows**: offline, nothing to install, in the languages
   whose Windows language pack includes it; at most 300 scanned pages per file. The index run says which file is
   incomplete and which pages could not be read.

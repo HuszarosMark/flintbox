@@ -3,6 +3,8 @@
 import asyncio
 import json
 import os
+import subprocess
+import sys
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -350,3 +352,25 @@ def test_column_names_repeated_on_every_page_are_kept_once():
     """A price list repeats its column names at the top of every page: they are still in the text."""
     pages = [f"Part Description Price\nKX-{i} grinder {i}500" for i in range(1, 7)]
     assert "Part Description Price" in "\n".join(doctext._without_running_lines(pages))
+
+
+def test_a_database_damaged_inside_is_reported(tmp_path):
+    """After the start the user knows that the file is damaged, or the last backup is in use."""
+    script = """
+import os
+from flintbox import rag, datafiles as D
+c = rag.create_collection("Keep me")["id"]
+with rag._write() as k:
+    for i in range(300): k.execute("INSERT INTO chunks(coll,doc,ord,text) VALUES(?,?,?,?)", (c, 1, i, f"passage {i} " * 30))
+D.backup("knowledge")
+rag._conn.close(); rag._conn = None
+raw = bytearray(rag.DB_PATH.read_bytes()); raw[8192:-4096] = os.urandom(len(raw) - 12288); rag.DB_PATH.write_bytes(raw)
+D.startup()
+try: names = [x["name"] for x in rag.list_collections()]
+except Exception as e: names = repr(e)
+print("RESULT", bool(D.NOTICES) or names == ["Keep me"], names)
+"""
+    env = {**os.environ, "FLINTBOX_HOME": str(tmp_path / "home"), "FLINTBOX_APP": "rag", "PYTHONIOENCODING": "utf-8", "CUDA_VISIBLE_DEVICES": ""}
+    r = subprocess.run([sys.executable, "-c", script], env=env, capture_output=True, text=True, encoding="utf-8", timeout=60)
+    result = next((x for x in r.stdout.splitlines() if x.startswith("RESULT")), r.stderr)
+    assert result.startswith("RESULT True"), result

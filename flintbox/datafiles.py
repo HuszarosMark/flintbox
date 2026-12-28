@@ -374,6 +374,35 @@ def startup():
                 fn()
             except (DataError, sqlite3.Error, OSError) as e:
                 notice(str(e), "error")
+    big = [k for k in ("conversations", "knowledge", "usage") if not _check(k, 20 << 20)]
+    if big:  # reading them takes a while: not before the page opens
+        threading.Thread(target=lambda: [_check(k) for k in big], daemon=True).start()
+
+
+DAMAGED = ("the file is damaged inside, so a part of it cannot be read. Restore a backup in Settings › Data and backups; what was added after the "
+           "backup is lost then.")
+
+
+def _check(key: str, most: int = 0) -> bool:
+    """Tell the user when a database is damaged somewhere after its beginning. False: larger than `most`, not looked at."""
+    path, name = FILES[key]
+    if not path.exists():
+        return True
+    if most and path.stat().st_size > most:
+        return False
+    c = None
+    try:
+        c = _connect(path)
+        if c.execute("PRAGMA quick_check(1)").fetchone()[0] != "ok":
+            notice(f"{name}: {DAMAGED}", "error")
+    except sqlite3.OperationalError:  # busy, no permission: not damaged
+        pass
+    except sqlite3.DatabaseError:
+        notice(f"{name}: {DAMAGED}", "error")
+    finally:
+        if c:
+            c.close()
+    return True
 
 
 def info() -> dict:

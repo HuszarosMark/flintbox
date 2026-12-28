@@ -6,6 +6,7 @@ import base64
 import logging
 import os
 import shutil
+import sqlite3
 import subprocess
 import sys
 from contextlib import asynccontextmanager
@@ -19,7 +20,7 @@ from fastapi.staticfiles import StaticFiles
 from . import apps, auth, config, importers, incognito, logos, plugins, ragwatch, store
 from .agent import Agent
 from .config import DATA_DIR, MEMORY_DIR, PERSONAS_DIR
-from .datafiles import DataError
+from .datafiles import DAMAGED, DataError
 from .llm import LLM
 from .mcp_manager import MANAGER
 from .tools import REGISTRY, load_builtin
@@ -171,6 +172,13 @@ app = FastAPI(title="Flintbox", lifespan=lifespan)
 @app.exception_handler(DataError)
 async def data_error(_req, e: DataError):
     return JSONResponse({"detail": str(e)}, 409)
+
+
+@app.exception_handler(sqlite3.DatabaseError)
+async def damaged_file(_req, e: sqlite3.DatabaseError):
+    if "malformed" not in str(e) and "not a database" not in str(e):
+        return JSONResponse({"detail": f"The data file cannot be used now: {e}"}, 500)
+    return JSONResponse({"detail": f"One of Flintbox's data files: {DAMAGED}"}, 500)
 
 # The VS Code chat panel runs in a webview whose origin is vscode-webview://…; let it (and only it) call the API.
 # Other web pages stay locked out: the API takes JSON, so browsers preflight their requests and refuse them.
