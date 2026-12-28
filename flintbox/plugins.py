@@ -218,7 +218,10 @@ def catalog() -> list[dict]:
             data = json.loads(_read(mp / ".claude-plugin" / "marketplace.json"))
         except json.JSONDecodeError:
             continue
-        for p in data.get("plugins", []):
+        for p in (data.get("plugins") if isinstance(data, dict) else None) or []:
+            if not isinstance(p, dict) or not isinstance(p.get("name"), str) or not p["name"]:
+                log.warning("marketplace %s: an entry without a name was left out", m["name"])
+                continue
             src = p.get("source")
             local = mp / src if isinstance(src, str) else None
             pid = f"{m['name']}/{p['name']}"

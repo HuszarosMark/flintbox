@@ -313,3 +313,19 @@ def test_the_address_of_a_registry_server_has_no_open_placeholders():
     except ValueError:
         return
     assert "${" in spec["url"] or "{" not in spec["url"], spec["url"]
+
+
+def test_a_damaged_marketplace_does_not_hide_the_others(monkeypatch, tmp_path):
+    """One marketplace with a broken entry leaves the plugins of the others on the page."""
+    monkeypatch.setattr(plugins, "MARKET_DIR", tmp_path)
+    monkeypatch.setattr(plugins, "CLAUDE_PLUGINS", tmp_path / "none")
+    for name, entry in (("bad", {"source": "./p"}), ("good", {"name": "fine", "source": "./fine"})):  # bad: no "name"
+        d = tmp_path / name / ".claude-plugin"
+        d.mkdir(parents=True)
+        (d / "marketplace.json").write_text(json.dumps({"name": name, "plugins": [entry]}), encoding="utf-8")
+    setup(marketplaces=[{"name": "bad", "repo": "x/bad"}, {"name": "good", "repo": "x/good"}])
+    try:
+        got = [p["name"] for p in plugins.catalog()]
+    except Exception as e:  # noqa: BLE001
+        got = f"{type(e).__name__}: {e}"
+    assert "fine" in got, got
