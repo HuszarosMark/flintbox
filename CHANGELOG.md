@@ -3,7 +3,7 @@
 Versions follow `MAJOR.MINOR.PATCH`. Patch builds are usually not published separately: their changes are then listed
 under the minor version they belong to, and they are included in the next published release.
 
-## Unreleased
+## 0.24.16 – 2026-12-28
 
 - Data Prep: a new preparation waits until the stopped one has really ended, and Stop also ends the requests that are on
   their way. Files and knowledge bases are cleaned with as many requests at a time as set, not one after the other. A
