@@ -337,7 +337,8 @@ window.Train = (() => {
       <text x="${P}" y="14">${y1.toFixed(3)}</text><text x="${P}" y="${H - 4}">${y0.toFixed(3)}</text><text x="${W - P}" y="${H - 4}" text-anchor="end">step ${x1}</text></svg>`;
   }
   async function drawJob(id, quiet) {
-    const j = await api(`/api/train/jobs/${id}`).catch(() => null); if (!j) return;
+    T.shown = id;
+    const j = await api(`/api/train/jobs/${id}`).catch(() => null); if (!j || T.shown !== id) return;  // another run was clicked meanwhile
     T.selRunning = j.status === "running";
     const box = $("#tJob"), m = j.metrics;
     const last = [...m].reverse().find(x => x.event === "step"), data = m.find(x => x.event === "data"), model = m.find(x => x.event === "model"), env = m.find(x => x.event === "env");

@@ -59,6 +59,29 @@ test("Insight shows the model asked for last, not the one whose answer came last
 const META = { methods: [{ id: "qlora", label: "QLoRA", data: "chat", adapter: true, desc: "" }], defaults: { qlora: { method: "qlora", name: "x" } }, data_type: { qlora: "chat" }, families: {}, licenses: [], gpu: {}, datasets: [], output_root: "" };
 const job = (id, more = {}) => ({ id, kind: "train", status: "running", started: 1, ended: null, cfg: { name: id, base_model: "b", method: "qlora" }, metrics: [], outputs: {}, log: "", ...more });
 
+test("Adapt a model shows the run that was clicked, not a slower answer about another one", async () => {
+  let slow = 0;
+  const p = page("training.js", async url => {
+    if (url === "/api/adapt/meta") return META;
+    if (url === "/api/train/jobs") return ["run-a", "run-b"].map(i => ({ ...job(i), name: i }));
+    if (url === "/api/train/jobs/run-a") { await settle(slow); return job("run-a"); }
+    if (url === "/api/train/jobs/run-b") return job("run-b");
+    if (url.startsWith("/api/adapt/models") || url.startsWith("/api/dataprep")) return [];
+    return {};
+  });
+  p.S.view = "training";
+  await p.window.Train.render(); await settle();
+  const row = n => p.$("#jobList").children.find(c => c.innerHTML.includes(n));
+  row("run-a").onclick(); await settle();
+  assert.match(p.html("tJob"), /run-a/);
+  slow = 60;
+  const t = p.tick(); await settle(5);  // the page's own refresh of run-a is on its way
+  row("run-b").onclick(); await settle();
+  assert.match(p.html("tJob"), /run-b/);
+  await t; await settle(30);
+  assert.match(p.html("tJob"), /<b>run-b<\/b>/, "run-b is selected, run-a is shown (its Stop button too)");
+});
+
 const builder = detail => page("builder.js", async url => {
   if (url === "/api/builder/meta") return { hardware: { detected: { name: "", vram_gb: 0, ram_gb: 8, tflops: 1 }, catalog: [] }, env: {}, archs: { llama: { label: "Llama" } }, teachers: { qwen35: [], qwen3: [] }, datasets: [], output_root: "",
     default: { name: "m", arch: "llama", start: "scratch", teacher: "", dims: {}, train: {}, data: {}, out: {} } };

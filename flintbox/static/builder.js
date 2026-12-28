@@ -261,7 +261,8 @@ window.Builder = (() => {
       <text x="${P}" y="14">${y1.toFixed(3)}</text><text x="${P}" y="${H - 4}">${y0.toFixed(3)}</text><text x="${W - P}" y="${H - 4}" text-anchor="end">${esc(pts[0].phase)} → ${esc(pts[n].phase)} · step ${pts[n].step}</text></svg>`;
   }
   async function drawJob(id, quiet) {
-    const j = await api(`/api/train/jobs/${id}`).catch(() => null); if (!j) return;
+    B.shown = id;
+    const j = await api(`/api/train/jobs/${id}`).catch(() => null); if (!j || B.shown !== id) return;  // another run was clicked meanwhile
     B.selRunning = j.status === "running";
     const m = j.metrics, steps = m.filter(x => x.event === "step"), last = steps[steps.length - 1];
     const ph = [...m].reverse().find(x => x.event === "phase"), model = m.find(x => x.event === "model"), lay = m.find(x => x.event === "layers");
