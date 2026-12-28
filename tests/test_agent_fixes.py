@@ -7,7 +7,7 @@ import pytest
 from fastapi.testclient import TestClient
 from flintbox import auth, cmdcheck, config, guard, llm, server, store
 from flintbox.agent import Agent
-from flintbox.tools import REGISTRY, ToolContext, load_builtin
+from flintbox.tools import REGISTRY, ToolContext, load_builtin, web
 load_builtin()
 
 
@@ -152,6 +152,13 @@ def test_a_single_task_object_starts_one_subagent(make, run):
     a.run_subagents = subagents
     run(a.exec_tool(call("delegate_task", tasks={"goal": "Find the bug", "role": "explorer"}), ctx))
     assert started in ([], ["Find the bug"])
+
+
+def test_code_on_a_web_page_keeps_its_indentation():
+    """Python and YAML examples are useless, or wrong, without it."""
+    p = web._Text("https://x.example/")
+    p.feed("<p>Example</p><pre><code>def f(x):\n    if x:\n        return 1\n    return 2\n</code></pre>")
+    assert "    if x:\n        return 1\n    return 2" in p.text()
 
 
 def test_an_answer_about_the_think_tag_is_shown(cfg, monkeypatch, run):
