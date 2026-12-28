@@ -11,8 +11,9 @@ import re
 from pathlib import Path
 
 # Things that are risky wherever they run: hard to undo, system-wide, networked installs, or elevation.
+_OPT = r"(?:\s+-\S+(?:\s+[^-\s]\S*)?)*"  # options between a program and its command: git -C sub push
 _RISKY = [
-    (r"\b(remove-item|ri|rm|rmdir|rd|del|erase)\b[^|;&\n]*(-r\b|-recurse|-rf\b|-fr\b|/s\b)", "deletes recursively"),
+    (r"\b(remove-item|ri|rm|rmdir|rd|del|erase)\b[^|;&\n]*(-r(?:ec?|ecu\w*)?\b|-rf\b|-fr\b|/s\b)", "deletes recursively"),
     (r"\bformat(-volume)?\b|\bdiskpart\b|\bclear-disk\b|\binitialize-disk\b|\bbcdedit\b|\bcipher\b\s+/w", "changes disks"),
     (r"\b(shutdown|restart-computer|stop-computer|logoff)\b", "shuts down or restarts"),
     (r"\breg(\.exe)?\s+(add|delete|import|load)\b|\b(set|new|remove)-itemproperty\b|\bhk(lm|cu|cr|u)\b[:\\]", "changes the registry"),
@@ -21,13 +22,13 @@ _RISKY = [
     (r"\b(stop-process|taskkill|kill|pkill|killall|spps)\b", "stops processes"),
     (r"\b(schtasks|sc(\.exe)?\s+(create|delete|config|stop)|new-service|set-service|remove-service|register-scheduledtask)\b",
      "changes services or scheduled tasks"),
-    (r"\b(pip|pip3|uv\s+pip|npm|pnpm|yarn|winget|choco|scoop|cargo|gem|conda|uv\s+tool)\s+(install|add|uninstall|remove)\b"
-     r"|\buv\s+add\b|\bpython\S*\s+-m\s+pip\s+(install|uninstall)\b", "installs or removes software"),
+    (r"\b(pip[\d.]*|uv\s+pip|npm|pnpm|yarn|winget|choco|scoop|cargo|gem|conda|uv\s+tool)(?:\.exe|\.cmd)?" + _OPT + r"\s+(install|i|ci|add|uninstall|remove)\b"
+     r"|\buv\s+add\b|\bpython\S*\s+-m\s+pip" + _OPT + r"\s+(install|uninstall)\b", "installs or removes software"),
     (r"\b(invoke-webrequest|iwr|invoke-restmethod|irm|curl|wget|start-bitstransfer|certutil\s+-urlcache)\b", "downloads from the network"),
     (r"\b(invoke-expression|iex)\b|(?:pwsh|powershell)(?:\.exe)?\b[^|;\n]*\s-e(?:c|nc\w*)?\s|frombase64string", "runs code built from text"),
     (r"(?:^|[\s\"'=(])//[\w.-]+/", "uses a network path"),
-    (r"\bgit\s+(push|reset\s+--hard|clean\b|checkout\s+--|restore\b|rebase\b|filter-branch|reflog\s+expire|gc\b)", "rewrites or publishes git history"),
-    (r"\.git[\\/](?:hooks|config|info)\b|\.(?:husky|vscode|idea|claude|cursor|devcontainer)[\\/]|\.pre-commit-config\.ya?ml\b|\.envrc\b"
+    (r"\bgit(?:\.exe)?" + _OPT + r"\s+(push|reset\b[^|;&\n]*\s--hard|clean\b|checkout\s+(?:--|-f\b|\.(?:\s|$))|restore\b|rebase\b|filter-branch|reflog\s+expire|gc\b)", "rewrites or publishes git history"),
+    (r"\.git[\\/](?:hooks|config|info)\b|\.(?:husky|vscode|idea|claude|cursor|devcontainer)[\\/]|\.pre-commit-config\.ya?ml\b|\.envrc\b|(?<![\w-])\.?mcp\.json\b"
      r"|\bgit(?:\s+-\S+(?:\s+[^-\s]\S*)?)*\s+config\s[^|;&\n]*(?:hookspath|fsmonitor|sshcommand|\balias\.|\bfilter\.|editor|pager)",
      "touches files or settings that other programs run by themselves"),
     (r"\b(set-acl|icacls|takeown|attrib\s+[-+][shr])\b", "changes file permissions"),
@@ -38,7 +39,7 @@ _RISKY = [(re.compile(p, re.I), why) for p, why in _RISKY]
 _ABS = re.compile(r"""(?<![\w])(?:[A-Za-z]:[\\/][^\s"'`|;&<>,)]*|\\\\[^\s"'`|;&<>]+)""")
 _QUOTED = re.compile(r"""(["'])([A-Za-z]:[\\/].*?)\1""")  # a path with spaces: the first word alone could look like the folder itself
 _ROOTED = re.compile(r"""(?:^|[\s"'=(])(\\(?![\\\s"'])[^\s"'`|;&<>,)]*)""")  # \Users\Public: from the root of the drive
-_HOME = re.compile(r"(?:^|[\s\"'(=])(~[\\/]|~$|\$home\b|\$env:\w+|%\w+%)", re.I)
+_HOME = re.compile(r"(?:^|[\s\"'(=])(~[\\/]|~(?=[\s;|&)\"']|$)|\$home\b|\$profile\b|\$env:\w+|%\w+%)", re.I)
 
 
 def _inside(p: Path, root: Path) -> bool:
@@ -72,6 +73,8 @@ def check(command: str, workspace: Path, cwd: Path | None = None) -> tuple[bool,
             return False, f"uses a path outside the working folder ({raw})"
     for m in _HOME.finditer(command):
         token = m.group(1)
+        if token.lower() == "$profile":
+            return False, "uses $PROFILE, a file outside the working folder that runs by itself"
         if token.lower().startswith("$env:"):
             # `$env:NAME = "x"` only sets a variable for this command; reading one as a path may leave the folder.
             if command[m.end():].lstrip().startswith("="):

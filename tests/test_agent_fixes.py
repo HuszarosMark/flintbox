@@ -4,7 +4,7 @@ import json
 import os
 import httpx
 import pytest
-from flintbox import config, guard, llm, store
+from flintbox import cmdcheck, config, guard, llm, store
 from flintbox.agent import Agent
 from flintbox.tools import REGISTRY, ToolContext
 
@@ -57,3 +57,11 @@ def test_commands_keep_their_path(cfg, monkeypatch):
     """PATH holds no key only because one of its folders is called task-…; without it no program is found."""
     monkeypatch.setenv("PATH", os.environ["PATH"] + os.pathsep + r"C:\dev\task-management-dashboard-app\node_modules\.bin")
     assert "PATH" in {k.upper() for k in guard.command_env(cfg)}
+
+
+@pytest.mark.parametrize("command", [
+    "Add-Content $PROFILE 'x'", "cd ~; Remove-Item a.txt", "npm i express", r".venv\Scripts\pip.exe install x", "git -C . push",
+    "git -c a=b reset --hard", "Remove-Item x -Rec -Force", "Set-Content .mcp.json x"])
+def test_common_spellings_of_risky_commands_ask(workspace, command):
+    """What the documentation names as risky, or a file that runs by itself, asks in every usual spelling."""
+    assert cmdcheck.check(command, workspace)[0] is False
