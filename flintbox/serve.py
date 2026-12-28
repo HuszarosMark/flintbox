@@ -307,9 +307,9 @@ async def offered(who: dict | None = None) -> dict[str, dict]:
     s, routes = settings(), await share.routes(fresh=True)
     out: dict[str, dict] = {}
     for a in s["aliases"]:
-        up = [t for t in a["targets"] if t in routes]
+        up = [r for t in a["targets"] if (r := share.lookup(routes, t))]
         if up:
-            out[a["name"]] = {"owner": "Flintbox Serve", "ctx": min((routes[t]["ctx"] for t in up if routes[t]["ctx"]), default=0),
+            out[a["name"]] = {"owner": "Flintbox Serve", "ctx": min((r["ctx"] for r in up if r["ctx"]), default=0),
                               "targets": a["targets"]}
     if not s["aliases_only"]:
         for n, r in routes.items():

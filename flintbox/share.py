@@ -186,14 +186,20 @@ async def routes(fresh: bool = False) -> dict[str, dict]:
     return out
 
 
+def lookup(r: dict[str, dict], name: str) -> dict | None:
+    """The model behind a name in routes()."""
+    hit = r.get(name)
+    if not hit and "@" in name:  # the full form also works for the one that has the plain name
+        model, pid = name.rsplit("@", 1)
+        hit = next((h for h in r.values() if (h["model"], h["provider"]) == (model, pid)), None)
+    return hit
+
+
 async def resolve(name: str) -> tuple[dict, str] | None:
     r = await routes()
     if name and name not in r:
         r = await routes(fresh=True)
-    hit = r.get(name) if name else next(iter(r.values()), None)
-    if not hit and "@" in name:  # the full form also works for the one that has the plain name
-        model, pid = name.rsplit("@", 1)
-        hit = next((h for h in r.values() if (h["model"], h["provider"]) == (model, pid)), None)
+    hit = lookup(r, name) if name else next(iter(r.values()), None)
     if not hit:
         return None
     p = next((p for p in shared_providers() if p["id"] == hit["provider"]), None)  # still shared?

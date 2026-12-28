@@ -348,3 +348,18 @@ def test_a_model_name_does_not_move_when_its_program_is_closed(srv, run):
         await call("POST", "/v1/chat/completions", json={"model": "qwen", "messages": []})
         assert srv.asked == ["a"], f"the same name was answered by {srv.asked}"
     run(go())
+
+
+def test_a_name_of_your_own_stays_in_the_list_when_another_program_is_closed(srv, run):
+    """`company-chat` stands for `qwen@b`, which runs. That program a is closed must not take it out of the list."""
+    serve.update({"aliases": [{"name": "company-chat", "targets": ["qwen@b"]}], "aliases_only": True})
+
+    async def names():
+        return [m["id"] for m in (await call("GET", "/v1/models")).json()["data"]]
+
+    async def go():
+        assert await names() == ["company-chat"]
+        del srv.up["a"]
+        assert (await call("POST", "/v1/chat/completions", json={"model": "company-chat", "messages": []})).status_code == 200
+        assert await names() == ["company-chat"], "it answers, but the list of models is empty"
+    run(go())
