@@ -123,7 +123,12 @@ async def _follow(link: Link, job, name: str, owner: str, start: dict | None = N
             asked = True
             job.phase("stopping: the machine saves a checkpoint")
             await link.steady(lambda: link.call("stop", {"name": name}))
-        await asyncio.sleep(1 if asked else POLL)
+            if name == job.cfg.get("attempt"):
+                job.cfg["stop_sent"] = name
+                job.save()
+        end = time.monotonic() + (1 if asked else POLL)
+        while (left := end - time.monotonic()) > 0 and (asked or job.status == "running"):  # Stop is passed on at once
+            await asyncio.sleep(min(0.5, left))
 
 
 # ------------------------------------------------------------------ Model Builder: a training run
@@ -352,12 +357,44 @@ def _child_env(m: dict, root: str) -> dict:
     return env
 
 
+async def _pass_on_stop(job, patience: float = 60):
+    """The user stopped this run, but its machine does not know it yet: tell it, or the training goes on and is paid for."""
+    link = Link(machines.get(job.cfg["machine"]), _say(job))
+    await link.steady(link.install, patience=patience)
+    await link.steady(lambda: link.call("stop", {"name": job.cfg["attempt"]}), patience=patience)
+    job.cfg["stop_sent"] = job.cfg["attempt"]
+    job.save()
+    return link
+
+
+def _stop_later(jid: str, meta: dict):
+    """After a start of Flintbox: pass on a Stop that did not reach the machine before Flintbox ended."""
+    job = train.Job("train", meta["cfg"], jid=jid)
+    job.status, job.started, job.ended = "stopped", meta["started"], meta.get("ended")
+    job.save()
+    train.JOBS_LIVE[jid] = job
+
+    async def run():
+        try:
+            _log(job, "telling the machine that this run was stopped")
+            await _leave(await _pass_on_stop(job), job, False)
+        except (RuntimeError, OSError) as e:
+            _log(job, f"the machine could not be told that the run was stopped: {e}. It goes on there until its time limit.")
+    job.task = asyncio.create_task(run())
+
+
 def reattach():
     """After a start of Flintbox Model Builder: runs that were going on a machine when it ended are looked after again."""
     n = 0
     for d in train.JOBS.iterdir() if train.JOBS.exists() else []:
         try:
             meta = json.loads((d / "job.json").read_text(encoding="utf-8"))
+            c = meta.get("cfg") or {}
+            if (meta.get("status") == "stopped" and c.get("attempt") and c.get("stop_sent") != c["attempt"] and d.name not in train.JOBS_LIVE
+                    and time.time() - meta["started"] < (float(machines.get(c["machine"])["max_hours"]) + 1) * 3600):
+                machines.allowed()
+                _stop_later(d.name, meta)
+                continue
             if (meta.get("status") != "running" or not (meta.get("cfg") or {}).get("attempt") or d.name in train.JOBS_LIVE
                     or time.time() - meta["started"] > 40 * 86400):
                 continue
@@ -378,6 +415,9 @@ async def close():
     everything is cancelled at once while an ssh is just being started."""
     for job in list(train.JOBS_LIVE.values()):
         if job.task and not job.task.done() and (job.cfg.get("machine") or job.cfg.get("on_machine")):
+            if job.status == "stopped" and job.cfg.get("attempt") and job.cfg.get("stop_sent") != job.cfg["attempt"]:
+                with contextlib.suppress(asyncio.TimeoutError, RuntimeError, OSError):  # else the next start does it
+                    await asyncio.wait_for(_pass_on_stop(job, 3), 4)
             job.task.cancel()
             await asyncio.wait([job.task], timeout=5)
 
