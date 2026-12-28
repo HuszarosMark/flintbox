@@ -322,6 +322,16 @@ class LLM:
                    "them, " if names else "Close other programs that use the graphics card, ")
                 + "then send the message again. A new conversation or a smaller model also needs less.")
 
+    async def _broken(self, e: httpx.HTTPError) -> str:
+        """Why the answer broke off. The text of such an error is often empty."""
+        if self._proc and isinstance(e, httpx.TransportError):
+            for _ in range(5):  # the connection is gone a moment before the process is
+                if self._proc.poll() is not None:
+                    return "The model's program ended while it was working on the answer. Send your message again: Flintbox starts it anew."
+                await asyncio.sleep(0.1)
+        why = str(e).strip() or ("no answer in time" if isinstance(e, httpx.TimeoutException) else "the model server closed the connection")
+        return f"Connection to model failed ({self.base}): {why}"
+
     async def _complete(self, messages, tools, temperature, max_tokens, on_delta, stop_event, extra) -> dict:
         for _ in range(3):  # a service may refuse one parameter after the other
             try:
@@ -415,7 +425,7 @@ class LLM:
             if not (await or_stop(read(), stop_event))[0]:  # closing the connection makes the server stop too
                 finish = "stopped"
         except httpx.HTTPError as e:
-            raise LLMError(f"Connection to model failed ({self.base}): {e}") from e
+            raise LLMError(await self._broken(e)) from e
         for kind, s in splitter.flush():
             await emit(kind, s)
 

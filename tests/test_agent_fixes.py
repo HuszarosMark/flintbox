@@ -362,3 +362,16 @@ def test_a_key_on_its_own_line_does_not_leave(make, before):
     a, ctx, _ = make()
     key = "sk-proj-" + "Ab1" * 12
     assert a._decide(REGISTRY["web_search"], {"query": f"what is this:{before}{key}"}, ctx)[0] == "deny"
+
+
+@pytest.mark.parametrize("ended, said", [(True, "Send your message again: Flintbox starts it anew"), (False, "the model server closed the connection")])
+def test_a_model_that_breaks_off_is_reported_with_a_reason(monkeypatch, run, ended, said):
+    """The error of a broken connection often has no text: the user still learns what happened, and what to do."""
+    client = llm.LLM({"base_url": "http://127.0.0.1:1/v1"}, "m")
+    client._proc = type("P", (), {"poll": lambda self: 1 if ended else None})()
+
+    def gone(_body, _n):
+        raise httpx.ReadError("")
+    model(monkeypatch, gone)
+    with pytest.raises(llm.LLMError, match=said):
+        run(client.complete([{"role": "user", "content": "hi"}]))
