@@ -92,7 +92,7 @@ async def _up() -> bool:
         with open(engine.LOGS / "rerank.log", "wb") as fh:
             p = subprocess.Popen(cmd, stdout=fh, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, env=env,
                                  creationflags=subprocess.CREATE_NO_WINDOW if engine.IS_WIN else 0)
-        _s.update(p=p, url="", key=key)
+        _s.update(p=p, url="", key=key, used=time.time())  # not idle while it loads
         end = time.time() + 45
         try:
             while time.time() < end and p.poll() is None:

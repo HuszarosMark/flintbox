@@ -10,7 +10,7 @@ import textwrap
 import time
 from pathlib import Path
 import pytest
-from flintbox import config, engine, llm, polystrata, rented, train
+from flintbox import config, engine, llm, polystrata, rented, rerank, train
 from flintbox import memplan as mp
 from test_engine_lifecycle import REAL_BUSY, REAL_HEALTHY, REAL_START, reply, server  # noqa: F401
 from test_engine_memory import FakeProc, fake  # noqa: F401
@@ -212,3 +212,25 @@ def test_one_lost_model_file_does_not_block_polystrata(poly, tmp_path):  # noqa:
     t = install()  # any model, with the new release
     t = install() if t.status != "done" else t  # and again
     assert t.status == "done", f"no PolyStrata model can be installed any more: {t.error}"
+
+
+def test_the_ranking_model_survives_the_idle_check_while_it_loads(run, monkeypatch, tmp_path):
+    """The idle check must not stop the ranking model while the first search waits for it to load."""
+    monkeypatch.setattr(rerank, "installed", lambda: True)
+    monkeypatch.setattr(engine, "find", lambda force=False: {"server": "x", "dir": str(tmp_path)})
+    monkeypatch.setattr(engine, "LOGS", tmp_path)
+    p, up = FakeProc(), {"n": 0}
+    monkeypatch.setattr(rerank.subprocess, "Popen", lambda *a, **k: p)
+
+    async def healthy(port, timeout=2):
+        up["n"] += 1
+        if up["n"] == 2:
+            rerank.idle_check()  # engine.idle_loop, every 30 seconds
+        return up["n"] > 3 and p.poll() is None
+    monkeypatch.setattr(engine, "_healthy", healthy)
+    monkeypatch.setattr(rerank, "_s", {"p": None, "url": "", "key": "", "used": 0.0, "off_until": 0.0})
+    try:
+        ok = run(rerank._up())
+    except RuntimeError as e:
+        ok = str(e)
+    assert ok is True, f"stopped while loading: {ok}"
