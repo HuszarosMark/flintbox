@@ -271,10 +271,11 @@ def _split(text: str, size: int, overlap: int) -> list[str]:
     pieces = []
     for line in text.split("\n"):
         for s in [line] if len(line) <= size else re.split(r"(?<=[.!?])\s+", line):
-            while len(s) > size:
-                pieces.append(s[:size])
-                s = s[size - overlap:]
-            pieces.append(s)
+            at = 0  # not s = s[...]: copying the rest every time takes minutes for a file in one line
+            while len(s) - at > size:
+                pieces.append(s[at:at + size])
+                at += size - overlap
+            pieces.append(s[at:])
     return pieces
 
 
@@ -915,7 +916,7 @@ def start_index(cid: str, full: bool = False, paths: set[str] | None = None, loc
             update_collection(cid, chunk_chars=size)
 
         async def store(path: str, title: str, text: str, mtime: float, fsize: int, h: str = "", headings: bool = True):
-            chunks = chunk_text(text, size, size // 10, headings)
+            chunks = await asyncio.to_thread(chunk_text, text, size, size // 10, headings)
             vecs = None
             if emb and chunks:
                 vecs = []

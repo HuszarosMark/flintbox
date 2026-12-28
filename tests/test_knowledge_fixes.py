@@ -41,6 +41,29 @@ def test_a_source_removed_while_indexing_stays_removed(kb, run, tmp_path):
     assert not [n for n in _names(cid) if n.startswith("secret")]
 
 
+def test_a_big_file_in_one_line_does_not_freeze_the_program(kb, run):
+    """While a big file is cut into passages, the program goes on answering."""
+    cid, src = kb
+    (src / "export.json").write_text('{"a":[' + '"abcdefghij",' * 320000 + "1]}")  # 4 MB; up to 30 MB are taken
+    gaps = []
+
+    async def beat():
+        last = time.perf_counter()
+        while True:
+            await asyncio.sleep(0.02)
+            now = time.perf_counter()
+            gaps.append(now - last)
+            last = now
+
+    async def go():
+        b = asyncio.create_task(beat())
+        t = await _index(cid)
+        b.cancel()
+        return t
+    assert run(go()).status == "done"
+    assert max(gaps) < 1, f"nothing else could run for {max(gaps):.1f} s"
+
+
 @pytest.fixture
 def watcher(kb, run, monkeypatch):
     """watcher(act, until): the folder watcher at work, with short waits; returns its last state of the knowledge base."""
