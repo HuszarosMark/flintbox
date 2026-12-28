@@ -374,3 +374,16 @@ print("RESULT", bool(D.NOTICES) or names == ["Keep me"], names)
     r = subprocess.run([sys.executable, "-c", script], env=env, capture_output=True, text=True, encoding="utf-8", timeout=60)
     result = next((x for x in r.stdout.splitlines() if x.startswith("RESULT")), r.stderr)
     assert result.startswith("RESULT True"), result
+
+
+def test_a_deleted_knowledge_base_gives_a_message(run):
+    """Refresh on a knowledge base that another program deleted: 404 with a text, not "Internal Server Error"."""
+    from flintbox import auth
+    from flintbox.server import app
+
+    async def go():
+        async with REAL_CLIENT(transport=httpx.ASGITransport(app, raise_app_exceptions=False), base_url="http://127.0.0.1",
+                               headers=auth.headers()) as c:
+            return [(await c.request(m, "/api/rag/collections/gone" + p, json=b)).status_code for m, p, b in (
+                ("GET", "", None), ("POST", "/index", {}), ("PATCH", "", {"description": "x"}), ("POST", "/sources", {"add": ["C:/x"]}))]
+    assert run(go()) == [404, 404, 404, 404]

@@ -1117,8 +1117,15 @@ async def rag_get(cid: str):
     return {**c, "docs": await asyncio.to_thread(rag.docs, cid)}
 
 
+def _collection(cid: str):
+    """404 for one that another window or program deleted."""
+    if not rag.get_collection(cid):
+        raise HTTPException(404, "This knowledge base does not exist any more")
+
+
 @app.patch("/api/rag/collections/{cid}")
 async def rag_patch(cid: str, body: dict = Body(...)):
+    _collection(cid)
     return rag.update_collection(cid, **body)
 
 
@@ -1130,6 +1137,7 @@ async def rag_delete(cid: str):
 
 @app.post("/api/rag/collections/{cid}/sources")
 async def rag_sources(cid: str, body: dict = Body(...)):
+    _collection(cid)
     try:
         c = rag.set_sources(cid, add=body.get("add", []), remove=body.get("remove", []), web=body.get("web"))
     except ValueError as e:
@@ -1141,12 +1149,14 @@ async def rag_sources(cid: str, body: dict = Body(...)):
 
 @app.post("/api/rag/collections/{cid}/upload")
 async def rag_upload(cid: str, body: dict = Body(...)):
+    _collection(cid)
     data = base64.b64decode(body["data"].split(",", 1)[-1])
     return {"path": await asyncio.to_thread(rag.save_upload, cid, body["name"], data)}
 
 
 @app.post("/api/rag/collections/{cid}/index")
 async def rag_index(cid: str, body: dict = Body(default={})):
+    _collection(cid)
     return rag.start_index(cid, full=bool(body.get("full"))).info()
 
 
