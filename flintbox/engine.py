@@ -875,6 +875,22 @@ def deploy_gguf(jid: str, ctx: int = 8192) -> dict:
                    "listed": cur.get("listed", False) if cur else False})
 
 
+def _whole(p: Path) -> bool:
+    """Does the file hold all tensors its header names? An export stopped by an older Flintbox left half files under the final name."""
+    if not p.exists():
+        return False
+    from .insight import Source, gguf_header
+    try:
+        src = Source(path=str(p))
+        try:
+            tensors = gguf_header(src)[1]
+        finally:
+            src.close()
+        return not tensors or max(t["offset"] + memplan._tensor_bytes(t) for t in tensors) <= p.stat().st_size
+    except Exception:  # noqa: BLE001 - cannot be judged
+        return True
+
+
 def start_export(jid: str, quant: str = "Q6_K", name: str = "", ctx: int = 8192):
     """Training -> llama.cpp: base model GGUF (shared by every training on that base, quantized) + the LoRA adapter as
     GGUF, then an engine model (not listed in Flintbox's picker). Runs as a job (log, stop) next to the trainings."""
@@ -917,27 +933,36 @@ def start_export(jid: str, quant: str = "Q6_K", name: str = "", ctx: int = 8192)
             return
         base_local = base_dir.read_text(encoding="utf-8").strip()
         conv = converter_dir()
-        steps = []
         out_base.parent.mkdir(parents=True, exist_ok=True)
-        if not out_base.exists():
+        part = lambda p: p.with_name(f"{p.stem}.{job.id}.part.gguf")  # noqa: E731 - gets its name when it is complete
+        f16 = out_base.with_name(out_base.stem.rsplit("-", 1)[0] + "-F16.gguf")
+        todo: list[tuple[list[str], Path]] = []  # (command that writes part(file), file)
+        made16 = False
+        if not _whole(out_base):
             if quant in ("F16", "Q8_0"):
-                steps.append([py, str(conv / "convert_hf_to_gguf.py"), base_local, "--outfile", str(out_base),
-                              "--outtype", quant.lower()])
+                todo.append(([py, str(conv / "convert_hf_to_gguf.py"), base_local, "--outfile", str(part(out_base)),
+                              "--outtype", quant.lower()], out_base))
             else:
-                f16 = out_base.with_name(out_base.stem.rsplit("-", 1)[0] + "-F16.gguf")
-                if not f16.exists():
-                    steps.append([py, str(conv / "convert_hf_to_gguf.py"), base_local, "--outfile", str(f16), "--outtype", "f16"])
-                steps.append([f["quantize"], str(f16), str(out_base), quant])
-        if not out_lora.exists():
-            steps.append([py, str(conv / "convert_lora_to_gguf.py"), str(adapter), "--base", base_local,
-                          "--outfile", str(out_lora), "--outtype", "f16"])
-        job.status = "running"
-        await job.run_cmds(steps)
-        tmp16 = out_base.with_name(out_base.stem.rsplit("-", 1)[0] + "-F16.gguf")
-        if quant != "F16" and out_base.exists() and tmp16.exists():
-            tmp16.unlink(missing_ok=True)  # the f16 intermediate is as big as the original model
-        if job.status != "done":
-            return
+                if not _whole(f16):
+                    made16 = True
+                    todo.append(([py, str(conv / "convert_hf_to_gguf.py"), base_local, "--outfile", str(part(f16)), "--outtype", "f16"], f16))
+                todo.append(([f["quantize"], str(f16), str(part(out_base)), quant], out_base))
+        if not _whole(out_lora):
+            todo.append(([py, str(conv / "convert_lora_to_gguf.py"), str(adapter), "--base", base_local,
+                          "--outfile", str(part(out_lora)), "--outtype", "f16"], out_lora))
+        try:
+            for cmd, target in todo:
+                job.status = "running"
+                await job.run_cmds([cmd])
+                if job.status != "done":
+                    return
+                part(target).replace(target)
+        finally:
+            for _cmd, target in todo:
+                part(target).unlink(missing_ok=True)
+            if made16 and not any(m.get("gguf") == str(f16) for m in models()):
+                f16.unlink(missing_ok=True)  # the f16 intermediate is as big as the original model
+        job.status = "done"
         cur = next((x for x in models() if x.get("job") == jid and x.get("loras")), None)
         m = upsert({"id": cur["id"] if cur else None, "name": f"{name} (base + LoRA)", "gguf": str(out_base),
                     "loras": [{"path": str(out_lora), "scale": 1, "job": jid}], "ctx": ctx, "job": jid,
@@ -946,8 +971,7 @@ def start_export(jid: str, quant: str = "Q6_K", name: str = "", ctx: int = 8192)
         job.cfg["engine_id"] = m["id"]
         job.save()
 
-    job.task = asyncio.create_task(run())
-    return job
+    return job.go(run())
 
 
 def default_ctx(path: str) -> int:

@@ -369,7 +369,8 @@ def _analyze_hf(repo: str, file: str | None) -> dict:
         cfg = {}
         if "config.json" in files:
             cfg = c.get(_hf_url(repo, "config.json")).json()
-    st = sorted(f for f in files if f.endswith(".safetensors") and "/" not in f)
+        index = c.get(_hf_url(repo, "model.safetensors.index.json")).json() if "model.safetensors.index.json" in files else None
+    st = _one_layout(sorted(f for f in files if f.endswith(".safetensors") and "/" not in f), index)
     ggufs = sorted(f for f in files if f.lower().endswith(".gguf"))
     if file and file.lower().endswith(".gguf") or (not st and ggufs):
         if not file:  # a reasonable default variant: Q4_K_M, else the first main model file
@@ -404,16 +405,40 @@ def _analyze_hf(repo: str, file: str | None) -> dict:
                         {"kind": "hf", "ref": repo, "file": None, "variants": ggufs[:60]})
 
 
+def _one_layout(names: list[str], index: dict | None) -> list[str]:
+    """The safetensors files that make up the model. Some repositories have the same weights twice, as model-….safetensors and
+    as consolidated.safetensors."""
+    named = sorted(set((index or {}).get("weight_map", {}).values()) & set(names))
+    if named:
+        return named
+    if "model.safetensors" in names:
+        return ["model.safetensors"]
+    return [n for n in names if not n.startswith("consolidated")] or names
+
+
 def _analyze_local(path: Path) -> dict:
     if path.is_file() and path.suffix.lower() == ".gguf":
-        meta, tensors = gguf_header(Source(path=str(path)))
+        from .memplan import shards
+        meta, tensors = {}, []
+        for f in shards(path):  # the tensor lists of a split file are in every part
+            if not f.exists():
+                raise RuntimeError(f"A part of this model is missing: {f.name}")
+            src = Source(path=str(f))
+            try:
+                m, t = gguf_header(src)
+            finally:
+                src.close()
+            meta, tensors = meta or m, tensors + t
         return build_report(_arch_from_gguf(meta, tensors), tensors, "gguf", {"kind": "file", "ref": str(path)})
     if path.is_dir():
         cfgp = path / "config.json"
         cfg = json.loads(cfgp.read_text(encoding="utf-8")) if cfgp.exists() else {}
-        st = sorted(path.glob("*.safetensors"))
+        idx = path / "model.safetensors.index.json"
+        st = [path / n for n in _one_layout(sorted(f.name for f in path.glob("*.safetensors")),
+                                            json.loads(idx.read_text(encoding="utf-8")) if idx.exists() else None)]
         if not st:
             g = sorted(path.glob("*.gguf"))
+            g = [x for x in g if "mmproj" not in x.name.lower()] or g
             if g:
                 return _analyze_local(g[0])
             raise RuntimeError("The folder has no safetensors or GGUF file.")
@@ -465,6 +490,12 @@ def analyze(src: str, file: str | None = None) -> dict:
         jid = src[4:]
         meta = _job_meta(jid)
         base = meta["cfg"].get("base_model", "")
+        if meta["cfg"].get("method") == "full":  # no adapter: the trained model itself
+            whole = train.job_out(jid, meta["cfg"]) / "merged"
+            if not whole.exists():
+                raise RuntimeError("The trained model of this run is not on the disk any more")
+            rep = _analyze_local(whole)
+            return {**rep, "source": {**rep["source"], "job": jid, "job_name": meta["cfg"].get("name", ""), "base": base}}
         rep = analyze(base)
         rep = {**rep, "source": {**rep["source"], "job": jid, "job_name": meta["cfg"].get("name", ""), "base": base},
                "lora": lora_summary(jid)}

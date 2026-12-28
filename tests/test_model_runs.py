@@ -1,9 +1,10 @@
 """Runs, tests and exports of Model Builder: regressions."""
 import asyncio
 import json
+import struct
 import sys
 import pytest
-from flintbox import builder, evals, insight, train, trainenv
+from flintbox import builder, evals, insight, probe, train, trainenv
 
 
 @pytest.fixture
@@ -232,3 +233,70 @@ def test_a_second_test_set_of_the_same_name_does_not_lose_the_held_out_examples(
     for s in evals.SETS.glob("*.json"):
         kept |= {i["messages"][-1]["content"] for i in json.loads(s.read_text(encoding="utf-8"))["items"]}
     assert len(kept) == 40, f"{40 - len(kept)} examples are neither in the dataset nor in a test set"
+
+
+def gguf(path, tensors, **kv):
+    def s(x):
+        return struct.pack("<Q", len(x)) + x.encode()
+    b = b"GGUF" + struct.pack("<IQQ", 3, len(tensors), len(kv) + 1) + s("general.architecture") + struct.pack("<I", 8) + s("llama")
+    for k, v in kv.items():
+        b += s(k.replace("__", ".")) + struct.pack("<II", 4, v)
+    for i, n in enumerate(tensors):
+        b += s(n) + struct.pack("<IQQIQ", 2, 8, 8, 0, i * 256)
+    path.write_bytes(b + b"\0" * (64 + 256 * len(tensors)))
+
+
+def test_a_split_gguf_on_disk_is_read_whole(tmp_path):
+    gguf(tmp_path / "m-00001-of-00002.gguf", ["blk.0.attn_q.weight"], split__count=2)
+    gguf(tmp_path / "m-00002-of-00002.gguf", ["blk.1.attn_q.weight"], split__count=2)
+    r = insight.analyze(str(tmp_path / "m-00001-of-00002.gguf"))
+    assert (r["totals"]["tensors"], r["totals"]["params"]) == (2, 128)
+
+
+def test_weights_stored_twice_are_counted_once(tmp_path):
+    def st(name, tensor):
+        h = json.dumps({tensor: {"dtype": "F32", "shape": [8, 8], "data_offsets": [0, 256]}}).encode()
+        (tmp_path / name).write_bytes(struct.pack("<Q", len(h)) + h + b"\0" * 256)
+    st("model-00001-of-00001.safetensors", "model.layers.0.self_attn.q_proj.weight")
+    st("consolidated.safetensors", "layers.0.attention.wq.weight")
+    (tmp_path / "config.json").write_text("{}")
+    (tmp_path / "model.safetensors.index.json").write_text(json.dumps(
+        {"weight_map": {"model.layers.0.self_attn.q_proj.weight": "model-00001-of-00001.safetensors"}}))
+    assert insight.analyze(str(tmp_path))["totals"]["params"] == 64
+
+
+def test_the_inspector_opens_its_model_again_after_the_idle_stop(monkeypatch, run):
+    class Proc:
+        def __init__(self):
+            self.stdin, self.returncode, self.loaded, self.last = self, None, False, {}
+
+        def write(self, b):
+            self.last = json.loads(b)
+
+        async def drain(self):
+            pass
+
+        def kill(self):
+            self.returncode = 0
+
+    async def go():
+        w = probe.Worker()
+        monkeypatch.setattr(probe, "W", w)
+        monkeypatch.setattr(probe, "kind_of", lambda p: "hf")
+
+        async def start():
+            w.proc, w.opened = Proc(), None
+
+        async def read(timeout):
+            if w.proc.last["cmd"] == "load":
+                w.proc.loaded = True
+            return {"ok": True, "result": {"name": "m"}} if w.proc.loaded else {"ok": False, "error": "No model is open"}
+        monkeypatch.setattr(w, "_start", start)
+        monkeypatch.setattr(w, "_read", read)
+        await probe.open_model("m")
+        w.stop()  # what the idle timer does after 15 minutes
+        try:
+            return await probe.run("hello")
+        except RuntimeError as e:
+            return str(e)
+    assert run(go()) == {"name": "m"}

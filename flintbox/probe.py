@@ -28,6 +28,7 @@ class Worker:
         self.opened: dict | None = None  # {"kind", "path", "info"}
         self.last = 0.0
         self.reaper: asyncio.Task | None = None
+        self.back: dict | None = None  # what the page shows; the worker may have been stopped since
 
     async def _start(self):
         py = train.env_python()
@@ -52,7 +53,7 @@ class Worker:
         while True:
             line = await asyncio.wait_for(self.proc.stdout.readline(), timeout)
             if not line:
-                self.proc = None
+                self.proc = self.opened = None
                 raise RuntimeError("The inspector stopped unexpectedly – see ~/.flintbox/logs/inspector.log")
             if line.startswith(b"@@"):
                 return json.loads(line[2:].decode("utf-8"))
@@ -61,6 +62,14 @@ class Worker:
         async with self.lock:
             if self.proc is None or self.proc.returncode is not None:
                 await self._start()
+                if self.back and msg.get("cmd") != "load":  # it was stopped while idle: open the same model again first
+                    self.proc.stdin.write((json.dumps({"cmd": "load", "kind": self.back["kind"], "path": self.back["path"]}, ensure_ascii=False)
+                                           + "\n").encode("utf-8"))
+                    await self.proc.stdin.drain()
+                    r = await self._read(900)
+                    if not r.get("ok"):
+                        raise RuntimeError(r.get("error") or "The model could not be opened again")
+                    self.opened = self.back
             self.last = time.time()
             self.proc.stdin.write((json.dumps(msg, ensure_ascii=False) + "\n").encode("utf-8"))
             await self.proc.stdin.drain()
@@ -167,7 +176,7 @@ async def open_model(path: str, label: str = "") -> dict:
     if W.opened and W.opened["path"] == path:
         return W.opened["info"]
     info = await W.call({"cmd": "load", "kind": kind, "path": path}, timeout=900)
-    W.opened = {"kind": kind, "path": path, "label": label or info.get("name", ""), "info": info}
+    W.opened = W.back = {"kind": kind, "path": path, "label": label or info.get("name", ""), "info": info}
     return info
 
 

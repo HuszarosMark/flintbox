@@ -3,10 +3,12 @@ from __future__ import annotations
 import asyncio
 import http.server
 import json
+import sys
 import threading
 import time
+from pathlib import Path
 import pytest
-from flintbox import config, engine
+from flintbox import config, engine, hub
 from flintbox import memplan as mp
 from tests.test_engine_memory import FakeProc, fake, moe_mtp  # noqa: F401
 from tests.test_polystrata import NEWER, install, poly, source_zip  # noqa: F401
@@ -218,3 +220,78 @@ def test_stop_says_when_the_model_runs_in_another_program(fake, monkeypatch):  #
     monkeypatch.setattr(engine, "_healthy", healthy)
     r = TestClient(app, base_url="http://127.0.0.1", headers=auth.headers()).post(f"/api/engine/models/{m['id']}/stop")
     assert not (r.status_code == 200 and r.json() == {"ok": True}), "reported as stopped, but it still runs"
+
+
+@pytest.fixture
+def export(monkeypatch, tmp_path):
+    from flintbox import train
+    out = tmp_path / "out"
+    (out / "adapter").mkdir(parents=True)
+    for j in ("j1", "j2"):
+        (train.JOBS / j).mkdir(parents=True, exist_ok=True)
+    state = {"fail": False}
+
+    class Job:
+        def __init__(self, kind, cfg):
+            self.id, self.cfg, self.status = "x1", cfg, "running"
+
+        def save(self):
+            pass
+
+        def go(self, work):
+            self.task = asyncio.create_task(work)
+            return self
+
+        async def run_cmds(self, cmds):
+            for c in cmds:
+                if "-c" in c:
+                    Path(c[-1]).write_text(str(tmp_path), "utf-8")
+                    continue
+                f = Path(c[c.index("--outfile") + 1]) if "--outfile" in c else Path(c[2])
+                f.write_bytes(b"half" if state["fail"] else b"complete")
+                if state["fail"]:
+                    self.status = "stopped"
+                    return
+            self.status = "done"
+    for k, v in {"Job": Job, "_converter_setup": lambda: [], "converter_dir": lambda: tmp_path, "env_python": lambda: Path(sys.executable),
+                 "job_info": lambda j: {"cfg": {"base_model": "a/b"}}, "job_out": lambda j, c=None: out, "save_job_cfg": lambda *a, **k: None}.items():
+        monkeypatch.setattr(train, k, v)
+    monkeypatch.setattr(engine, "base_gguf_dir", lambda: tmp_path)
+    monkeypatch.setattr(engine, "GGUF_DIR", tmp_path / "none")
+    monkeypatch.setattr(engine, "find", lambda force=False: {"server": "s", "quantize": "q"})
+    monkeypatch.setattr(engine.shutil, "which", lambda n: None)
+
+    def go(quant, jid="j1"):
+        async def run():
+            j = engine.start_export(jid, quant)
+            await j.task
+            return j
+        return asyncio.run(run())
+    yield state, go
+
+
+def test_a_stopped_export_leaves_no_half_model(export):
+    state, go = export
+    state["fail"] = True
+    go("Q8_0")
+    state["fail"] = False
+    assert go("Q8_0").status == "done"
+    assert engine.base_gguf_path("a/b", "Q8_0").read_bytes() == b"complete", "the half file of the stopped export is used"
+
+
+def test_an_export_keeps_the_f16_base_another_model_uses(export):
+    _, go = export
+    go("F16")
+    f16 = engine.base_gguf_path("a/b", "F16")
+    assert f16.exists() and any(m["gguf"] == str(f16) for m in engine.models())
+    go("Q4_K_M", "j2")  # another training on the same base
+    assert any(m["gguf"] == str(f16) for m in engine.models())
+    assert f16.exists(), "the file of an existing engine model was deleted"
+
+
+def test_a_model_with_missing_parts_is_not_offered(hf):  # noqa: F811
+    d = hub.MODELS_DIR / "a__b"
+    d.mkdir(parents=True)
+    (d / "Big-Q4_K_M-00001-of-00002.gguf").write_bytes(b"GGUF")
+    (d / "Big-Q4_K_M-00002-of-00002.gguf.part").write_bytes(b"x")
+    assert hub.local_models() == []

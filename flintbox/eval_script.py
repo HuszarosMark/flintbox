@@ -42,6 +42,17 @@ log(event="env", cuda=CUDA, gpu=torch.cuda.get_device_name(0) if CUDA else None,
 tok = AutoTokenizer.from_pretrained(BASE, trust_remote_code=TRC)
 if tok.pad_token is None:
     tok.pad_token = tok.eos_token
+if not tok.chat_template:  # a base model without one: the training gave it a template and saved that with the adapter
+    for a in CFG.get("adapters") or []:
+        try:
+            tok.chat_template = AutoTokenizer.from_pretrained(a["path"], trust_remote_code=TRC).chat_template
+        except Exception as e:  # noqa: BLE001
+            log(event="note", message=f"no tokenizer with the adapter: {e}")
+        if tok.chat_template:
+            break
+    if not tok.chat_template:
+        tok.chat_template = ("{% for m in messages %}<|im_start|>{{ m['role'] }}\n{{ m['content'] }}<|im_end|>\n{% endfor %}"
+                             "{% if add_generation_prompt %}<|im_start|>assistant\n{% endif %}")
 
 log(event="phase", phase="loading model")
 kw = {"trust_remote_code": TRC}

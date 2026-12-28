@@ -560,13 +560,17 @@ def start_file_download(repo: str, files: list[str], to_engine: bool = False) ->
 
 
 def local_models() -> list[dict]:
+    from .memplan import shards
     out = []
     if MODELS_DIR.exists():
         for f in sorted(MODELS_DIR.rglob("*.gguf")):
             part = re.search(r"-(\d{5})-of-\d{5}\.gguf$", f.name)
             if "mmproj" in f.name.lower() or part and part.group(1) != "00001":  # not models of their own
                 continue
-            size = sum(s.stat().st_size for s in (f.parent.glob(f.name.replace("-00001-of-", "-*-of-")) if part else [f]))
+            parts = shards(f)
+            if not all(s.exists() for s in parts):  # a download that was cancelled halfway
+                continue
+            size = sum(s.stat().st_size for s in parts)
             out.append({"path": str(f), "repo": f.relative_to(MODELS_DIR).parts[0].replace("__", "/"),
                         "size_gb": round(size / 1e9, 2)})
     return out

@@ -3,6 +3,13 @@
 Versions follow `MAJOR.MINOR.PATCH`. Patch builds are usually not published separately: their changes are then listed
 under the minor version they belong to, and they are included in the next published release.
 
+## Unreleased
+
+- **Fixed: a stopped export left a half model that later exports used as finished,** and exporting one training could delete the base file of another. Half files
+  of older versions are recognised and made again; downloads with missing parts are no longer offered.
+- **Fixed in *Insight* and the inspector:** split GGUF files are read whole, weights that a repository stores twice are counted once, full fine-tunings can be opened,
+  and the inspector opens its model again after a break. The test bench works with base models that have no chat template.
+
 ## 0.24.10 – 2026-12-28
 
 - **Fixed in Model Builder:** *Stop* works while a run is still being prepared; a run whose program was closed no longer says *Still working* for ever; a trained
