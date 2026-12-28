@@ -213,7 +213,7 @@ window.DataPrep = (() => {
   // ---------------- output folder ----------------
   function drawOut() {
     const s = D.s;
-    const dflt = `${D.meta.default_root}\\${(s.name || "my-data").trim().replace(/[^\w\-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 60) || "my-data"}`;
+    const dflt = `${D.meta.default_root}\\${(s.name || "my-data").trim().replace(/[^\p{L}\p{N}_\-]+/gu, "-").replace(/^-+|-+$/g, "").slice(0, 60) || "my-data"}`;
     $("#dpOut").innerHTML = `<div class="row" style="gap:6px"><span class="mono grow" style="font-size:12px;word-break:break-all">${esc(s.out_dir || dflt)}</span>${s.out_dir ? `<button class="btn sm ghost" id="dpOutReset">Default</button>` : ""}<button class="btn sm" id="dpOutPick">${icon("folder", 13)} Choose</button></div>
       <div class="faint" style="margin-top:4px">An empty or new folder (or one prepared here before). Flintbox Model Builder reads it from there.</div>`;
     $("#dpOutPick").onclick = async () => { const p = await window.MyModels.pickFolder(s.out_dir || ""); if (p) { s.out_dir = p; persist(); drawOut(); } };

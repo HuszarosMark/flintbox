@@ -207,6 +207,18 @@ test("search results stay when an answer ends", async () => {
   assert.match(list(), /found/);
 });
 
+// The output folder that Data Prep shows is the one it writes to (train._safe keeps letters with accents).
+test("data prep shows the folder it really uses", async () => {
+  const meta = { default: { name: "árvíz tűrő", type: "pretrain", out_dir: "", sources: { urls: [], files: [], rag: [], hf_list: [], hf_tokens: 1e6, sessions: [] }, quality: {}, chat: {} },
+    types: [{ id: "pretrain", label: "x", format: "text", desc: "" }], formats: { text: "clean text" }, suits: { text: [] }, prompts: {}, collections: [], providers: [], styles: [], hf_presets: [], env: {}, default_root: "C:\\dp" };
+  const p = page((m, u) => u === "/api/dataprep/meta" ? meta : u === "/api/dataprep/status" ? { dir: "C:\\dp\\árvíz-tűrő" } : undefined);
+  Object.assign(p.ctx.window, { Machines: { load: async () => {}, all: () => [], byId: () => null }, Assistant: { mount: () => ({}) }, MyModels: {} });
+  p.ctx.setInterval = () => 0;
+  vm.runInContext(read("flintbox/static/dataprep.js"), p.ctx);
+  p.S.view = "dataprep"; await p.ctx.window.DataPrep.render().catch(() => {}); await settle(700);
+  assert.match(p.byId("dpOut").innerHTML, /árvíz-tűrő/);
+});
+
 // ---------------------------------------------------------------- Markdown
 // Points under a numbered step do not take part in the numbering.
 test("points under a numbered step do not change the numbers", () => {
