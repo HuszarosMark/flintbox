@@ -686,6 +686,56 @@ def _sample(items: list, n: int) -> list:
     return [items[int(i * step)] for i in range(n)]
 
 
+def _whole(chunks: list[str]) -> str:
+    """A document from its passages in a knowledge base (rag.chunk_text), without what they repeat: the line that says where a
+    passage is from, the end of the passage before, and the column names of a table that was cut."""
+    text, seen, before = "", set(), ""
+    for c in chunks:
+        first, _, rest = c.partition("\n")
+        place = re.match(r"\[(?:page|slide|sheet) [^\]\n]*\]\s*", first)
+        above = first[place.end():] if place else first
+        here = {m[1].strip()[:80] for m in re.finditer(r"(?m)^#{1,6}\s+(\S.*)$", c)}
+        if rest and (place or above) and all(x in seen | here for x in above.split(" › ") if x):
+            c = rest
+        seen |= here
+        glue = "\n\n"
+        if before:
+            row = c.partition("\n")[0]
+            if row.startswith("|") and row in before.split("\n"):
+                c, glue = c.partition("\n")[2], "\n"
+            else:
+                for n in range(min(400, len(c), len(before)), 7, -1):
+                    if before.endswith(c[:n]):
+                        glue = "\n\n" if c[n:n + 2] == "\n\n" else ""
+                        c = c[n:].lstrip("\n")
+                        break
+        text += (glue if text else "") + c
+        before = c or before
+    return text
+
+
+def _from_knowledge(cid: str) -> list[tuple[str, str, str]]:
+    """(title, path, text) of every document of a knowledge base: from the file while it is unchanged, else from the passages."""
+    from . import rag
+    with rag._lock:
+        rows = rag.db().execute("SELECT d.id, d.title, d.path, d.mtime, k.text FROM chunks k JOIN docs d ON d.id=k.doc "
+                                "WHERE k.coll=? ORDER BY k.doc, k.ord", (cid,)).fetchall()
+    found: dict[int, tuple] = {}
+    for doc, title, path, mtime, text in rows:
+        found.setdefault(doc, (title or "", path or "", mtime, []))[3].append(text)
+    out = []
+    for title, path, mtime, chunks in found.values():
+        text = ""
+        if not path.startswith(("http://", "https://")) and not path.lower().endswith(".pdf"):  # a scan would be read for minutes again
+            try:
+                if abs(Path(path).stat().st_mtime - (mtime or 0)) < 1:
+                    text = rag.extract_text(Path(path))
+            except Exception:  # noqa: BLE001 - gone or in use: the passages are there
+                pass
+        out.append((title, path, text or _whole(chunks)))
+    return out
+
+
 async def prepare(spec: dict, out: Path, job, llm=None) -> dict:
     """Collect, clean and save the data of `spec` into `out` in the format of its training type. Returns the manifest."""
     from . import rag
@@ -756,18 +806,7 @@ async def prepare(spec: dict, out: Path, job, llm=None) -> dict:
             except Exception:  # noqa: BLE001
                 drop("unreadable file")
     for cid in src["rag"]:
-        with rag._lock:
-            rows = rag.db().execute("SELECT d.id, d.title, d.path, k.text FROM chunks k JOIN docs d ON d.id=k.doc "
-                                    "WHERE k.coll=? ORDER BY k.doc, k.ord", (cid,)).fetchall()
-        cur, buf, meta = None, [], ("", "")
-        for doc, title, path, text in rows:
-            if doc != cur and buf:
-                local.append((meta[0], meta[1], "\n".join(buf)))
-                buf = []
-            cur, meta = doc, (title or "", path or "")
-            buf.append(text)
-        if buf:
-            local.append((meta[0], meta[1], "\n".join(buf)))
+        local += await asyncio.to_thread(_from_knowledge, cid)
     if local:
         job.phase(f"cleaning {len(local)} local documents")
         n = c = 0
