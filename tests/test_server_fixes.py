@@ -123,6 +123,13 @@ def test_an_incomplete_settings_object_does_not_delete_the_rest(client):
     assert [p["id"] for p in disk.get("providers") or []] == ["a"], "every connection is gone from config.json"
 
 
+def test_refused_settings_do_not_stop_the_program(client):
+    """Settings that cannot be saved are refused, and the program goes on with the old ones."""
+    cfg = client.get("/api/config").json()
+    client.put("/api/config", json={**cfg, "security": "strict"})
+    assert client.get("/api/app").status_code == 200, "every request fails until the program is started again"
+
+
 def test_provider_and_model_stay_a_pair(client):
     """Two pages choose a model: the result is the choice of one of them, never the provider of one and the model of the other."""
     settings(providers=[CONN, {**CONN, "id": "cloud", "models": ["big"]}])

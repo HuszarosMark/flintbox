@@ -188,6 +188,11 @@ def _alone(name: str = "config.lock"):
                     msvcrt.locking(fh.fileno(), msvcrt.LK_UNLCK, 1)
 
 
+def wrong_kinds(cfg: dict) -> list[str]:
+    """The settings whose value is of another kind than it has to be, e.g. "security": "strict"."""
+    return [k for k, d in DEFAULT_CONFIG.items() if k in cfg and isinstance(d, (dict, list)) and not isinstance(cfg[k], type(d))]
+
+
 def _connectors(cfg: dict) -> dict:
     """Without entries that are no connector, e.g. "command": "uvx" from a pasted server without its name: one of them would stop all."""
     servers = cfg.get("mcpServers")
@@ -342,12 +347,12 @@ def save(cfg: dict) -> None:
                 merged = copy.deepcopy(merge3(base, dict(cfg), now))
                 cfg.clear()
                 cfg.update(merged)
-        _config = cfg if isinstance(cfg, Settings) else Settings(cfg)
-        _config.base = copy.deepcopy(dict(cfg))
+        new = cfg if isinstance(cfg, Settings) else Settings(cfg)
+        text = json.dumps(protect(cfg), indent=2, ensure_ascii=False)
         # own temporary file per process: two programs saving at once must not share (and steal) one
         tmp = CONFIG_PATH.with_name(f"config.{os.getpid()}.tmp")
         with open(tmp, "w", encoding="utf-8") as fh:
-            fh.write(json.dumps(protect(cfg), indent=2, ensure_ascii=False))
+            fh.write(text)
             fh.flush()
             os.fsync(fh.fileno())  # on the disk before it takes the old one's place: a power cut must not leave an empty file
         for i in range(40):  # Windows refuses the replace while another program has the file open to read it
@@ -359,6 +364,8 @@ def save(cfg: dict) -> None:
                     tmp.unlink(missing_ok=True)
                     raise
                 time.sleep(0.05)
+        new.base = copy.deepcopy(dict(cfg))
+        _config = new  # only now: settings that could not be written are not in force either
         _mtime = _disk_mtime()
 
 
