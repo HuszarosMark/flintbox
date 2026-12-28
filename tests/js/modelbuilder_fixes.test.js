@@ -105,3 +105,9 @@ test("New model says that a build ended with an error, also when its last saved 
   assert.ok(h.includes(error), "the build is shown as 'done' without a word about the crash");
 });
 
+test("New model leads from an interrupted build to My models, where its last model can be exported", async () => {
+  const h = await shown(job("b1", { kind: "build", status: "interrupted", cfg: { name: "b1", design } }));
+  assert.match(h, /interrupted/);
+  assert.match(h, /id="bMy"/);
+});
+
