@@ -3,6 +3,12 @@
 Versions follow `MAJOR.MINOR.PATCH`. Patch builds are usually not published separately: their changes are then listed
 under the minor version they belong to, and they are included in the next published release.
 
+## Unreleased
+
+- **Fixed: `edit_file` damaged files that are not UTF-8 and changed all Windows line ends.** One small edit turned every accented letter of an
+  older file into a question mark, and git showed the whole file as changed. Files now keep their encoding and line ends, a text
+  that cannot be stored no longer empties the file, and the VS Code panel shows the diff for such files too.
+
 ## 0.24.6 – 2026-12-28
 
 - **Fixed: after New Year, new trainings, builds and test runs were listed below the old ones** and could drop out of the list.

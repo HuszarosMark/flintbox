@@ -186,6 +186,14 @@ function problems(all) {
 // ---------------------------------------------------------------- proposed edits as native diffs
 function resolvePath(p) { return path.isAbsolute(p) ? p : path.join(workspaceDir(), p); }
 
+// The text to replace may differ from the file in its line ends and in spaces at the end of lines.
+function findText(text, old) {
+  const lit = s => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const src = text.includes(old) ? lit(old) : old.replace(/\r\n/g, "\n").split("\n").map(l => lit(l.trimEnd())).join("[ \\t]*\\r?\\n");
+  const one = new RegExp(src);
+  return src && one.test(text) ? { one, all: new RegExp(src, "g") } : null;
+}
+
 async function showDiff(tool, args) {
   const file = resolvePath(String(args.path || ""));
   let current = "";
@@ -195,8 +203,10 @@ async function showDiff(tool, args) {
   if (tool === "write_file") proposed = String(args.content ?? "");
   else if (tool === "edit_file") {
     const o = String(args.old_text ?? ""), n = String(args.new_text ?? "");
-    if (!o || !current.includes(o)) { vscode.window.showWarningMessage("Flintbox: the text to replace was not found in the file – the edit will fail."); return; }
-    proposed = args.replace_all ? current.split(o).join(n) : current.replace(o, () => n);
+    const found = o ? findText(current, o) : null;  // as Flintbox's edit_file finds it
+    if (!found) { vscode.window.showWarningMessage("Flintbox: the text to replace was not found in the file – the edit will fail."); return; }
+    const eol = current.includes("\r\n") ? n.replace(/\r?\n/g, "\r\n") : n;
+    proposed = current.replace(args.replace_all ? found.all : found.one, () => eol);
   } else return;
   const right = vscode.Uri.from({ scheme: "flintbox-proposed", path: "/" + path.basename(file), query: String(Date.now()) });
   proposals.set(right.toString(), proposed);
@@ -312,7 +322,7 @@ class ChatView {
               includeEditorContext: c.get("includeEditorContext") } });
           break;
         }
-        case "context": reply({ context: editorContext(), saved: await saveBeforeSend() }); break;
+        case "context": { const saved = await saveBeforeSend(); reply({ context: editorContext(), saved }); break; }  // saved first: the context says what is on the disk
         case "changed": fileChanged(resolvePath(m.path)); break;
         case "showChange": await showChange(m.url, m.sid, m.turn, m.path); break;
         case "problems": reply({ problems: problems(!!m.all) }); break;

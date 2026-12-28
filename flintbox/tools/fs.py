@@ -13,6 +13,49 @@ from .. import store
 SKIP_DIRS = {".git", "node_modules", "__pycache__", ".venv", "venv", "dist", "build", ".next", ".idea", ".mypy_cache"}
 
 
+def decode(raw: bytes) -> tuple[str, str]:
+    """(text, encoding) of a text file, so that writing it back with this encoding gives the same bytes. Line ends stay."""
+    if raw[:2] in (b"\xff\xfe", b"\xfe\xff"):
+        return raw.decode("utf-16", "replace"), "utf-16"
+    if raw[:3] == b"\xef\xbb\xbf":
+        return raw[3:].decode("utf-8", "replace"), "utf-8-sig"
+    for enc in ("utf-8", "cp1250"):  # older Windows files; cp1250 has the Hungarian ő and ű
+        try:
+            return raw.decode(enc), enc
+        except UnicodeDecodeError:
+            pass
+    return raw.decode("latin-1"), "latin-1"
+
+
+def _bytes(text: str, enc: str, p) -> bytes:
+    """Encoded before the file is opened for writing: what cannot be written must not empty the file."""
+    try:
+        return text.encode(enc)
+    except UnicodeEncodeError as e:
+        bad = e.object[e.start:e.end][:10]
+        if any(0xD800 <= ord(c) < 0xE000 for c in bad):
+            raise ToolError("The text holds half of a surrogate pair (a broken emoji). Send the call again without it.") from None
+        raise ToolError(f"{p.name} is stored as {enc}, which has no {bad!r}. Use other characters, or write the whole file "
+                        "with write_file, which stores it as UTF-8.") from None
+
+
+def _find(text: str, old: str) -> list[tuple[int, int]]:
+    """Where `old` is in `text`: exactly, else with other line ends, spaces at line ends or characters that do not show
+    (the guard takes them out of what the model reads)."""
+    from ..guard import _INVISIBLE
+    if old in text:
+        return [(m.start(), m.end()) for m in re.finditer(re.escape(old), text)]
+    lines = [ln.rstrip() for ln in old.replace("\r\n", "\n").split("\n")]
+    if not any(lines):
+        return []
+    hidden = f"(?:{_INVISIBLE.pattern})*"
+    plain = r"[ \t]*\r?\n".join(re.escape(ln) for ln in lines)
+    if found := [m.span() for m in re.finditer(plain, text)]:
+        return found
+    loose = r"[ \t]*\r?\n".join(hidden.join(re.escape(c) for c in ln) for ln in lines)
+    return [m.span() for m in re.finditer(loose, text)] if _INVISIBLE.search(text) and len(old) < 20_000 else []
+
+
 def _checkpoint(ctx: ToolContext, p):
     store.checkpoint(ctx.session_id, ctx.turn, p)
     ctx.extra.setdefault("changed", set()).add(str(p))
@@ -34,9 +77,9 @@ async def read_file(ctx: ToolContext, path: str, offset: int = 1, limit: int = 4
         if p.is_dir():
             raise ToolError(f"{p} is a directory; use list_dir")
         raw = p.read_bytes()
-        if b"\0" in raw[:4096]:
+        if b"\0" in raw[:4096] and raw[:2] not in (b"\xff\xfe", b"\xfe\xff"):
             return f"[binary file, {len(raw)} bytes]"
-        lines = raw.decode("utf-8", "replace").splitlines()
+        lines = decode(raw)[0].splitlines()
     offset = max(1, int(offset or 1))
     limit = max(1, int(limit or 400))
     chunk = lines[offset - 1: offset - 1 + limit]
@@ -53,10 +96,10 @@ async def write_file(ctx: ToolContext, path: str, content: str):
     from ..guard import unbreak
     content = unbreak(content)  # chat-template tokens the guard spaced out when the model read them
     p = ctx.resolve(path)
+    data, existed = _bytes(content, "utf-8", p), p.exists()
     _checkpoint(ctx, p)
     p.parent.mkdir(parents=True, exist_ok=True)
-    existed = p.exists()
-    p.write_text(content, encoding="utf-8", newline="")
+    p.write_bytes(data)
     return f"{'Overwrote' if existed else 'Created'} {p} ({len(content.splitlines())} lines)"
 
 
@@ -71,21 +114,24 @@ async def edit_file(ctx: ToolContext, path: str, old_text: str, new_text: str, r
     p = ctx.resolve(path)
     if not p.exists():
         raise ToolError(f"File not found: {p}")
-    text = p.read_text(encoding="utf-8", errors="replace")
-    n = text.count(old_text)
+    if not old_text:
+        raise ToolError("old_text is empty. Give the text to replace, or use write_file for a new file.")
+    text, enc = decode(p.read_bytes())
+    found = _find(text, old_text)
+    n = len(found)
     if n == 0:
-        # tolerate CRLF / trailing-whitespace differences
-        norm = lambda s: "\n".join(l.rstrip() for l in s.replace("\r\n", "\n").split("\n"))
-        if norm(old_text) in norm(text):
-            text, old_text = norm(text), norm(old_text)
-            n = text.count(old_text)
-        else:
-            raise ToolError("old_text not found. Re-read the file and copy the exact text.")
+        raise ToolError("old_text not found. Re-read the file and copy the exact text.")
     if n > 1 and not replace_all:
         raise ToolError(f"old_text occurs {n} times; add more context or set replace_all=true")
+    if "\r\n" in text:  # the file keeps its line ends
+        new_text = re.sub(r"\r?\n", "\r\n", new_text)
+    out, at = [], 0
+    for a, b in found if replace_all else found[:1]:
+        out += [text[at:a], new_text]
+        at = b
+    data = _bytes("".join(out) + text[at:], enc, p)
     _checkpoint(ctx, p)
-    p.write_text(text.replace(old_text, new_text) if replace_all else text.replace(old_text, new_text, 1),
-                 encoding="utf-8", newline="")
+    p.write_bytes(data)
     return f"Edited {p} ({n if replace_all else 1} replacement{'s' if replace_all and n > 1 else ''})"
 
 

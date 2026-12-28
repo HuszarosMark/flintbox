@@ -139,3 +139,12 @@ test("instructions being typed stay when the agent writes its notes", async () =
   p.handle({ type: "notes", notes: "n" }); await settle();
   assert.equal(p.byId("cInstr").value, "what the user is typing");
 });
+
+test("VS Code: an edit of several lines in a file with Windows line ends is shown as a diff", async () => {
+  const f = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "audit-h-")), "a.txt");
+  fs.writeFileSync(f, "one\r\ntwo\r\nthree\r\n");
+  const x = extension();
+  await x.receive({ type: "diff", tool: "edit_file", args: { path: f, old_text: "one\ntwo", new_text: "1\n2" } });
+  assert.deepEqual(x.shown, []);
+  assert.ok(x.cmds.some(c => c[0] === "vscode.diff"));
+});

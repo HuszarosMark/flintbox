@@ -68,3 +68,21 @@ def test_list_glob_grep(ctx, run, workspace):
     assert "mod.py" in globbed and "node_modules" not in globbed
     found = run(fs.grep(ctx, "def needle"))
     assert "mod.py" in found and "node_modules" not in found
+
+
+def test_edit_keeps_what_it_does_not_replace(ctx, workspace, run):
+    """Line ends, spaces at line ends, a byte order mark and characters that do not show stay everywhere else."""
+    f = workspace / "a.md"
+    f.write_bytes("\ufeffone  \r\ntwo\r\nthree 👩\u200d🔧 x\r\nfour  \r\n".encode())
+    run(fs.edit_file(ctx, "a.md", "one\ntwo", "1\n2"))
+    run(fs.edit_file(ctx, "a.md", "three 👩🔧 x", "3"))  # as the model saw it
+    assert f.read_bytes() == "\ufeff1\r\n2\r\n3\r\nfour  \r\n".encode()
+
+
+def test_a_text_that_cannot_be_stored_leaves_the_file_alone(ctx, workspace, run):
+    f = workspace / "a.txt"
+    f.write_bytes("ár\n".encode("cp1250"))
+    for call in (lambda: fs.write_file(ctx, "a.txt", "x \ud83d"), lambda: fs.edit_file(ctx, "a.txt", "r", "漢")):
+        with pytest.raises(ToolError):
+            run(call())
+    assert f.read_bytes() == "ár\n".encode("cp1250")
