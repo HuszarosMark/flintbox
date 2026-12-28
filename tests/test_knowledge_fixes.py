@@ -455,3 +455,14 @@ def test_a_refresh_of_many_single_files_does_not_freeze_the_program(run, tmp_pat
         assert time.perf_counter() - t < 2 and len(rag.docs(cid)) == 500
     finally:
         rag.delete_collection(cid)
+
+
+def test_a_document_of_a_website_that_cannot_be_read_is_reported(web, run, monkeypatch):
+    """The page says that an attachment (protected with a password, damaged) could not be read."""
+    monkeypatch.setattr(rag, "WEB_PAUSE", .01)
+    cid, pages = web
+    pages["/"] = _html("start", "/prices.docx")
+    pages["/prices.docx"] = 200, "application/octet-stream", b"not a zip file"
+    t = run(_index(cid))
+    assert [e for e in t.result["errors"] if "http://site.test/prices.docx" in e], "nothing tells the user that prices.docx is missing"
+    assert _names(cid) == ["start"]

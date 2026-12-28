@@ -1086,9 +1086,12 @@ def start_index(cid: str, full: bool = False, paths: set[str] | None = None, loc
                 scope = _scope(w)
                 seen.update(p for p in known if (p == w or _in_scope(p, scope)) and p not in trouble.get("gone", ()))
                 if not errors or not errors[-1].startswith(w):
-                    why = ", ".join(f"{n} × {k}" for k, n in st.items() if n > 0 and k not in ("robots.txt", "HTTP 404", "HTTP 410"))
+                    why = ", ".join(f"{n} × {k}" for k, n in st.items() if n > 0 and k not in ("robots.txt", "HTTP 404", "HTTP 410", "unreadable document"))
                     errors.append(f"{w}: " + ("could not read a single page" if not crawled_any else "some pages could not be read")
                                   + (f" ({why})" if why else "") + "; what was indexed before stays")
+            if bad := sorted(trouble.get("damaged") or ()):
+                errors.append(f"{w}: {len(bad)} document{'s' if len(bad) > 1 else ''} could not be read (damaged, or protected with a password): "
+                              + ", ".join(bad[:5]) + (" …" if len(bad) > 5 else ""))
         if paths is not None:
             gone_all = gone_paths & set(known)
         else:
