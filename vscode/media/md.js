@@ -5,6 +5,7 @@
     const codes = [], tags = [];
     const put = h => { tags.push(h); return `\u0001${tags.length - 1}\u0001`; };  // finished: __ and * in an address are no emphasis
     const link = u => put(`<a href="${u}" target="_blank" rel="noopener">`);
+    s = s.replace(/```+([^`\n]+)```+/g, (_, c) => { codes.push(c.trim()); return `\u0000${codes.length - 1}\u0000`; });
     s = s.replace(/`([^`\n]+)`/g, (_, c) => { codes.push(c); return `\u0000${codes.length - 1}\u0000`; });
     s = esc(s);
     // Remote images are shown as links, never loaded by themselves: a model steered by a web page or file could
@@ -34,7 +35,7 @@
     let out = [], i = 0;
     while (i < lines.length) {
       let l = lines[i];
-      const fence = l.match(/^\s*(```|~~~)\s*([\w+#.-]*)/);
+      const fence = !oneLine(l) && l.match(/^\s*(```|~~~)\s*([\w+#.-]*)/);
       if (fence) {
         const buf = []; i++;
         while (i < lines.length && !lines[i].trim().startsWith(fence[1])) buf.push(lines[i++]);

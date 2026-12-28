@@ -144,6 +144,12 @@ test("a code block in a list item is shown as code", () => {
   assert.doesNotMatch(out, /```/);
   assert.match(out, /<code>\s*pip install x\s*<\/code>/);
 });
+// ```code``` on one line does not turn the rest of the answer into code.
+test("code fenced on one line does not swallow the answer", () => {
+  const out = md("Run this:\n```npm install```\nThen open the **page**.");
+  assert.match(out, /npm install/);
+  assert.match(out, /<strong>page<\/strong>/);
+});
 
 // The README describes what "Always in this chat" really does.
 test("vscode readme describes always as it is", () => {
