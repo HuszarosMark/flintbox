@@ -83,6 +83,41 @@ def test_the_newest_job_is_first_also_after_new_year(jobs):
     assert [j["id"] for j in train.list_jobs()][0] == "0101-000100-bbbb"
 
 
+def test_continuing_a_wsl_run_ends_its_old_linux_process_first(jobs, monkeypatch):
+    jid = "0101-000000-dddd"
+    d = saved_job(jobs, jid, "running", backend="wsl", wsl_pidfile=f"/tmp/flintbox-{jid}.pid")
+    ck = d / "out" / "checkpoints" / "checkpoint-5"
+    ck.mkdir(parents=True)
+    (ck / "trainer_state.json").write_text("{}")
+    (d / "config.json").write_text("{}")
+    calls = []
+    monkeypatch.setattr(trainenv, "is_wsl", lambda cfg=None: True)
+    monkeypatch.setattr(trainenv, "ready", lambda cfg=None: True)
+    monkeypatch.setattr(trainenv, "stop_pid", lambda *a, **k: calls.append("stop"))
+    monkeypatch.setattr(train, "_launch", lambda job: calls.append("start") or job)
+    train.resume_train(jid)
+    assert calls == ["stop", "start"], "a second training starts next to the first one"
+
+
+def test_reinstalling_the_environment_replaces_pytorch(jobs, tmp_path, monkeypatch, run):
+    py = tmp_path / "python.exe"
+    py.write_text("")
+    monkeypatch.setattr(train, "env_python", lambda: py)
+    monkeypatch.setattr(train.shutil, "which", lambda n: n)
+    seen = []
+
+    async def fake(self, cmds):
+        seen.extend(cmds)
+    monkeypatch.setattr(train.Job, "run_cmds", fake)
+
+    async def go():
+        await train.start_install("cuda").task
+    run(go())
+    torch = next(c for c in seen if "torch" in c)
+    assert any(a in ("-U", "--upgrade", "--reinstall") or a.startswith(("--reinstall-package", "--upgrade-package")) or "+cu" in a
+               for a in torch) or any("uninstall" in c for c in seen), f"an installed CPU build satisfies this: {torch}"
+
+
 def test_a_build_that_crashed_is_not_reported_as_done(jobs, tmp_path, monkeypatch, run):
     from flintbox import dataprep, engine
     monkeypatch.setattr(trainenv, "ready", lambda cfg=None: True)

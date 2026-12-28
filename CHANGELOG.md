@@ -10,6 +10,8 @@ under the minor version they belong to, and they are included in the next publis
   that its model is not the finished one.
 - **Fixed in *Evaluation*:** the scores of the judge model were thrown away; a second test set with the same name replaced the first one and lost the examples
   taken out of the dataset; connection errors were scored as answers; and a run is judged and shown with the questions it answered, also when the test set was edited later.
+- **Fixed in Model Builder with WSL:** closing the program ends the training inside Linux too, and *Continue* never runs beside a left-over one; stopping no
+  longer freezes the window. *Reinstall – NVIDIA GPU* really replaces a CPU-only PyTorch, and time estimates know the RTX Ada and A laptop cards.
 
 ## 0.24.9 – 2026-12-28
 

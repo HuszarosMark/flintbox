@@ -256,6 +256,17 @@ def newest_first(folder: Path) -> list[Path]:
     return sorted((d for d in folder.iterdir() if d.is_dir()), key=lambda d: (started(d), d.name), reverse=True)
 
 
+def shutdown():
+    """The program ends: Windows ends its own processes with it, a training inside WSL would go on without anybody."""
+    from . import trainenv
+    for j in list(JOBS_LIVE.values()):
+        if j.status == "running" and j.cfg.get("wsl_pidfile"):
+            try:
+                trainenv.stop_pid(j.cfg["wsl_pidfile"])
+            except Exception:  # noqa: BLE001
+                pass
+
+
 def read_meta(d: Path) -> dict | None:
     """job.json of a run, also one of this program. "running" without a program that runs it: that was closed meanwhile."""
     if j := JOBS_LIVE.get(d.name):
@@ -343,7 +354,8 @@ def start_install(variant: str = "cuda", backend: str = "windows", distro: str =
     cmds = []
     if not env_python().exists():
         cmds.append([uv, "venv", str(ENV_DIR), "--python", install_spec()["python"]])
-    cmds.append([uv, "pip", "install", "--python", py, "torch", "--index-url", TORCH_INDEX[variant]])
+    again = ["--reinstall-package", "torch"] if env_python().exists() else []  # a CPU build would count as "installed" for NVIDIA too
+    cmds.append([uv, "pip", "install", "--python", py, *again, "torch", "--index-url", TORCH_INDEX[variant]])
     pk = PKGS + (install_spec()["cuda_extra"] if variant == "cuda" else [])
     cmds.append([uv, "pip", "install", "--python", py, *pk])
     JOBS_LIVE[job.id] = job
@@ -434,6 +446,8 @@ def resume_train(jid: str) -> Job:
     if (meta["cfg"].get("backend") == "wsl") != trainenv.is_wsl():
         raise RuntimeError(f"This run trained in {'WSL' if meta['cfg'].get('backend') == 'wsl' else 'Windows'}: switch the "
                            "training environment back to continue it")
+    if meta.get("status") == "running" and meta["cfg"].get("wsl_pidfile"):
+        trainenv.stop_pid(meta["cfg"]["wsl_pidfile"])  # Flintbox was closed meanwhile, but its Linux process may go on
     cfg = {k: v for k, v in meta["cfg"].items() if k not in ("gguf", "export_error", "error")}
     full["resume"] = True
     (JOBS / jid / "config.json").write_text(json.dumps(full, indent=2), encoding="utf-8")
@@ -504,6 +518,8 @@ async def export_gguf(job: Job):
         job.save()
         return
     from . import trainenv
+    if trainenv.is_wsl():
+        await asyncio.to_thread(trainenv.python_cmd, [])  # starts the distribution, which can take a minute
     conv = converter_dir()
     py = lambda *a: trainenv.python_cmd([str(x) for x in a])  # noqa: E731 – the training backend's python
     base_txt = job.dir / "base_path.txt"

@@ -42,3 +42,12 @@ def test_estimate_has_the_fields_the_ui_shows():
     for key in ("params", "params_txt", "vram_need_gb", "fits", "tokens_rec", "hours"):
         assert key in est
     assert est["params"] == builder.params(d["arch"], d["dims"])["total"]
+
+
+def test_a_card_is_not_taken_for_one_whose_name_is_part_of_its_own():
+    speed = {name: builder._match_gpu(name, gb) for name, gb in
+             (("NVIDIA RTX A1000 Laptop GPU", 4), ("Tesla L40S", 48), ("NVIDIA A100-SXM4-80GB", 80), ("NVIDIA GeForce RTX 3060 Ti", 8),
+              ("NVIDIA RTX 3500 Ada Generation Laptop GPU", 12))}
+    assert speed["NVIDIA RTX A1000 Laptop GPU"] < 20 and speed["Tesla L40S"] == 183
+    assert speed["NVIDIA A100-SXM4-80GB"] == 312 and speed["NVIDIA GeForce RTX 3060 Ti"] == 32
+    assert speed["NVIDIA RTX 3500 Ada Generation Laptop GPU"] == 46

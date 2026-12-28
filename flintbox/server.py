@@ -159,6 +159,7 @@ async def lifespan(app):
     await MANAGER.shutdown()
     from . import engine
     engine.shutdown()
+    await asyncio.to_thread(train.shutdown)
 
 
 app = FastAPI(title="Flintbox", lifespan=lifespan)
@@ -1011,7 +1012,11 @@ async def train_resume(jid: str):
 
 @app.post("/api/train/jobs/{jid}/stop")
 async def train_stop(jid: str):
-    train.stop_job(jid)
+    j = train.JOBS_LIVE.get(jid)
+    if j and j.cfg.get("wsl_pidfile"):  # asks WSL and waits for it
+        await asyncio.to_thread(train.stop_job, jid)
+    else:
+        train.stop_job(jid)
     return {"ok": True}
 
 

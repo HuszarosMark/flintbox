@@ -186,10 +186,14 @@ def child_env(env: dict, cfg: dict | None = None) -> dict:
 
 
 def stop_pid(pidfile: str, cfg: dict | None = None) -> None:
+    """End the Linux process of a run. Process ids are used again after a restart of Linux, so it must still be this run's:
+    its command line names the run's folder."""
     d = distro(cfg)
     if d and pidfile:
-        subprocess.run([*wsl_prefix(d), "sh", "-c", f"kill -TERM $(cat {shlex.quote(pidfile)}) 2>/dev/null; "
-                        f"sleep 2; kill -KILL $(cat {shlex.quote(pidfile)}) 2>/dev/null; rm -f {shlex.quote(pidfile)}"],
+        f, run = shlex.quote(pidfile), shlex.quote(pidfile.rsplit("/", 1)[-1].removeprefix("flintbox-").removesuffix(".pid"))
+        mine = f"grep -qaF -- {run} /proc/$p/cmdline 2>/dev/null"
+        subprocess.run([*wsl_prefix(d), "sh", "-c", f'p=$(cat {f} 2>/dev/null) || exit 0; if {mine}; then kill -TERM $p; '
+                        f"for i in 1 2 3 4; do sleep 0.5; {mine} || break; done; {mine} && kill -KILL $p; fi; rm -f {f}"],
                        capture_output=True, timeout=60, **_NOWIN)
 
 

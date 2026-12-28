@@ -41,7 +41,9 @@ GPUS = [
     ("RTX 4080 (16 GB)", 16, 97), ("RTX 4090 (24 GB)", 24, 165), ("RTX 5060 Ti (16 GB)", 16, 47),
     ("RTX 5070 (12 GB)", 12, 62), ("RTX 5070 Ti (16 GB)", 16, 88), ("RTX 5080 (16 GB)", 16, 113),
     ("RTX 5090 (32 GB)", 32, 210), ("Tesla T4 (16 GB)", 16, 65), ("L4 (24 GB)", 24, 121),
-    ("A100 (40 GB)", 40, 312), ("A100 (80 GB)", 80, 312), ("H100 (80 GB)", 80, 990),
+    ("RTX 2000 Ada Laptop (8 GB)", 8, 24), ("RTX 3500 Ada Laptop (12 GB)", 12, 46), ("RTX 4000 Ada Laptop (12 GB)", 12, 58),
+    ("RTX 5000 Ada Laptop (16 GB)", 16, 85), ("RTX A1000 Laptop (4 GB)", 4, 10), ("RTX A2000 Laptop (4 GB)", 4, 14),
+    ("L40S (48 GB)", 48, 183), ("A100 (40 GB)", 40, 312), ("A100 (80 GB)", 80, 312), ("H100 (80 GB)", 80, 990),
 ]
 
 
@@ -52,7 +54,7 @@ def _match_gpu(name: str, vram: float) -> float:
     best = None
     for label, v, tf in GPUS[1:]:
         model = label.split(" (")[0].lower()
-        if model.replace(" laptop", "") in n and (" laptop" in model) == laptop:
+        if re.search(rf"\b{re.escape(model.replace(' laptop', ''))}\b(?! ti\b| super\b)", n) and (" laptop" in model) == laptop:
             if best is None or abs(v - vram) < abs(best[0] - vram):
                 best = (v, tf)
     return best[1] if best else 20.0
@@ -489,6 +491,8 @@ async def export(job: train.Job):
         job.save()
         return
     from . import trainenv
+    if trainenv.is_wsl():
+        await asyncio.to_thread(trainenv.python_cmd, [])  # starts the distribution, which can take a minute
     conv = train.converter_dir()
     py = lambda *a: trainenv.python_cmd([str(x) for x in a])  # noqa: E731 – the training backend's python
     final, tmp16 = out / f"{name}-{quant}.gguf", out / f"{name}-F16.gguf"
