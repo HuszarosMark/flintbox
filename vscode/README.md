@@ -27,7 +27,7 @@ The extension is the VS Code side of [Flintbox](https://github.com/HuszarosMark/
 | **Ask about the selection** | `Ctrl+Alt+K`, or right-click › *Flintbox: Ask about the selection*. |
 | **Problems** | The *Problems* button adds the open file's errors and warnings to your message. |
 | **Images** | Paste them (`Ctrl+V`), drop them on the panel, or use *Image*. |
-| **Approvals** | A file change opens as a diff (current ↔ proposed) before you decide. *Allow* runs it once, *Always in this chat* stops asking for that tool, *Deny* refuses it. Add a note to tell Flintbox why. |
+| **Approvals** | A file change opens as a diff (current ↔ proposed) before you decide. *Allow* runs it once, *Always in this chat* stops asking for that tool (for commands: only for those that stay in the folder and are not risky), *Deny* refuses it. Add a note to tell Flintbox why. |
 | **Changed files** | After each turn Flintbox lists the files it changed. Click one to open it, or *show changes* for a diff of what the turn changed. *Undo these changes* restores every file changed in that turn, and in later turns, to how it was before. |
 | **Unsaved files** | Flintbox works on the files on disk. Before each message the folder's unsaved files are saved (`flintbox.saveBeforeSend`), so Flintbox sees what you see and your editor shows Flintbox's changes. If you edit a file while Flintbox changes it, VS Code offers to compare the two. |
 | **History** | The history button in the panel title lists the chats of the open folder. |
@@ -90,5 +90,5 @@ The server accepts browser requests only from VS Code webviews (`vscode-webview:
 | No models in the list | Set up a provider or an engine model in the Flintbox app first. |
 | The chat uses a different model than the Flintbox app | The chat has its own model chosen in the list. Pick *Same as Flintbox app*. |
 | The model ignores images or says it cannot see them | The model has no vision. Use a vision model with its `mmproj`. |
-| A command asks in *Auto-edit* or YOLO | The command leaves the folder or is risky; the card says which. *Always in this chat* stops asking for commands in this chat. |
+| A command asks in *Auto-edit* or YOLO | The command leaves the folder or is risky; the card says which. Such a command asks every time. |
 | Flintbox says it changed a file, but the editor shows the old text | The editor had unsaved changes, so VS Code did not reload it. Keep `flintbox.saveBeforeSend` on, or use *File: Revert File* to load the version on disk. |
