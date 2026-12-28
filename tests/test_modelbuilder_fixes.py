@@ -483,3 +483,20 @@ def test_the_page_of_a_build_names_its_folder():
     """New model has a row "Folder" for a build; the server gives the folder, as it does for a training."""
     d = old_job("b", kind="build")
     assert train.job_info("b")["outputs"].get("folder") == str(d / "out")
+
+
+def test_ollama_on_another_port_can_be_added_once(monkeypatch):
+    """With OLLAMA_HOST on another port, "Add to Flintbox" adds one connection, and My models then shows it as added."""
+    from flintbox import hub
+    monkeypatch.setattr(hub, "OLLAMA", "http://127.0.0.1:11999")
+    keep = config.load()
+    try:
+        cfg = config.load()
+        cfg["providers"] = []
+        config.save(cfg)
+        train.set_in_flintbox_ollama("a", True)
+        train.set_in_flintbox_ollama("b", True)
+        ids = [p["id"] for p in config.load()["providers"]]
+        assert (train.ollama_in_flintbox("a"), ids) == (True, ["ollama"])
+    finally:
+        config.save(keep)

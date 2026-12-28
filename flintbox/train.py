@@ -898,8 +898,9 @@ def remove_ollama(jid: str):
 
 def set_in_flintbox_ollama(name: str, on: bool):
     from .config import load, save
+    from .hub import is_ollama
     cfg = load()
-    p = next((p for p in cfg["providers"] if ":11434" in p.get("base_url", "")), None)
+    p = next((p for p in cfg["providers"] if is_ollama(p)), None)
     if on:
         from .hub import _add_ollama_model
         _add_ollama_model(name)
@@ -913,7 +914,8 @@ def set_in_flintbox_ollama(name: str, on: bool):
 
 def ollama_in_flintbox(name: str) -> bool:
     from .config import load
-    return any(name in (p.get("models") or []) for p in load()["providers"] if ":11434" in p.get("base_url", ""))
+    from .hub import is_ollama
+    return any(name in (p.get("models") or []) for p in load()["providers"] if is_ollama(p))
 
 
 # ------------------------------------------------------------------ my models: every finished training run

@@ -379,9 +379,15 @@ async def gguf_versions(repo: str, limit: int = 4) -> list[dict]:
 
 
 # ------------------------------------------------------------------ downloads
+def is_ollama(p: dict) -> bool:
+    """Is this the connection to Ollama, on its usual port or where OLLAMA_HOST says?"""
+    url = p.get("base_url") or ""
+    return ":11434" in url or url.startswith(OLLAMA + "/")
+
+
 def _add_ollama_model(name: str):
     cfg = load()
-    p = next((p for p in cfg["providers"] if ":11434" in p.get("base_url", "")), None)
+    p = next((p for p in cfg["providers"] if is_ollama(p)), None)
     if not p:
         p = {"id": "ollama", "name": "Ollama", "kind": "ollama", "base_url": OLLAMA + "/v1", "api_key": "",
              "models": [], "context_length": 8192}
