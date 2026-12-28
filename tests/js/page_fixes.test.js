@@ -202,6 +202,13 @@ test("asterisks in a calculation and file patterns stay", () => {
   assert.match(md("Delete *.tmp and *.log files"), /\*\.tmp and \*\.log/);
 });
 
+// ---------------------------------------------------------------- VS Code
+// Enter pressed twice sends once.
+test("vscode enter pressed twice sends once", async () => {
+  const p = panel(); p.connect(); p.input.value = "hello";
+  await Promise.all([p.submit(), p.submit()]); await settle();
+  assert.equal(Socket.all.flatMap(w => w.sent).filter(x => x.type === "send").length, 1);
+});
 // The README describes what "Always in this chat" really does.
 test("vscode readme describes always as it is", () => {
   assert.doesNotMatch(read("vscode/README.md"), /stops asking for commands in this chat/);

@@ -390,24 +390,31 @@
   }
 
   async function submit() {
-    const text = input.value.trim();
-    if ((!text && !S.images.length) || S.running) return;
+    if (S.sending) return;  // Enter pressed twice
+    S.sending = true;
+    try { await sendInput(); } catch (e) { toast(e.message || String(e)); } finally { S.sending = false; }
+  }
+  async function sendInput() {
+    if ((!input.value.trim() && !S.images.length) || S.running) return;
     refreshCfg();
     if (S.gone) { send({}); return; }  // starts it again; the text stays
     if (!S.sid) await newSession();
     await S.saving;
-    let content = text;
+    let block = "";
     const r = await ask("context"); // also saves the folder's unsaved files (flintbox.saveBeforeSend)
     if (r.saved && r.saved.length) log.append(el("div", "status", `Saved before sending: ${esc(r.saved.join(", "))}`));
     if ($("#ctx").checked) {
       const c = r.context;
       if (c) {
-        let block = `\n\n<editor_context>\nBackground only, sent automatically – what the user has open in VS Code. Use it if the message refers to it ("this", "here", the selection); otherwise ignore it. It is not a request.\nOpen file: ${c.file} (${c.language}), cursor at line ${c.line}${c.dirty ? ", has unsaved changes" : ""}`;
+        block = `\n\n<editor_context>\nBackground only, sent automatically – what the user has open in VS Code. Use it if the message refers to it ("this", "here", the selection); otherwise ignore it. It is not a request.\nOpen file: ${c.file} (${c.language}), cursor at line ${c.line}${c.dirty ? ", has unsaved changes" : ""}`;
         if (c.selection) block += `\nSelected lines ${c.selStart}-${c.selEnd}:\n\`\`\`${c.language}\n${c.selection}\n\`\`\``;
-        content += block + "\n</editor_context>";
+        block += "\n</editor_context>";
       }
     }
     for (let i = 0; i < 30 && S.ws && S.ws.readyState === 0; i++) await new Promise(r => setTimeout(r, 100));  // a new chat connects
+    const text = input.value.trim();  // only now: more may have been typed meanwhile
+    if ((!text && !S.images.length) || S.running) return;
+    const content = text + block;
     if (!send({ type: "send", content, display: content !== text ? text : undefined, images: S.images.length ? S.images : undefined })) return;
     addUser(text, S.images);
     input.value = ""; S.images = []; drawChips();
