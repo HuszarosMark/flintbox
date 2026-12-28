@@ -232,6 +232,23 @@ async def glob_tool(ctx: ToolContext, pattern: str, path: str = "."):
     return await asyncio.to_thread(find)
 
 
+PER_FILE = 50
+
+
+def _first(lines: list[str]) -> list[str]:
+    """The first matches of every file, and a word where there are more."""
+    out, n = [], {}
+    for ln in lines:
+        m = re.match(r"((?:[A-Za-z]:)?[^:]*):\d+:", ln)
+        f = m.group(1) if m else ""
+        n[f] = n.get(f, 0) + 1
+        if not f or n[f] <= PER_FILE:
+            out.append(ln)
+        elif n[f] == PER_FILE + 1:
+            out.append(f"{f}: … (more matches in this file; search it alone or with a narrower pattern)")
+    return out
+
+
 def _without_secrets(lines: list[str], root) -> tuple[list[str], int]:
     """Drop matches in files that need the user's OK, unless the search was aimed at such a place (and so was approved)."""
     from .. import config, guard, policy
@@ -258,7 +275,7 @@ async def grep(ctx: ToolContext, pattern: str, path: str = ".", glob: str = "", 
     root = ctx.resolve(path)
     rg = shutil.which("rg")
     if rg:
-        args = [rg, "-n", "--no-heading", "-M", "300", "--max-count", "50"]
+        args = [rg, "-n", "--no-heading", "-M", "300", "--max-count", str(PER_FILE + 1)]
         if ignore_case:
             args.append("-i")
         if glob:
@@ -306,15 +323,16 @@ async def grep(ctx: ToolContext, pattern: str, path: str = ".", glob: str = "", 
                 for i, line in enumerate(decode(raw)[0].splitlines(), 1):
                     if rx.search(line):
                         lines.append(f"{f}:{i}: {line.rstrip()[:300]}")
-                        if len(lines) >= 300:
+                        if len(lines) > 300:
                             return
 
         await asyncio.to_thread(scan)
     lines, left = _without_secrets(lines, root)
+    lines = _first(lines)
     if left:
         left = (f"\n[{left} matches left out: they are in files that hold keys or private data. To search one, name the file; "
                 "the user is asked.]")
     if not lines:
         return "No matches." + (left or "")
-    more = f"\n… ({len(lines) - 300} more)" if len(lines) > 300 else ""
+    more = "\n… (more matches; use a narrower pattern or folder)" if len(lines) > 300 else ""
     return "\n".join(lines[:300]) + more + (left or "")

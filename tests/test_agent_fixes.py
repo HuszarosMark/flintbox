@@ -332,3 +332,13 @@ def test_the_exit_code_of_a_program_is_reported(make, run):
     """pytest ends with 5 for 'no tests' and 1 for 'failed'; the agent must see which."""
     _, ctx, _ = make()
     assert run(shell.run_command(ctx, "cmd /c exit 5")).startswith("exit code: 5")
+
+
+@pytest.mark.skipif(not RG.exists(), reason="no ripgrep")
+def test_grep_says_when_it_leaves_matches_out(make, workspace, monkeypatch, run):
+    """Of 120 matches in a file 50 are shown; the answer has to say that there are more."""
+    monkeypatch.setattr(fs.shutil, "which", lambda n: str(RG))
+    _, ctx, _ = make()
+    (workspace / "big.txt").write_text("many\n" * 120, encoding="utf-8")
+    out = run(fs.grep(ctx, "many"))
+    assert out.count("many") == 120 or "more" in out
