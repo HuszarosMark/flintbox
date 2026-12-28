@@ -534,6 +534,7 @@ def start_export(jid: str) -> train.Job:
     job = train.JOBS_LIVE.get(jid)
     if job and job.status == "running":
         raise RuntimeError("This build is still working")
+    was = job.status if job else (train.read_meta(train.JOBS / jid) or {}).get("status")
     if not job:
         meta = json.loads((train.JOBS / jid / "job.json").read_text(encoding="utf-8"))
         job = train.Job.__new__(train.Job)
@@ -542,6 +543,8 @@ def start_export(jid: str) -> train.Job:
         train.JOBS_LIVE[jid] = job
     if not (train.job_out(jid, job.cfg) / "model" / "config.json").exists():
         raise RuntimeError("This build has no saved model yet")
+    if was in ("stopped", "interrupted") and not job.cfg.get("error"):  # stays true when the export is done
+        job.cfg["error"] = f"This build was {was} before its end. This is the last model it had saved, not the finished one."
     job.status = "running"
     job.save()
     return job.go(export(job), export=True)

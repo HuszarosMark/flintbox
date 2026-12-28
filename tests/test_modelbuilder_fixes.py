@@ -500,3 +500,21 @@ def test_ollama_on_another_port_can_be_added_once(monkeypatch):
         assert (train.ollama_in_flintbox("a"), ids) == (True, ["ollama"])
     finally:
         config.save(keep)
+
+
+@pytest.mark.parametrize("status", ["stopped", "interrupted"])
+def test_an_exported_unfinished_build_is_still_marked_as_unfinished(run, monkeypatch, status):
+    """The last saved model of a build that did not finish is not shown as a finished ("done") model after its export."""
+    d = old_job("b", kind="build", status="running" if status == "interrupted" else status)
+
+    async def convert(self, cmds):
+        gguf(d / "out" / "b-Q8_0.gguf", {"blk.0.attn_k.weight": [4, 4]})
+        self.status = "done"
+    monkeypatch.setattr(train.Job, "run_cmds", convert)
+
+    async def go():
+        await builder.start_export("b").task
+    run(go())
+    m = train.my_models()[0]
+    assert [f["kind"] for f in m["files"]] == ["gguf", "model"]
+    assert m["error"] or m["export_error"] or m["status"] != "done", "nothing tells that this is a half-trained model"
