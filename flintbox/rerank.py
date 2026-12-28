@@ -109,7 +109,7 @@ async def order(query: str, passages: list[str]) -> list[int] | None:
         if not await _up():
             return None
         _s["used"] = time.time()
-        async with httpx.AsyncClient(timeout=60) as c:
+        async with httpx.AsyncClient(timeout=60, trust_env=False) as c:
             r = await c.post(_s["url"] + "/v1/rerank", json={"query": query[:1000], "documents": [_short(p) for p in passages]},
                              headers={"Authorization": f"Bearer {_s['key']}"} if _s["key"] else {})
             r.raise_for_status()

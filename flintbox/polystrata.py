@@ -557,7 +557,7 @@ def without_system_installers(env: dict) -> dict:
 async def running_elsewhere() -> tuple[int, str] | None:
     """(port, model) of a PolyStrata the user started outside Flintbox. It fills the card, so a second one cannot run well."""
     ports = {int(m["port"]) for x in external() for m in x["models"] if m["port"]}
-    async with httpx.AsyncClient(timeout=1) as c:
+    async with httpx.AsyncClient(timeout=1, trust_env=False) as c:
         for port in ports:
             try:
                 h = (await c.get(f"http://127.0.0.1:{port}/health")).json()

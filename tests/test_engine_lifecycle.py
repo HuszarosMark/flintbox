@@ -3,12 +3,14 @@ from __future__ import annotations
 import asyncio
 import http.server
 import json
+import os
+import subprocess
 import sys
 import threading
 import time
 from pathlib import Path
 import pytest
-from flintbox import config, engine, hub, llm
+from flintbox import config, connect, engine, hub, llm
 from flintbox import memplan as mp
 from tests.test_engine_memory import FakeProc, fake, moe_mtp  # noqa: F401
 from tests.test_polystrata import NEWER, install, poly, source_zip  # noqa: F401
@@ -209,6 +211,27 @@ def test_a_lowered_context_reaches_the_conversation(fake, run, monkeypatch):  # 
     assert got <= plan["ctx"], f"the server has {plan['ctx']} tokens, the conversation is built for {got}"
 
 
+def test_the_local_engine_is_never_asked_through_a_proxy(server, monkeypatch):
+    def model(h):
+        h.rfile.read(int(h.headers.get("Content-Length") or 0))
+        reply(h, 200, b'data: {"choices":[{"delta":{"content":"hello"}}]}\n\ndata: [DONE]\n\n', "text/event-stream")
+    seen = []
+
+    def proxy(h):
+        seen.append(h.path)
+        reply(h, 502, {"error": "no route"})
+    port = server(model)
+    monkeypatch.setenv("HTTP_PROXY", f"http://127.0.0.1:{server(proxy)}")
+    for k in ("NO_PROXY", "no_proxy", "ALL_PROXY"):
+        monkeypatch.delenv(k, raising=False)
+    m = llm.LLM({"id": "x", "base_url": f"http://127.0.0.1:{port}/v1", "models": ["m"]}, "m")
+    try:
+        text = asyncio.run(m.complete([{"role": "user", "content": "private"}]))["content"]
+    except llm.LLMError as e:
+        text = str(e)
+    assert text == "hello" and not seen, f"the conversation went to the proxy: {seen} {text}"
+
+
 def test_a_model_on_the_cpu_is_not_stopped_for_graphics_memory(fake, run):  # noqa: F811
     state, m = fake
     other = engine.upsert({"name": "On the CPU", "gguf": m["gguf"], "ctx": 4096})
@@ -230,6 +253,21 @@ def test_stop_says_when_the_model_runs_in_another_program(fake, monkeypatch):  #
     monkeypatch.setattr(engine, "_healthy", healthy)
     r = TestClient(app, base_url="http://127.0.0.1", headers=auth.headers()).post(f"/api/engine/models/{m['id']}/stop")
     assert not (r.status_code == 200 and r.json() == {"ok": True}), "reported as stopped, but it still runs"
+
+
+@pytest.mark.parametrize("host", ["0.0.0.0", "0.0.0.0:11434"])
+def test_ollamas_own_listen_address_is_understood(host, tmp_path):
+    out = subprocess.run([sys.executable, "-c", "from flintbox import hub; print(hub.OLLAMA)"], capture_output=True, text=True,
+                         env={**os.environ, "OLLAMA_HOST": host, "FLINTBOX_HOME": str(tmp_path)}, cwd=Path(engine.__file__).parent.parent)
+    assert out.stdout.strip() in ("http://127.0.0.1:11434", "http://localhost:11434"), out.stdout + out.stderr
+
+
+@pytest.mark.parametrize("body, kind", [({"error": "Unexpected endpoint or method. (GET /models)"}, "application/json"), (b"<html></html>", "text/html")])
+def test_host_and_port_are_enough(server, body, kind):
+    def app(h):
+        reply(h, *((200, {"data": [{"id": "m"}]}) if h.path == "/v1/models" else (200, body, kind)))
+    r = asyncio.run(connect.test(f"127.0.0.1:{server(app)}", chat=False))
+    assert r["base_url"].endswith("/v1") and r["models"] == ["m"], r
 
 
 @pytest.fixture

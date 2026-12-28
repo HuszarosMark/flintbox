@@ -14,16 +14,28 @@ from pathlib import Path
 
 import httpx
 
-from . import tasks
+from . import tasks, tls
 from .config import DATA_DIR, IS_WIN, load, save
 
 log = logging.getLogger("flintbox.hub")
 
 HF = "https://huggingface.co"
 MODELS_DIR = DATA_DIR / "models"
-OLLAMA = os.environ.get("OLLAMA_HOST", "http://127.0.0.1:11434").rstrip("/")
-if not OLLAMA.startswith("http"):
-    OLLAMA = "http://" + OLLAMA
+def _ollama_address(host: str) -> str:
+    """OLLAMA_HOST as Ollama itself reads it. It is also the address it listens on: 0.0.0.0 means every network card."""
+    from urllib.parse import urlsplit
+    host = host.strip().rstrip("/")
+    named = host.startswith(("http://", "https://"))
+    try:
+        u = urlsplit(host if named else "http://" + host)
+        port = u.port or (11434 if not named else None)
+    except ValueError:
+        return "http://127.0.0.1:11434"
+    name = "127.0.0.1" if u.hostname in (None, "", "0.0.0.0", "::") else f"[{u.hostname}]" if ":" in u.hostname else u.hostname
+    return f"{u.scheme}://{name}" + (f":{port}" if port else "") + u.path
+
+
+OLLAMA = _ollama_address(os.environ.get("OLLAMA_HOST") or "127.0.0.1:11434")
 
 SORTS = {"trending": "trendingScore", "downloads": "downloads", "likes": "likes", "new": "createdAt",
          "updated": "lastModified"}
@@ -120,7 +132,7 @@ def ram_gb() -> float | None:
 
 async def ollama_status() -> dict:
     try:
-        async with httpx.AsyncClient(timeout=3) as c:
+        async with httpx.AsyncClient(timeout=3, trust_env=tls.by_proxy(OLLAMA)) as c:
             r = await c.get(OLLAMA + "/api/tags")
             r.raise_for_status()
             return {"running": True, "url": OLLAMA, "models": [m["name"] for m in r.json().get("models", [])],
@@ -374,7 +386,7 @@ def start_ollama_pull(name: str) -> tasks.Task:
     """name: an Ollama model ('qwen3:4b') or a HF GGUF ref ('hf.co/user/repo:Q4_K_M')."""
     async def run(t: tasks.Task):
         t.unit = "B"
-        async with httpx.AsyncClient(timeout=None) as c:
+        async with httpx.AsyncClient(timeout=None, trust_env=tls.by_proxy(OLLAMA)) as c:
             async with c.stream("POST", OLLAMA + "/api/pull", json={"model": name, "stream": True}) as r:
                 if r.status_code >= 400:
                     raise RuntimeError(f"Ollama: HTTP {r.status_code} – is Ollama running?")

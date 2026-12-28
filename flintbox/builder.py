@@ -303,7 +303,7 @@ async def free_gpu() -> list[str]:
         done.append(f"stopped Flintbox engine model {eid}")
     try:
         import httpx
-        async with httpx.AsyncClient(timeout=15) as c:
+        async with httpx.AsyncClient(timeout=15, trust_env=False) as c:  # Ollama on this computer
             ps = (await c.get("http://127.0.0.1:11434/api/ps")).json().get("models") or []
             for m in ps:
                 await c.post("http://127.0.0.1:11434/api/generate", json={"model": m["name"], "keep_alive": 0})

@@ -19,7 +19,7 @@ from pathlib import Path
 import httpx
 import numpy as np
 
-from . import hub, train
+from . import hub, tls, train
 from .train import JOBS
 
 # ------------------------------------------------------------------ number formats
@@ -450,7 +450,7 @@ def _analyze_local(path: Path) -> dict:
 
 
 def _analyze_ollama(name: str) -> dict:
-    with httpx.Client(timeout=60) as c:
+    with httpx.Client(timeout=60, trust_env=tls.by_proxy(hub.OLLAMA)) as c:
         r = c.post(hub.OLLAMA + "/api/show", json={"model": name, "verbose": True})
         if r.status_code == 404:
             raise RuntimeError(f"No such Ollama model: {name}")

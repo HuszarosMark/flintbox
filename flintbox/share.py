@@ -144,7 +144,7 @@ async def provider_models(p: dict) -> list[str] | None:
     if p.get("engine"):
         return list(p.get("models") or [])
     try:
-        async with httpx.AsyncClient(timeout=httpx.Timeout(3, connect=1), verify=tls.verify(p)) as c:
+        async with httpx.AsyncClient(timeout=httpx.Timeout(3, connect=1), verify=tls.verify(p), trust_env=tls.by_proxy(p["base_url"])) as c:
             r = await c.get(p["base_url"].rstrip("/") + "/models", headers=_headers(p))
         if r.status_code != 200:
             return list(p.get("models") or [])  # it runs, but has no list
@@ -407,7 +407,7 @@ async def _ask(p: dict, model: str, body: dict, path: str, gone: asyncio.Task, t
     """Ask one model: an _Answer, or an error (502 and 503: another model may take over)."""
     eid = p.get("engine")
     url = p["base_url"].rstrip("/") + "/" + path.removeprefix("/v1").lstrip("/")
-    client = httpx.AsyncClient(timeout=httpx.Timeout(3600, connect=15), verify=tls.verify(p))
+    client = httpx.AsyncClient(timeout=httpx.Timeout(3600, connect=15), verify=tls.verify(p), trust_env=tls.by_proxy(p["base_url"]))
 
     async def send():
         if ticket:

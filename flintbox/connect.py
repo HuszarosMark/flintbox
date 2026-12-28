@@ -51,10 +51,16 @@ async def _models(c: httpx.AsyncClient, base: str, headers: dict) -> tuple[str, 
         try:
             r = await c.get(b + "/models", headers=headers)
             if r.status_code == 200:
-                data = r.json()
-                items = data.get("data", data.get("models", [])) if isinstance(data, dict) else data
-                ids = [m.get("id") or m.get("name") for m in items if isinstance(m, dict)]
-                return b, [i for i in ids if i]
+                try:
+                    data = r.json()
+                except ValueError:
+                    data = None
+                items = data.get("data", data.get("models")) if isinstance(data, dict) else data
+                if isinstance(items, list):
+                    ids = [m.get("id") or m.get("name") for m in items if isinstance(m, dict)]
+                    return b, [i for i in ids if i]
+                last = f"{b}/models gives no list of models"  # some servers answer every address with 200
+                continue
             last = f"HTTP {r.status_code}: {r.text[:200]}"
         except httpx.HTTPError as e:
             last = f"{e.__class__.__name__}: {e}"
@@ -62,7 +68,7 @@ async def _models(c: httpx.AsyncClient, base: str, headers: dict) -> tuple[str, 
 
 
 async def detect() -> list[dict]:
-    async with httpx.AsyncClient(timeout=1.5) as c:
+    async with httpx.AsyncClient(timeout=1.5, trust_env=False) as c:
         async def probe(kind, label, base):
             try:
                 b, models = await _models(c, base, _headers())
@@ -127,7 +133,7 @@ async def test(base_url: str, api_key: str = "", model: str = "", headers: dict 
     from . import policy
     if not policy.provider_allowed(base):
         return {**out, "error": f"Your organization's policy does not allow the model endpoint {base}.", "models": []}
-    async with httpx.AsyncClient(timeout=httpx.Timeout(10, read=90), verify=tls.verify({"cert": cert}, base)) as c:
+    async with httpx.AsyncClient(timeout=httpx.Timeout(10, read=90), verify=tls.verify({"cert": cert}, base), trust_env=tls.by_proxy(base)) as c:
         try:
             base, models = await _models(c, base, h)
             out.update(base_url=base, models=models)

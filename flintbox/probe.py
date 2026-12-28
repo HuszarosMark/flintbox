@@ -122,7 +122,7 @@ def _hf_cached() -> list[dict]:
 async def _ollama_gguf() -> list[dict]:
     out = []
     st = await hub.ollama_status()
-    async with httpx.AsyncClient(timeout=10) as c:
+    async with httpx.AsyncClient(timeout=10, trust_env=False) as c:
         for name in st.get("models", [])[:40]:
             try:
                 r = await c.post(hub.OLLAMA + "/api/show", json={"model": name})

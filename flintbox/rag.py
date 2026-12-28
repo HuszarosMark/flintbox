@@ -414,7 +414,7 @@ async def embed(provider_id: str, model: str, texts: list[str], kind: str = "doc
     headers = {"Content-Type": "application/json", **(p.get("headers") or {})}
     if p.get("api_key"):
         headers["Authorization"] = f"Bearer {p['api_key']}"
-    async with httpx.AsyncClient(timeout=120, verify=tls.verify(p)) as c:
+    async with httpx.AsyncClient(timeout=120, verify=tls.verify(p), trust_env=tls.by_proxy(p["base_url"])) as c:
         r = await c.post(p["base_url"].rstrip("/") + "/embeddings", headers=headers,
                          json={"model": model, "input": texts})
         if r.status_code >= 400:

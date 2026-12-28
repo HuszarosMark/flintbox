@@ -27,6 +27,13 @@ def verify(provider: dict | None = None, url: str = ""):
     return context(p.get("cert") or "") if urlparse((url or p.get("base_url") or "").strip()).scheme != "http" else False
 
 
+def by_proxy(url: str) -> bool:
+    """For httpx' `trust_env`: may the system's proxy be used for this address? Not for this computer and the local network: httpx does
+    not know Windows' list of exceptions, and the conversation and its key would go to the proxy."""
+    from .guard import private_host
+    return not private_host(urlparse(url).hostname or "")
+
+
 def untrusted(error: BaseException | str) -> bool:
     return "CERTIFICATE_VERIFY_FAILED" in str(error)
 

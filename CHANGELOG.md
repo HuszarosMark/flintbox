@@ -15,6 +15,8 @@ under the minor version they belong to, and they are included in the next publis
 - **Fixed: calls that were cut off by the token limit** no longer block the conversation, and the model is told to write long files in parts. An answer that was cut off
   says so, a model that only thinks is stopped after three rounds, and reasoning without an opening tag is not shown as the answer.
 - The page assistants of Data Prep and Model Builder keep within the context, stop at once and work with services that refuse unknown fields.
+- **Fixed: on computers with a system proxy, conversations with a model on this computer were sent to the proxy.** This computer and the local network are
+  now always reached directly. `OLLAMA_HOST=0.0.0.0` is understood, and *host and port are enough* also works with servers that answer every address.
 
 ## 0.24.10 – 2026-12-28
 

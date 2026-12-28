@@ -78,6 +78,33 @@ def test_a_settings_page_that_is_older_does_not_remove_a_new_plugin(monkeypatch,
         assert "demo" in plugins.installed_plugins(), "saving an unrelated setting uninstalled the plugin"
 
 
+def test_local_models_are_reached_without_the_proxy_of_the_system(srv, run, monkeypatch):
+    for v in ("NO_PROXY", "no_proxy", "ALL_PROXY", "all_proxy"):
+        monkeypatch.delenv(v, raising=False)
+    seen = []
+
+    async def go():
+        async def serve_as(r, w, what, status):
+            seen.append(what)
+            await r.readuntil(b"\r\n\r\n")
+            w.write(f"HTTP/1.1 {status}\r\ncontent-type: application/json\r\ncontent-length: 2\r\nconnection: close\r\n\r\n{{}}".encode())
+            await w.drain()
+            w.close()
+        model = await asyncio.start_server(lambda r, w: serve_as(r, w, "model", "200 OK"), "127.0.0.1", 0)
+        proxy = await asyncio.start_server(lambda r, w: serve_as(r, w, "proxy", "403 Forbidden"), "127.0.0.1", 0)
+        monkeypatch.setenv("HTTP_PROXY", f"http://127.0.0.1:{proxy.sockets[0].getsockname()[1]}")
+        c = config.load()
+        c["providers"][0]["base_url"] = f"http://127.0.0.1:{model.sockets[0].getsockname()[1]}/v1"
+        config.save(c)
+        try:
+            return (await post(model="m1")).status_code
+        finally:
+            model.close()
+            proxy.close()
+    code = run(go())
+    assert (code, seen) == (200, ["model"])
+
+
 class SlowServer:
     """A server whose program takes a moment to end; `alive` are the ones that run."""
     alive: list = []
