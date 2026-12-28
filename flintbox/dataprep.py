@@ -462,6 +462,8 @@ def _pieces(text: str, n: int = PIECE) -> list[str]:
     for para in text.split("\n\n"):
         while len(para) > n:  # a giant paragraph: cut at a line or a sentence end
             cut = max(para.rfind("\n", 0, n), para.rfind(". ", 0, n))
+            if cut <= n // 3:  # no line and no sentence ends: between two words
+                cut = para.rfind(" ", 0, n)
             cut = cut + 1 if cut > n // 3 else n
             if cur.strip():
                 out.append(cur.strip())

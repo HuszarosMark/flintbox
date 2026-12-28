@@ -196,3 +196,9 @@ def test_a_chosen_file_that_is_missing_or_unreadable_is_reported(tmp_path):
     log = j.log.read_text("utf-8")
     assert "moved.txt" in log or m["dropped"], f"nothing says that a chosen file was not used: {m['dropped']} / {log!r}"
     assert "picture.bin" in log or sum(m["dropped"].values()) >= 2
+
+
+def test_long_text_without_line_or_sentence_ends_is_not_cut_inside_a_word():
+    """Pieces are cut at a space when there is no line or sentence end, so no word is split in two."""
+    text = " ".join(f"word{i}" for i in range(4000))
+    assert " ".join(dataprep._pieces(text)).split() == text.split()
