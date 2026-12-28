@@ -32,8 +32,8 @@ foreach ($name in "Flintbox", "Flintbox RAG", "Flintbox Data Prep", "Flintbox Mo
     }
     Start-Sleep -Seconds 5   # the window has loaded its page by now, or the program has given up
     $ended = $p.HasExited
-    $log = Get-ChildItem $data -Recurse -Filter *.log -ErrorAction SilentlyContinue
-    $errors = $log | Select-String -Pattern "Traceback|ERROR" -Context 0, 12 | Select-Object -First 3
+    $log = Get-ChildItem (Join-Path $data "logs") -Filter *.log -ErrorAction SilentlyContinue   # Flintbox's own, not the browser's
+    $errors = $log | Select-String -CaseSensitive -Pattern "Traceback|\bERROR\b" -Context 0, 12 | Select-Object -First 3
     if ($answer.version -eq $Version -and -not $ended -and -not $errors) { "ok      $name $($answer.version)" }
     else {
         $failed += $name
