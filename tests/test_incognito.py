@@ -125,7 +125,7 @@ def test_attachments_with_the_same_name_are_both_kept(private):
     assert a != b and store.attachment(private, a) == "one" and store.attachment(private, b) == "two"
 
 
-@pytest.mark.parametrize("extra", ["--log-file c:/x.log", "--cache-disk 100", "-c 4096 -v", "--slot-save-path=c:/x"])
+@pytest.mark.parametrize("extra", ["--log-file c:/x.log", "-lv 5", "--verbosity=4", "--cache-disk 100", "-c 4096 -v", "--slot-save-path=c:/x"])
 def test_an_engine_that_writes_prompts_is_refused(monkeypatch, extra):
     from flintbox import engine
     monkeypatch.setattr(engine, "get", lambda _id: {"id": "e", "extra": extra})

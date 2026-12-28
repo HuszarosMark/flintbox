@@ -33,6 +33,8 @@ _RISKY = [(re.compile(p, re.I), why) for p, why in _RISKY]
 
 # Absolute Windows paths (C:\..., C:/...), UNC paths, and home/environment shortcuts.
 _ABS = re.compile(r"""(?<![\w])(?:[A-Za-z]:[\\/][^\s"'`|;&<>,)]*|\\\\[^\s"'`|;&<>]+)""")
+_QUOTED = re.compile(r"""(["'])([A-Za-z]:[\\/].*?)\1""")  # a path with spaces: the first word alone could look like the folder itself
+_ROOTED = re.compile(r"""(?:^|[\s"'=(])(\\(?![\\\s"'])[^\s"'`|;&<>,)]*)""")  # \Users\Public: from the root of the drive
 _HOME = re.compile(r"(?:^|[\s\"'(=])(~[\\/]|~$|\$home\b|\$env:\w+|%\w+%)", re.I)
 
 
@@ -51,6 +53,14 @@ def check(command: str, workspace: Path, cwd: Path | None = None) -> tuple[bool,
     for rx, why in _RISKY:
         if rx.search(command):
             return False, why
+    for m in _QUOTED.finditer(command):
+        if not _inside(Path(m.group(2)), workspace):
+            return False, f"uses a path outside the working folder ({m.group(2)[:120]})"
+    if os.name == "nt":
+        for m in _ROOTED.finditer(command):
+            p = Path(m.group(1))
+            if len(p.parts) > 1 and (Path(workspace.drive + "\\") / p.parts[1]).exists() and not _inside(Path(workspace.drive + m.group(1)), workspace):
+                return False, f"uses a path outside the working folder ({m.group(1)[:120]})"
     for m in _ABS.finditer(command):
         raw = m.group(0).rstrip(".:")
         if raw.startswith("\\\\"):

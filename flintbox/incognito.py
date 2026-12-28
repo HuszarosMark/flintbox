@@ -39,7 +39,7 @@ _used: dict[str, set[str]] = {}  # conversation -> engine models that have read 
 
 # settings with which a model server writes what it is asked to the disk
 _FLAGS = re.compile(r"(?:^|\s)(--(?:cache-disk|log-file|log-prompts-dir|slot-save-path|log-verbose|verbose|lookup-cache-dynamic|"
-                    r"conversation-cache-disk-dir|conversation-cache-dir|pin-dir|cache-dir|shared-prefix-dir|trace-events)|-v|-lcd)(?=[\s=]|$)")
+                    r"conversation-cache-disk-dir|conversation-cache-dir|pin-dir|cache-dir|shared-prefix-dir|trace-events)|-v|-lcd|(?:-lv|--(?:log-)?verbosity)[\s=]+(?:[4-9]|\d\d))(?=[\s=]|$)")
 _KEYS = ("conversation_cache_disk_dir", "conversation_cache_dir", "slot_save_path", "pin_dir", "cache_dir", "shared_prefix_dir",
          "warm_start")
 _ENV = ("STRATA_POLY_CONV_DISK_DIR", "LLAMA_LOG_FILE", "LLAMA_ARG_LOG_FILE", "LLAMA_ARG_CACHE_DISK", "LLAMA_ARG_SLOT_SAVE_PATH",

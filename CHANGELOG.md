@@ -7,6 +7,8 @@ under the minor version they belong to, and they are included in the next publis
 
 - **Security: tools that were switched off still ran when a model named them.** This concerned the organization policy `web_access: false`, *Web* off
   in a conversation, read-only subagents and the page assistants of Data Prep and Model Builder. Only tools that are offered run now.
+- **Security:** in *Auto-edit*, a command that writes to a quoted path with a space or to a path from the root of the drive (`\Users\Public`) asks when
+  that is outside the working folder; and incognito conversations refuse every setting that makes a model server write prompts to its log.
 
 ## 0.24.7 – 2026-12-28
 

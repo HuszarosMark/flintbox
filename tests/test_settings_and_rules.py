@@ -10,6 +10,7 @@ from fastapi.testclient import TestClient
 from test_agent_guard import mk, org, permit, read_web  # noqa: E402, F401 - fixtures
 from flintbox import auth, config, server, store  # noqa: E402
 from flintbox.agent import Agent  # noqa: E402
+from flintbox.cmdcheck import check  # noqa: E402
 
 
 @pytest.fixture
@@ -54,6 +55,14 @@ def test_settings_saved_by_an_editor_with_a_byte_order_mark_are_kept(keep_config
     config.CONFIG_PATH.write_text(json.dumps(config.protect(cfg)), encoding="utf-8-sig")
     config._config = None
     assert config.load()["max_iterations"] == 77
+
+
+@pytest.mark.parametrize("make", [
+    lambda ws: f'Set-Content "{ws} archive\\notes.txt" hello',
+    lambda ws: "Set-Content \\Users\\Public\\notes.txt hello"])
+@pytest.mark.skipif(os.name != "nt", reason="Windows paths")
+def test_a_command_that_writes_outside_the_folder_asks(workspace, make):
+    assert check(make(workspace), workspace)[0] is False
 
 
 def test_a_second_attachment_with_the_same_name_keeps_the_first(client, workspace):
