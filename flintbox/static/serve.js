@@ -110,16 +110,26 @@ window.Serve = (() => {
       ${d.engines.length ? `<div class="sv-sec"><h2>Flintbox engine</h2><p>A model that stays loaded answers at once and is started again if it stops; the others load on the first request. Answering several requests at the same time splits the context and the speed between them.</p>
         ${table(["Model", "Stays loaded", "Requests at once"], d.engines.map(e => [`<span class="m">${esc(e.name)}</span>${twin(e, d.engines) ? `<div class="faint">${esc(twin(e, d.engines))}</div>` : ""}`, `<label class="switch"><input type="checkbox" data-keep="${esc(e.id)}" ${e.keep ? "checked" : ""}><span class="tr"></span></label>`,
           e.poly ? '<span class="faint">one (PolyStrata)</span>' : `<select class="inp" data-par="${esc(e.id)}" style="width:90px" aria-label="Requests at once">${[1, 2, 3, 4, 6, 8, 12, 16, 32].map(n => `<option ${n === e.parallel ? "selected" : ""}>${n}</option>`).join("")}</select>`]))}</div>` : ""}`;
-    const again = async b => { if (await put(b)) offered(); };
+    const lines = [], again = async (b, but = -1, gone = false) => {  // the names typed in the other lines stay
+      const typed = lines.map((l, i) => ({ i, v: l.map(x => x.value) })).filter(({ i, v }) => i !== but && JSON.stringify(v) !== JSON.stringify([names[i]?.name || "", names[i]?.targets[0] || "", names[i]?.targets[1] || ""]));
+      if (!await put(b)) return;
+      await offered();
+      for (const { i, v } of typed) {
+        const at = gone && i > but ? i - 1 : i;
+        if (!V.lines?.[at] || i >= names.length) $("#svAlAdd").onclick();
+        const l = i >= names.length ? V.lines.at(-1) : V.lines[at]; l.forEach((x, k) => { x.value = v[k]; });
+      }
+    };
+    V.lines = lines;
     const al = $("#svAl");
     const row = (a, i) => {
       const opts = sel => `<option value="">–</option>${[...new Set([...(sel ? [sel] : []), ...all])].map(x => `<option value="${esc(x)}" ${x === sel ? "selected" : ""}>${esc(x)}</option>`).join("")}`;
       const r = el("div", "row", `<input class="inp mono" style="width:200px" placeholder="company-chat" value="${esc(a.name)}" aria-label="Name"><select class="inp" aria-label="Model">${opts(a.targets[0])}</select><select class="inp" aria-label="Takes over" title="Takes over when the first does not answer">${opts(a.targets[1])}</select><button class="btn sm pri">Save</button><button class="ibtn" title="Remove">${icon("trash")}</button>`);
       r.style.marginBottom = "8px";
       const [name, one, two] = r.querySelectorAll("input, select"), [save, del] = r.querySelectorAll("button");
-      save.onclick = () => { const l = names.slice(); l[i] = { name: name.value, targets: [one.value, two.value].filter(Boolean) }; again({ aliases: l }); };
-      del.onclick = () => i < names.length ? again({ aliases: names.filter((_, j) => j !== i) }) : r.remove();
-      al.append(r); return name;
+      save.onclick = () => { const l = names.slice(); l[i] = { name: name.value, targets: [one.value, two.value].filter(Boolean) }; again({ aliases: l }, i); };
+      del.onclick = () => i < names.length ? again({ aliases: names.filter((_, j) => j !== i) }, i, true) : (r.remove(), lines.splice(lines.findIndex(l => l[0] === name), 1));
+      lines.push([name, one, two]); al.append(r); return name;
     };
     names.forEach(row);
     $("#svAlAdd").onclick = () => row({ name: "", targets: [] }, names.length).focus();
@@ -248,7 +258,12 @@ window.Serve = (() => {
         <details style="margin-top:12px"><summary class="faint" style="cursor:pointer">Start with the computer, before anybody signs in</summary><p class="faint" style="margin:8px 0">Run this in PowerShell as administrator. It asks for the password of the Windows account that runs the server; Windows keeps it, Flintbox never sees it.</p>${cmd("boot", d.commands.boot)}</details>
         <details style="margin-top:8px"><summary class="faint" style="cursor:pointer">Open the port in Windows Firewall</summary><p class="faint" style="margin:8px 0">Needed when Windows did not ask, or on a computer nobody sits at. PowerShell as administrator:</p>${cmd("firewall", d.commands.firewall)}</details></div>
       <div class="sv-sec"><h2>Monitoring</h2><p><code>/health</code> answers 200 while the server takes requests, without a key. <code>/metrics</code> has the figures for Prometheus and needs a key that may read them.</p></div>`;
-    const save = async b => { if (await put(b)) { toast("Saved"); network(); } };
+    const FIELDS = { svPort: "port", svNets: "networks", svQ: "max_queue", svQs: "queue_s", svPar: "max_parallel" };
+    const now = () => Object.fromEntries(Object.keys(FIELDS).map(id => [id, $("#" + id)?.value])), drawn = now();
+    const save = async b => {  // the page is drawn anew; what is typed in its other parts stays
+      const typed = Object.entries(now()).filter(([id, v]) => v !== drawn[id] && !(FIELDS[id] in b));
+      if (await put(b)) { toast("Saved"); await network(); for (const [id, v] of typed) if ($("#" + id)) $("#" + id).value = v; }
+    };
     $("#svPortS").onclick = () => share({ port: +$("#svPort").value });
     $("#svNetsS").onclick = () => save({ networks: $("#svNets").value.split(/[\n,;]+/) });
     $("#svQS").onclick = () => save({ max_queue: $("#svQ").value, queue_s: $("#svQs").value, max_parallel: $("#svPar").value });

@@ -150,6 +150,16 @@ test("memory settings being typed stay when the models are refreshed", async () 
   assert.equal(field().value, "9");
 });
 
+// Saving one row of "Names of your own" (or any other part of a page) keeps what is typed in the others.
+test("serve keeps typed networks when another part of the page is saved", async () => {
+  const serve = { networks: [], tls: "off", max_queue: 50, queue_s: 300, max_parallel: 4, awake: false, cert: "", cert_key: "" };
+  const p = page((m, u) => u === "/api/serve" ? { port: 7850, serve, autostart: false, commands: { boot: "", firewall: "" } } : undefined, ["serve.js"]);
+  await p.ctx.window.Serve.show("network");
+  p.byId("svNets").value = "192.168.10.0/24";
+  await p.byId("svAwake").onchange({ target: { checked: true } }); await settle();
+  assert.equal(p.byId("svNets").value, "192.168.10.0/24");
+});
+
 // ---------------------------------------------------------------- Markdown
 // Points under a numbered step do not take part in the numbering.
 test("points under a numbered step do not change the numbers", () => {
