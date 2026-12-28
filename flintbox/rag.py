@@ -429,6 +429,8 @@ class EmbedError(RuntimeError):
     def __init__(self, text: str, down: bool = False):
         super().__init__(text)
         self.down = down
+        # it loads its model or has too much to do at the moment; not 500, which some servers also send for a text they cannot take
+        self.busy = bool(re.match(r"Embedding error \((?:408|425|429|502|503|504)\)", text))
 
 
 async def embed(provider_id: str, model: str, texts: list[str], kind: str = "doc") -> list[list[float]]:
@@ -1006,7 +1008,7 @@ def start_index(cid: str, full: bool = False, paths: set[str] | None = None, loc
             stats["chunks"] += len(chunks)
 
         broken = 0  # refused by the embedding model, one after the other
-        retry: list[str] = []  # files another program has open now
+        retry: list[str] = []  # files another program has open now, or that came while the embedding server was busy
 
         async def failed(name: str, e: Exception, path: str = ""):
             nonlocal broken
@@ -1021,6 +1023,8 @@ def start_index(cid: str, full: bool = False, paths: set[str] | None = None, loc
                     except Exception:  # noqa: BLE001
                         raise RuntimeError(str(e)) from None
                     broken = 0
+                if e.busy and path:
+                    retry.append(path)
             elif path and isinstance(e, OSError):
                 retry.append(path)
 

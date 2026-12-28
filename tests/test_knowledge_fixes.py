@@ -466,3 +466,24 @@ def test_a_document_of_a_website_that_cannot_be_read_is_reported(web, run, monke
     t = run(_index(cid))
     assert [e for e in t.result["errors"] if "http://site.test/prices.docx" in e], "nothing tells the user that prices.docx is missing"
     assert _names(cid) == ["start"]
+
+
+def test_changed_files_are_indexed_when_the_model_was_only_loading(kb, watcher, monkeypatch):
+    """The embedding server answers 503 while it loads its model: the watcher tries these files again."""
+    cid, src = kb
+    calls = []
+
+    async def embed(_p, _m, texts, kind="doc"):
+        if any("changed" in t for t in texts):
+            calls.append(1)
+            if len(calls) <= 3:
+                raise rag.EmbedError("Embedding error (503): Loading model")
+        return [[1.0, 0.0] for _ in texts]
+    monkeypatch.setattr(rag, "embed", embed)
+    rag.update_collection(cid, embed_provider="x", embed_model="m")
+
+    def change():
+        for i in range(4):
+            (src / f"new{i}.md").write_text(_text(f"changed {i}"), encoding="utf-8")
+    watcher(change, lambda: len(_names(cid)) == 5, 5)
+    assert _names(cid) == ["new0.md", "new1.md", "new2.md", "new3.md", "pumps.md"]
