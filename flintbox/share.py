@@ -438,18 +438,20 @@ async def _ask(p: dict, model: str, body: dict, path: str, gone: asyncio.Task, t
         if e.args[0] == 429:
             r.headers["Retry-After"] = "10"
         return r
+    except ValueError:  # half an emoji, NaN: JSON for a program that reads it loosely, but it cannot be passed on
+        return _error(400, "The request holds a character or a number that cannot be passed on (a cut-off emoji, NaN).")
     except httpx.HTTPError as e:
         return _error(502, f"{p.get('name') or p['id']} does not answer ({e.__class__.__name__}).", "server_error")
     finally:
         if up is None:
             ask.cancel()
-            with contextlib.suppress(asyncio.CancelledError, httpx.HTTPError, serve.Busy):
+            with contextlib.suppress(asyncio.CancelledError, httpx.HTTPError, serve.Busy, ValueError):
                 await ask
             await client.aclose()
             if ticket:
                 ticket.leave()
 
-    closed = False
+    closed, status = False, 499  # until the last byte is passed on, the client may still leave
 
     async def close():
         nonlocal closed
@@ -460,11 +462,12 @@ async def _ask(p: dict, model: str, body: dict, path: str, gone: asyncio.Task, t
             from . import engine
             engine.touch(eid)
         if ticket:
-            ticket.end(up.status_code)
+            ticket.end(status if up.status_code < 400 else up.status_code)
         await up.aclose()
         await client.aclose()
 
     async def pieces():
+        nonlocal status
         try:
             async for b in up.aiter_bytes():
                 if ticket:
@@ -473,7 +476,9 @@ async def _ask(p: dict, model: str, body: dict, path: str, gone: asyncio.Task, t
                     yield b
             if ticket and (rest := ticket.meter.finish()):
                 yield rest
+            status = up.status_code
         except httpx.HTTPError as e:  # the status line is sent already: end the stream with an error event
+            status = 502
             log.warning("%s broke off: %s", url, e)
             yield b'\n\ndata: {"error": {"message": "The model server broke off the answer.", "type": "server_error"}}\n\n'
         finally:

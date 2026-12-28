@@ -1,7 +1,9 @@
 """Flintbox Serve, plugins and MCP servers: regressions."""
 import asyncio
 import copy
+import json
 import subprocess
+import time
 from types import SimpleNamespace as NS
 import httpx
 import pytest
@@ -76,6 +78,89 @@ def test_a_settings_page_that_is_older_does_not_remove_a_new_plugin(monkeypatch,
         page["perf_bar"] = False  # any switch that saves the page's copy
         assert c.put("/api/config", json=page).status_code == 200
         assert "demo" in plugins.installed_plugins(), "saving an unrelated setting uninstalled the plugin"
+
+
+def test_one_person_with_many_requests_does_not_block_a_model_that_answers_one_at_a_time(run):
+    async def go():
+        line, order = serve.Line(), []
+
+        async def one(who):
+            await line.enter(who, "normal", 1, 50, 5)
+            order.append(who)
+            await asyncio.sleep(0)
+            line.leave(who)
+        await line.enter("many", "normal", 1, 50, 5)
+        jobs = [asyncio.create_task(one("many")) for _ in range(10)]
+        await asyncio.sleep(0.02)
+        jobs.append(asyncio.create_task(one("other")))
+        await asyncio.sleep(0.02)
+        line.leave("many")
+        await asyncio.gather(*jobs)
+        assert order.index("other") <= 1, f"'other' waited behind {order.index('other')} requests of one person"
+    run(go())
+
+
+def test_a_stream_the_client_leaves_still_counts_its_tokens(srv, run):
+    async def handle(r):
+        async def text():
+            for _ in range(20):
+                yield b'data: {"choices": [{"delta": {"content": "x"}}]}\n\n'
+            await asyncio.sleep(30)
+        return httpx.Response(200, headers={"content-type": "text/event-stream"}, content=text())
+    srv.handle = handle
+    srv.fake()
+    k, key = serve.new_key({"name": "A", "tokens_day": 10})
+
+    async def go():
+        got, sent = asyncio.Event(), []
+        first = [{"type": "http.request", "body": json.dumps({"model": "m1", "stream": True, "messages": []}).encode(), "more_body": False}]
+
+        async def receive():
+            if first:
+                return first.pop()
+            await got.wait()
+            return {"type": "http.disconnect"}
+
+        async def send(m):
+            sent.append(m)
+            if b"".join(x.get("body", b"") for x in sent).count(b"data:") >= 20:
+                got.set()
+        scope = {"type": "http", "asgi": {"version": "3.0", "spec_version": "2.3"}, "http_version": "1.1", "method": "POST", "scheme": "http",
+                 "path": "/v1/chat/completions", "raw_path": b"/v1/chat/completions", "query_string": b"", "root_path": "",
+                 "headers": [(b"authorization", f"Bearer {key}".encode())], "client": ("192.168.1.20", 5000), "server": ("x", 80)}
+        await asyncio.wait_for(share.web(scope, receive, send), 10)
+        assert got.is_set()
+    run(go())
+    assert serve.tokens_today(k["id"]) >= 20, "20 tokens were delivered and none was counted"
+
+
+def test_requests_that_wait_when_the_daily_limit_is_reached_are_not_answered(srv, run):
+    """docs: a key can go over its limit by the one answer that is running."""
+    async def handle(r):
+        await asyncio.sleep(0.02)
+        return httpx.Response(200, json={"choices": [], "usage": {"prompt_tokens": 7, "completion_tokens": 3}})
+    srv.handle = handle
+    srv.fake()
+    serve.update({"max_parallel": 1})
+    k, key = serve.new_key({"name": "A", "tokens_day": 10})
+
+    async def go():
+        return [r.status_code for r in await asyncio.gather(*(post(key, model="m1") for _ in range(8)))]
+    codes = run(go())
+    assert serve.tokens_today(k["id"]) <= 20, f"limit 10, used {serve.tokens_today(k['id'])}: {codes}"
+
+
+def test_the_speed_of_answers_that_are_not_streamed_is_possible(srv):
+    """100 tokens in 10 seconds are not thousands of tokens per second."""
+    t = serve.Ticket(serve.SHARED, "192.168.1.20", "m1", "completions")
+    t.t0 -= 10
+    t.meter.prepare({})
+    t.meter.feed(json.dumps({"usage": {"prompt_tokens": 5, "completion_tokens": 100}}).encode())
+    time.sleep(0.005)
+    t.meter.finish()
+    t.end(200)
+    speed = serve.usage(1)["total"]["speed"]
+    assert speed is None or speed < 1000, f"{speed:.0f} tokens/s shown"
 
 
 def test_local_models_are_reached_without_the_proxy_of_the_system(srv, run, monkeypatch):

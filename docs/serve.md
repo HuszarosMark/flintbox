@@ -53,6 +53,7 @@ A key is shown once. The server stores only its SHA-256 hash and its last four c
 person a new one, with the same limits. The **shared key** of Network sharing works until you switch it off.
 
 A request that is running when the daily limit is reached is finished, so a key can go over its limit by that one answer.
+Requests that still wait get 429. When a client leaves a streamed answer early, the part it got is counted.
 
 ## Models offered
 
@@ -68,8 +69,8 @@ A request that is running when the daily limit is reached is finished, so a key 
 ## The waiting line
 
 When a model is busy, further requests wait. Next is the highest priority, then whoever has the fewest requests running,
-then who came first, so one person with many requests cannot block the others. Users of the shared key are told apart by
-their address. A client that gives up leaves the line, and the model stops working on its answer.
+then whose last turn is the longest ago, then who came first. So one person with many requests cannot block the others, also
+where a model answers one at a time. Users of the shared key are told apart by their address. A client that gives up leaves the line, and the model stops working on its answer.
 
 At most 50 requests wait per model (then 429), for 300 seconds (then 503). Both can be changed, and also how many requests at once
 go to models of other programs (4).

@@ -12,6 +12,12 @@ under the minor version they belong to, and they are included in the next publis
 - "Fits in the GPU" on the Models page cannot be chosen without a graphics card; it showed everything.
 - Newer OpenAI models (the o series, GPT-5) can be connected and used. They want `max_completion_tokens` instead of
   `max_tokens` and refuse a temperature; Flintbox now learns that from the first answer.
+- Flintbox Serve: where a model answers one request at a time, people now take turns. Before, one person with many
+  requests was served completely before the next one.
+- Flintbox Serve: the tokens of a streamed answer count also when the client leaves before the end, and a request that had
+  to wait is not answered when its key ran out of tokens, expired or was switched off meanwhile.
+- Flintbox Serve: answers that are not streamed no longer show impossible speeds in the usage, a key's end date stays the
+  same when the key is edited, and a request with half an emoji gets a proper error.
 
 ## 0.24.11 – 2026-12-28
 

@@ -165,7 +165,8 @@ window.Serve = (() => {
   async function editKey(k) {
     const m = V.models || (V.models = await api("/api/serve/models").catch(() => ({ offered: [] })));
     const names = [...new Set([...m.offered.map(o => o.id), ...(k?.models || [])])];
-    const day = k?.expires ? new Date(k.expires * 1000 - new Date().getTimezoneOffset() * 6e4 - 1000).toISOString().slice(0, 10) : "";
+    const end = k?.expires && new Date(k.expires * 1000);  // the day here: summer and winter time differ
+    const day = end ? [end.getFullYear(), end.getMonth() + 1, end.getDate()].map(n => String(n).padStart(2, "0")).join("-") : "";
     const { body: c, close } = modal(`<h2>${k ? esc(k.name) : "New key"}</h2><p class="lead">${k ? `Made on ${date(k.created)}, ends with …${esc(k.tail)}` : "For one person, computer or department."}</p>
       <div class="field"><label>Name</label><input class="inp" id="kName" maxlength="80" value="${esc(k?.name || "")}" placeholder="Design department"></div>
       <div class="grid2"><div class="field"><label>Valid until (empty: always)</label><input class="inp" id="kUntil" type="date" value="${day}"></div>

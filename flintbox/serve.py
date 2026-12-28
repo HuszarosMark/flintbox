@@ -265,13 +265,30 @@ def identify(given: str, share_key: str, require: bool) -> tuple[dict | None, st
 _rate: dict[str, deque] = {}
 
 
-def over_limit(who: dict) -> tuple[str, int] | None:
-    """(message, seconds to wait) when the key has used up its requests or tokens; counts the request otherwise."""
-    now = time.time()
+def _tokens_used_up(who: dict) -> tuple[str, int] | None:
     if who.get("tokens_day") and tokens_today(who["id"]) >= who["tokens_day"]:
         t = time.localtime()
         return (f"The daily limit of {who['tokens_day']:,} tokens for this key is used up. It starts again at midnight.",
                 86400 - t.tm_hour * 3600 - t.tm_min * 60 - t.tm_sec)
+    return None
+
+
+def refused_now(who: dict) -> tuple[int, str] | None:
+    """(status, why) when a key that was fine on arrival is not any more, now that its request had to wait."""
+    if who.get("id") in ("", "shared", None):
+        return None
+    k = next((k for k in settings()["keys"] if k["id"] == who["id"] and k["hash"] == who["hash"]), None)
+    if not k or k.get("off") or expired(k):
+        return 401, "This API key is not valid any more."
+    used = _tokens_used_up(k)
+    return (429, used[0]) if used else None
+
+
+def over_limit(who: dict) -> tuple[str, int] | None:
+    """(message, seconds to wait) when the key has used up its requests or tokens; counts the request otherwise."""
+    now = time.time()
+    if used := _tokens_used_up(who):
+        return used
     if who.get("rpm"):
         q = _rate.setdefault(who["id"], deque())
         while q and now - q[0] >= 60:
@@ -326,26 +343,35 @@ class Busy(Exception):
 
 class Line:
     """The requests to one model: at most `limit` run, the others wait. Next is the highest priority, then whoever has the
-    fewest running, then who came first: one person with many requests cannot block the others."""
+    fewest running, then whose last turn is the longest ago, then who came first: one person with many requests cannot
+    block the others, also where the model answers one at a time."""
 
     def __init__(self):
         self.running: list[str] = []
         self.waiting: list[tuple[int, int, str, asyncio.Future]] = []
-        self.n, self.limit = 0, 1
+        self.served: dict[str, int] = {}  # who -> the number of their last turn
+        self.n, self.limit, self.turns = 0, 1, 0
+
+    def _run(self, who: str):
+        self.turns += 1
+        self.served[who] = self.turns
+        self.running.append(who)
 
     def _next(self):
         while self.waiting and len(self.running) < self.limit:
-            w = min(self.waiting, key=lambda w: (w[0], self.running.count(w[2]), w[1]))
+            w = min(self.waiting, key=lambda w: (w[0], self.running.count(w[2]), self.served.get(w[2], 0), w[1]))
             self.waiting.remove(w)
             if not w[3].done():
-                self.running.append(w[2])
+                self._run(w[2])
                 w[3].set_result(None)
+        if not self.waiting and not self.running:
+            self.served.clear()
 
     async def enter(self, who: str, priority: str, limit: int, most: int, seconds: float):
         self.limit = max(1, limit)
         self._next()
         if len(self.running) < self.limit:
-            self.running.append(who)
+            self._run(who)
             return
         if len(self.waiting) >= most:
             raise Busy(429, f"The server is busy: {len(self.waiting)} requests are waiting for this model already. Try again shortly.")
@@ -404,6 +430,8 @@ class Ticket:
         await line.enter(me, self.who.get("priority", "normal"), limit_of(p), s["max_queue"], s["queue_s"])
         self.line, self.me = line, me
         self.wait += time.time() - t
+        if why := refused_now(self.who):  # other answers for this key, or its owner, came in between
+            raise Busy(*why)
         LIVE[self.id]["state"] = "running"
 
     def leave(self):
@@ -418,6 +446,7 @@ class Ticket:
         self.leave()
         LIVE.pop(self.id, None)
         m = self.meter
+        m.settle()
         record(ts=self.t0, key=self.who["id"], key_name=self.who["name"], ip=self.ip, model=self.name, kind=self.kind,
                status=status or self.status, prompt=m.prompt, completion=m.completion, wait_ms=int(self.wait * 1000),
                first_ms=int((m.first - self.t0) * 1000) if m.first else None, total_ms=int((time.time() - self.t0) * 1000))
@@ -428,13 +457,14 @@ class Meter:
 
     def __init__(self):
         self.prompt = self.completion = self.pieces = 0
-        self.first = 0.0
+        self.first, self.asked = 0.0, 0
         self.stream = self.hide = False
         self._buf = b""
 
     def prepare(self, body: dict):
         """Ask a streaming server for its token counts; the client gets them only when it asked itself."""
         self.stream = bool(body.get("stream"))
+        self.asked = _text_size(body.get("messages") or body.get("prompt"))
         if self.stream:
             opts = body.get("stream_options") if isinstance(body.get("stream_options"), dict) else {}
             self.hide = not opts.get("include_usage")
@@ -447,8 +477,9 @@ class Meter:
             self.completion = int(u.get("completion_tokens") or self.completion)
 
     def feed(self, b: bytes) -> bytes:
-        self.first = self.first or time.time()
-        if not self.stream:
+        if self.stream:  # another answer arrives in one piece: when its first token was written is not known
+            self.first = self.first or time.time()
+        else:
             if len(self._buf) < 16 * 1024 * 1024:
                 self._buf += b
             return b
@@ -471,13 +502,27 @@ class Meter:
     def finish(self) -> bytes:
         rest, self._buf = self._buf, b""
         if self.stream:
-            self.completion = self.completion or self.pieces  # about one token per event
             return rest
         try:
             self._usage(json.loads(rest))
         except ValueError:
             pass
         return b""
+
+    def settle(self):
+        """The server gave no numbers (it cannot, or the client left before the end): estimate them."""
+        if self.pieces and not self.completion:
+            self.completion = self.pieces  # about one token per event
+            self.prompt = self.prompt or self.asked // 4
+
+
+def _text_size(x) -> int:
+    """Characters of text in a request; pictures do not count."""
+    if isinstance(x, str):
+        return len(x)
+    if isinstance(x, list):
+        return sum(map(_text_size, x))
+    return sum(_text_size(x.get(k)) for k in ("content", "text")) if isinstance(x, dict) else 0
 
 
 # ------------------------------------------------------------------ usage: numbers, never texts
