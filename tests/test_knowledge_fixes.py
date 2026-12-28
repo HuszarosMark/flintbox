@@ -259,6 +259,21 @@ def watcher(kb, run, monkeypatch):
     return go
 
 
+def test_the_catch_up_of_the_watcher_is_tried_again(kb, watcher, monkeypatch):
+    """Flintbox starts before the embedding server: what changed meanwhile is indexed when the server answers."""
+    cid, _ = kb
+    up = []
+
+    async def embed(_p, _m, texts, kind="doc"):
+        if not up:
+            raise httpx.ConnectError("All connection attempts failed")
+        return [[1.0, 0.0, 0.0] for _ in texts]
+    monkeypatch.setattr(rag, "embed", embed)
+    rag.update_collection(cid, embed_provider="x", embed_model="m")
+    watcher(lambda: up.append(1), lambda: _names(cid))
+    assert _names(cid) == ["pumps.md"]
+
+
 def test_a_row_of_an_html_table_is_one_line(tmp_path):
     """The usual ways to write a table (a line per cell, paragraphs in the cells) give "| a | b |" rows, as for Word."""
     f = tmp_path / "prices.html"

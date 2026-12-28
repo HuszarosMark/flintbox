@@ -99,6 +99,28 @@ def _filter(roots: list[str]):
     return F(ignore_dirs=())  # it would also look at the folders above the source
 
 
+async def _catch_up(cid: str):
+    """What changed while nothing was watching. Tried again until it worked: the embedding server may start after Flintbox."""
+    while cid in _watchers:
+        try:
+            t = rag.start_index(cid, local=True)
+        except KeyError:  # deleted
+            return
+        await asyncio.wait({t._task})
+        w = _watchers.get(cid)
+        if not w:
+            return
+        if t.status != "failed":
+            w["error"] = w.get("missing", "")
+            if again := set((t.result or {}).get("retry") or ()):  # open in another program
+                _queue(cid, again)
+            _write_state()
+            return
+        w["error"] = f"update failed, retrying: {t.error}"[:300]
+        _write_state()
+        await asyncio.sleep(RETRY_AFTER)
+
+
 async def _drain(cid: str):
     """Run updates for the collected paths, one at a time, until nothing is pending."""
     try:
@@ -175,6 +197,8 @@ def _stop(cid: str):
     if w:
         w["stop"].set()
         w["task"].cancel()
+        if w.get("catch_up"):
+            w["catch_up"].cancel()
 
 
 def _live(roots: list[str]) -> list[str]:
@@ -212,11 +236,7 @@ async def _sync():
         _watchers[cid]["task"] = asyncio.create_task(_watch(cid, live, stop))
         # catch up with whatever changed while nothing was watching (Flintbox closed, drive unplugged, just switched
         # on): one normal incremental index, which skips unchanged files by their modification time and leaves websites alone
-        if not tasks.running("index", cid):
-            try:
-                rag.start_index(cid, local=True)
-            except KeyError:
-                pass
+        _watchers[cid]["catch_up"] = asyncio.create_task(_catch_up(cid))
     for cid in [c for c in _watchers if c not in wanted]:
         _stop(cid)
     _write_state()
