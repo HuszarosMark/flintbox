@@ -98,3 +98,10 @@ async function shown(detail) {
 }
 const design = { arch: "llama", start: "scratch" };
 
+test("New model says that a build ended with an error, also when its last saved model was exported", async () => {
+  const error = "The training ended with an error (see the log). This is the last model it had saved, not the finished one.";
+  const h = await shown(job("b1", { kind: "build", status: "done", cfg: { name: "b1", design, gguf: "C:\\m\\b1-Q8_0.gguf", error } }));
+  assert.match(h, /b1-Q8_0\.gguf/);
+  assert.ok(h.includes(error), "the build is shown as 'done' without a word about the crash");
+});
+

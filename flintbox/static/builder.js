@@ -281,6 +281,7 @@ window.Builder = (() => {
         ${j.outputs.folder ? `<span>Folder</span><span class="mono" style="font-size:12px;word-break:break-all">${esc(j.outputs.folder)}</span>` : ""}
         ${j.cfg.gguf ? `<span>GGUF</span><span class="mono" style="font-size:12px">${esc(j.cfg.gguf.split(/[\\/]/).pop())}</span>` : ""}</div>
       ${chart(steps)}
+      ${j.cfg.error && j.status !== "running" ? `<div class="errbox" style="margin-top:8px">${esc(j.cfg.error)}</div>` : ""}
       ${j.cfg.export_error && j.status !== "running" ? `<div class="errbox" style="margin-top:8px">${esc(j.cfg.export_error)}</div>` : ""}
       ${j.status !== "running" && (j.cfg.gguf || j.cfg.export_error || j.status === "stopped") ? `<div class="btns" style="margin-top:10px"><button class="btn sm pri" id="bMy">${icon("cube", 14)} Open in My models</button><span class="faint">run it in Ollama or llama.cpp and add it to Flintbox there</span></div>` : ""}
       <h2 style="margin:16px 0 6px">Log</h2><div class="logbox" id="bLog">${esc(j.log)}</div></div>`;
