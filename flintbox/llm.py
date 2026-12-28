@@ -75,6 +75,17 @@ async def or_stop(work, stop_event, grace: float = 0) -> tuple[bool, object]:
             await asyncio.gather(job, return_exceptions=True)
 
 
+async def _lines(r: httpx.Response):
+    """The lines of a stream, divided at line feeds only: httpx also divides at U+2028 and others, which may stand in the JSON."""
+    rest = b""
+    async for part in r.aiter_bytes():
+        *whole, rest = (rest + part).split(b"\n")
+        for line in whole:
+            yield line.decode("utf-8", "replace").rstrip("\r")
+    if rest:
+        yield rest.decode("utf-8", "replace")
+
+
 class ThinkSplitter:
     """Streams text while routing <think>...</think> blocks to the thinking channel."""
 
@@ -328,7 +339,7 @@ class LLM:
                     if r.status_code >= 400:
                         txt = (await r.aread()).decode("utf-8", "replace")
                         raise LLMError(f"HTTP {r.status_code}: {txt[:800]}")
-                    async for line in r.aiter_lines():
+                    async for line in _lines(r):
                         if not line.startswith("data:"):
                             continue
                         data = line[5:].strip()

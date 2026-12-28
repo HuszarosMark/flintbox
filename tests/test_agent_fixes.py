@@ -266,6 +266,14 @@ def test_a_tolerant_edit_does_not_match_half_a_number(make, workspace, run):
     assert (workspace / "p.py").read_text() == "x = 10\n"
 
 
+@pytest.mark.parametrize("sign", ["\u2028", "\x85"], ids=["U+2028", "U+0085"])
+def test_line_separators_in_the_stream_lose_nothing(cfg, monkeypatch, run, sign):
+    """These characters are allowed unescaped in JSON; the piece of the answer that holds one must arrive."""
+    model(monkeypatch, lambda b, n: sse({"content": "one "}, {"content": f"two{sign}three "}, {"content": "four"}))
+    r = run(llm.LLM(cfg["providers"][0], "m").complete([], []))
+    assert "two" in r["content"] and "three" in r["content"], r["content"]
+
+
 def test_code_on_a_web_page_keeps_its_indentation():
     """Python and YAML examples are useless, or wrong, without it."""
     p = web._Text("https://x.example/")
