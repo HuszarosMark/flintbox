@@ -113,6 +113,19 @@ def test_one_damaged_attachment_does_not_keep_removed_pages(web, run, monkeypatc
     assert _names(cid) == ["alpha", "start"]
 
 
+def test_a_one_page_source_does_not_hold_the_pages_of_a_removed_one(web, run):
+    """Removing a website takes its pages out, also when another source is the start page alone."""
+    cid, pages = web
+    rag.set_sources(cid, remove=["http://site.test/"])
+    rag.set_sources(cid, add=["http://site.test/"], web={"depth": 0})
+    rag.set_sources(cid, add=["http://site.test/docs/"])
+    pages["/"], pages["/docs/"], pages["/docs/a"] = _html("start"), _html("docs", "/docs/a"), _html("alpha")
+    run(_index(cid))
+    assert _names(cid) == ["alpha", "docs", "start"]
+    rag.set_sources(cid, remove=["http://site.test/docs/"])
+    assert _names(cid) == ["start"]
+
+
 @pytest.fixture
 def watcher(kb, run, monkeypatch):
     """watcher(act, until): the folder watcher at work, with short waits; returns its last state of the knowledge base."""

@@ -201,9 +201,11 @@ def set_sources(cid: str, add: list[str] = (), remove: list[str] = (), web: dict
         return _set_sources(cid, add, remove, web)
 
 
-def _covers(source: str, path: str) -> bool:
-    """Does this source bring the document at `path`?"""
+def _covers(source: str, path: str, web: dict | None = None) -> bool:
+    """Does this source bring the document at `path`? `web`: how deep the websites are read."""
     if source.startswith(("http://", "https://")):
+        if ((web or {}).get(source) or {}).get("depth") == 0:  # only that page
+            return path in (source, _link(source))
         return path == source or path.startswith(("http://", "https://")) and _in_scope(path, _scope(source))
     return _under(path, str(Path(source).expanduser()))
 
@@ -226,7 +228,7 @@ def _set_sources(cid: str, add, remove, web) -> dict:
                  (json.dumps(src, ensure_ascii=False), json.dumps(wopts, ensure_ascii=False), cid))
     if remove:  # drop docs that came from removed sources, unless another source has them too
         for d in db().execute("SELECT id, path FROM docs WHERE coll=?", (cid,)).fetchall():
-            if any(_covers(r, d["path"]) for r in remove) and not any(_covers(s, d["path"]) for s in src):
+            if any(_covers(r, d["path"]) for r in remove) and not any(_covers(s, d["path"], wopts) for s in src):
                 db().execute("DELETE FROM chunks WHERE doc=?", (d["id"],))
                 db().execute("DELETE FROM docs WHERE id=?", (d["id"],))
         for r in remove:  # Flintbox's own copy of an uploaded file
