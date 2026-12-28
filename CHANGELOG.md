@@ -12,6 +12,8 @@ under the minor version they belong to, and they are included in the next publis
 - Writing files that other programs run by themselves (git hooks, editor tasks, shell profiles, the programs of a `.venv`)
   asks in every conversation, not only after outside content was read. With file access limited to the folder, a question of the guard no
   longer allows a write outside it.
+- Many more fixes in all five programs and the VS Code extension; the [list of commits](https://github.com/HuszarosMark/flintbox/compare/v0.24.17...v0.24.18)
+  names each one.
 
 ## 0.24.17 – 2026-12-28
 
