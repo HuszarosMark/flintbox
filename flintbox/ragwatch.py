@@ -94,7 +94,7 @@ def _filter(roots: list[str]):
                 return False
             if change == Change.deleted:
                 return True  # may have been a folder, whatever its name: the update drops what was under it
-            return p.suffix.lower() in rag.TEXT_EXT or not p.suffix
+            return p.suffix.lower() in rag.TEXT_EXT or not p.suffix or p.is_dir()  # "2025.12.01" is a folder
 
     return F(ignore_dirs=())  # it would also look at the folders above the source
 

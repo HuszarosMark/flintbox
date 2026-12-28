@@ -274,6 +274,16 @@ def test_the_catch_up_of_the_watcher_is_tried_again(kb, watcher, monkeypatch):
     assert _names(cid) == ["pumps.md"]
 
 
+def test_a_folder_with_a_dot_in_its_name_is_noticed(kb, watcher, tmp_path):
+    """A folder moved into a watched one is indexed, also when it is called 2025.12.01."""
+    cid, src = kb
+    new = tmp_path / "2025.12.01"
+    new.mkdir()
+    (new / "valves.md").write_text(_text("valves"), encoding="utf-8")
+    watcher(lambda: os.rename(new, src / new.name), lambda: "valves.md" in _names(cid))
+    assert "valves.md" in _names(cid)
+
+
 def test_a_row_of_an_html_table_is_one_line(tmp_path):
     """The usual ways to write a table (a line per cell, paragraphs in the cells) give "| a | b |" rows, as for Word."""
     f = tmp_path / "prices.html"
