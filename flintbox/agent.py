@@ -783,12 +783,12 @@ class Agent:
         if always and t.name != "run_command":
             return "allow", "", False, outside
         reason = ""
-        if t.risk == "exec" and (always or mode in ("yolo", "auto_edit")):
+        if t.risk == "exec":
             if mode == "yolo" and not workspace_only:
                 return "allow", "", False, outside
             # Auto-edit, YOLO limited to the folder, and "Always": commands that stay in the folder run; others ask.
             confined, reason = self._command_confined(t, args, ctx)
-            if confined:
+            if confined and (always or mode in ("yolo", "auto_edit")):
                 return "allow", "", False, outside
         elif mode == "yolo" and not (workspace_only and t.risk == "mcp"):
             return "allow", "", False, outside

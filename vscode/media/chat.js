@@ -261,7 +261,7 @@
       · <span class="link" data-x="diff">show diff</span></div>`;
     else if (ev.tool === "run_command") {
       const mode = $("#mode").value;
-      const why = ev.guard ? "" : ev.reason ? `Asks because the command ${esc(ev.reason)}; commands that stay in the folder run by themselves.`
+      const why = ev.guard ? "" : ev.reason ? `Asks because the command ${esc(ev.reason)}${mode === "ask" ? "" : "; commands that stay in the folder run by themselves"}.`
         : mode === "ask" ? "<i>Ask</i> mode asks before every command; <i>Auto-edit</i> runs commands that stay in the folder." : "";
       body = `<pre>${esc(a.command)}</pre>${a.background ? '<div class="faint">runs in the background</div>' : ""}` +
         (why ? `<div class="faint">${why}${ev.reason ? "" : " <i>Always in this chat</i> does the same for this chat."}</div>` : "");
