@@ -3,7 +3,7 @@ many conversations at once, Stop in the middle of answers, the model server or t
 again, a message that is too long, and minutes of mixed work while memory, handles and answer times are watched.
 
     python scripts/stability/run.py --program build/dist/Flintbox --gguf MODEL.gguf --out DIR
-        [--llama DIR] [--ctx 8192] [--minutes 8] [--only load,stop,…]
+        [--llama DIR] [--polystrata SETUP.json --extra "…"] [--ctx 8192] [--minutes 8] [--only load,stop,…]
 
 Every run has a data folder of its own below --out; the user's conversations, settings and models are not touched, and an installed
 Flintbox can stay open. It needs the graphics card, so it is not part of the tests on GitHub. Close what else uses the card."""
@@ -15,6 +15,7 @@ import json
 import os
 import random
 import re
+import secrets
 import shutil
 import socket
 import statistics as st
@@ -155,8 +156,14 @@ class Run:
         home = Path(self.a.out) / f"data-{name}"
         shutil.rmtree(home, ignore_errors=True)
         settings = {"max_tokens": 1024, "engine": {"llama_dir": self.a.llama} if self.a.llama else {}, **settings}
+        if self.a.polystrata:  # set up as Flintbox stores it; the file its setup wrote stays as it is
+            self.model = {"id": "poly", "alias": "poly", "name": "stability", "port": free_port(), "gguf": self.a.gguf, "ctx": self.a.ctx, "extra": self.a.extra,
+                          "kind": "polystrata", "strata": self.a.polystrata, "key": secrets.token_urlsafe(24), "listed": True, "loras": [], "kv": "auto", "mem": "auto"}
+            settings.update(engines=[self.model], providers=[{"id": "flintbox-engine-poly", "name": "PolyStrata", "api_key": self.model["key"], "models": ["poly"],
+                            "base_url": f"http://127.0.0.1:{self.model['port']}/v1", "context_length": self.a.ctx, "engine": "poly"}])
         p = Exe(home, **settings)
-        self.model = p.post("/api/engine/models", {"gguf": self.a.gguf, "name": "stability", "ctx": self.a.ctx})
+        if not self.a.polystrata:
+            self.model = p.post("/api/engine/models", {"gguf": self.a.gguf, "name": "stability", "ctx": self.a.ctx})
         cfg = p.get("/api/config")
         cfg["active"] = {"provider": f"flintbox-engine-{self.model['id']}", "model": self.model["alias"]}
         p.call("PUT", "/api/config", cfg)
@@ -178,6 +185,8 @@ class Run:
         return p.post(f"/api/engine/models/{self.model['id']}/stop")
 
     def server(self, p: Exe) -> int:
+        if self.a.polystrata:  # whatever it is called: the biggest process of the family
+            return max(tree(p.proc.pid), key=lambda pid: size(pid).get("mb") or 0, default=0)
         return next((pid for pid, n in tree(p.proc.pid).items() if n.lower().startswith("llama-server")), 0)
 
     # -------------------------------------------------------------- the checks
@@ -504,6 +513,8 @@ def main():
     ap.add_argument("--gguf", required=True)
     ap.add_argument("--out", required=True)
     ap.add_argument("--llama", default="", help="folder of another llama.cpp than the bundled one")
+    ap.add_argument("--polystrata", default="", help="the strata-….json of the model: run it with PolyStrata")
+    ap.add_argument("--extra", default="", help="more flags for PolyStrata's engine")
     ap.add_argument("--train-env", default="", help="an installed training environment (…/.flintbox/train-env); a copy of it is used")
     ap.add_argument("--ctx", type=int, default=8192)
     ap.add_argument("--minutes", type=float, default=8)
