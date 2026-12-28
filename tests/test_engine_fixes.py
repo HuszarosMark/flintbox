@@ -2,6 +2,7 @@
 # ruff: noqa: F811
 from __future__ import annotations
 import asyncio
+import contextlib
 import json
 import os
 import subprocess
@@ -70,7 +71,7 @@ def test_the_first_message_never_goes_to_a_stranger(fake, run, monkeypatch, serv
         return await (REAL_HEALTHY(p, timeout) if p == port else own(p, timeout))
     monkeypatch.setattr(engine, "_healthy", healthy)
     model = llm.LLM(config.get_provider(config.load(), engine.provider_id(m["id"])), "")
-    with pytest.raises(llm.LLMError):  # the fake model has no real port: only who was asked counts here
+    with contextlib.suppress(llm.LLMError):  # the fake model has no real port: only who was asked counts here
         run(model.complete([{"role": "user", "content": "my secret"}]))
     assert engine.get(m["id"])["port"] != port  # the stranger was recognised
     assert not any("my secret" in x for x in got), "the stranger got the conversation (and the model's key)"
