@@ -687,7 +687,8 @@ class Agent:
         cfg = self.cfg
         # secrets never leave through the web or an MCP server
         if t.name in WEB_TOOLS or t.name.startswith("mcp__"):
-            what = guard.find_secret(json.dumps(args, ensure_ascii=False), cfg)
+            # the texts as they are, and once more as a whole with the names
+            what = guard.find_secret("\n".join([*_strings(args), json.dumps(args, ensure_ascii=False)]), cfg)
             if what:
                 audit.log("guard_block", session=root.session_id, tool=t.name, why=what)
                 return "block", (f"Blocked by Flintbox's guard: the call would send {what} to "

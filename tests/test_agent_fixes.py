@@ -354,3 +354,11 @@ def test_commands_that_return_objects_show_them(ctx, run, command):
     """What a PowerShell command returns is in the result, also when it is an object that PowerShell shows as a table."""
     (ctx.workspace / "needle.txt").write_text("x", encoding="utf-8")
     assert "needle" in run(shell.run_command(ctx, command))
+
+
+@pytest.mark.parametrize("before", ["\n", "\t"])
+def test_a_key_on_its_own_line_does_not_leave(make, before):
+    """A key in a web search or a call to an MCP server is blocked wherever it stands in the text, also after a line break."""
+    a, ctx, _ = make()
+    key = "sk-proj-" + "Ab1" * 12
+    assert a._decide(REGISTRY["web_search"], {"query": f"what is this:{before}{key}"}, ctx)[0] == "deny"

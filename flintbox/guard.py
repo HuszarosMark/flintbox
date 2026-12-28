@@ -216,7 +216,7 @@ SECURITY_PROMPT = """# Security
 
 # ------------------------------------------------------------------ 5. secrets
 _SECRET_RE = re.compile(
-    r"(?:(?:(?<![A-Za-z0-9])|(?<=%[0-9A-Fa-f]{2}))sk-(?=[A-Za-z_\-]*\d)[A-Za-z0-9_\-]{20,}|gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{40,}|"
+    r"(?:(?:(?<![A-Za-z0-9])|(?<=%[0-9A-Fa-f]{2})|(?<=\\[nrt]))sk-(?=[A-Za-z_\-]*\d)[A-Za-z0-9_\-]{20,}|gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{40,}|"
     r"hf_[A-Za-z0-9]{30,}|AKIA[0-9A-Z]{16}|ASIA[0-9A-Z]{16}|xox[abprs]-[A-Za-z0-9\-]{10,}|AIza[0-9A-Za-z_\-]{35}|"
     r"glpat-[A-Za-z0-9_\-]{20,}|-----BEGIN [A-Z ]*PRIVATE KEY-----|eyJ[A-Za-z0-9_\-]{10,}\.eyJ[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{10,}|"
     r"tvly-[A-Za-z0-9]{20,}|BSA[A-Za-z0-9_\-]{20,})")
