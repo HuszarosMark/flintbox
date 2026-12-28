@@ -597,6 +597,7 @@ more telling. Choose *Many terms*, or use **Search**, which finds every word.
 | A document is missing from the list | Unsupported type, larger than 30 MB (PDF: 200 MB), or inside a skipped folder (`node_modules`, `.git`…). |
 | *Embedding error* during indexing | The embedding server is not running or the model is not installed. Start Ollama and run `ollama pull bge-m3`, or switch the search mode to keyword search. |
 | The answer ignores the knowledge base | Check that it is switched on in the *Sources* bar. Try the question with *Search* – if nothing relevant is found, rephrase. |
+| *… documents could not be read* after reading a website | PDF or Office files of the site are damaged or protected with a password; the message names them. Save them without the password and add the files themselves. |
 | A website gives few pages | The start address limits the scope to its path. Start higher up, check *robots.txt*, or raise the depth. |
 | Text from a web page or a wide table is not found | Knowledge bases made before version 0.24.19 may lack a part of long table rows. Press **Rebuild this knowledge base** once. |
 | Watching says *Waiting* | A folder or drive of the knowledge base is not available. It continues by itself when it comes back. |

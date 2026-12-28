@@ -1161,6 +1161,7 @@ add a Hugging Face access token as `HF_TOKEN` in *Settings › Keys*.
 | *Choose the training data* | No Data Prep folder is chosen, or none fits the method. Prepare one in Data Prep with the matching training type. |
 | *This folder holds …, which cannot train …* | The folder's format does not fit the method (for example chat examples for DPO). |
 | *CUDA out of memory* | A smaller base model, 4-bit loading, a shorter *Max. sequence*, or close other programs using the GPU. In WSL, the Liger kernels save 16–19 %. |
+| *The GPU is busy* before a build | Another program, or a training, build or test run of Flintbox itself, computes on the graphics card. End other programs in the dialog; wait for Flintbox's own work or stop it on its page. *Start anyway* shares the card, which is slow and may run out of memory. |
 | Training is very slow | The run does not fit and Windows uses shared system memory. Train in WSL, or use a smaller model or sequence. |
 | *The training text has too few different words for a vocabulary of …* | A new model from scratch learns its own words from your text, and there are not enough. Lower **Vocabulary** to the number the message names, or add more varied text in Data Prep. |
 | The loss does not fall | Learning rate too low or very varied data; train longer, or check the data with *Look at examples* in Data Prep. |

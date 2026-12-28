@@ -1,7 +1,26 @@
 # Changelog
 
-Versions follow `MAJOR.MINOR.PATCH`. Patch builds are usually not published separately: their changes are then listed
-under the minor version they belong to, and they are included in the next published release.
+Versions follow [Semantic Versioning](https://semver.org) from 1.0.0 on: PATCH corrects faults, MINOR adds functions, MAJOR may break
+something you rely on. The [versioning policy](VERSIONING.md) has the details. Before 1.0.0, patch builds were often not published
+separately; their changes are listed under the version they belong to.
+
+## Unreleased
+
+Corrections only. Updating is recommended to everybody who uses 1.0.0.
+
+- Rewinding a request no longer overwrites your own later work. This could happen when a file could not be restored by an earlier rewind
+  because another program had it open, and the next request changed the same file.
+- The permission mode chosen before the first message counts. Choosing *Plan* on the start page showed and used *Ask before changes*
+  instead. The same with *Self-check*, and with a choice made while a conversation was loading.
+- VS Code: a message goes to the chat that was opened last. After *New chat* it could go to the chat before.
+- Thoughts that a model ends in the middle of a line are no longer shown as part of the answer.
+- A model that went on after its Flintbox was killed can be stopped, changed and deleted. This concerns Flintbox run from source.
+- Model Builder: a training that is over is no longer reported as going on at a paid machine; and before a build starts, Flintbox says
+  that a training, build or test run of its own is still using the graphics card.
+- Knowledge bases: documents of a website that cannot be read are named, and changed files are indexed even if the embedding server was
+  busy when they changed.
+- Data Prep: preference pairs are no longer lost for good after one empty answer of the judging model.
+- New: the [versioning policy](VERSIONING.md).
 
 ## 1.0.0 – 2026-12-28
 
