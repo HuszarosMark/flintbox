@@ -772,8 +772,9 @@ async def put_memory(body: dict = Body(...)):
 @app.get("/api/personas")
 async def personas():
     out = []
+    from .tools.fs import decode
     for f in sorted(PERSONAS_DIR.glob("*.md")):
-        meta, body = parse_frontmatter(f.read_text(encoding="utf-8"))
+        meta, body = parse_frontmatter(decode(f.read_bytes())[0].replace("\r\n", "\n"))
         out.append({"id": f.stem, "name": meta.get("name", f.stem), "description": meta.get("description", ""),
                     "body": body.strip()})
     return out

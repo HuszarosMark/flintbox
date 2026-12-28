@@ -137,7 +137,8 @@ def load_persona(name: str) -> str:
     p = PERSONAS_DIR / (name if name.endswith(".md") else name + ".md")
     if not p.exists():
         return ""
-    _, body = parse_frontmatter(p.read_text(encoding="utf-8"))
+    from .tools.fs import decode
+    _, body = parse_frontmatter(decode(p.read_bytes())[0].replace("\r\n", "\n"))
     return body.strip()
 
 

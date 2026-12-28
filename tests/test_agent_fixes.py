@@ -274,6 +274,16 @@ def test_line_separators_in_the_stream_lose_nothing(cfg, monkeypatch, run, sign)
     assert "two" in r["content"] and "three" in r["content"], r["content"]
 
 
+def test_one_persona_file_in_another_encoding_does_not_hide_all(client):
+    """A persona file put into the folder by hand and saved as ANSI must not take the whole list away."""
+    f = config.PERSONAS_DIR / "audit-ansi.md"
+    f.write_bytes("---\nname: Saját\n---\nLégy kedves\n".encode("cp1250"))
+    try:
+        assert client.get("/api/personas").status_code == 200
+    finally:
+        f.unlink()
+
+
 def test_code_on_a_web_page_keeps_its_indentation():
     """Python and YAML examples are useless, or wrong, without it."""
     p = web._Text("https://x.example/")
