@@ -41,6 +41,11 @@ _FURNITURE = re.compile(r"""(?ix)^\W*(
     loading|betöltés
     )\b""")
 
+# these begin ordinary sentences and headings too ("Print the form and sign it."): only alone, in a menu, or with the usual word after them
+_ALSO_TEXT = re.compile(r"""(?ix)^\W*(share|register|previous|next|home|menu|search|comments?|print|loading|advertisement|tweet|
+    előző|következő|tovább|bővebben|keresés|nyomtatás|megosztás|regisztráció|betöltés|hirdetés|reklám|hozzászólás)\b""")
+_USUAL = re.compile(r"(?i)^\W*\w+\W+(on|via|this|page|post|article|results?|with|oldal|bejegyzés|cikk)\b")
+
 DEFAULTS = {"min_chars": 200, "min_words": 30, "min_letters": 0.6, "max_dup_lines": 0.3, "max_short_lines": 0.6}
 
 
@@ -63,8 +68,11 @@ def unwrap(text: str) -> str:
 
 def strip_furniture(text: str) -> str:
     # only short lines of a few words: "Home schooling is popular in…" stays, "Home | News | Contact" goes
-    return "\n".join(ln for ln in text.split("\n")
-                     if not (len(ln) < 70 and len(_WORD.findall(ln)) <= 6 and _FURNITURE.match(ln)))
+    def furniture(ln: str) -> bool:
+        n = len(_WORD.findall(ln)) if len(ln) < 70 else 99
+        return n <= 6 and bool(_FURNITURE.match(ln)) and (
+            n <= 2 or not _ALSO_TEXT.match(ln) or bool(re.search(r"[|•·»›]", ln)) or bool(_USUAL.match(ln)) and ln[-1:] not in ".!?")
+    return "\n".join(ln for ln in text.split("\n") if not furniture(ln))
 
 
 def quality(text: str, opts: dict | None = None) -> str:

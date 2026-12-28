@@ -131,3 +131,11 @@ def test_a_half_written_cache_file_is_not_used_as_the_answer(tmp_path, monkeypat
     got = {r["path"]: r["text"] for r in lines(tmp_path / "out/text/local.jsonl")}
     short = [Path(p).name for p, t in got.items() if t != textclean.clean(doc(int(Path(p).stem[1:])))[0]]
     assert len(got) == 3 and not short, f"documents cut or missing after the disk was freed: {short or 3 - len(got)}"
+
+
+@pytest.mark.parametrize("line", ["- Next, open the valve slowly.", "Print the form and sign it.",
+                                  "Search the log for errors.", "Register the device first.",
+                                  "Home schooling is popular in Hungary."])
+def test_short_content_sentences_are_not_taken_for_page_furniture(line):
+    """Rule cleaning removes menus and buttons, not short real sentences or how-to steps that start with such a word."""
+    assert textclean.strip_furniture(line) == line
