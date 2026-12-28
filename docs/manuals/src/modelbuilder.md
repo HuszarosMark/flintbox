@@ -1162,6 +1162,7 @@ add a Hugging Face access token as `HF_TOKEN` in *Settings › Keys*.
 | *This folder holds …, which cannot train …* | The folder's format does not fit the method (for example chat examples for DPO). |
 | *CUDA out of memory* | A smaller base model, 4-bit loading, a shorter *Max. sequence*, or close other programs using the GPU. In WSL, the Liger kernels save 16–19 %. |
 | Training is very slow | The run does not fit and Windows uses shared system memory. Train in WSL, or use a smaller model or sequence. |
+| *The training text has too few different words for a vocabulary of …* | A new model from scratch learns its own words from your text, and there are not enough. Lower **Vocabulary** to the number the message names, or add more varied text in Data Prep. |
 | The loss does not fall | Learning rate too low or very varied data; train longer, or check the data with *Look at examples* in Data Prep. |
 | The model repeats itself or rambles | Overfitting: fewer epochs, a smaller rank, more data. |
 | *GGUF export failed* | Check the disk space; *My models* › **Retry GGUF export**. |

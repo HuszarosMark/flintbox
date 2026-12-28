@@ -561,7 +561,8 @@ Flintbox copies them once a day and before an update changes them.
 | Bin | Deletes that copy |
 
 If a file is damaged when Flintbox starts, for example after a power cut, it is set aside and the newest good copy takes
-its place; a message at the top of the window says so. A conversation you delete stays in the copies made before, until
+its place; a message at the top of the window says so. If a part of a hand-edited `config.json` cannot be used, the file is copied to the
+backups before that part is left out, and the message names the copy. A conversation you delete stays in the copies made before, until
 newer ones replace them. Incognito conversations are never copied.
 
 ## Advanced settings
@@ -1248,6 +1249,7 @@ No – only the files Flintbox's own tools wrote. Use git for anything a command
 |---|---|
 | *The model does not answer* or *Connection refused* | The model server is not running, or the address is wrong. Start the server; check the connection with *Settings › Models › Edit › Test*. |
 | The agent writes `<tool_call>` text instead of using tools | The model does not support native tool calls. Flintbox reads Hermes/Qwen-style tool text as a fallback; if that fails too, use a model with tool calling. |
+| *The model's program ended while it was working on the answer* | It crashed or was closed, for example because the memory ran out. Send your message again: Flintbox starts it anew. If it happens again, open its **Log** in *Settings › Models*. |
 | Answers stop in the middle | *Max. output tokens* is too low, or the context is full. Raise the limit, or start a new conversation. |
 | The agent repeats the same step | Small models sometimes loop. Stop it, rewind, and describe the task in smaller steps. A larger model helps most. |
 | Everything is slow with subagents | A single-slot server processes one request at a time. Set *Parallel subagents* to 1. |

@@ -18,6 +18,7 @@ which is also shown in the job view. Start there.
 |---|---|---|
 | "… was damaged and has been replaced by the backup of …" | The file failed its check at the start, for example after a power cut | Nothing to do. The damaged file is kept in `~/.flintbox/backups`; what changed after the backup is missing |
 | "… was made by a newer version of Flintbox" | An older Flintbox was installed over a newer one | Install the newer version again, or restore the backup marked *before an update* in *Settings › Data and backups* |
+| "Settings: in config.json … Flintbox goes on without that" | A value of the wrong kind, or an entry without its `id`, after editing the file by hand | Set that part again, or correct the copy the message names and put it in the place of `config.json` while all Flintbox programs are closed |
 | Settings or conversations should be as they were yesterday | | *Settings › Data and backups › Restore*; the present state is backed up first |
 
 ## Models and connections
@@ -26,6 +27,7 @@ which is also shown in the job view. Start there.
 |---|---|---|
 | The model writes tool calls as text instead of running them | The server's chat template has no tool support | Start llama.cpp with `--jinja`; use a model with native tool calling. Hermes/Qwen text formats are parsed as a fallback |
 | "Not enough graphics memory for this conversation" | Other programs, such as CAD or games, hold the graphics memory | Save your work, close or restart the programs it names, then send the message again; or start a new conversation or choose a smaller model |
+| "The model's program ended while it was working on the answer" | It crashed or was closed, for example because the memory ran out | Send the message again: Flintbox starts it anew. If it happens again, look at its log in *Settings › Models* |
 | "Context length exceeded" | The server's context is smaller than the value set in Flintbox | Set the connection's context length to the server's real value (`-c` in llama.cpp, `num_ctx` in Ollama) |
 | Long pauses with many MCP servers | All tool schemas in the prompt | Keep lazy tool loading on (`deferred_tools_threshold`); disable MCP servers you do not need |
 | Another computer cannot reach the shared address | Windows blocks incoming connections: the network is set to *Public*, or the firewall does not allow Flintbox | On the sharing computer set the network to *Private* (Settings › Network & internet › Properties) and allow Flintbox for private networks (Windows Security › Firewall › *Allow an app through firewall*). Both computers must be in the same network, not in a guest Wi-Fi |
@@ -61,6 +63,7 @@ which is also shown in the job view. Start there.
 | Badge says *keyword* | No embedding model on the knowledge base | Choose one (e.g. `bge-m3`) in the knowledge base's settings and index |
 | Semantic search finds nothing after changing the model | Old index run | Run *Full re-index*. Vectors of different models are not comparable |
 | A website gives few pages | `robots.txt`, `noindex`, pages outside the start path, or content rendered by JavaScript | Start from a higher path; check the site's sitemap; JavaScript-only sites are not supported |
+| Text from a web page or a wide table is not found | Knowledge bases made before version 0.24.19 may lack a part of long table rows | **Rebuild this knowledge base** once |
 | A PDF gives no text | Scanned PDF without a text layer | Run OCR first (e.g. OCRmyPDF), then index the result |
 | `Embedding: HTTP 404` | The embedding model is not available on the server | `ollama pull bge-m3`, or pick a model the server lists |
 
@@ -68,6 +71,7 @@ which is also shown in the job view. Start there.
 
 | Symptom | Cause | Fix |
 |---|---|---|
+| "The training text has too few different words for a vocabulary of …" | A new model from scratch learns its own words from the text, and there are not enough | Lower *Vocabulary* to the number in the message, or add more varied text in Data Prep |
 | `uv was not found` | Running from source, or the `tools` folder of the installation is damaged | Reinstall Flintbox (uv ships in `tools\uv`); from source: `winget install astral-sh.uv` |
 | *Training environment missing* although setup ran | The download was skipped or failed (no internet) | Press *Install training environment*; the setup log is `~/.flintbox/logs/setup-train-env.log` |
 | `No module named 'triton'` while loading a model | transformers' hub kernels | Fixed since 0.8.0 (`USE_HUB_KERNELS=NO`); update Flintbox |

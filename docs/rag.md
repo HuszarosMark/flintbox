@@ -91,7 +91,7 @@ Documents are split into **chunks of about 800 characters**. You can change the 
 
 When embeddings are computed, every chunk is also prefixed with its document title.
 
-Knowledge bases made before version 0.18 keep working. Their page offers **Rebuild this knowledge base** once: that reads
+Knowledge bases made before version 0.24.19 keep working. Their page offers **Rebuild this knowledge base** once: that reads
 and embeds every document again in the new way.
 
 ## Embeddings

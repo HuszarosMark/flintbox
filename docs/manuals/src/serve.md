@@ -263,7 +263,8 @@ An update stops the server, installs the new version and starts it again. Tell t
 | **Waited** | The average time in the waiting line. If it grows, allow more requests at once, or think about a second server |
 | **First token** | The time until the answer began, waiting included |
 | **Tokens/s** | How fast the model wrote each answer |
-| **Failed** | Requests that ended with an error, or that the person cancelled |
+| **Failed** | Requests that ended with an error |
+| **Cancelled** | Requests whose computer closed the connection before the answer was complete, for example because somebody pressed Stop. The server did nothing wrong |
 
 **What is stored:** time, key, address, model and numbers. Questions and answers are never stored. In a company these figures can still count
 as personal data: tell people about them, and set at the bottom of the page how long they are kept.

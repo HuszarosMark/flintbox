@@ -118,7 +118,7 @@ clicking a card opens its details on the right.]]
 | **Search mode** | The embedding model. Changing it re-indexes the knowledge base. |
 | **Sources** | Every folder, file and website, with **×** to remove one. Drop files onto the box below to upload them, or use *choose files*, *folder* or *website*. A file without text in it, such as a picture, is refused. |
 | **Refresh** | Indexes what changed since the last run: new, changed and deleted files. |
-| **Full re-index** | Processes every document again. Rarely needed. Knowledge bases made before version 0.18 offer it once as **Rebuild this knowledge base**: documents are then read in the new, better way. |
+| **Full re-index** | Processes every document again. Rarely needed. Knowledge bases made before version 0.24.19 offer it once as **Rebuild this knowledge base**: documents are then read in the new, better way. |
 | **Watch for changes…** | Keeps the index current by itself (see *Keeping knowledge bases current*). |
 | **Ask this knowledge base** | A quick question: **Search** shows the matching passages without a model; **Ask in chat** asks the model. |
 | **Documents** | Every indexed document with its number of chunks. |
@@ -598,6 +598,7 @@ more telling. Choose *Many terms*, or use **Search**, which finds every word.
 | *Embedding error* during indexing | The embedding server is not running or the model is not installed. Start Ollama and run `ollama pull bge-m3`, or switch the search mode to keyword search. |
 | The answer ignores the knowledge base | Check that it is switched on in the *Sources* bar. Try the question with *Search* – if nothing relevant is found, rephrase. |
 | A website gives few pages | The start address limits the scope to its path. Start higher up, check *robots.txt*, or raise the depth. |
+| Text from a web page or a wide table is not found | Knowledge bases made before version 0.24.19 may lack a part of long table rows. Press **Rebuild this knowledge base** once. |
 | Watching says *Waiting* | A folder or drive of the knowledge base is not available. It continues by itself when it comes back. |
 
 ## Where the data is
