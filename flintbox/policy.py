@@ -57,6 +57,20 @@ def _paths() -> list[Path]:
 
 
 _PATHS = _paths()
+_KINDS = {"permission_modes": list, "allowed_providers": list, "audit": dict, "file_scope": str, "injection_guard": str, "message": str,
+          **{k: bool for k in ("web_access", "require_token", "plugins", "hub_downloads", "model_sharing", "rented_machines", "incognito")}}
+
+
+def _check(v: dict):
+    """A rule of the wrong kind, such as "audit": true for {"enabled": true}, must not count as no rule."""
+    for k, kind in _KINDS.items():
+        if v.get(k) is not None and not isinstance(v[k], kind):
+            raise ValueError(f'"{k}" has a value of the wrong kind')
+    m = v.get("mcp")
+    if m is not None and not isinstance(m, bool) and not (isinstance(m, dict) and isinstance(m.get("allowed"), list)):
+        raise ValueError('"mcp" must be true, false or {"allowed": [names]}')
+
+
 _cache: dict = {"key": None, "v": {}}
 
 
@@ -75,11 +89,12 @@ def get() -> dict:
             v = json.loads(p.read_text(encoding="utf-8-sig"))
             if not isinstance(v, dict):
                 raise ValueError("not a JSON object")
+            _check(v)
             v["_path"] = str(p)
         except Exception as e:  # noqa: BLE001
             log.error("organization policy %s cannot be read (%s): using a strict fallback", p, e)
             v = {"_path": str(p), "_error": str(e), "permission_modes": ["plan", "ask"], "file_scope": "workspace",
-                 "injection_guard": "strict", "require_token": True, "plugins": False, "audit": {"enabled": True},
+                 "injection_guard": "strict", "require_token": True, "plugins": False, "mcp": False, "audit": {"enabled": True},
                  "message": f"The organization policy file could not be read ({e}); Flintbox runs restricted."}
         _cache.update(key=key, v=v)
         return v

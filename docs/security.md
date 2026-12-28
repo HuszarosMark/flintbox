@@ -304,8 +304,8 @@ without a restart. Every key is optional:
 | `incognito` | `false`: no incognito conversations (also when the audit log is mandatory) |
 | `audit` | `{"enabled": true}` makes the audit log mandatory; `dir` writes it to another folder (users need write access there) |
 
-A policy file that cannot be read does not open everything: Flintbox runs restricted (Plan and Ask modes, working
-folder only, strict guard, token, no plugins, audit on) and says so. `GET /api/security` shows the guard level, token,
+A policy file that cannot be read, or that has a rule of the wrong kind, does not open everything: Flintbox runs restricted
+(Plan and Ask modes, working folder only, strict guard, token, no plugins, no MCP servers, audit on) and says why. `GET /api/security` shows the guard level, token,
 audit and policy in force.
 
 To deploy: install Flintbox per user as usual, then copy `policy.json` to `C:\ProgramData\Flintbox\` with Group Policy,

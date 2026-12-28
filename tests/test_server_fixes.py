@@ -158,6 +158,14 @@ def test_an_allowed_path_cannot_be_left_with_dots(org):
     assert not policy.provider_allowed(url)
 
 
+def test_a_policy_value_of_the_wrong_kind_is_not_taken_as_no_limit(client, org):
+    """"audit": true instead of {"enabled": true}: strict fallback or taken as meant, but never no log at all."""
+    org({"audit": True})
+    audit.log("tool", tool="b7_marker")
+    assert client.get("/api/security").status_code == 200
+    assert any(x.get("tool") == "b7_marker" for x in lines()), "the policy asks for an audit log and switched it off"
+
+
 def test_an_incomplete_settings_object_does_not_delete_the_rest(client):
     """PUT /api/config with a part of the settings changes that part or is refused; the connections stay."""
     client.put("/api/config", json={"theme": "light"})
