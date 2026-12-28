@@ -121,13 +121,19 @@ class ThinkSplitter:
         return [("thinking" if self.in_think else "text", b)] if b else []
 
 
+def unread_tool_call(text: str) -> bool:
+    """Does the text hold a call that could not be read, for example because it was cut off? Not one in a code example."""
+    plain = re.sub(r"(?s)```.*?(?:```|\Z)|`[^`\n]*`", "", text)
+    return bool(re.search(r"(?m)^\s*(?:<tool_call>\s*(?:\{|<function=|\Z)|<function=[\w\-.]+>)", plain))
+
+
 def parse_text_tool_calls(text: str) -> tuple[str, list[dict]]:
     """Extract Hermes/Qwen style tool calls embedded in plain text."""
     calls = []
     for m in _TOOL_RE.finditer(text):
         raw = m.group(1)
         try:
-            d = json.loads(raw)
+            d = json.loads(raw, strict=False)  # small models write real line breaks into the strings
             calls.append(_mk_call(d.get("name"), d.get("arguments", d.get("parameters", {}))))
         except Exception:
             fm = _FN_RE.search(raw)
@@ -385,7 +391,7 @@ class LLM:
             tool_calls = [tc for tc in tool_calls if _is_object(tc["function"]["arguments"])]  # the last one may be half
         if not tool_calls and ("<tool_call>" in text or "<function=" in text):
             text, tool_calls = parse_text_tool_calls(text)
-        return {"content": text.strip(), "reasoning": "".join(reasoning).strip(),
+        return {"unread_call": not tool_calls and finish != "stopped" and unread_tool_call(text), "content": text.strip(), "reasoning": "".join(reasoning).strip(),
                 "tool_calls": tool_calls, "usage": usage, "finish_reason": finish,
                 "speed": speed(usage, timings, t_last - t_first)}
 

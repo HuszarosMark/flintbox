@@ -76,7 +76,7 @@ RESEARCH_TOOLS = {"knowledge_search", "web_search", "web_fetch"}
 WEB_TOOLS = {"web_search", "web_fetch"}
 
 READ_RISKS = {"read", "network"}
-OWN_NOTES = ("[Your output was cut off", "[Automatic self-check")  # messages in the user's place that Flintbox writes
+OWN_NOTES = ("[Your output was cut off", "[Your tool call could not be read", "[Automatic self-check")  # messages in the user's place that Flintbox writes
 PATH_TOOLS = {"read_file", "write_file", "edit_file", "list_dir", "glob", "grep", "run_command"}
 
 
@@ -977,7 +977,7 @@ class Agent:
         ctx = ToolContext(self.session_id, self.workspace, turn, self.emit, self, self.depth,
                           extra={"stop_event": self.stop_event, "changed": set()})
         final, n_calls, hinted = "", 0, False
-        repeats, circling, cut = Repeats(), "", 0
+        repeats, circling, cut, unread = Repeats(), "", 0, 0
         max_iter = int(self.cfg.get("max_iterations", 60)) if self.depth == 0 else 30
         for it in range(max_iter):
             if self.stop_event.is_set():
@@ -1028,6 +1028,11 @@ class Agent:
             full = r["finish_reason"] == "length"
             await self.emit({"type": "assistant_end", "content": r["content"], "tool_calls": r["tool_calls"],
                              "finish_reason": r["finish_reason"], "cut_off": full and bool(r["content"]) and not r["tool_calls"]})
+            if r.get("unread_call") and unread < 2 and not self.stop_event.is_set():
+                unread += 1
+                self._save({"role": "user", "content": "[Your tool call could not be read" + (" because your output was cut off by the token limit" if full else "")
+                            + ", so nothing ran. Send it again as valid JSON" + ("; write long files in parts" if full else "") + ".]"}, turn)
+                continue
             if not r["tool_calls"]:
                 final = r["content"] + ("\n[cut off at the token limit]" if full and r["content"] and self.depth > 0 else "")
                 if full and not final:

@@ -124,6 +124,17 @@ def test_page_assistants_do_not_send_back_broken_json(cfg, monkeypatch, run):
     assert all(llm._is_object(x) for x in sent), sent
 
 
+@pytest.mark.parametrize("text, finish", [
+    ('<tool_call>\n{"name": "write_file", "arguments": {"path": "a.txt", "content": "half of', "length"),
+    ('<tool_call>\n{"name": "write_file", "arguments": {"path": "a.py", "content": "line 1\nline 2"}}\n</tool_call>', "stop")],
+    ids=["cut off", "raw line break"])
+def test_a_tool_call_in_text_that_cannot_be_read_is_not_the_answer(make, monkeypatch, run, text, finish):
+    """The call runs, or the model hears that it did not; the turn does not end with the raw markup as its answer."""
+    a, _, _ = make()
+    model(monkeypatch, lambda b, n: sse({"content": text}, finish=finish) if n == 1 else sse({"content": "All done."}))
+    assert run(a.run_turn("write the file")) == "All done."
+
+
 @pytest.mark.skipif(os.name != "nt", reason="Windows locks open files")
 def test_one_open_file_does_not_stop_the_rewind(client, make, workspace, run):
     """The other files come back, and the user hears which one did not."""
