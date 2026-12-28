@@ -391,9 +391,21 @@ async def start_build(design: dict, force: bool = False) -> train.Job:
     from . import trainenv
     if not trainenv.ready():
         raise RuntimeError("Training environment not installed (Model Builder › Adapt a model › Training environment)")
-    if building():
+    global _starting
+    if building() or _starting:
         raise RuntimeError("A model is already being built")
-    design = validate(design)
+    _starting = True  # checking the data and the graphics card takes a moment, in which another window may start one too
+    try:
+        return await _start_build(validate(design), force)
+    finally:
+        _starting = False
+
+
+_starting = False
+
+
+async def _start_build(design: dict, force: bool) -> train.Job:
+    from . import trainenv
     from . import dataprep, policy
     policy.check_model("" if design.get("start") == "scratch" else design.get("teacher") or "")
     data = design["data"]

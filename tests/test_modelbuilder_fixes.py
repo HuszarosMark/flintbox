@@ -33,6 +33,13 @@ def clean(monkeypatch):
     train.JOBS_LIVE.clear()
 
 
+def script(folder: Path, text: str, name: str = "worker.py") -> Path:
+    folder.mkdir(parents=True, exist_ok=True)
+    p = folder / name
+    p.write_text(text, encoding="utf-8")
+    return p
+
+
 def old_job(jid: str, kind="train", status="done", started=1.0, adapter=True, **cfg) -> Path:
     """A run of an earlier program: only its files are there."""
     d = train.JOBS / jid
@@ -238,3 +245,29 @@ def test_an_adapter_whose_export_was_cut_off_is_offered_for_testing(run, monkeyp
     old_job("r", status="running")
     assert train.list_jobs()[0]["status"] == "interrupted"
     assert run(insight.sources())["jobs"][0]["status"] == "interrupted"
+
+
+def test_two_quick_starts_make_one_build(run, monkeypatch, tmp_path):
+    """While one build is being prepared (GPU check), a second start is refused as "already being built"."""
+    prep = tmp_path / "prep"
+    prep.mkdir()
+    monkeypatch.setattr("flintbox.dataprep.inspect", lambda *a, **k: {"dir": str(prep), "docs": 1, "tokens_est": 1})
+
+    async def free():
+        await asyncio.sleep(0.1)
+        return []
+    monkeypatch.setattr(builder, "free_gpu", free)
+    monkeypatch.setattr(builder, "gpu_users", lambda: [])
+    monkeypatch.setattr(builder, "export", lambda job: _ok(job))
+    monkeypatch.setattr(builder, "SCRIPT", script(tmp_path, "import time; time.sleep(1)"))
+    d = builder.default_design()
+    d["data"]["folder"], d["device"] = str(prep), "cpu"
+
+    async def go():
+        r = await asyncio.gather(builder.start_build(d), builder.start_build(d), return_exceptions=True)
+        jobs = [x for x in r if isinstance(x, train.Job)]
+        for j in jobs:
+            j.stop()
+        await asyncio.gather(*(j.task for j in jobs))
+        return jobs
+    assert len(run(go())) == 1
