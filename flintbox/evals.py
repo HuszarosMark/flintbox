@@ -292,7 +292,10 @@ async def judge(run_id: str):
     cfg = config.load()
     llm = LLM(config.get_provider(cfg), cfg["active"]["model"], timeout=300)
     rng = random.Random(run_id)
+    stopped = lambda: run_id in JOBS_LIVE and JOBS_LIVE[run_id].status == "stopped"  # noqa: E731
     for res in run["results"]:
+        if stopped():  # every question to the judge may cost money
+            break
         it = items[res["item"]]
         vids = [v for v, o in res["outputs"].items() if not o.get("error")]
         if not vids:
@@ -318,7 +321,8 @@ async def judge(run_id: str):
     if asked and failed == asked:
         raise RuntimeError(f"The judge model gave no score{': ' + last if last else ' in the form it was asked for. Try another model'}")
     score_run(run, items)
-    run["judged"], run["judge_failed"] = time.time(), failed
+    if not stopped():
+        run["judged"], run["judge_failed"] = time.time(), failed
     _save_run(run)
     return run["summary"]
 

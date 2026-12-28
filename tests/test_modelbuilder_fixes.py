@@ -391,3 +391,15 @@ def test_the_answers_of_an_interrupted_test_are_shown():
     r = evals.live_partial("r")
     assert r["status"] == "interrupted"
     assert r["results"][0]["outputs"].get("base", {}).get("text") == "Budapest"
+
+
+def test_stop_ends_the_judging(run, llm):
+    """Stop during "judging" sends no more questions to the (perhaps paid) judge model."""
+    evals.save_set("s", ITEMS)
+
+    async def go():
+        r = evals.start_run("s", [{"kind": "endpoint", "provider": "p", "model": "m"}], use_judge=True)
+        llm.hook = lambda: evals.stop_run(r["id"]) if llm.calls == 1 else None
+        await train.JOBS_LIVE[r["id"]].task
+    run(go())
+    assert llm.calls == 1
