@@ -505,6 +505,9 @@ DOC_EXT = {".pdf", ".docx", ".pptx", ".xlsx", ".odt", ".txt", ".md", ".csv"}
 _TRACK = re.compile(r"^(utm_\w+|fbclid|gclid|mc_cid|mc_eid|sessionid|phpsessid|sid)$", re.I)
 
 
+_VIEW = re.compile(r"^(print\w*|view|format|amp|output|share|ref|source|from|replytocom|sort\w*|order\w*|dir|highlight|theme)$", re.I)  # the same page, shown differently
+
+
 def _norm_url(u: str) -> str:
     from urllib.parse import parse_qsl, urldefrag, urlencode, urlsplit, urlunsplit
     u = urldefrag(u.strip())[0]
@@ -780,8 +783,13 @@ async def crawl(start: str, depth: int = -1, max_pages: int = WEB_MAX, should_st
 def _canonical(url: str, meta: dict, scope: tuple[str, str, str]) -> str:
     """The address the page gives as its own, for the same page under another one (?print=1, /old/name). Many sites name
     their start page on every page by mistake: only an address that ends the same way counts."""
-    from urllib.parse import urljoin, urlsplit
-    c = _link(urljoin(meta["base"], meta["canonical"])) if meta["canonical"] else ""
+    from urllib.parse import parse_qsl, urljoin, urlsplit
+    try:
+        c = _link(urljoin(meta["base"], meta["canonical"])) if meta["canonical"] else ""
+    except ValueError:  # http://[site]/: a template nobody filled in
+        return url
+    if c and any(not _VIEW.match(k) for k, _ in set(parse_qsl(urlsplit(url).query)) ^ set(parse_qsl(urlsplit(c).query))):
+        return url  # index.php?id=5 is a page of its own, also when every page names index.php
     end = lambda u: (urlsplit(u).path.rstrip("/").rsplit("/", 1)[-1])  # noqa: E731
     return c if c and _in_scope(c, scope) and end(c) == end(url) else url
 

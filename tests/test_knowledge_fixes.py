@@ -3,6 +3,7 @@
 import asyncio
 import json
 import time
+import httpx
 import pytest
 from flintbox import rag, ragwatch, tasks
 from test_knowledge_integrity import LONG, REAL_CLIENT, _html, _index, _names, _zip, kb, site, web  # noqa: F401
@@ -10,6 +11,11 @@ from test_knowledge_integrity import LONG, REAL_CLIENT, _html, _index, _names, _
 
 def _text(x):
     return LONG.format(x) * 3
+
+
+def _client(monkeypatch, answer):
+    monkeypatch.setattr(rag.httpx, "AsyncClient", lambda **kw: REAL_CLIENT(
+        **{k: v for k, v in kw.items() if k != "limits"}, transport=httpx.MockTransport(answer)))
 
 
 async def _settle(cid):
@@ -62,6 +68,33 @@ def test_a_big_file_in_one_line_does_not_freeze_the_program(kb, run):
         return t
     assert run(go()).status == "done"
     assert max(gaps) < 1, f"nothing else could run for {max(gaps):.1f} s"
+
+
+def test_pages_that_differ_in_the_query_are_all_indexed(web, run, monkeypatch):
+    """A site that names /index.php as the canonical address of every page keeps all of its pages."""
+    cid, _ = web
+
+    def answer(req):
+        if req.url.path != "/index.php" and str(req.url) != "http://site.test/":
+            return httpx.Response(404)
+        n = req.url.params.get("id", "0")
+        links = "".join(f'<a href="/index.php?id={k}">x</a>' for k in range(1, 6))
+        return httpx.Response(200, headers={"content-type": "text/html"}, text='<link rel="canonical" href="http://site.test/index.php">'
+                              f"<title>P{n}</title><p>{_text('topic ' + n)}</p>{links}")
+    _client(monkeypatch, answer)
+    run(_index(cid))
+    assert {"P1", "P2", "P3", "P4", "P5"} <= set(_names(cid))
+
+
+def test_a_broken_canonical_address_does_not_end_the_crawl(web, run):
+    """One page with an invalid canonical address costs nothing but, at most, that address."""
+    cid, pages = web
+    pages["/"] = _html("start", "/a", "/b", "/c")
+    pages["/a"], pages["/c"], pages["/d"] = _html("alpha"), _html("gamma", "/d"), _html("delta")
+    status, kind, body = _html("beta")
+    pages["/b"] = status, kind, body.replace("<title>", '<link rel="canonical" href="http://[site]/b"><title>')
+    run(_index(cid))
+    assert _names(cid) == ["alpha", "beta", "delta", "gamma", "start"]
 
 
 @pytest.fixture
