@@ -760,6 +760,8 @@ async def crawl(start: str, depth: int = -1, max_pages: int = WEB_MAX, should_st
                     continue
                 final = _norm_url(str(r.url))
                 if final != u and (final in seen or not _in_scope(final, scope)):
+                    if u == start and final not in seen:
+                        trouble["moved"] = final
                     continue  # redirected to a page we already have, or off-site
                 seen.add(final)
                 ct = r.headers.get("content-type", "").lower()
@@ -1046,6 +1048,8 @@ def start_index(cid: str, full: bool = False, paths: set[str] | None = None, loc
             if removed(w):  # its pages are gone already; what another website has too stays
                 seen.update(p for p in known if _in_scope(p, _scope(w)))
                 continue
+            if trouble.get("moved") and not crawled_any:
+                errors.append(f"{w}: leads to {trouble['moved']} now, which is outside this address. Add that address instead.")
             if not crawled_any or not whole:
                 # not everything could be read this time: only what the site says is gone is taken out, the rest stays
                 scope = _scope(w)

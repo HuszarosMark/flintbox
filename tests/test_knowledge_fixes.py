@@ -204,6 +204,21 @@ def test_one_damaged_attachment_does_not_keep_removed_pages(web, run, monkeypatc
     assert _names(cid) == ["alpha", "start"]
 
 
+def test_a_site_that_moved_is_named(web, run, monkeypatch):
+    """When the address leads to another site, the message says so."""
+    cid, _ = web
+
+    def answer(req):
+        if req.url.host == "site.test" and req.url.path == "/":
+            return httpx.Response(301, headers={"location": "http://new-site.test/"})
+        if str(req.url) == "http://new-site.test/":
+            return httpx.Response(200, headers={"content-type": "text/html"}, text=_html("new")[2])
+        return httpx.Response(404)
+    _client(monkeypatch, answer)
+    t = run(_index(cid))
+    assert "new-site.test" in " ".join(t.result["errors"]) or _names(cid) == ["new"], t.result["errors"]
+
+
 def test_a_one_page_source_does_not_hold_the_pages_of_a_removed_one(web, run):
     """Removing a website takes its pages out, also when another source is the start page alone."""
     cid, pages = web
