@@ -421,3 +421,37 @@ def test_every_passage_of_an_html_table_names_the_columns(tmp_path):
     chunks = rag.chunk_text(doctext.extract(f)[0], headings=True)
     assert len(chunks) > 3
     assert [c[:60] for c in chunks if "Product | Weight" not in c] == []
+
+
+def test_a_refresh_of_many_single_files_does_not_freeze_the_program(run, tmp_path):
+    """With a thousand files chosen one by one, the program goes on answering during a Refresh."""
+    cid = rag.create_collection(f"many {tmp_path.name}")["id"]
+    paths = [tmp_path / f"document {i:05}.txt" for i in range(1000)]
+    for i, p in enumerate(paths):
+        p.write_text(f"Text number {i} about pumps and valves, long enough.")
+    rag.set_sources(cid, add=[str(p) for p in paths])
+    with rag._write() as c:  # as if they had been indexed before
+        c.executemany("INSERT INTO docs(coll,path,title,mtime,size,n_chunks,hash) VALUES(?,?,?,?,?,0,'')",
+                      [(cid, str(p), p.name, p.stat().st_mtime, 50) for p in paths])
+    gaps = []
+
+    async def go():
+        async def beat():
+            last = time.perf_counter()
+            while True:
+                await asyncio.sleep(.01)
+                gaps.append(time.perf_counter() - last)
+                last = time.perf_counter()
+        b = asyncio.create_task(beat())
+        t = await _index(cid)
+        await asyncio.sleep(.03)
+        b.cancel()
+        return t
+    try:
+        assert run(go()).status == "done"
+        assert max(gaps) < 2, f"nothing else could run for {max(gaps):.1f} s"
+        t = time.perf_counter()
+        rag.set_sources(cid, remove=[str(p) for p in paths[::2]])
+        assert time.perf_counter() - t < 2 and len(rag.docs(cid)) == 500
+    finally:
+        rag.delete_collection(cid)

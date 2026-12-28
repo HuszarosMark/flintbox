@@ -210,12 +210,23 @@ def _covers(source: str, path: str, web: dict | None = None) -> bool:
     return _under(path, str(Path(source).expanduser()))
 
 
+def _covering(sources: list[str], opts: dict | None = None):
+    """path -> does one of these sources bring it? For many sources and many paths: _covers() for each pair takes minutes."""
+    web = [s for s in sources if s.startswith(("http://", "https://"))]
+    roots = {str(Path(s).expanduser()).rstrip("\\/") for s in sources if not s.startswith(("http://", "https://"))}
+
+    def covers(path: str) -> bool:
+        return path in roots or any(path[:m.start()] in roots for m in re.finditer(r"[\\/]", path)) or any(_covers(s, path, opts) for s in web)
+    return covers
+
+
 def _set_sources(cid: str, add, remove, web) -> dict:
     c = get_collection(cid)
     if not c:
         raise KeyError(cid)
-    src = [s for s in c["sources"] if s not in set(remove)]
-    wopts = {k: v for k, v in (c.get("web") or {}).items() if k not in set(remove)}
+    remove = set(remove)
+    src = [s for s in c["sources"] if s not in remove]
+    wopts = {k: v for k, v in (c.get("web") or {}).items() if k not in remove}
     for s in add:
         s = s.strip()
         if s.startswith(("http://", "https://")):
@@ -227,8 +238,9 @@ def _set_sources(cid: str, add, remove, web) -> dict:
     db().execute("UPDATE collections SET sources=?, web=? WHERE id=?",
                  (json.dumps(src, ensure_ascii=False), json.dumps(wopts, ensure_ascii=False), cid))
     if remove:  # drop docs that came from removed sources, unless another source has them too
+        out, still = _covering(list(remove)), _covering(src, wopts)
         for d in db().execute("SELECT id, path FROM docs WHERE coll=?", (cid,)).fetchall():
-            if any(_covers(r, d["path"]) for r in remove) and not any(_covers(s, d["path"], wopts) for s in src):
+            if out(d["path"]) and not still(d["path"]):
                 db().execute("DELETE FROM chunks WHERE doc=?", (d["id"],))
                 db().execute("DELETE FROM docs WHERE id=?", (d["id"],))
         for r in remove:  # Flintbox's own copy of an uploaded file
@@ -957,13 +969,23 @@ def start_index(cid: str, full: bool = False, paths: set[str] | None = None, loc
         emb = (coll["embed_provider"], coll["embed_model"]) if coll["embed_model"] else None
         size = int(coll.get("chunk_chars") or CHUNK)
 
-        def removed(path: str) -> bool:
-            """Did the user take the source of this document out since the run began?"""
+        taken: tuple = (None, None)  # the sources as they are stored, and what follows from them
+
+        def taken_out():
+            """path -> did the user take the source of this document out since the run began?"""
+            nonlocal taken
             with _lock:
                 r = db().execute("SELECT sources FROM collections WHERE id=?", (cid,)).fetchone()
-            now = json.loads(r["sources"] or "[]") if r else []
-            out = [s for s in coll["sources"] if s not in now]
-            return bool(out) and any(_covers(s, path) for s in out) and not any(_covers(s, path) for s in now)
+            text = r["sources"] or "[]" if r else "[]"
+            if taken[0] != text:  # worked out once per change, not for every document
+                now = json.loads(text)
+                out = set(coll["sources"]) - set(now)
+                was, still = _covering(list(out)), _covering(now)
+                taken = text, (lambda path: was(path) and not still(path)) if out else lambda path: False
+            return taken[1]
+
+        def removed(path: str) -> bool:
+            return taken_out()(path)
 
         if full and paths is None and size == 1600 and (coll.get("format") or 1) < 2:  # the old default
             size = CHUNK
@@ -1074,7 +1096,8 @@ def start_index(cid: str, full: bool = False, paths: set[str] | None = None, loc
         with _write():
             if _state(cid) != state:
                 raise Superseded
-            for gone in gone_all | {p for p in seen & set(known) if removed(p)}:
+            out = taken_out()
+            for gone in gone_all | {p for p in seen & set(known) if out(p)}:
                 db().execute("DELETE FROM chunks WHERE doc=?", (known[gone]["id"],))
                 db().execute("DELETE FROM docs WHERE id=?", (known[gone]["id"],))
             _changed(cid)
