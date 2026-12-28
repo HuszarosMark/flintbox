@@ -803,7 +803,7 @@ def _state(cid: str) -> tuple | None:
 
 
 def _store_doc(cid: str, path: str, title: str, mtime: float, size: int, chunks: list[str],
-               vecs: list[list[float]] | None, h: str = "", state: tuple | None = None):
+               vecs: list[list[float]] | None, h: str = "", state: tuple | None = None, removed=lambda path: False):
     if vecs is not None and len(vecs) != len(chunks):
         raise EmbedError(f"Embedding error: {len(vecs)} vectors for {len(chunks)} passages")
     clean = lambda s: s.encode("utf-8", "replace").decode("utf-8")  # half an emoji cannot be stored  # noqa: E731
@@ -812,6 +812,8 @@ def _store_doc(cid: str, path: str, title: str, mtime: float, size: int, chunks:
     with _write() as c:
         if state is not None and _state(cid) != state:
             raise Superseded
+        if removed(path):  # its source was taken out while the document was read
+            return
         old = c.execute("SELECT id FROM docs WHERE coll=? AND path=?", (cid, path)).fetchone()
         if old:
             c.execute("DELETE FROM chunks WHERE doc=?", (old["id"],))
@@ -899,6 +901,15 @@ def start_index(cid: str, full: bool = False, paths: set[str] | None = None, loc
         stats = {"chunks": 0, "pages": 0, "unchanged": 0}
         emb = (coll["embed_provider"], coll["embed_model"]) if coll["embed_model"] else None
         size = int(coll.get("chunk_chars") or CHUNK)
+
+        def removed(path: str) -> bool:
+            """Did the user take the source of this document out since the run began?"""
+            with _lock:
+                r = db().execute("SELECT sources FROM collections WHERE id=?", (cid,)).fetchone()
+            now = json.loads(r["sources"] or "[]") if r else []
+            out = [s for s in coll["sources"] if s not in now]
+            return bool(out) and any(_covers(s, path) for s in out) and not any(_covers(s, path) for s in now)
+
         if full and paths is None and size == 1600 and (coll.get("format") or 1) < FORMAT:  # the old default
             size = CHUNK
             update_collection(cid, chunk_chars=size)
@@ -914,7 +925,7 @@ def start_index(cid: str, full: bool = False, paths: set[str] | None = None, loc
                         vecs += await embed(emb[0], emb[1], [f"{title}\n{c}" for c in chunks[b:b + 32]])
                     except httpx.TransportError as e:
                         raise EmbedError(f"The embedding model {emb[1]} cannot be reached: {e or type(e).__name__}", down=True) from None
-            await asyncio.to_thread(_store_doc, cid, path, title, mtime, fsize, chunks, vecs, h, state)
+            await asyncio.to_thread(_store_doc, cid, path, title, mtime, fsize, chunks, vecs, h, state, removed)
             stats["chunks"] += len(chunks)
 
         broken = 0
@@ -934,6 +945,8 @@ def start_index(cid: str, full: bool = False, paths: set[str] | None = None, loc
         for i, f in enumerate(files):
             task.check()
             path = str(f)
+            if removed(path):
+                continue
             seen.add(path)
             task.progress(i, detail=f.name)
             try:
@@ -952,11 +965,13 @@ def start_index(cid: str, full: bool = False, paths: set[str] | None = None, loc
 
         base = len(files)
         for w in webs:
+            if removed(w):
+                continue
             opts = (coll.get("web") or {}).get(w) or {}
             crawled_any, whole, trouble, st = False, False, {}, {}
             try:
                 async for url, title, text in crawl(w, int(opts.get("depth", -1)), int(opts.get("max", WEB_MAX)),
-                                                    should_stop=lambda: task.cancelled, stats=st, trouble=trouble,
+                                                    should_stop=lambda: task.cancelled or removed(w), stats=st, trouble=trouble,
                                                     on_progress=lambda n, tot, u: task.progress(base + n, base + tot, detail=u)):
                     task.check()
                     crawled_any = True
@@ -977,6 +992,9 @@ def start_index(cid: str, full: bool = False, paths: set[str] | None = None, loc
                 raise
             except Exception as e:  # noqa: BLE001
                 failed(w, e)
+            if removed(w):  # its pages are gone already; what another website has too stays
+                seen.update(p for p in known if _in_scope(p, _scope(w)))
+                continue
             if not crawled_any or not whole:
                 # not everything could be read this time: only what the site says is gone is taken out, the rest stays
                 scope = _scope(w)
@@ -992,7 +1010,7 @@ def start_index(cid: str, full: bool = False, paths: set[str] | None = None, loc
         with _write():
             if _state(cid) != state:
                 raise Superseded
-            for gone in gone_all:
+            for gone in gone_all | {p for p in seen & set(known) if removed(p)}:
                 db().execute("DELETE FROM chunks WHERE doc=?", (known[gone]["id"],))
                 db().execute("DELETE FROM docs WHERE id=?", (known[gone]["id"],))
             _changed(cid)

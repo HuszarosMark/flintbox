@@ -1,0 +1,68 @@
+"""Knowledge bases, crawling and text extraction: regressions."""
+# ruff: noqa: F811
+import asyncio
+import json
+import time
+import pytest
+from flintbox import rag, ragwatch, tasks
+from test_knowledge_integrity import LONG, REAL_CLIENT, _html, _index, _names, _zip, kb, site, web  # noqa: F401
+
+
+def _text(x):
+    return LONG.format(x) * 3
+
+
+async def _settle(cid):
+    """Until no index run of this knowledge base is left."""
+    for _ in range(100):
+        await asyncio.sleep(0.02)
+        if t := tasks.running("index", cid):
+            await asyncio.wait({t._task})
+        elif cid not in getattr(rag, "_next", {}):
+            return
+
+
+def test_a_source_removed_while_indexing_stays_removed(kb, run, tmp_path):
+    """Documents of a source the user removed are not in the knowledge base, also when a run was busy with them."""
+    cid, _ = kb
+    private = tmp_path / "private"
+    private.mkdir()
+    for i in range(30):
+        (private / f"secret{i:02}.md").write_text(_text(f"secret {i}"), encoding="utf-8")
+
+    async def go():
+        rag.set_sources(cid, add=[str(private)])
+        t = rag.start_index(cid)
+        while t.done < 5:
+            await asyncio.sleep(0)
+        rag.set_sources(cid, remove=[str(private)])
+        await _settle(cid)
+    run(go())
+    assert not [n for n in _names(cid) if n.startswith("secret")]
+
+
+@pytest.fixture
+def watcher(kb, run, monkeypatch):
+    """watcher(act, until): the folder watcher at work, with short waits; returns its last state of the knowledge base."""
+    for name, value in {"SYNC_EVERY": .3, "DEBOUNCE_MS": 200, "RETRY_AFTER": .3, "_owner": True, "_watchers": {}, "_pending": {},
+                        "_drainers": {}}.items():
+        monkeypatch.setattr(ragwatch, name, value)
+    cid, _ = kb
+
+    def go(act, until, wait=4.0):
+        async def main():
+            w = asyncio.create_task(ragwatch.run())
+            try:
+                await asyncio.sleep(1)
+                act()
+                end = time.time() + wait
+                while time.time() < end and not until():
+                    await asyncio.sleep(.05)
+                return json.loads(rag.WATCH_FILE.read_text(encoding="utf-8"))["collections"][cid]
+            finally:
+                w.cancel()
+                await asyncio.wait({w})
+                await _settle(cid)
+        rag.update_collection(cid, watch=True)
+        return run(main())
+    return go
