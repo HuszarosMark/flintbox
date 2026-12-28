@@ -206,6 +206,9 @@ def _child_env() -> dict:
     # Triton does not exist on Windows, so 4-bit GPU loading crashed with "No module named 'triton'".
     env = {**os.environ, "PYTHONUNBUFFERED": "1", "PYTHONIOENCODING": "utf-8", "USE_HUB_KERNELS": "NO",
            "HF_HUB_DISABLE_SYMLINKS_WARNING": "1"}
+    from . import policy
+    if not policy.hub_allowed():
+        env["HF_HUB_OFFLINE"] = "1"
     tok = (load().get("secrets") or {}).get("HF_TOKEN")
     if tok:
         env["HF_TOKEN"] = tok
@@ -320,13 +323,15 @@ def output_root(cfg: dict | None = None) -> str:
 def start_train(cfg: dict) -> Job:
     """Start a training run. cfg comes from adapt.validate (method, base model, a Data Prep folder or a dataset kept from
     Flintbox LoRA, settings); older clients send a LoRA dataset name or a Hugging Face dataset."""
-    from . import trainenv
+    from . import policy, trainenv
     machine = None
     if cfg.get("machine"):
         from . import rented
         machine = rented.settings(cfg)
     elif not trainenv.ready():
         raise RuntimeError("Training environment not installed")
+    if not machine:
+        policy.check_model(cfg.get("base_model", ""))
     ds = DATASETS / f"{cfg['dataset']}.jsonl" if cfg.get("dataset") else None
     if not cfg.get("hf_dataset") and not cfg.get("data_dir") and not (ds and ds.exists()):
         raise RuntimeError("Choose the training data")

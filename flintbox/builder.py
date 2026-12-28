@@ -392,7 +392,8 @@ async def start_build(design: dict, force: bool = False) -> train.Job:
     if building():
         raise RuntimeError("A model is already being built")
     design = validate(design)
-    from . import dataprep
+    from . import dataprep, policy
+    policy.check_model("" if design.get("start") == "scratch" else design.get("teacher") or "")
     data = design["data"]
     prep = dataprep.inspect(data["folder"], "pretrain") if data["folder"] else None
     if not prep and not data.get("sft_dataset"):

@@ -35,9 +35,24 @@ MODES = ["plan", "ask", "auto_edit", "yolo"]
 LEVELS = ["off", "standard", "strict"]
 
 
+def _program_data() -> str:
+    """Asked from Windows, not from the environment: whoever starts Flintbox can set %ProgramData% to an empty folder."""
+    import ctypes
+    from ctypes import wintypes
+    guid = (ctypes.c_byte * 16).from_buffer_copy(bytes.fromhex("825dab62c1fdc34da9dd070d1d495d97"))  # FOLDERID_ProgramData
+    out = ctypes.c_wchar_p()
+    f = ctypes.windll.shell32.SHGetKnownFolderPath
+    f.argtypes = [ctypes.c_void_p, wintypes.DWORD, wintypes.HANDLE, ctypes.POINTER(ctypes.c_wchar_p)]
+    if f(ctypes.byref(guid), 0, None, ctypes.byref(out)) or not out.value:
+        return r"C:\ProgramData"
+    value = out.value
+    ctypes.windll.ole32.CoTaskMemFree(out)
+    return value
+
+
 def _paths() -> list[Path]:
     if os.name == "nt":
-        return [Path(os.environ.get("ProgramData", r"C:\ProgramData")) / "Flintbox" / "policy.json"]
+        return [Path(_program_data()) / "Flintbox" / "policy.json"]
     return [Path("/etc/flintbox/policy.json")]
 
 
@@ -111,8 +126,24 @@ def provider_allowed(base_url: str, engine: bool = False) -> bool:
     allowed = get().get("allowed_providers")
     if allowed is None or engine:
         return True
-    u = (base_url or "").strip().lower()
-    return any(u.startswith(str(a).strip().lower()) for a in allowed if str(a).strip())
+    return any(_below(base_url or "", str(a)) for a in allowed if str(a).strip())
+
+
+def _below(url: str, allowed: str) -> bool:
+    """Is `url` on the allowed server and below its path? Compared part by part: as text, http://127.0.0.1.evil.example would
+    begin with http://127.0.0.1."""
+    from urllib.parse import urlsplit
+    try:
+        u, a = urlsplit(url.strip()), urlsplit(allowed.strip())
+        ports = u.port, a.port
+    except ValueError:
+        return False
+    if u.scheme.lower() != a.scheme.lower() or not u.hostname or u.hostname != a.hostname or u.username is not None:
+        return False
+    if ports[1] is not None and (ports[0] or {"https": 443}.get(u.scheme.lower(), 80)) != ports[1]:
+        return False
+    path = a.path.lower().rstrip("/")
+    return u.path.lower() == path or u.path.lower().startswith(path + "/") or not path
 
 
 def mcp_allowed(name: str) -> bool:
@@ -130,6 +161,19 @@ def plugins_allowed() -> bool:
 
 def hub_allowed() -> bool:
     return get().get("hub_downloads", True) is not False
+
+
+def model_here(name: str) -> bool:
+    """Is this model on the computer already (a folder, or in the Hugging Face cache)?"""
+    if not name or Path(name).expanduser().exists():
+        return True
+    hub = Path(os.environ.get("HF_HUB_CACHE") or Path(os.environ.get("HF_HOME") or Path.home() / ".cache" / "huggingface") / "hub")
+    return any((hub / f"models--{name.replace('/', '--')}" / "snapshots").glob("*/*.json"))
+
+
+def check_model(name: str):
+    if not hub_allowed() and not model_here(name):
+        raise RuntimeError(f"Your organization's policy does not allow model downloads, and {name} is not on this computer.")
 
 
 def sharing_allowed() -> bool:

@@ -15,6 +15,7 @@ from __future__ import annotations
 import getpass
 import hashlib
 import json
+import logging
 import os
 import re
 import threading
@@ -22,6 +23,8 @@ import time
 from pathlib import Path
 
 _lock = threading.Lock()
+_plain = logging.getLogger("flintbox.audit")
+STATE = {"folder": "", "again": 0.0, "error": ""}  # the folder that could not be written: when to try next, and why
 _MASK_RE = re.compile(r"(?i)((?:api[_-]?key|token|secret|password|authorization|bearer)[\"'\s:=]+)([^\s\"',}]{6,})")
 
 
@@ -55,15 +58,18 @@ def _redact(v, secrets: list[str]):
 
 
 def _tail_hash(fh) -> str:
-    try:
-        fh.seek(0, os.SEEK_END)
-        size = fh.tell()
-        fh.seek(max(0, size - 65536))
-        for line in reversed(fh.read().splitlines()):
-            if line.strip():
-                return json.loads(line).get("h", "")
-    except (OSError, ValueError):
-        pass
+    fh.seek(0, os.SEEK_END)
+    size, n = fh.tell(), 65536
+    while size:
+        fh.seek(max(0, size - n))
+        lines = fh.read().splitlines()
+        whole = [x for x in (lines if n >= size else lines[1:]) if x.strip()]  # the first one may be cut
+        if whole or n >= size:
+            try:
+                return json.loads(whole[-1]).get("h", "") if whole else ""
+            except ValueError:
+                return ""
+        n *= 8
     return ""
 
 
@@ -88,23 +94,46 @@ def log(event: str, **fields) -> None:
         from . import apps, config, guard
         sec = guard.known_secrets(config.load())
         d = folder()
-        d.mkdir(parents=True, exist_ok=True)
-        f = d / f"audit-{time.strftime('%Y-%m')}.jsonl"
         rec = {"ts": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "event": event, "app": apps.APP, "pid": os.getpid(),
                "user": _user(), **_redact(fields, sec)}
-        body = json.dumps(rec, ensure_ascii=False, sort_keys=True)
-        with _lock, open(f, "a+b") as fh:
-            _locked(fh, True)
-            try:
-                prev = _tail_hash(fh)
-                rec["h"] = hashlib.sha256((prev + body).encode("utf-8")).hexdigest()
-                fh.seek(0, os.SEEK_END)
-                fh.write((json.dumps(rec, ensure_ascii=False, sort_keys=True) + "\n").encode("utf-8"))
-                fh.flush()
-            finally:
-                _locked(fh, False)
-    except Exception:  # noqa: BLE001 - the log must never break the action it records
-        pass
+        with _lock:
+            _write(d, rec)
+    except Exception as e:  # noqa: BLE001 - the log must never break the action it records
+        _plain.error("audit log: %s: %s", type(e).__name__, e)
+
+
+def _write(d: Path, rec: dict):
+    """Append to this month's file. When the folder cannot be written (a file server that is off), the entries wait in a
+    file on this computer and follow later; the folder is then tried once a minute, not with every entry."""
+    from .config import LOGS_DIR
+    wait = LOGS_DIR / "audit-waiting.jsonl"
+    if time.time() >= STATE["again"] or STATE["folder"] != str(d):
+        try:
+            d.mkdir(parents=True, exist_ok=True)
+            late = [json.loads(x) for x in wait.read_text(encoding="utf-8").splitlines() if x.strip()] if wait.exists() else []
+            with open(d / f"audit-{time.strftime('%Y-%m')}.jsonl", "a+b") as fh:
+                _locked(fh, True)
+                try:
+                    prev = _tail_hash(fh)
+                    for r in [*late, rec]:
+                        body = json.dumps(r, ensure_ascii=False, sort_keys=True)
+                        prev = r["h"] = hashlib.sha256((prev + body).encode("utf-8")).hexdigest()
+                        fh.seek(0, os.SEEK_END)
+                        fh.write((json.dumps(r, ensure_ascii=False, sort_keys=True) + "\n").encode("utf-8"))
+                    fh.flush()
+                finally:
+                    _locked(fh, False)
+            wait.unlink(missing_ok=True)
+            STATE.update(folder=str(d), again=0.0, error="")
+            return
+        except OSError as e:
+            if not STATE["error"] or STATE["folder"] != str(d):
+                from .datafiles import notice
+                notice(f"The audit log cannot be written to {d} ({e.strerror or e}). The entries wait on this computer and follow later.", "error")
+            STATE.update(folder=str(d), again=time.time() + 60, error=f"{d} cannot be written: {e}")
+    wait.parent.mkdir(parents=True, exist_ok=True)
+    with open(wait, "a", encoding="utf-8") as fh:
+        fh.write(json.dumps(rec, ensure_ascii=False, sort_keys=True) + "\n")
 
 
 def _user() -> str:

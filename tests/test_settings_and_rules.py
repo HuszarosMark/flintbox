@@ -10,7 +10,7 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 from test_agent_guard import mk, org, permit, read_web  # noqa: E402, F401 - fixtures
-from flintbox import auth, config, server, store  # noqa: E402
+from flintbox import audit, auth, config, policy, server, store  # noqa: E402
 from flintbox.agent import Agent  # noqa: E402
 from flintbox.cmdcheck import check  # noqa: E402
 from flintbox.tools import ToolError, web  # noqa: E402
@@ -64,6 +64,54 @@ def test_settings_saved_by_an_editor_with_a_byte_order_mark_are_kept(keep_config
     config.CONFIG_PATH.write_text(json.dumps(config.protect(cfg)), encoding="utf-8-sig")
     config._config = None
     assert config.load()["max_iterations"] == 77
+
+
+@pytest.mark.parametrize("url", ["http://127.0.0.1.evil.example/v1", "http://127.0.0.1@evil.example/v1"])
+def test_an_allowed_provider_prefix_does_not_match_another_host(org, url):  # noqa: F811
+    """the policy is the example of docs/security.md"""
+    org({"allowed_providers": ["http://127.0.0.1", "https://llm.acme.example/"]})
+    assert policy.provider_allowed("http://127.0.0.1:8080/v1")
+    assert not policy.provider_allowed(url)
+
+
+def test_training_does_not_download_a_model_when_the_policy_forbids_it(org, client, monkeypatch, tmp_path):  # noqa: F811
+    from flintbox import adapt, train, trainenv
+    org({"hub_downloads": False})
+    monkeypatch.setattr(adapt, "validate", lambda b: b)
+    monkeypatch.setattr(trainenv, "ready", lambda *a: True)
+    monkeypatch.setattr(trainenv, "is_wsl", lambda *a: False)
+    started = []
+
+    def job(*a, **k):
+        started.append(a)
+        raise RuntimeError("the run would have started")
+    monkeypatch.setattr(train, "Job", job)
+    r = client.post("/api/adapt/start", json={"base_model": "Qwen/Qwen3-4B", "method": "qlora", "data_dir": str(tmp_path)})
+    assert r.status_code >= 400 and not started
+
+
+@pytest.mark.skipif(os.name != "nt", reason="ProgramData")
+def test_no_environment_variable_moves_the_policy_file(monkeypatch, tmp_path):
+    monkeypatch.setenv("ProgramData", str(tmp_path))
+    assert not str(policy._paths()[0]).startswith(str(tmp_path))
+
+
+def test_a_long_entry_does_not_break_the_audit_chain(org, tmp_path):  # noqa: F811
+    org({"audit": {"enabled": True, "dir": str(tmp_path / "log")}})
+    audit.log("tool", args={"items": ["x" * 1900] * 45})
+    audit.log("tool", args={"n": 2})
+    f = next((tmp_path / "log").glob("audit-*.jsonl"))
+    assert audit.verify(f)["ok"], audit.verify(f)
+
+
+def test_a_mandatory_audit_log_that_cannot_be_written_is_reported(org, client, tmp_path, caplog):  # noqa: F811
+    blocked = tmp_path / "share"
+    blocked.write_text("not a folder")
+    org({"audit": {"enabled": True, "dir": str(blocked)}})
+    before = client.get("/api/security").json()
+    caplog.clear()
+    audit.log("tool", tool="run_command")
+    assert client.get("/api/security").json() != before or [r for r in caplog.records if r.levelname in ("WARNING", "ERROR")]
 
 
 def test_a_public_name_that_leads_to_this_computer_is_not_opened_silently(mk, run, monkeypatch):  # noqa: F811

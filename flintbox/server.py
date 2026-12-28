@@ -314,7 +314,7 @@ async def security_info():
     sec = config.load().get("security") or {}
     return {"injection_guard": policy.guard_level(sec.get("injection_guard", "strict")),
             "require_token": auth.required(), "audit": policy.audit_forced() or bool(sec.get("audit", True)),
-            "audit_dir": str(audit.folder()), "protect_secrets": bool(sec.get("protect_secrets", True)) and os.name == "nt",
+            "audit_dir": str(audit.folder()), "audit_error": audit.STATE["error"], "protect_secrets": bool(sec.get("protect_secrets", True)) and os.name == "nt",
             "policy": policy.public()}
 
 

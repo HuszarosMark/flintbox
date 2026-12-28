@@ -180,7 +180,7 @@ def child_env(env: dict, cfg: dict | None = None) -> dict:
     if not is_wsl(cfg):
         return env
     keys = [k for k in ("HF_TOKEN", "PYTHONUNBUFFERED", "PYTHONIOENCODING", "USE_HUB_KERNELS", "HF_HUB_DISABLE_SYMLINKS_WARNING",
-                        "CUDA_VISIBLE_DEVICES") if k in env]
+                        "CUDA_VISIBLE_DEVICES", "HF_HUB_OFFLINE") if k in env]
     have = [x for x in env.get("WSLENV", "").split(":") if x]
     return {**env, "WSLENV": ":".join(dict.fromkeys(have + [f"{k}/u" for k in keys]))}
 

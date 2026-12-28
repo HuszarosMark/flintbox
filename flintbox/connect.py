@@ -124,6 +124,9 @@ async def test(base_url: str, api_key: str = "", model: str = "", headers: dict 
     base = normalize_base(base_url)
     h = _headers(api_key, headers)
     out: dict = {"ok": False, "base_url": base}
+    from . import policy
+    if not policy.provider_allowed(base):
+        return {**out, "error": f"Your organization's policy does not allow the model endpoint {base}.", "models": []}
     async with httpx.AsyncClient(timeout=httpx.Timeout(10, read=90), verify=tls.verify({"cert": cert}, base)) as c:
         try:
             base, models = await _models(c, base, h)
