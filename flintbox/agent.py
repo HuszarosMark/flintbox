@@ -582,7 +582,14 @@ class Agent:
             meta = self.meta() if self.depth == 0 else {"compact_from": self._compact_from, "summary": self._summary}
             start = meta["compact_from"]
             api = assemble(True, keep and "short")
-        return self._squeeze(api, ctx_len - _est(tools_schema) - 1024)
+        mine = lambda: sum(len(m["content"]) for m in api if m["role"] == "user" and isinstance(m.get("content"), str))  # noqa: E731
+        was = mine()
+        api = self._squeeze(api, ctx_len - _est(tools_schema) - 1024)
+        if (gone := was - mine()) > 0 and getattr(self, "_cut_told", None) != self.turn:
+            self._cut_told = self.turn  # once per request, not at every step
+            await self.emit({"type": "notice", "text": f"Your message is too long for this model ({ctx_len:,} tokens of context): the model does "
+                             f"not see about {gone:,} characters from its middle. Send it in parts, attach it as a file, or set a larger context."})
+        return api
 
     @staticmethod
     def _squeeze(api: list[dict], most: int) -> list[dict]:

@@ -343,6 +343,7 @@
       case "clarify_done": clarifyDone(ev.id, ev.text); break;
       case "idle": if (S.running || S.lost) { S.lost = false; setRunning(false); openSession(S.sid).catch(e => toast(e.message)); } break;
       case "files_changed": filesCard(ev); break;
+      case "notice": log.append(el("div", "hint", esc(ev.text))); scroll(); break;
       case "status": { const s = el("div", "faint status", esc(ev.text)); log.append(s); scroll(); break; }
       case "subagent": {  // its events come wrapped
         const e = ev.event || {}, role = ev.role === "verifier" ? "Independent verification" : "Subagent";

@@ -97,6 +97,17 @@ def test_an_answer_that_mentions_the_closing_think_tag_stays_whole(cfg, monkeypa
     assert r["content"] == 'Use this: `text.split("</think>")[-1]`'
 
 
+def test_the_user_is_told_when_their_message_was_shortened(make, monkeypatch, run):
+    """When a message is too long for the context, the user learns that the model did not get all of it."""
+    a, _, events = make()
+    asked = model(monkeypatch, lambda b, n: sse({"content": "Here is the summary."}))
+    text = "Summarize this. " + "lorem ipsum " * 20000 + "THE-MIDDLE " + "dolor sit " * 20000
+    run(a.run_turn(text))
+    whole = any("THE-MIDDLE" in str(m["content"]) for m in asked[-1]["messages"])
+    told = [e for e in events if e["type"] in ("error", "status", "compacted", "hint", "notice", "warning")]
+    assert whole or told, f"events: {[e['type'] for e in events]}"
+
+
 @pytest.mark.skipif(os.name != "nt", reason="Windows locks open files")
 def test_one_open_file_does_not_stop_the_rewind(client, make, workspace, run):
     """The other files come back, and the user hears which one did not."""

@@ -412,6 +412,7 @@ function handle(ev) {
     case "files_changed": S.changed = [...new Set([...S.changed, ...ev.files])]; if (S.rtab === "files") renderRight(); break;
     case "compacted": thread().append(el("div", "note", "The earlier conversation was compacted to fit the context." + (ev.hint ? ` ${esc(ev.hint)}` : ""))); break;
     case "status": statusLine(ev.text); break;
+    case "notice": thread().append(el("div", "note", esc(ev.text))); scroll(); break;
     case "rag": if (S.cur) ragNote(S.cur.body, ev.hits, ev.error); break;
     case "error": (S.cur ? S.cur.body : thread()).append(el("div", "errbox", esc(ev.text))); scroll(); break;
     case "session_updated": $("#title").value = ev.title; loadSessions(); break;
