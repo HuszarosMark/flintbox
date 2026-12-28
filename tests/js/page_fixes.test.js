@@ -121,6 +121,16 @@ const md = text => { const window = {}; vm.runInNewContext(read("flintbox/static
 const only = (...ids) => (m, u) => { const id = ids.find(i => u === `/api/sessions/${i}`); return id ? session(id) : undefined; };
 const later = () => { let go; const p = new Promise(r => { go = r; }); return [p, go]; };
 
+// ---------------------------------------------------------------- the main page
+// A key press in the input box never ends the agent's work; only the Stop button does.
+test("enter while the agent works does not stop it", async () => {
+  const p = page(only("a")); await p.openSession("a");
+  p.setRunning(true); p.input.value = "and also do this";
+  for (const f of p.input.on.keydown) f({ key: "Enter", shiftKey: false, isComposing: false, preventDefault() {} });
+  await settle();
+  assert.equal(Socket.all.flatMap(w => w.sent).filter(x => x.type === "stop").length, 0, "Enter stopped the run");
+});
+
 // The README describes what "Always in this chat" really does.
 test("vscode readme describes always as it is", () => {
   assert.doesNotMatch(read("vscode/README.md"), /stops asking for commands in this chat/);

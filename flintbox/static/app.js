@@ -454,7 +454,7 @@ input.addEventListener("keydown", e => {
   if (popOn && (e.key === "ArrowDown" || e.key === "ArrowUp")) { e.preventDefault(); slashIdx = (slashIdx + (e.key === "ArrowDown" ? 1 : -1) + slashItems.length) % Math.max(1, slashItems.length); updateSlash(); return; }
   if (popOn && (e.key === "Tab" || e.key === "Enter")) { e.preventDefault(); pickSlash(slashIdx); return; }
   if (popOn && e.key === "Escape") { $("#slashpop").classList.remove("on"); return; }
-  if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); submit(); }
+  if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); submit(true); }
 });
 input.addEventListener("blur", () => setTimeout(() => $("#slashpop").classList.remove("on"), 150));
 input.addEventListener("paste", e => { for (const it of e.clipboardData.items) if (it.type.startsWith("image/")) { e.preventDefault(); readImage(it.getAsFile()); } });
@@ -481,14 +481,18 @@ function renderThumbs() {
   S.images.forEach((u, i) => { const im = el("img"); im.src = u; im.title = "Remove"; im.onclick = () => { S.images.splice(i, 1); renderThumbs(); }; t.append(im); });
 }
 let sending = false;
-async function submit() {
+async function submit(byEnter) {
   if (sending) return;  // Enter pressed twice
   sending = true;
-  try { await sendInput(); } finally { sending = false; }
+  try { await sendInput(byEnter === true); } finally { sending = false; }
 }
-async function sendInput() {
+async function sendInput(byEnter) {
   await creating; await S.opening;  // a new or another conversation is on its way: the message is for that one
-  if (S.running) { send({ type: "stop" }); return; }
+  if (S.running) {  // the button is a stop button now; Enter must not end the work
+    if (byEnter) toast("Flintbox is still working. Your text stays here; send it when the answer is there, or press Stop.");
+    else send({ type: "stop" });
+    return;
+  }
   if (!input.value.trim() && !S.images.length) return;
   if (!S.sid) await newSession();
   if (S.ws?.readyState !== 1 && !(await connected(S.sid))) { toast("Not connected to Flintbox. Your message is still in the input box."); return; }
