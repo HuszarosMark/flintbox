@@ -3,7 +3,7 @@
 Versions follow `MAJOR.MINOR.PATCH`. Patch builds are usually not published separately: their changes are then listed
 under the minor version they belong to, and they are included in the next published release.
 
-## Unreleased
+## 0.24.6 – 2026-12-28
 
 - **Fixed: after New Year, new trainings, builds and test runs were listed below the old ones** and could drop out of the list.
 - **Fixed: settings could be lost when they were saved.** A key pasted after switching to the browser and back was thrown away although
