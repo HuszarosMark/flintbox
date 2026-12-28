@@ -587,8 +587,8 @@ class _Model:
         f = self._cached("clean", CLEAN_SYSTEM, text)
         self.stats["pieces"] += 1
         self.stats["chars_in"] += len(text)
-        if f.exists():
-            out = f.read_text(encoding="utf-8")
+        out = f.read_text(encoding="utf-8") if f.exists() else ""
+        if out.strip():
             self.stats["cached"] += 1
         else:
             try:
@@ -598,6 +598,10 @@ class _Model:
                 return text
             except Exception as e:  # noqa: BLE001
                 _log(self.job, f"model error on {where}: {str(e)[:200]} – keeping the rule-cleaned text")
+                self.stats["fallback"] += 1
+                self.stats["errors"] += 1
+                return text
+            if not out:  # e.g. everything went into the thoughts: no answer, so nothing is known about the text
                 self.stats["fallback"] += 1
                 self.stats["errors"] += 1
                 return text
