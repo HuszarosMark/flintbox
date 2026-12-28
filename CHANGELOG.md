@@ -4,7 +4,7 @@ Versions follow [Semantic Versioning](https://semver.org) from 1.0.0 on: PATCH c
 something you rely on. The [versioning policy](VERSIONING.md) has the details. Before 1.0.0, patch builds were often not published
 separately; their changes are listed under the version they belong to.
 
-## Unreleased
+## 1.0.1 – 2026-12-28
 
 Corrections only. Updating is recommended to everybody who uses 1.0.0.
 
