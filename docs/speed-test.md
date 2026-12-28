@@ -55,6 +55,24 @@ and reranking. One run with 16k and one with 32k of context; Qwen 4 two runs wit
 
 The long ones are questions where the model kept searching with new words, mostly because the documents do not have the answer.
 
+## A model on another computer
+
+28 December 2026, a different measurement from the table above, so the figures are not directly comparable: single requests from a laptop to
+[Flintbox Serve](serve.md) on a second computer in the home network, each three times with a new text, nothing taken from the cache. The
+second computer has an RTX 3500 Ada laptop graphics card (12 GB) and 64 GB of RAM, and ran Qwen4-35B-A3B, UD-Q4_K_M, with PolyStrata (context
+131,072).
+
+| Request | Writes | Reads | First word after |
+|---|---|---|---|
+| A story, 800 tokens | 76 to 80 tokens/s | – | 0.6 to 0.7 s |
+| Python code, 800 tokens | 87 to 99 tokens/s | – | 0.7 to 0.8 s |
+| Summary of a text of 7,900 tokens | – | 2,020 to 2,080 tokens/s | 4.1 to 4.2 s |
+| Summary of a text of 9,200 tokens | – | 2,050 to 2,100 tokens/s | 4.7 to 4.8 s |
+
+The speeds are the model server's own figures; the time to the first word was measured at the laptop. The laptop received the long answers at
+the speed at which they were written, so the network did not slow them down. The processor and the version of PolyStrata on the second
+computer were not recorded. What worked in this setup is in the [stability test](stability-test.md#with-the-model-on-another-computer).
+
 ## What to choose
 
 - **On a computer with 64 GB of RAM: Qwen 4 with PolyStrata.** No wrong answer, good Hungarian, and as fast as a file a third of its size. It needs an NVIDIA

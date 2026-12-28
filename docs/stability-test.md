@@ -44,6 +44,30 @@ tools, removal.
 was corrected, `load`, `stop`, `crash` and `power` were repeated with the final program, and `crash` now checks the message itself. The
 other checks ran before that correction, which changes nothing but this message.
 
+### With the model on another computer
+
+28 December 2026. A smoke test: every important way of working once, to see that it works at all. The installed Flintbox 1.0.1 on the
+laptop used a model that Flintbox Serve on a second computer offered over the home network. The laptop's own card had nothing to do.
+
+| | |
+|---|---|
+| Second computer | RTX 3500 Ada laptop graphics card (12 GB), 64 GB of RAM |
+| Model there | Qwen4-35B-A3B, UD-Q4_K_M, run by PolyStrata, context 131,072 |
+| First computer | RTX 3060 laptop, Windows 11, Flintbox 1.0.1 updated from 1.0.0 with its settings kept |
+
+| Way of working | Result | Time |
+|---|---|---|
+| Short question | Right | 0.6 s |
+| Question in Hungarian, in the same conversation | Right | 7.4 s |
+| Agent: run the tests of a small program, find two mistakes, correct them, run the tests again | Tests pass, 5 tool calls | 10.1 s |
+| One detail hidden in a document of 7,400 tokens | Found | 4.1 s |
+| Another question about the document | Right | 1.9 s |
+| Question to a knowledge base | Right | 4.6 s |
+| Stop in the middle of an answer, then a new question | Stopped at once, right | 2.8 s |
+| Four conversations at once | All right | 7 s |
+
+No error in the program's log. The speed is under [Speed test](speed-test.md#a-model-on-another-computer).
+
 ## Flintbox 1.0.0 with PolyStrata
 
 28 December 2026, on the same laptop: PolyStrata 0.2.20-poly.18 with Qwen4-35B-A3B, UD-Q3_K_XL (30.9 GB, context 32,768), shortly before the
