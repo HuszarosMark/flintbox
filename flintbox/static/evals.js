@@ -43,6 +43,7 @@ window.Evals = (() => {
 
   // ---------------------------------------------------------------- test set + new run
   async function openSet(name, quiet) {
+    if (E.run && E.run.set !== name) E.run = null;  // a test of another set
     E.set = await api(`/api/evals/sets/${encodeURIComponent(name)}`);
     $("#evSets").querySelectorAll(".li").forEach(li => li.classList.toggle("on", li.querySelector(".nm")?.textContent === name));
     const m = $("#evMain");

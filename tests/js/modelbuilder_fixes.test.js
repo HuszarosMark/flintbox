@@ -111,3 +111,22 @@ test("New model leads from an interrupted build to My models, where its last mod
   assert.match(h, /id="bMy"/);
 });
 
+test("Evaluation: a set without runs does not show the running test of another set", async () => {
+  const run = { id: "r1", set: "set-a", status: "running", started: 1, variants: [{ id: "base", kind: "base", label: "Base" }], results: [{ item: 0, outputs: {} }], items: [{ messages: [{ role: "user", content: "question of set A" }] }], summary: {} };
+  const p = page("evals.js", async url => {
+    if (url === "/api/evals/sets") return ["set-a", "set-b"].map(name => ({ name, items: 1, runs: 0, source: "" }));
+    if (url.startsWith("/api/evals/sets/")) return { name: url.split("/").pop(), items: [], source: "" };
+    if (url.startsWith("/api/insight/sources")) return { jobs: [] };
+    if (url === "/api/evals/runs?set=set-a") return [run];
+    if (url === "/api/evals/runs?set=set-b") return [];
+    if (url === "/api/evals/runs/r1") return JSON.parse(JSON.stringify(run));
+    return {};
+  });
+  p.S.view = "evals";
+  await p.window.Evals.render(); await settle();
+  assert.match(p.html("evRun"), /set-a/);
+  p.$("#evSets").children[1].onclick(); await settle();
+  assert.match(p.html("evMain"), /set-b/);
+  await p.tick(); await settle();
+  assert.doesNotMatch(p.html("evRun"), /set-a/, "the page of set-b shows the run of set-a");
+});
