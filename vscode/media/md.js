@@ -17,7 +17,7 @@
       u = u.slice(0, u.length - end.length); return `${a}${link(u)}${put(u)}</a>${end}`;
     });
     s = s.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>").replace(/__([^_]+)__/g, "<strong>$1</strong>");
-    s = s.replace(/(^|[^*\w])\*([^*\n]+)\*(?!\*)/g, "$1<em>$2</em>");
+    s = s.replace(/(^|[^*\w])\*(?=[^\s*])([^*\n]*[^\s*])\*(?![*\w])/g, "$1<em>$2</em>");  // not in 5 * 3 * 2 and *.tmp and *.log
     s = s.replace(/~~([^~]+)~~/g, "<del>$1</del>");
     s = s.replace(/\u0001(\d+)\u0001/g, (_, i) => tags[+i] ?? "");
     return s.replace(/\u0000(\d+)\u0000/g, (_, i) => `<code>${esc(codes[+i])}</code>`);

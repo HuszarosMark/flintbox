@@ -156,6 +156,11 @@ test("what follows an address is not part of the link", () => {
   assert.match(md("Read https://example.com/a, then go on"), /href="https:\/\/example\.com\/a"/);
   assert.match(md("**Source: https://example.com/a**"), /^<p><strong>.*href="https:\/\/example\.com\/a"/);
 });
+// Asterisks that are no emphasis stay visible.
+test("asterisks in a calculation and file patterns stay", () => {
+  assert.match(md("5 * 3 * 2 = 30"), /5 \* 3 \* 2 = 30/);
+  assert.match(md("Delete *.tmp and *.log files"), /\*\.tmp and \*\.log/);
+});
 
 // The README describes what "Always in this chat" really does.
 test("vscode readme describes always as it is", () => {
