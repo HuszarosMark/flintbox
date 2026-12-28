@@ -303,3 +303,13 @@ def test_fixed_and_default_settings_of_a_registry_package_are_used():
         {"name": "G9_MODE", "value": "stdio"}, {"name": "G9_PORT", "isRequired": True, "default": "3000"}]}]})
     got = config.expand(spec["env"]), config.missing_vars(spec)
     assert got == ({"G9_MODE": "stdio", "G9_PORT": "3000"}, []), got
+
+
+def test_the_address_of_a_registry_server_has_no_open_placeholders():
+    """An address with a variable gets a setting for it (or the entry is refused with a reason), never a literal {name}."""
+    try:
+        _, spec, _ = plugins.registry_to_spec({"name": "x/y", "remotes": [{"type": "streamable-http", "url": "https://{tenant}.example.com/mcp",
+                                               "variables": {"tenant": {"description": "Your tenant", "isRequired": True}}}]})
+    except ValueError:
+        return
+    assert "${" in spec["url"] or "{" not in spec["url"], spec["url"]

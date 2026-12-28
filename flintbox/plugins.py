@@ -617,7 +617,15 @@ def registry_to_spec(entry: dict, name: str = "") -> tuple[str, dict, list[str]]
         headers = {}
         for h in rm.get("headers", []) or []:
             headers[h["name"]] = _filled(h, f"{short}_{h['name']}", secrets)
-        return short, {"type": "sse" if rm.get("type") == "sse" else "http", "url": rm["url"], "headers": headers}, secrets
+        def part(m) -> str:  # https://{tenant}.example.com/mcp
+            info = (rm.get("variables") or {}).get(m[1]) or {}
+            var = re.sub(r"[^A-Z0-9_]", "_", f"{short}_{m[1]}".upper())
+            default = str(info.get("value") or info.get("default") or "").replace("}", "")
+            if not default and var not in secrets:
+                secrets.append(var)
+            return "${" + var + (f":-{default}}}" if default else "}")
+        url = re.sub(r"(?<!\$)\{([^{}]+)\}", part, rm["url"])
+        return short, {"type": "sse" if rm.get("type") == "sse" else "http", "url": url, "headers": headers}, secrets
     pkg = next((p for p in entry.get("packages", []) if p.get("registryType") in ("pypi", "npm")), None)
     if not pkg:
         raise ValueError("No supported package (remote, PyPI, npm and mcpb servers can be added automatically)")

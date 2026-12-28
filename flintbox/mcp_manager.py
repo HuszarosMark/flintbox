@@ -124,6 +124,11 @@ class Server:
         self._reading: asyncio.Task | None = None
         self.retired = False  # switched off, removed or replaced: must not start any more
 
+    @property
+    def url(self) -> str:
+        """The address with the settings that belong into it."""
+        return str(config.expand(self.spec.get("url") or ""))
+
     async def start(self, timeout=45, listener: mcp_auth.Listener | None = None):
         if self.retired:
             return
@@ -163,7 +168,7 @@ class Server:
 
     def _login(self, listener) -> mcp_auth.SignIn | None:
         """The browser sign-in for this server: a new one, or the stored one. A server with a key of its own needs none."""
-        url = self.spec.get("url") or ""
+        url = self.url
         if any(k.lower() == "authorization" for k in self._headers()):
             return None
         if listener:
@@ -172,7 +177,7 @@ class Server:
 
     def _ask_for_sign_in(self, e: BaseException | None = None) -> bool:
         """Did the connection end because the server wants a (new) sign-in?"""
-        if not (self._auth.needed if self._auth else self._refused or (self.spec.get("url") and "401" in str(e or ""))):
+        if not (self._auth.needed if self._auth else self._refused or (self.url and "401" in str(e or ""))):
             return False
         if any(k.lower() == "authorization" for k in self._headers()):
             self.status, self.error = "error", "The server refused the key in the Authorization header (401)."
@@ -343,7 +348,7 @@ class Server:
 
     async def _listening(self) -> bool:
         """For a program on this computer: is its port open? A refused connection takes seconds on Windows otherwise."""
-        u = urlsplit(self.spec.get("url") or "")
+        u = urlsplit(self.url)
         if u.hostname not in ("127.0.0.1", "localhost", "::1"):
             return True
         try:
@@ -452,7 +457,7 @@ class MCPManager:
         again = [s for s in self.servers.values() if s.status in ("error", "stopped") and
                  (s.was_connected or urlsplit(s.spec.get("url") or "").hostname in ("127.0.0.1", "localhost", "::1"))]
         again += [s for s in self.servers.values() if s.status == "needs_auth" and not s.sign_in_url  # signed in in another program?
-                  and mcp_auth.changed() != s._sign_ins and mcp_auth.signed_in(s.name, s.spec.get("url") or "")]
+                  and mcp_auth.changed() != s._sign_ins and mcp_auth.signed_in(s.name, s.url)]
         new = []
         for s in again:
             if s.name not in self._revivals and time.monotonic() >= self._pause.get(s.name, (0, 0))[0]:
