@@ -131,6 +131,15 @@ test("enter while the agent works does not stop it", async () => {
   assert.equal(Socket.all.flatMap(w => w.sent).filter(x => x.type === "stop").length, 0, "Enter stopped the run");
 });
 
+// Everything chosen or typed in the Context tab stays until it is saved, not only the two text areas.
+test("context tab keeps every unsaved choice when the agent writes notes", async () => {
+  const p = page((m, u) => u === "/api/personas" ? [{ id: "coder", name: "Coder" }] : only("a")(m, u));
+  await p.openSession("a"); p.S.rtab = "context"; await p.renderRight();
+  p.byId("cPersona").value = "coder"; p.byId("cKnPath").value = "C:\\project\\docs";
+  p.handle({ type: "notes", notes: "n" }); await settle();
+  assert.deepEqual([p.byId("cPersona").value, p.byId("cKnPath").value], ["coder", "C:\\project\\docs"]);
+});
+
 // ---------------------------------------------------------------- Markdown
 // Points under a numbered step do not take part in the numbering.
 test("points under a numbered step do not change the numbers", () => {

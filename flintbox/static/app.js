@@ -406,7 +406,7 @@ function handle(ev) {
       break;
     }
     case "todo": S.todos = ev.todos; if (S.rtab === "plan") renderRight(); if (ev.todos.length && $("#right").classList.contains("hidden") && S.view === "chat") $("#right").classList.remove("hidden"); break;
-    case "notes": if (S.session) S.session.meta.notes = ev.notes; if (S.rtab === "context") typing() ? notesOnly(ev.notes) : renderRight(); break;
+    case "notes": if (S.session) S.session.meta.notes = ev.notes; if (S.rtab === "context") $("#cNotes") && S.drawn ? notesOnly(ev.notes) : renderRight(); break;
     case "usage": updateCtx(ev.prompt_tokens, ev.context_length); break;
     case "speed": S.cur && (S.cur.last = ev); break;
     case "files_changed": S.changed = [...new Set([...S.changed, ...ev.files])]; if (S.rtab === "files") renderRight(); break;
