@@ -239,6 +239,13 @@ test("vscode a refused new chat gives a message", async () => {
   let error = null; await p.submit().catch(e => { error = e; }); await settle();
   assert.ok(p.told.some(m => m.type === "toast" && /damaged/.test(m.text)), `nothing is shown (only an error in the hidden console: ${error?.message})`);
 });
+// The preview warns when the edit will fail, also when the text occurs more than once.
+test("vscode the preview warns when the text occurs twice", async () => {
+  const f = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "audit2-h-")), "a.txt"); fs.writeFileSync(f, "x = 1\ny = 2\nx = 1\n");
+  const x = extension();
+  await x.receive({ type: "diff", tool: "edit_file", args: { path: f, old_text: "x = 1", new_text: "x = 5" } });
+  assert.equal(x.shown.length, 1);
+});
 // The README describes what "Always in this chat" really does.
 test("vscode readme describes always as it is", () => {
   assert.doesNotMatch(read("vscode/README.md"), /stops asking for commands in this chat/);

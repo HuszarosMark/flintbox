@@ -224,6 +224,8 @@ async function showDiff(tool, args) {
     const o = String(args.old_text ?? ""), n = String(args.new_text ?? "");
     const found = o ? findText(current, o) : null;  // as Flintbox's edit_file finds it
     if (!found) { vscode.window.showWarningMessage("Flintbox: the text to replace was not found in the file – the edit will fail."); return; }
+    const times = args.replace_all ? 1 : (current.match(found.all) || []).length;
+    if (times > 1) { vscode.window.showWarningMessage(`Flintbox: the text to replace occurs ${times} times in the file – the edit will fail.`); return; }
     const eol = current.includes("\r\n") ? n.replace(/\r?\n/g, "\r\n") : n;
     proposed = current.replace(args.replace_all ? found.all : found.one, () => eol);
   } else return;
