@@ -3,6 +3,14 @@
 Versions follow `MAJOR.MINOR.PATCH`. Patch builds are usually not published separately: their changes are then listed
 under the minor version they belong to, and they are included in the next published release.
 
+## Unreleased
+
+- With several NVIDIA cards llama.cpp now divides a model between them. The memory plan knew the first card only and
+  left the rest of the model on the processor.
+- The Vulkan build is asked for its work memory too, extra flags may hold a path with spaces in quotes, and the
+  conversation memory of DeepSeek-type models is counted in full.
+- "Fits in the GPU" on the Models page cannot be chosen without a graphics card; it showed everything.
+
 ## 0.24.11 – 2026-12-28
 
 - **Fixed: a stopped export left a half model that later exports used as finished,** and exporting one training could delete the base file of another. Half files

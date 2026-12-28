@@ -61,6 +61,19 @@ _gpu_cache: dict = {"t": 0.0, "v": []}
 
 
 # ------------------------------------------------------------------ the machine
+def flags(text) -> list[str]:
+    """The extra flags of a model as a list. A value in quotes may hold spaces (`--mmproj "C:\\My models\\x.gguf"`);
+    a backslash is a plain character, and quotes in the middle of a value (JSON) stay."""
+    out = []
+    for m in _FLAG.finditer(str(text or "")):
+        name, dq, sq, plain = m.groups()
+        out.append(plain if plain is not None else (name or "") + (dq if dq is not None else sq))
+    return out
+
+
+_FLAG = re.compile(r"""(--?[\w-]+=)?(?:"([^"]*)"|'([^']*)')(?=\s|$)|(\S+)""")
+
+
 def gpus(max_age: float = 2.0) -> list[dict]:
     """NVIDIA cards as the driver sees them (physical memory). Empty when there is no NVIDIA driver."""
     if time.time() - _gpu_cache["t"] < max_age:
@@ -246,7 +259,6 @@ def profile(path: str | Path) -> dict:
     h0 = per_layer(heads, 0, 1) or 1
     k_len = int(g("attention.key_length") or (emb // h0 if emb else 128))
     v_len = int(g("attention.value_length") or k_len)
-    mla = g("attention.kv_lora_rank")
     window = int(g("attention.sliding_window") or 0)
     pattern = g("attention.sliding_window_pattern")
     swa: set[int] = set()
@@ -263,10 +275,7 @@ def profile(path: str | Path) -> dict:
     kv_full, kv_swa = 0, 0  # elements per token
     kv_layer = [0] * n_layer  # the same per layer
     for i in attn_layers:
-        if mla:
-            e = int(mla) + int(g("rope.dimension_count") or 64)
-        else:
-            e = per_layer(kvh, i, 1) * (k_len + v_len)
+        e = per_layer(kvh, i, 1) * (k_len + v_len)  # MLA files (DeepSeek) give the packed sizes here, with one head
         e += per_layer(kvh, i, 1) * idx_keys.get(i, 0)
         e *= passes if i in loop else 1
         if i < n_layer:

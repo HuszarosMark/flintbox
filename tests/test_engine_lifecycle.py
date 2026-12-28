@@ -13,6 +13,7 @@ import pytest
 from flintbox import config, connect, engine, hub, llm
 from flintbox import memplan as mp
 from tests.test_engine_memory import FakeProc, fake, moe_mtp  # noqa: F401
+from tests.test_memplan import META, write_gguf
 from tests.test_polystrata import NEWER, install, poly, source_zip  # noqa: F401
 from tests.test_quick_download import download, hf  # noqa: F401
 MiB, GiB = mp.MiB, mp.GiB
@@ -180,6 +181,36 @@ def test_a_stranger_on_the_port_is_not_taken_for_the_model(fake, run, monkeypatc
     assert engine.get(m["id"])["port"] != port, f"reported as running: {r}"
 
 
+def test_two_cards_are_both_used():
+    n = 40
+    prof = {"n_layer": n, "n_embd": 4096, "vocab": 32000, "ctx_train": 65536, "moe": False, "n_experts": 0, "dense": [900 * MiB] * n,
+            "experts": [0] * n, "embd": 400 * MiB, "ple": 0, "output": 400 * MiB, "other": 0, "kv_full": 1000, "kv_swa": 0, "window": 0,
+            "attn_layers": n, "recurrent": False, "arch": "t", "file_bytes": 0}
+    cards = [{"index": i, "name": "Fake 24 GB", "total_mib": 24576, "free_mib": 24000, "used_mib": 0, "display": False} for i in (0, 1)]
+    mpatch = pytest.MonkeyPatch()
+    try:
+        mpatch.setattr(mp, "profile", lambda p: prof)
+        mpatch.setattr(mp, "gpus", lambda *_a: cards)
+        mpatch.setattr(mp, "ram", lambda: {"total": 64 * GiB, "available": 48 * GiB})
+        mpatch.setattr(engine, "find", lambda force=False: {"server": "x", "devices": ["CUDA0: a", "CUDA1: b"], "flags": ["--fit"], "dir": "", "gpu_dir": ""})
+        p = engine.make_plan({"id": "x", "gguf": "x.gguf", "ctx": 8192})
+    finally:
+        mpatch.undo()
+    assert p is None or p["mode"] == "gpu", f"36 GB model on 2 x 24 GB: only {p.get('layers')} of {n} layers on the cards"
+
+
+def test_the_vulkan_build_is_asked_for_its_work_memory_too(moe_mtp, monkeypatch, tmp_path):  # noqa: F811
+    _, m, found = moe_mtp
+    found["devices"] = ["Vulkan0: Fake"]
+    before = engine.make_plan(m)
+    (tmp_path / f"llama-fit-params{engine.EXE}").write_bytes(b"")
+    monkeypatch.setattr(engine, "find", lambda force=False: {**found, "server": str(tmp_path / f"llama-server{engine.EXE}")})
+    monkeypatch.setattr(engine, "_needs", {})
+    monkeypatch.setattr(engine.subprocess, "run", lambda *a, **k: type("R", (), {
+        "stdout": f"Vulkan0 {before['gpu']['total_mib']} 0 900 \nHost 22002 0 37 \n"})())
+    assert engine.make_plan(m)["ncmoe"] > before["ncmoe"], "900 MiB more work memory did not change the plan"
+
+
 def test_the_llama_server_search_never_shows_a_half_result(monkeypatch, tmp_path):
     (tmp_path / f"llama-server{engine.EXE}").write_bytes(b"")
     monkeypatch.setattr(engine, "_candidate_dirs", lambda: [(tmp_path, "setting")])
@@ -209,6 +240,20 @@ def test_a_lowered_context_reaches_the_conversation(fake, run, monkeypatch):  # 
     plan = run(engine.ensure(m["id"]))["plan"]
     got = llm.LLM(config.get_provider(config.load(), engine.provider_id(m["id"])), "").context_length
     assert got <= plan["ctx"], f"the server has {plan['ctx']} tokens, the conversation is built for {got}"
+
+
+def test_extra_flags_take_a_path_with_spaces(fake):  # noqa: F811
+    _, m = fake
+    path = r"C:\Users\Kiss Anna\models\mmproj.gguf"
+    a = engine._args({**m, "extra": f'--mmproj "{path}"'})
+    assert path in a, a[-3:]
+
+
+def test_the_kv_cache_of_mla_models_has_keys_and_values(tmp_path):
+    p = mp.profile(write_gguf(tmp_path / "mla.gguf", {
+        **META, "block_count": 1, "attention.head_count_kv": 1, "attention.kv_lora_rank": 512, "attention.key_length": 576,
+        "attention.value_length": 512, "rope.dimension_count": 64}, [("token_embd.weight", [64, 100]), ("blk.0.attn_kv_a_mqa.weight", [64, 576])]))
+    assert p["kv_full"] == 576 + 512
 
 
 def test_the_local_engine_is_never_asked_through_a_proxy(server, monkeypatch):

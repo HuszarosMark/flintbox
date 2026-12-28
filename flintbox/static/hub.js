@@ -84,6 +84,10 @@ window.Hub = (() => {
       $r("#hFit").onchange = e => { H.fit = e.target.value; search(); };
       H.sys = await api("/api/hub/system").catch(() => null);
       drawSys();
+      if (H.sys && !H.sys.gpu?.vram_gb) {  // without a known card "fits in the GPU" has no meaning
+        $r('#hFit option[value="gpu"]').disabled = true;
+        if (H.fit === "gpu") $r("#hFit").value = H.fit = "";
+      }
       search();
     }
     if (page) window.Poly?.draw(at("#hPoly"));

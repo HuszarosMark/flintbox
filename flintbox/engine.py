@@ -317,7 +317,7 @@ def _args(m: dict, plan: dict | None = None) -> list[str]:
     if parallel(m) > 1 and "--kv-unified" in (f.get("flags") or []):
         a += ["--kv-unified"]  # one memory for all: a long conversation may use the whole context while others are short
     if m.get("extra"):
-        a += str(m["extra"]).split()
+        a += memplan.flags(m["extra"])
     return a
 
 
@@ -346,6 +346,9 @@ def make_plan(m: dict, extra_reserve: int = 0, own_mib: int = 0) -> dict | None:
     on_gpu = bool(f.get("devices"))
     if on_gpu and not cards:
         return None  # an AMD / Intel card: no driver figure to plan with
+    if on_gpu and len(cards) > 1:  # the plan knows one card only; llama.cpp spreads the model over all of them
+        _note(m["id"], f"{len(cards)} graphics cards: llama.cpp divides the model between them")
+        return None
     gpu = cards[0] if (cards and on_gpu) else None
     reserve = ec.get("vram_reserve_mib")
     if gpu:
@@ -399,7 +402,9 @@ def _need_mib(gguf: str, p: dict) -> int:
         if key not in _needs:
             r = subprocess.run([str(exe), "-m", gguf, *a, "--fit", "off", "--fit-print", "on"], capture_output=True, text=True,
                                errors="replace", timeout=20, env=env(), creationflags=subprocess.CREATE_NO_WINDOW if IS_WIN else 0)
-            found = re.search(r"^CUDA0 (\d+) (\d+) (\d+)", r.stdout, re.M)
+            found = re.search(r"^(?:CUDA|Vulkan)\d+ (\d+) (\d+) (\d+)", r.stdout, re.M)
+            if not found:
+                log.warning("llama-fit-params gave no figures for the card (exit code %s)", getattr(r, "returncode", "?"))
             _needs[key] = sum(map(int, found.groups())) if found else 0
         return _needs[key]
     except (OSError, subprocess.SubprocessError) as e:
@@ -418,7 +423,7 @@ async def _settle():
         cards = await asyncio.to_thread(memplan.gpus, 0)
         if not cards:
             break
-        free = cards[0]["free_mib"]
+        free = sum(c["free_mib"] for c in cards)
         calm = calm + 1 if last >= 0 and free - last < 64 else 0
         if calm >= 2:
             break

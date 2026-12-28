@@ -481,7 +481,7 @@ def command(m: dict) -> tuple[list[str], str]:
     path = Path(m["strata"])
     term = path.parent
     c = json.loads(path.read_text(encoding="utf-8"))
-    ctx, extra = int(m.get("ctx") or 0), str(m.get("extra") or "").split()
+    ctx, extra = int(m.get("ctx") or 0), memplan.flags(m.get("extra"))
     use = path
     if extra or ctx and ctx != int(_arg([str(a) for a in c["args"]], "--max-context") or 0):  # setup's file stays as it is
         for k in ("args", "args_written"):
@@ -518,17 +518,17 @@ def capped(log_path: Path | None, start: int) -> bool:
 def reserve(m: dict) -> int:
     """MiB of VRAM the engine leaves free with the model's present settings."""
     cmd = json.loads(Path(m["strata"]).read_text(encoding="utf-8"))["args"]
-    return int(_arg(str(m.get("extra") or "").split(), "--vram-reserve-mib") or _arg(cmd, "--vram-reserve-mib") or 1024)
+    return int(_arg(memplan.flags(m.get("extra")), "--vram-reserve-mib") or _arg(cmd, "--vram-reserve-mib") or 1024)
 
 
 def with_reserve(m: dict, mib: int) -> str:
     """The model's extra flags with `mib` of VRAM left free."""
-    extra = str(m.get("extra") or "").split()
+    extra = memplan.flags(m.get("extra"))
     if "--vram-reserve-mib" in extra:
         extra[extra.index("--vram-reserve-mib") + 1] = str(mib)
     else:
         extra += ["--vram-reserve-mib", str(mib)]
-    return " ".join(extra)
+    return " ".join(f'"{x}"' if " " in x else x for x in extra)
 
 
 def more_reserve(m: dict, step: int = 700) -> str:
