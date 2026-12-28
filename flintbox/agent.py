@@ -966,10 +966,10 @@ class Agent:
             p.get("text", "") for p in user_content if isinstance(p, dict))
         if self.depth == 0:
             if not self.private:
-                await MANAGER.revive()
+                await or_stop(MANAGER.revive(), self.stop_event)
             meta = self.meta()
             if meta.get("collections") and meta.get("rag_auto", True):
-                await self._retrieve(umsg, display or request_text, meta["collections"])
+                await or_stop(self._retrieve(umsg, display or request_text, meta["collections"]), self.stop_event)
         self._save(umsg, turn)
         if self.depth == 0:
             await self.emit({"type": "turn", "turn": turn})  # from now on this request can be rewound

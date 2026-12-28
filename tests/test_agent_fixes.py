@@ -1,11 +1,13 @@
 """The agent, its tools and its answers: regressions."""
 # ruff: noqa: F811
+import asyncio
 import json
 import os
+import time
 import httpx
 import pytest
 from fastapi.testclient import TestClient
-from flintbox import assistant, auth, cmdcheck, config, guard, llm, server, store
+from flintbox import assistant, auth, cmdcheck, config, guard, llm, rag, server, store
 from flintbox.agent import Agent, _est
 from flintbox.tools import REGISTRY, ToolContext, load_builtin, web
 load_builtin()
@@ -147,6 +149,26 @@ def test_the_answer_fits_into_what_the_prompt_leaves(make, cfg, monkeypatch, run
         return sse({"content": "Hello."})
     model(monkeypatch, answer)
     assert run(a.run_turn("hi")) == "Hello."
+
+
+def test_stop_works_while_the_knowledge_base_is_searched(make, monkeypatch, run):
+    """Stop ends the turn soon, also during the search before the answer."""
+    a, _, _ = make(collections=["c"])
+
+    async def search(*x, **k):
+        await asyncio.sleep(4)
+        return []
+    monkeypatch.setattr(rag, "search", search)
+    model(monkeypatch, lambda b, n: sse({"content": "ok"}))
+
+    async def go():
+        t = asyncio.create_task(a.run_turn("question"))
+        await asyncio.sleep(0.2)
+        a.stop_event.set()
+        t0 = time.monotonic()
+        await t
+        return time.monotonic() - t0
+    assert run(go()) < 2.5
 
 
 @pytest.mark.skipif(os.name != "nt", reason="Windows locks open files")
