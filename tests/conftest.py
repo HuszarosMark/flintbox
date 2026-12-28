@@ -24,10 +24,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import pytest  # noqa: E402
 
-from flintbox import config  # noqa: E402
+from flintbox import config, engine  # noqa: E402
 
 assert config.DATA_DIR == _HOME, "tests must not touch a real data folder"
 config.ensure_dirs()
+engine.PORT_BASE = 20000 + os.getpid() // 4 % 100 * 200  # test runs at the same time must not reach each other's models
 
 
 @pytest.fixture(scope="session")
