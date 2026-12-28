@@ -5,7 +5,7 @@ import json
 import time
 import httpx
 import pytest
-from flintbox import doctext, rag, ragwatch, tasks
+from flintbox import config, doctext, rag, ragwatch, tasks
 from test_knowledge_integrity import LONG, REAL_CLIENT, _html, _index, _names, _zip, kb, site, web  # noqa: F401
 
 
@@ -85,6 +85,21 @@ def test_a_few_documents_the_model_refuses_do_not_keep_out_the_others(kb, run, m
     for _ in range(2):  # also not when the user presses Refresh
         run(_index(cid))
     assert "pumps.md" in _names(cid)
+
+
+def test_an_index_run_without_its_model_connection_fails(kb, run):
+    """When the connection of the embedding model was deleted, the run says so once, as a failure."""
+    cid, src = kb
+    for i in range(3):
+        (src / f"a{i}.md").write_text(_text(f"part {i}"), encoding="utf-8")
+    old = config.load()
+    config.save({**old, "providers": [{"id": "other", "name": "Other", "base_url": "http://127.0.0.1:9/v1", "models": []}]})
+    try:
+        rag.update_collection(cid, embed_provider="deleted", embed_model="m")
+        t = run(_index(cid))
+    finally:
+        config.save(old)
+    assert t.status == "failed", f"{t.status}, the same error {len(t.result['errors'])} times"
 
 
 def test_pages_that_differ_in_the_query_are_all_indexed(web, run, monkeypatch):

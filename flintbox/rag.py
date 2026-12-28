@@ -414,10 +414,14 @@ async def embed(provider_id: str, model: str, texts: list[str], kind: str = "doc
     pre = _prefix(model, kind)
     texts = [pre + t for t in texts]
     cfg = load()
-    p = get_provider(cfg, provider_id)
     from . import policy, tls
+    from .config import NoConnection
+    try:
+        p = get_provider(cfg, provider_id)
+    except NoConnection as e:
+        raise EmbedError(str(e), down=True) from None
     if not policy.provider_allowed(p["base_url"], bool(p.get("engine"))):
-        raise RuntimeError(f"Your organization's policy does not allow the model endpoint {p['base_url']}.")
+        raise EmbedError(f"Your organization's policy does not allow the model endpoint {p['base_url']}.", down=True)
     headers = {"Content-Type": "application/json", **(p.get("headers") or {})}
     if p.get("api_key"):
         headers["Authorization"] = f"Bearer {p['api_key']}"
