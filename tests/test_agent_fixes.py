@@ -9,7 +9,7 @@ from pathlib import Path
 import httpx
 import pytest
 from fastapi.testclient import TestClient
-from flintbox import assistant, auth, cmdcheck, config, guard, llm, rag, server, store
+from flintbox import assistant, auth, cmdcheck, config, engine, guard, llm, rag, server, store
 from flintbox.agent import Agent, _est
 from flintbox.tools import REGISTRY, ToolContext, load_builtin, fs, shell, web
 load_builtin()
@@ -378,8 +378,21 @@ def test_an_error_in_the_middle_of_an_answer_is_shown_in_words(monkeypatch, run,
 @pytest.mark.parametrize("ended, said", [(True, "Send your message again: Flintbox starts it anew"), (False, "the model server closed the connection")])
 def test_a_model_that_breaks_off_is_reported_with_a_reason(monkeypatch, run, ended, said):
     """The error of a broken connection often has no text: the user still learns what happened, and what to do."""
-    client = llm.LLM({"base_url": "http://127.0.0.1:1/v1"}, "m")
-    client._proc = type("P", (), {"poll": lambda self: 1 if ended else None})()
+    asked = []  # the process is still there for a while after the connection has gone
+    monkeypatch.setattr(engine, "get", lambda eid: {"id": "e", "port": 1})
+    monkeypatch.setattr(engine, "PLANS", {})
+
+    async def healthy(port, timeout=2):
+        return not ended
+    monkeypatch.setattr(engine, "_healthy", healthy)
+
+    async def ensure(eid):
+        return {}
+    monkeypatch.setattr(engine, "ensure", ensure)
+    monkeypatch.setattr(engine, "connection", lambda p: p)
+    process = type("P", (), {"poll": lambda self: asked.append(1) or (1 if ended and len(asked) > 12 else None)})()
+    monkeypatch.setattr(engine, "PROCS", {"e": process})
+    client = llm.LLM({"base_url": "http://127.0.0.1:1/v1", "engine": "e"}, "m")
 
     def gone(_body, _n):
         raise httpx.ReadError("")

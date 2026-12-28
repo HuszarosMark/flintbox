@@ -334,9 +334,14 @@ class LLM:
     async def _broken(self, e: httpx.HTTPError) -> str:
         """Why the answer broke off. The text of such an error is often empty."""
         if self._proc and isinstance(e, httpx.TransportError):
-            for _ in range(5):  # the connection is gone a moment before the process is
+            from . import engine
+            m = engine.get(self.provider.get("engine") or "")
+            end = time.monotonic() + 8  # the connection is gone first; giving gigabytes of graphics memory back takes seconds
+            while time.monotonic() < end:
                 if self._proc.poll() is not None:
                     return "The model's program ended while it was working on the answer. Send your message again: Flintbox starts it anew."
+                if not m or await engine._healthy(m["port"]):  # it goes on: something else broke the connection
+                    break
                 await asyncio.sleep(0.1)
         why = str(e).strip() or ("no answer in time" if isinstance(e, httpx.TimeoutException) else "the model server closed the connection")
         return f"Connection to model failed ({self.base}): {why}"
