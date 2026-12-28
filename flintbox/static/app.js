@@ -465,11 +465,13 @@ $("#fileInput").onchange = e => { [...e.target.files].forEach(attachFile); e.tar
 function readImage(f) { const r = new FileReader(); r.onload = () => { S.images.push(r.result); renderThumbs(); }; r.readAsDataURL(f); }
 async function attachFile(f) {
   if (f.type.startsWith("image/")) return readImage(f);
+  await creating; await S.opening;  // the file is for the conversation that is being opened
   if (!S.sid) await newSession();
+  const sid = S.sid;
   const r = new FileReader();
   r.onload = async () => {
     try {
-      const res = await api(`/api/upload/${S.sid}`, { method: "POST", body: { name: f.name, data: r.result } });
+      const res = await api(`/api/upload/${sid}`, { method: "POST", body: { name: f.name, data: r.result } });
       input.value += (input.value ? "\n" : "") + `[Attached file: ${res.path}]`; autosize();
     } catch (e) { toast(`${f.name} was not attached: ${e.message}`, 8000); }
   };
@@ -527,6 +529,7 @@ $("#wsChip").onclick = async () => {
 };
 function renderMode() { $("#modeSel").value = S.session?.meta.permission_mode || S.cfg.permission_mode; }
 $("#modeSel").onchange = async e => {
+  await creating; await S.opening;
   if (!S.sid) await newSession();
   await api(`/api/sessions/${S.sid}`, { method: "PATCH", body: { meta: { permission_mode: e.target.value } } });
   S.session.meta.permission_mode = e.target.value;
@@ -551,6 +554,7 @@ $("#guardSel").onchange = async e => {
   } finally { renderGuard(); }
 };
 $("#verifyTgl").onchange = async e => {
+  await creating; await S.opening;
   if (!S.sid) await newSession();
   await api(`/api/sessions/${S.sid}`, { method: "PATCH", body: { meta: { auto_verify: e.target.checked } } });
   S.session.meta.auto_verify = e.target.checked;

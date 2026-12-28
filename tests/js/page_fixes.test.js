@@ -171,6 +171,15 @@ test("an emptied output limit is not saved as zero", async () => {
   assert.notEqual(put?.body.max_tokens ?? 4096, 0);
 });
 
+// A file attached while another conversation is opening belongs to the one that opens.
+test("a file dropped while a conversation opens is not uploaded to the old one", async () => {
+  const [wait, go] = later();
+  const p = page((m, u) => u === "/api/sessions/b" ? wait.then(() => session("b")) : u.startsWith("/api/upload/") ? { path: "x" } : only("a")(m, u));
+  await p.openSession("a"); const opening = p.openSession("b");
+  const attached = p.attachFile({ name: "secret.txt", type: "" }); await settle(); go(); await opening; await attached; await settle();
+  assert.deepEqual(p.calls.filter(c => c.path.startsWith("/api/upload/")).map(c => c.path), ["/api/upload/b"]);
+});
+
 // ---------------------------------------------------------------- Markdown
 // Points under a numbered step do not take part in the numbering.
 test("points under a numbered step do not change the numbers", () => {
