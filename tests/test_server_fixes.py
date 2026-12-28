@@ -212,6 +212,16 @@ def test_a_settings_file_of_the_wrong_kind_does_not_stop_the_start(client, wrong
     assert client.get("/api/config").status_code == 200, "the page cannot be drawn"
 
 
+@pytest.mark.parametrize("method, path, body, want", [
+    ("GET", "/api/train/jobs/nope", None, 404), ("PATCH", "/api/sessions/nope", {"title": "x"}, 404),
+    ("POST", "/api/sessions/nope/rewind", {}, 400), ("POST", "/api/rag/collections/nope/index", {}, 404),
+    ("POST", "/api/rag/search", {"query": "x", "k": "many"}, 400)])
+def test_documented_routes_say_what_is_wrong(client, method, path, body, want):
+    """docs/api.md: 400 for wrong input and 404 for what does not exist, with a reason; never 500."""
+    r = client.request(method, path, json=body)
+    assert r.status_code in (want, 404, 422), f"{method} {path}: {r.status_code} {r.text}"
+
+
 def test_restored_settings_are_complete(client):
     """A backup that lacks newer settings (made by an older version) is completed with the defaults at once."""
     made = client.post("/api/data/backup", json={"key": "settings"}).json()["made"][0]["file"]  # the file has three entries

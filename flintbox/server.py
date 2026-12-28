@@ -174,6 +174,20 @@ async def data_error(_req, e: DataError):
     return JSONResponse({"detail": str(e)}, 409)
 
 
+@app.exception_handler(FileNotFoundError)
+async def not_there(req, e: FileNotFoundError):
+    log.warning("%s %s: %s", req.method, req.url.path, e)
+    return JSONResponse({"detail": f"Not found: {Path(e.filename).name if e.filename else e}"}, 404)
+
+
+@app.exception_handler(KeyError)
+@app.exception_handler(ValueError)
+async def wrong_input(req, e: Exception):
+    """A missing or impossible value in a request. In the log in full: it can also be a mistake in Flintbox."""
+    log.warning("%s %s", req.method, req.url.path, exc_info=e)
+    return JSONResponse({"detail": f"Missing or unknown: {e}" if isinstance(e, KeyError) else f"Wrong value: {e}"}, 400)
+
+
 @app.exception_handler(sqlite3.DatabaseError)
 async def damaged_file(_req, e: sqlite3.DatabaseError):
     if "malformed" not in str(e) and "not a database" not in str(e):
@@ -475,6 +489,8 @@ async def get_session(sid: str):
 
 @app.patch("/api/sessions/{sid}")
 async def patch_session(sid: str, body: dict = Body(...)):
+    if not store.get_session(sid):
+        raise HTTPException(404, "This conversation does not exist any more")
     if body.get("workspace"):
         p = Path(body["workspace"]).expanduser()
         if not p.is_dir():
@@ -526,6 +542,8 @@ async def file_before(sid: str, turn: int, path: str):
 
 @app.post("/api/sessions/{sid}/rewind")
 async def rewind(sid: str, body: dict = Body(...)):
+    if not store.get_session(sid):
+        raise HTTPException(404, "This conversation does not exist any more")
     turn = int(body["turn"])
     restored = store.rewind(sid, turn)
     if body.get("conversation"):
@@ -1040,6 +1058,8 @@ async def train_start(body: dict = Body(...)):
 
 @app.get("/api/train/jobs/{jid}")
 async def train_job(jid: str):
+    if jid not in train.JOBS_LIVE and not (train.JOBS / jid / "job.json").is_file():
+        raise HTTPException(404, "This run does not exist any more")
     return train.job_info(jid)
 
 
