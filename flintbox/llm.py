@@ -443,7 +443,9 @@ class LLM:
         for tc in tool_calls:
             tc["id"] = tc["id"] or "call_" + uuid.uuid4().hex[:12]
         # the template had opened the thought already, so its beginning was not marked (a tag inside a line is part of the answer)
-        if not reasoning and (end := re.search(r"^[ \t]*</think>|</think>[ \t]*$", text, re.M)):
+        # inside a line it only counts when it is the only tag and stands directly behind the thought, not quoted
+        if not reasoning and (end := re.search(r"^[ \t]*</think>|</think>[ \t]*$", text, re.M) or text.count("</think>") == 1 and "<think>" not in text
+                              and re.search(r"(?<=[.!?…。）)])</think>(?![\"'`])|(?<=[^\s\"'`(\[])</think>(?=[^\s\"'`)\],.;:])", text)):
             before, _, after = text[end.start():].partition("</think>")
             reasoning.append(text[:end.start()] + before)
             text = after

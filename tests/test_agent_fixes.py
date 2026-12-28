@@ -407,3 +407,20 @@ def test_kept_copies_do_not_overwrite_later_work(make, workspace, run, monkeypat
     assert f.read_text(encoding="utf-8") == "by the agent 3"
     store.rewind(ctx.session_id, 1)
     assert f.read_text(encoding="utf-8") == "two hours of the user's own work"
+
+
+@pytest.mark.parametrize("text, answer", [
+    ("The user wants 2+2, so 4.</think>The answer is 4.", "The answer is 4."), ("so 4.</think> The answer is 4.", "The answer is 4."),
+    ("I add them</think>4", "4"), ("line one\nline two.</think>4", "4")])
+def test_a_thought_that_ends_inside_a_line_is_no_answer(cfg, monkeypatch, run, text, answer):
+    """Models whose template opens the thought may write `thought</think>answer`: the answer is what follows."""
+    model(monkeypatch, lambda b, n: sse(*({"content": c} for c in text)))
+    r = run(llm.LLM(cfg["providers"][0], "m").complete([], []))
+    assert r["content"] == answer and r["reasoning"] == text.partition("</think>")[0]
+
+
+@pytest.mark.parametrize("text", ["The </think> tag closes a thought.", "Use `</think>` at the end.", 'text.split("</think>")[-1]', "It is written (</think>), always.",
+                                  "First <think>, then a thought.</think>Done", "A.</think>B.</think>C"])
+def test_an_answer_that_only_mentions_the_tag_stays_whole(cfg, monkeypatch, run, text):
+    model(monkeypatch, lambda b, n: sse({"content": text}))
+    assert run(llm.LLM(cfg["providers"][0], "m").complete([], []))["content"] == text
