@@ -191,6 +191,9 @@ def speed(usage: dict, timings: dict, seconds: float) -> dict:
 _VISION: dict[tuple, tuple[float, bool]] = {}  # (address, model, engine) -> (when, can it read images)
 
 
+_CTX: dict[str, tuple[float, int]] = {}  # address -> (when asked, the context the running server has)
+
+
 class LLM:
     def __init__(self, provider: dict, model: str, timeout: float = 600):
         self.provider = provider
@@ -219,6 +222,29 @@ class LLM:
             if now["base_url"] != self.base:  # somebody else had its port
                 self.provider, self.base = now, now["base_url"].rstrip("/")
                 self.headers["Authorization"] = f"Bearer {now['api_key']}"
+
+    async def real_context(self) -> int:
+        """context_length, but not more than a model that another Flintbox program started really has: its plan is not known here."""
+        eid = self.provider.get("engine")
+        if not eid:
+            return self.context_length
+        from . import engine
+        if (engine.PLANS.get(eid) or {}).get("ctx"):
+            return self.context_length
+        now = engine.connection(self.provider)
+        t, n = _CTX.get(now["base_url"], (0.0, 0))
+        if time.monotonic() - t > 60:
+            n = 0
+            try:
+                async with httpx.AsyncClient(timeout=httpx.Timeout(2, connect=0.3), trust_env=False) as c:
+                    r = await c.get(now["base_url"].removesuffix("/v1") + "/props", headers={"Authorization": f"Bearer {now.get('api_key') or ''}"})
+                    n = int((r.json().get("default_generation_settings") or {}).get("n_ctx") or 0) if r.status_code == 200 else 0
+            except (httpx.HTTPError, ValueError, AttributeError, TypeError):
+                pass  # it does not run yet
+            if n:
+                _CTX[now["base_url"]] = (time.monotonic(), n)
+        self.context_length = min(self.context_length, n or self.context_length)
+        return self.context_length
 
     async def list_models(self) -> list[str]:
         await self._engine()

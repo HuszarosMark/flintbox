@@ -291,3 +291,44 @@ def test_changing_a_model_that_runs_in_another_program(fake, monkeypatch, what):
     assert r.status_code == 409 or "another" in r.text, \
         f"{r.status_code} {r.text[:60]}: " + ("it is gone from the list, but still holds the graphics memory" if what == "delete"
                                               else "the connection now promises 65536 tokens, the running server has 16384")
+
+
+def test_a_model_of_another_program_with_a_lowered_context(fake, run, monkeypatch, server, workspace):  # noqa: F811
+    """A long conversation is shortened to the context the model really has, also when another Flintbox program started it."""
+    from flintbox import store
+    from flintbox.agent import Agent, _est
+    _, m = fake
+    prof = {**mp.profile(""), "ctx_train": 8192}
+    monkeypatch.setattr(mp, "profile", lambda p: prof)
+    m = engine.upsert({"id": m["id"], "ctx": 32768})
+    real = engine.make_plan(m)["ctx"]
+    assert real == 8192  # what the other program's plan gave it
+
+    def model(h):  # as llama-server does it
+        body = chat(h)
+        if h.command != "POST":
+            return reply(h, 200, {"/health": {"status": "ok"}, "/slots": [], "/props": {"default_generation_settings": {"n_ctx": real}, "n_ctx": real}}.get(
+                h.path, {"data": [{"id": m["alias"], "meta": {"n_ctx": real}}]}))
+        size = _est(json.loads(body)["messages"])
+        if size > real:
+            return reply(h, 400, {"error": {"code": 400, "message": f"request ({size} tokens) exceeds the available context size ({real} tokens)"}})
+        reply(h, 200, b'data: {"choices":[{"delta":{"content":"fine"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n', "text/event-stream")
+    server(model, m["port"])
+    monkeypatch.setattr(engine, "_healthy", REAL_HEALTHY)
+    before = config.load()
+    config.save({**before, "active": {"provider": engine.provider_id(m["id"]), "model": m["alias"]}})
+    try:
+        s = store.create_session(str(workspace), "test")
+
+        async def emit(_ev):
+            return None
+        a = Agent(s["id"], emit)
+        monkeypatch.setattr(a, "active_tools", lambda: [])
+        monkeypatch.setattr(a, "system_prompt", lambda: "You help.")
+        for i in range(10):
+            store.add_message(s["id"], {"role": "user", "content": f"question {i} " + "word " * 500}, 0)
+            store.add_message(s["id"], {"role": "assistant", "content": f"answer {i} " + "word " * 500}, 0)
+        final = run(a.run_turn("and now?"))
+    finally:
+        config.save(before)
+    assert final == "fine", f"the user gets: {final}"

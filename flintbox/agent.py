@@ -542,7 +542,7 @@ class Agent:
 
     async def build_context(self, tools_schema: list, images: bool = True, thoughts: bool = True) -> list[dict]:
         llm = self.llm()
-        ctx_len = llm.context_length
+        ctx_len = await llm.real_context()
         meta = self.meta() if self.depth == 0 else {"compact_from": getattr(self, "_compact_from", 0),
                                                     "summary": getattr(self, "_summary", "")}
         msgs = self.history()
