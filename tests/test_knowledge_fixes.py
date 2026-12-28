@@ -70,6 +70,23 @@ def test_a_big_file_in_one_line_does_not_freeze_the_program(kb, run):
     assert max(gaps) < 1, f"nothing else could run for {max(gaps):.1f} s"
 
 
+def test_a_few_documents_the_model_refuses_do_not_keep_out_the_others(kb, run, monkeypatch):
+    """The embedding model works but refuses three documents (too long for it): all the others are indexed."""
+    cid, src = kb
+    for i in range(3):
+        (src / f"a{i}.md").write_text(_text(f"REFUSED {i}"), encoding="utf-8")
+
+    async def embed(_p, _m, texts, kind="doc"):
+        if any("REFUSED" in t for t in texts):
+            raise getattr(rag, "EmbedError", RuntimeError)("Embedding error (500): input is too large to process")
+        return [[1.0, 0.0, 0.0] for _ in texts]
+    monkeypatch.setattr(rag, "embed", embed)
+    rag.update_collection(cid, embed_provider="x", embed_model="m")
+    for _ in range(2):  # also not when the user presses Refresh
+        run(_index(cid))
+    assert "pumps.md" in _names(cid)
+
+
 def test_pages_that_differ_in_the_query_are_all_indexed(web, run, monkeypatch):
     """A site that names /index.php as the canonical address of every page keeps all of its pages."""
     cid, _ = web

@@ -947,16 +947,22 @@ def start_index(cid: str, full: bool = False, paths: set[str] | None = None, loc
             await asyncio.to_thread(_store_doc, cid, path, title, mtime, fsize, chunks, vecs, h, state, removed)
             stats["chunks"] += len(chunks)
 
-        broken = 0
+        broken = 0  # refused by the embedding model, one after the other
         retry: list[str] = []  # files another program has open now
 
-        def failed(name: str, e: Exception, path: str = ""):
+        async def failed(name: str, e: Exception, path: str = ""):
             nonlocal broken
             errors.append(f"{name}: {str(e)[:200]}")
             if isinstance(e, EmbedError):
                 broken += 1
-                if e.down or broken > 2:
+                if e.down:
                     raise RuntimeError(str(e)) from None
+                if broken > 2:  # is it the documents, or does the model not work at all?
+                    try:
+                        await embed(emb[0], emb[1], ["test"])
+                    except Exception:  # noqa: BLE001
+                        raise RuntimeError(str(e)) from None
+                    broken = 0
             elif path and isinstance(e, OSError):
                 retry.append(path)
 
@@ -980,7 +986,7 @@ def start_index(cid: str, full: bool = False, paths: set[str] | None = None, loc
             except (asyncio.CancelledError, Superseded):
                 raise
             except Exception as e:  # noqa: BLE001
-                failed(f.name, e, path)
+                await failed(f.name, e, path)
 
         base = len(files)
         for w in webs:
@@ -1005,13 +1011,13 @@ def start_index(cid: str, full: bool = False, paths: set[str] | None = None, loc
                     except (asyncio.CancelledError, Superseded):
                         raise
                     except Exception as e:  # noqa: BLE001
-                        failed(url, e)
+                        await failed(url, e)
                 whole = not trouble["busy"]
                 seen.update(trouble["damaged"])  # what was read from it before stays
             except (asyncio.CancelledError, Superseded):
                 raise
             except Exception as e:  # noqa: BLE001
-                failed(w, e)
+                await failed(w, e)
             if removed(w):  # its pages are gone already; what another website has too stays
                 seen.update(p for p in known if _in_scope(p, _scope(w)))
                 continue
