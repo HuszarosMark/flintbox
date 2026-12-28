@@ -144,6 +144,27 @@ def test_files_that_run_code(p, yes):
     assert guard.exec_target(p) == yes
 
 
+@pytest.mark.parametrize("p,yes", [
+    (".git/hooks/pre-commit", True), (".git/config", True), (".git", True), ("sub\\.vscode\\tasks.json", True), (".husky/pre-push", True),
+    (".venv/Scripts/python.exe", True), ("venv/bin/activate", True), ("lib/x.pth", True), (".envrc", True), ("~/.bashrc", True),
+    ("package.json", False), ("run.ps1", False), ("app.js", False), (".gitignore", False), (".github/workflows/ci.yml", False),
+    ("docs/git/config.md", False), ("my.vscode/x.txt", False)])
+def test_files_that_run_by_themselves(p, yes):
+    assert guard.runs_by_itself(p) == yes
+
+
+def test_commands_do_not_get_the_keys_of_the_environment(monkeypatch):
+    hidden = {"MY_API_KEY": "abc", "GITHUB_TOKEN": "x", "AWS_SECRET_ACCESS_KEY": "y", "DB_PASSWORD": "z",
+              "DATABASE_URL": "postgres://me:pw@host/db", "ODD": "ghp_" + "a" * 36, "COPY": "own-secret-0123456789"}
+    shown = {"MY_FOLDER": "C:\\x", "KEYBOARD": "hu", "PROXY": "http://host:80/a", "TOKENIZERS_PARALLELISM": "false"}
+    for k, v in {**hidden, **shown}.items():
+        monkeypatch.setenv(k, v)
+    cfg = {"secrets": {"A": "own-secret-0123456789"}}
+    env = {k.upper(): v for k, v in guard.command_env(cfg).items()}
+    assert not set(hidden) & set(env) and all(env[k] == v for k, v in shown.items()) and "PATH" in env
+    assert guard.command_env({**cfg, "security": {"command_env": ["github_token"]}})["GITHUB_TOKEN"] == "x"
+
+
 def test_web_addresses_the_conversation_knows():
     seen = "Results: 1. Docs https://docs.example.com/guide?page=2 2. https://blog.example.org/post"
     assert guard.url_known("https://docs.example.com/guide?page=2", seen)

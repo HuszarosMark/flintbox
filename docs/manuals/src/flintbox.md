@@ -153,7 +153,7 @@ Because the permission mode is *Ask before changes*, it stops and shows an **app
 | Button | Effect |
 |---|---|
 | **Allow** | This one change is made. |
-| **Always, in this conversation** | This tool (here: editing files) no longer asks for the rest of the conversation. |
+| **Always, in this conversation** | This tool (here: editing files) no longer asks for the rest of the conversation. For commands this covers only those that stay in the folder and are not risky. |
 | **Deny** | The change is not made. Write a reason in *Message to the agent* – for example `Use a constant for the limit` – and the agent gets it as feedback and tries again. |
 
 You can change the permission mode while a card waits: if the new mode allows the action, the card closes and the agent
@@ -1077,7 +1077,8 @@ These actions ask after outside text has been read:
 Reading files, searching and ordinary changes in the working folder go on as the permission mode says.
 
 These always ask, whatever was read before: opening **files with passwords or keys** (`.env`, SSH keys, cloud
-credentials, browser profiles, password databases) and writing into Flintbox's own data folder.
+credentials, browser profiles, password databases), writing into Flintbox's own data folder, and writing **files that
+other programs run by themselves** (git hooks, editor tasks, shell profiles, the programs of a `.venv`).
 
 ### Answering a guard question
 

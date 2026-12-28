@@ -48,6 +48,7 @@ time changes. Keys you leave out take their default values.
 | `serve.*` | | Flintbox Serve: keys (hashes only), names, networks, limits, encryption. Change it on its pages; see [Flintbox Serve](serve.md) |
 | `providers[].cert` | `""` | The certificate (PEM) you confirmed for an HTTPS server; the connection accepts only this one |
 | `security.injection_guard` | `strict` | Prompt-injection guard: `strict` (guarded actions ask in every mode), `standard` (not in YOLO), `off`. Also in *Settings › Advanced*. See [Security](security.md) |
+| `security.command_env` | `[]` | Names of environment variables with keys that the agent's commands may see, for example `["GITHUB_TOKEN"]`. Without it, variables that hold keys, tokens or passwords are not passed to commands |
 | `security.require_token` | true | The local API needs the access token |
 | `security.audit` | true | Keep the audit log in `logs/audit` |
 | `security.protect_secrets` | true | Encrypt API keys and tokens in this file with Windows DPAPI |

@@ -27,6 +27,9 @@ _RISKY = [
     (r"\b(invoke-expression|iex)\b|(?:pwsh|powershell)(?:\.exe)?\b[^|;\n]*\s-e(?:c|nc\w*)?\s|frombase64string", "runs code built from text"),
     (r"(?:^|[\s\"'=(])//[\w.-]+/", "uses a network path"),
     (r"\bgit\s+(push|reset\s+--hard|clean\b|checkout\s+--|restore\b|rebase\b|filter-branch|reflog\s+expire|gc\b)", "rewrites or publishes git history"),
+    (r"\.git[\\/](?:hooks|config|info)\b|\.(?:husky|vscode|idea|claude|cursor|devcontainer)[\\/]|\.pre-commit-config\.ya?ml\b|\.envrc\b"
+     r"|\bgit(?:\s+-\S+(?:\s+[^-\s]\S*)?)*\s+config\s[^|;&\n]*(?:hookspath|fsmonitor|sshcommand|\balias\.|\bfilter\.|editor|pager)",
+     "touches files or settings that other programs run by themselves"),
     (r"\b(set-acl|icacls|takeown|attrib\s+[-+][shr])\b", "changes file permissions"),
 ]
 _RISKY = [(re.compile(p, re.I), why) for p, why in _RISKY]

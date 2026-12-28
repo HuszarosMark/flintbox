@@ -18,6 +18,9 @@ WS = Path("C:/proj") if __import__("os").name == "nt" else Path("/proj")
     "uv run pytest",
     "dir src",
     "cat README.md",
+    "git show HEAD:config/editor.py",
+    "git config user.name",
+    ".venv/Scripts/python.exe run.py" if __import__("os").name == "nt" else ".venv/bin/python run.py",
 ])
 def test_confined_commands_run_without_asking(command):
     assert cmdcheck.check(command, WS, WS) == (True, "")
@@ -28,6 +31,9 @@ def test_confined_commands_run_without_asking(command):
     ("Remove-Item -Recurse x", "deletes recursively"),
     ("pip install requests", "installs or removes software"),
     ("git push", "rewrites or publishes git history"),
+    ("echo x > .git/hooks/pre-commit", "touches files or settings that other programs run by themselves"),
+    ("git -C sub config core.hooksPath hooks", "touches files or settings that other programs run by themselves"),
+    ("Set-Content .vscode/tasks.json x", "touches files or settings that other programs run by themselves"),
     ("curl http://example.com", "downloads from the network"),
     ("Stop-Process -Name x", "stops processes"),
     ("reg add HKCU\\x", "changes the registry"),

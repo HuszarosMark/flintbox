@@ -237,6 +237,17 @@ def known_secrets(cfg: dict) -> list[str]:
     return [v for v in vals if isinstance(v, str) and len(v) >= 12]
 
 
+_SECRET_NAME = re.compile(r"(?:TOKEN|SECRET|PASSWORD|PASSWD|PASSPHRASE|API_?KEY|ACCESS_?KEY(?:_ID)?|_KEY|_PAT)$", re.I)
+
+
+def command_env(cfg: dict) -> dict[str, str]:
+    """The environment for the agent's commands: without the variables that hold keys, except those the user named."""
+    keep = {str(k).upper() for k in (cfg.get("security") or {}).get("command_env") or []}
+    known = known_secrets(cfg)
+    return {k: v for k, v in os.environ.items() if k.upper() in keep or not (
+        _SECRET_NAME.search(k) or _SECRET_RE.search(v) or re.search(r"://[^/\s:@]*:[^/\s@]+@", v) or any(s in v for s in known))}
+
+
 def find_secret(text: str, cfg: dict) -> str:
     """The kind of secret found in outgoing text ('' when none)."""
     if not text:
@@ -376,6 +387,19 @@ _EXEC_TARGET = re.compile(
 
 def exec_target(p: str | Path) -> bool:
     return bool(_EXEC_TARGET.search(_spelled(p)))
+
+
+# the few of them that run without anybody starting them: at the next git command, when a folder is opened in an editor,
+# with every Python of the environment, or at sign-in. Writing these asks in every conversation.
+_BY_ITSELF = re.compile(
+    r"(?:^|[\\/])(?:\.git(?:[\\/]|$)|\.gitconfig$|\.husky[\\/]|\.vscode[\\/]|\.idea[\\/]|\.claude[\\/]|\.cursor[\\/]|\.devcontainer[\\/]|"
+    r"\.pre-commit-config\.ya?ml$|\.?mcp\.json$|\.envrc$|(?:\.venv|venv)[\\/](?:Scripts|bin)[\\/]|pyvenv\.cfg$|"
+    r"(?:sitecustomize|usercustomize)\.py$|[^\\/]+\.pth$|\.(?:bashrc|bash_profile|bash_login|profile|zshrc|zshenv|zprofile)$|"
+    r"(?:Microsoft\.PowerShell_)?profile\.ps1$|Start Menu[\\/]Programs[\\/]Startup[\\/])", re.I)
+
+
+def runs_by_itself(p: str | Path) -> bool:
+    return bool(_BY_ITSELF.search(_spelled(p)))
 
 
 # ------------------------------------------------------------------ web addresses

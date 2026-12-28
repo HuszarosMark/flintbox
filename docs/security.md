@@ -90,6 +90,11 @@ with an injection signal. From then on these actions ask you first, **whatever t
 | Opening a web address the model made up, also through an MCP tool that calls itself read-only | Data leaves in a query, a path or a host name. Free are addresses that came word for word from you, a page or a search result, their parent folders, and pages of a site you named yourself. What the model or a subagent wrote does not count |
 | Opening an address on this computer or in the local network that you did not name | A web page could otherwise reach your router or another local program. A redirect from the internet into the local network is never followed |
 
+**Files that run by themselves** ask in every conversation, also in one that has read nothing from outside: `.git/`
+(hooks and settings), `.gitconfig`, `.husky/`, `.pre-commit-config.yaml`, `.vscode/`, `.idea/`, `.claude/`, `.cursor/`,
+`.devcontainer/`, `mcp.json`, `.envrc`, the programs of a `.venv`, `*.pth`, `sitecustomize.py`, shell profiles and the
+Startup folder. Another program runs or obeys them later without asking you. The level decides about the modes as below.
+
 The approval card says why it asks (*Flintbox guard: …*). It has no *Always* button: a guard question is answered for
 that one action. Ordinary writes in the working folder, reading files and searching keep working as before; every
 file change can be undone with rewind.
@@ -329,7 +334,10 @@ subfolders created by an administrator).
 
 - **Commands are checked, not sandboxed.** A command you allow, or one that runs by itself in *Auto-edit* in a clean
   conversation (it names no path outside the folder and matches no risky pattern), can do anything your account can.
-  Use *Ask* mode to approve every command.
+  Use *Ask* mode to approve every command. *Always* on a command card covers only commands that this check lets pass.
+- **Keys in environment variables** (names such as `…_TOKEN` or `…_KEY`, and values that look like a key) are not passed to
+  commands. That keeps them out of logs and scripts by accident; a command can still look them up in the Windows
+  settings or in your shell profile. `security.command_env` names variables that commands may see.
 - **YOLO with whole-computer access and the guard on `standard` or `off`** gives the model free rein.
 - **A model can still be steered within what it is allowed to do**: give a wrong answer, write wrong code into a
   normal file, or summarise a page in a misleading way. Check what matters.

@@ -709,6 +709,10 @@ class Agent:
                 return "ask", f"The command touches {why}."
             if guard.find_secret(str(args.get("command", "")), cfg):
                 return "ask", "The command contains a key or token."
+        if t.risk == "write" and self.guarded():
+            p = ctx.resolve(str(args.get("path", ".")))
+            if guard.runs_by_itself(p.relative_to(ctx.workspace.resolve()) if ctx.inside(p) else p):
+                return "ask", f"{p.name} is a file that other programs run or obey by themselves, without asking you."
         taint = self.tainted()
         if not taint or not self.guarded():
             return "", ""
@@ -750,29 +754,37 @@ class Agent:
             if mode == "plan":
                 return "deny", plan, False, False
             return "ask", paid + " It asks in every permission mode and is never remembered.", True, False
+        workspace_only = root.setting("file_scope") == "workspace"
+
+        def limited(p) -> str:
+            return (f"File access is limited to the working folder ({ctx.workspace}); {p} is outside it. "
+                    "Work inside the folder, or ask the user to allow the whole machine.")
         if g == "ask":
             if mode == "plan" and t.risk not in READ_RISKS and t.risk != "meta":
                 return "deny", plan, False, False
+            if t.risk == "write" and workspace_only:  # an answer must not open what the folder limit forbids
+                raw = str(args.get("path", "."))  # an odd path (another computer, a device) is refused without touching it
+                if guard.odd_path(raw, str(ctx.workspace), "") or not ctx.inside(ctx.resolve(raw)):
+                    return "deny", limited(raw), False, True
             return "ask", greason, True, False
         if t.risk in READ_RISKS or t.risk == "meta":
             return "allow", "", False, False
         if mode == "plan":
             return "deny", plan, False, False
-        workspace_only = root.setting("file_scope") == "workspace"
         outside = False
         if t.risk == "write":
             p = ctx.resolve(str(args.get("path", ".")))
             outside = not ctx.inside(p)
             if outside and workspace_only:
-                return "deny", (f"File access is limited to the working folder ({ctx.workspace}); {p} is outside it. "
-                                "Work inside the folder, or ask the user to allow the whole machine."), False, True
-        if t.name in root.meta().get("always_allow", []):
+                return "deny", limited(p), False, True
+        always = t.name in root.meta().get("always_allow", [])
+        if always and t.name != "run_command":
             return "allow", "", False, outside
         reason = ""
-        if t.risk == "exec" and mode in ("yolo", "auto_edit"):
+        if t.risk == "exec" and (always or mode in ("yolo", "auto_edit")):
             if mode == "yolo" and not workspace_only:
                 return "allow", "", False, outside
-            # Auto-edit, and YOLO limited to the folder: commands that stay in the folder run; others ask.
+            # Auto-edit, YOLO limited to the folder, and "Always": commands that stay in the folder run; others ask.
             confined, reason = self._command_confined(t, args, ctx)
             if confined:
                 return "allow", "", False, outside

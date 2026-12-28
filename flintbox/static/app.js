@@ -350,7 +350,7 @@ function approvalCard(ev) {
   const label = ev.tool.startsWith("mcp__") ? ev.tool.split("__").slice(1).join(" · ") : (TOOL_LABEL[ev.tool] || ev.tool);
   const why = ev.reason ? `<div class="${ev.guard ? "errbox" : "faint"}" style="margin:6px 0">${ev.guard ? "<b>Flintbox guard:</b> " : "Asks because the command "}${esc(ev.reason)}${ev.every_mode ? " It asks in every permission mode, also in Fully automatic. You can change that in Settings › Advanced." : ""}</div>` : "";
   c.innerHTML = `<h4>Approve: ${esc(label)}${ev.agent ? `<span class="badge">${esc(ev.agent)}</span>` : ""}${ev.outside_workspace ? '<span class="badge err">outside the workspace</span>' : ""}${ev.guard ? '<span class="badge warn">guard</span>' : ""}</h4>${why}${detail}
-    <div class="btns"><button class="btn pri" data-d="allow">Allow</button>${ev.guard ? "" : '<button class="btn" data-d="always">Always, in this conversation</button>'}<button class="btn ghost" data-d="deny">Deny</button><input class="inp grow" placeholder="Message to the agent (optional)" style="min-width:160px"></div>`;
+    <div class="btns"><button class="btn pri" data-d="allow">Allow</button>${ev.guard || ev.reason ? "" : `<button class="btn" data-d="always"${ev.tool === "run_command" ? ' title="Commands that stay in the folder and are not risky; others still ask"' : ""}>Always, in this conversation</button>`}<button class="btn ghost" data-d="deny">Deny</button><input class="inp grow" placeholder="Message to the agent (optional)" style="min-width:160px"></div>`;
   c.querySelectorAll("button[data-d]").forEach(b => b.onclick = () => {
     if (send({ type: "approval", id: ev.id, decision: b.dataset.d, text: c.querySelector("input").value })) approvalDone(ev.id, b.dataset.d);
   });

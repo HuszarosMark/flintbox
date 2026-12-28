@@ -65,7 +65,8 @@ DEFAULT_CONFIG: dict = {
     # injection_guard: strict (guarded actions ask in every mode) | standard (not in YOLO) | off;
     # require_token: the local API needs the access token; audit: keep the audit log; protect_secrets: encrypt keys
     # in this file with Windows DPAPI (only this Windows account can read them)
-    "security": {"injection_guard": "strict", "require_token": True, "audit": True, "protect_secrets": True},
+    # command_env: names of environment variables with keys that the agent's commands may see all the same
+    "security": {"injection_guard": "strict", "require_token": True, "audit": True, "protect_secrets": True, "command_env": []},
     # models for other computers on the network (share.py); providers null = every connection to this computer
     "share": {"enabled": False, "port": 7850, "key": "", "require_key": True, "providers": None},
     "web": {"engine": "auto", "searxng_url": ""},

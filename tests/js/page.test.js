@@ -172,6 +172,16 @@ test("deleting the conversation that is answering leaves a usable Send button", 
   assert.equal(p.S.running, false);
 });
 
+test("Always is offered only where it helps: not on a risky command or a guard question", () => {
+  const src = fs.readFileSync(path.join(__dirname, "../../flintbox/static/app.js"), "utf8");
+  const tpl = src.match(/\$\{(ev\.guard \|\| ev\.reason \? "" : `<button class="btn" data-d="always".*?`)\}<button/)[1];
+  const button = ev => new Function("ev", `return ${tpl}`)(ev);
+  assert.match(button({ tool: "run_command" }), /title="Commands that stay in the folder/);
+  assert.match(button({ tool: "edit_file" }), /data-d="always">Always/);
+  assert.equal(button({ tool: "run_command", reason: "deletes recursively" }), "");
+  assert.equal(button({ tool: "write_file", guard: true, reason: "x" }), "");
+});
+
 test("an approval is shown when the model gave the file's content as an object", () => {
   const p = page();
   let error = null;

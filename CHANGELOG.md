@@ -3,6 +3,16 @@
 Versions follow `MAJOR.MINOR.PATCH`. Patch builds are usually not published separately: their changes are then listed
 under the minor version they belong to, and they are included in the next published release.
 
+## Unreleased
+
+- *Always* on a command card covers only commands that stay in the folder and are not risky. Before, one *Always* let every
+  later command of the conversation run, also a recursive delete outside the folder.
+- Commands no longer get the environment variables that hold keys, tokens or passwords; `security.command_env` names
+  exceptions.
+- Writing files that other programs run by themselves (git hooks, editor tasks, shell profiles, the programs of a `.venv`)
+  asks in every conversation, not only after outside content was read. With file access limited to the folder, a question of the guard no
+  longer allows a write outside it.
+
 ## 0.24.17 – 2026-12-28
 
 - The documentation and the five user manuals describe the changes since 0.24.5.

@@ -404,3 +404,69 @@ def test_always_also_answers_the_same_question_of_other_subagents(waiting):
         a.resolve(next(e["id"] for e in events if e["type"] == "approval"), "always")
     answers, left, _ = waiting([CMD, CMD, WRITE], always)
     assert left == 1 and answers[0][0] and answers[1][0] and not answers[2][0]
+
+
+OUT = "Remove-Item -Recurse C:/other"
+
+
+@pytest.mark.parametrize("level", ["strict", "off"])
+def test_always_covers_only_commands_that_stay_in_the_folder(mk, run, level):
+    a, ctx, asked = mk("ask", level, decision="always")
+    permit(run, a, ctx, "run_command", command="echo hi")
+    assert a.meta()["always_allow"] == ["run_command"] and len(asked) == 1
+    permit(run, a, ctx, "run_command", command="echo again")
+    assert len(asked) == 1
+    for n, cmd in enumerate([OUT, "pip install x", "git push", "echo x > .git/hooks/pre-commit", "git config core.hooksPath x"], 2):
+        permit(run, a, ctx, "run_command", command=cmd)
+        assert len(asked) == n and asked[-1]["reason"], cmd
+
+
+def test_always_takes_nothing_away_from_yolo_and_other_tools(mk, run):
+    a, ctx, asked = mk("yolo")
+    store.update_session(a.session_id, meta={"always_allow": ["run_command"]})
+    assert permit(run, a, ctx, "run_command", command=OUT) == (True, "") and not asked
+    b, ctx, asked = mk("ask", decision="always")
+    asked.clear()
+    for _ in range(2):
+        permit(run, b, ctx, "write_file", path="a.txt", content="x")
+    assert len(asked) == 1
+
+
+@pytest.mark.parametrize("mode,level,asks", [("auto_edit", "strict", 1), ("yolo", "strict", 1), ("auto_edit", "standard", 1),
+                                             ("yolo", "standard", 0), ("auto_edit", "off", 0)])
+def test_files_that_run_by_themselves_ask_in_a_clean_conversation(mk, run, mode, level, asks):
+    a, ctx, asked = mk(mode, level)
+    asked.clear()
+    permit(run, a, ctx, "write_file", path=".git/hooks/pre-commit", content="x")
+    assert len(asked) == asks and all(q["guard"] for q in asked)
+    permit(run, a, ctx, "write_file", path="package.json", content="{}")
+    assert len(asked) == asks
+
+
+def test_a_workspace_below_such_a_folder_works_as_usual(mk, run, workspace):
+    a, ctx, asked = mk("auto_edit")
+    ctx.workspace = workspace / ".claude" / "worktrees" / "x"
+    ctx.workspace.mkdir(parents=True)
+    assert permit(run, a, ctx, "write_file", path="main.py", content="x") == (True, "") and not asked
+
+
+def test_a_guard_question_does_not_open_what_the_folder_limit_forbids(mk, run, workspace):
+    a, ctx, asked = mk("yolo", scope="workspace")
+    ok, why = permit(run, a, ctx, "write_file", path=str(workspace.parent / "other" / ".git" / "config"), content="x")
+    assert not ok and "limited to the working folder" in why and not asked
+
+
+def test_with_the_folder_limit_another_computer_is_refused_without_touching_it(mk, run, monkeypatch):
+    a, ctx, asked = mk("auto_edit", scope="workspace")
+    monkeypatch.setattr(ToolContext, "resolve", lambda *_: pytest.fail("the path was opened"))
+    ok, why = permit(run, a, ctx, "write_file", path="//evil.example/share/x", content="x")
+    assert not ok and "limited to the working folder" in why and not asked
+
+
+def test_a_command_really_runs_without_the_keys(mk, run, monkeypatch):
+    monkeypatch.setenv("DEMO_API_KEY", "should-not-be-seen")
+    monkeypatch.setenv("DEMO_PLAIN", "visible")
+    a, ctx, _ = mk("yolo")
+    show = "echo \"[$env:DEMO_API_KEY][$env:DEMO_PLAIN]\"" if agent_mod.IS_WIN else 'echo "[$DEMO_API_KEY][$DEMO_PLAIN]"'
+    out = run(REGISTRY["run_command"].fn(ctx, command=show))
+    assert "[][visible]" in out

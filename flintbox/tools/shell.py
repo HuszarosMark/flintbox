@@ -8,7 +8,7 @@ import time
 import uuid
 
 from . import ToolContext, ToolError, tool
-from .. import store
+from .. import config, guard, store
 from ..config import IS_WIN, LOGS_DIR
 
 PROCS: dict[str, dict] = {}
@@ -34,7 +34,7 @@ def _kill(proc):
 
 SHELL_DESC = ("Run a shell command in the workspace ({shell}). Returns exit code, stdout and stderr. "
               "Use background=true for servers/watchers (then use process_output / process_kill). "
-              "Avoid interactive commands.")
+              "Avoid interactive commands. Environment variables that hold keys or tokens are not passed on.")
 
 
 @tool("run_command", SHELL_DESC.format(shell="PowerShell" if IS_WIN else "bash"),
@@ -44,9 +44,10 @@ SHELL_DESC = ("Run a shell command in the workspace ({shell}). Returns exit code
                       "background": {"type": "boolean"}}, "required": ["command"]}, risk="exec")
 async def run_command(ctx: ToolContext, command: str, timeout: int = 120, cwd: str = "", background: bool = False):
     wd = ctx.resolve(cwd) if cwd else ctx.workspace
+    env = guard.command_env(config.load())
     if background and store.is_private(ctx.session_id):  # incognito: the output stays in memory
         pid = uuid.uuid4().hex[:6]
-        proc = await asyncio.create_subprocess_exec(*_argv(command), cwd=str(wd), stdout=asyncio.subprocess.PIPE,
+        proc = await asyncio.create_subprocess_exec(*_argv(command), cwd=str(wd), env=env, stdout=asyncio.subprocess.PIPE,
                                                     stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL)
         buf = bytearray()
         PROCS[pid] = {"proc": proc, "log": buf, "command": command, "started": time.time(), "session": ctx.session_id,
@@ -57,14 +58,14 @@ async def run_command(ctx: ToolContext, command: str, timeout: int = 120, cwd: s
         pid = uuid.uuid4().hex[:6]
         log = LOGS_DIR / f"proc_{pid}.log"
         fh = open(log, "wb")
-        proc = await asyncio.create_subprocess_exec(*_argv(command), cwd=str(wd), stdout=fh, stderr=subprocess.STDOUT,
+        proc = await asyncio.create_subprocess_exec(*_argv(command), cwd=str(wd), env=env, stdout=fh, stderr=subprocess.STDOUT,
                                                     stdin=subprocess.DEVNULL)
         PROCS[pid] = {"proc": proc, "log": log, "fh": fh, "command": command, "started": time.time(),
                       "session": ctx.session_id}
         await asyncio.sleep(1.5)
         return f"Started background process id={pid} (os pid {proc.pid}). First output:\n{_tail(log, 2000)}"
     timeout = max(1, min(int(timeout or 120), 900))
-    proc = await asyncio.create_subprocess_exec(*_argv(command), cwd=str(wd), stdout=asyncio.subprocess.PIPE,
+    proc = await asyncio.create_subprocess_exec(*_argv(command), cwd=str(wd), env=env, stdout=asyncio.subprocess.PIPE,
                                                 stderr=asyncio.subprocess.PIPE, stdin=subprocess.DEVNULL)
     stop = ctx.extra.get("stop_event")
     try:
