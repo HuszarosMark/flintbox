@@ -873,7 +873,7 @@ async def plugin_enable(body: dict = Body(...)):
 
 @app.get("/api/plugins/readme")
 async def plugin_readme(id: str):
-    item = next((p for p in plugins.catalog() if p["id"] == id), None)
+    item = next((p for p in await asyncio.to_thread(plugins.catalog) if p["id"] == id), None)
     if not item:
         raise HTTPException(404)
     m = next((x for x in plugins.marketplaces() if x["name"] == item["marketplace"]), None)
@@ -1261,7 +1261,7 @@ async def engine_info(refresh: bool = False):
     from . import memplan
     r = memplan.ram()
     return {"found": {k: v for k, v in f.items() if k not in ("t", "flags")}, "models": await engine.status(),
-            "local_gguf": hub.local_models(), "quants": engine.QUANTS,
+            "local_gguf": await asyncio.to_thread(hub.local_models), "quants": engine.QUANTS,
             "features": sorted(x for x in (f.get("flags") or []) if x in ("--moe-cache-mib", "--cache-ram", "--fit",
                                                                           "--sleep-idle-seconds", "--device")),
             "gpus": await asyncio.to_thread(memplan.gpus, 0), "ram": {"total_gb": round(r["total"] / 1e9, 1),

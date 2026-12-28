@@ -413,6 +413,7 @@ def export(monkeypatch, tmp_path):
     for j in ("j1", "j2"):
         (train.JOBS / j).mkdir(parents=True, exist_ok=True)
     state = {"fail": False}
+    monkeypatch.setattr(train, "JOBS_LIVE", {})  # the stand-in below must not stay for the tests after this one
 
     class Job:
         def __init__(self, kind, cfg):

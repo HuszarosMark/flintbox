@@ -82,6 +82,48 @@ def test_edit_keeps_windows_line_ends(ctx, workspace, run):
     assert f.read_bytes() == b"@echo off\r\necho 1\r\necho two\r\n"
 
 
+def test_glob_with_the_pattern_of_its_own_description_finds_files_in_the_root(ctx, workspace, run):
+    """glob **/"""
+    (workspace / "main.py").write_text("x", encoding="utf-8")
+    (workspace / "pkg").mkdir()
+    (workspace / "pkg" / "mod.py").write_text("x", encoding="utf-8")
+    found = run(fs.glob_tool(ctx, "**/*.py")).splitlines()
+    assert sorted(found) == ["main.py", "pkg/mod.py"]
+
+
+def test_reading_a_huge_binary_file_does_not_load_it_whole(ctx, workspace, run):
+    """read_file memory"""
+    import tracemalloc
+    f = workspace / "model.gguf"
+    with open(f, "wb") as fh:
+        fh.write(b"GGUF\0\0\0\0")
+        fh.truncate(200_000_000)
+    tracemalloc.start()
+    try:
+        out = run(fs.read_file(ctx, "model.gguf"))
+        peak = tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+    assert "binary file" in out
+    assert peak < 20_000_000, f"{peak:,} bytes were read into memory"
+
+
+def test_big_text_files_are_read_in_parts(ctx, workspace, run):
+    f = workspace / "big.log"
+    with open(f, "w", encoding="cp1250", newline="\n") as fh:
+        for i in range(1, 700_001):
+            fh.write(f"line {i} with some text and an ő in it\n")
+    out = run(fs.read_file(ctx, "big.log", offset=300_000, limit=2))
+    assert out.splitlines()[:2] == [f"{n}\tline {n} with some text and an ő in it" for n in (300_000, 300_001)] and "offset=300002" in out
+    assert "offset" not in run(fs.read_file(ctx, "big.log", offset=699_999, limit=5))
+
+
+def test_a_mistake_in_a_search_pattern_is_told(ctx, workspace, run):
+    (workspace / "a.py").write_text("foo(1)", encoding="utf-8")
+    with pytest.raises(ToolError, match="search failed"):
+        run(fs.grep(ctx, "foo("))
+
+
 def test_rewind_restores_or_names_a_big_file(ctx, workspace, run):
     """rewind of files over 20 MB"""
     f = workspace / "big.csv"

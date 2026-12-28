@@ -27,6 +27,29 @@ def decode(raw: bytes) -> tuple[str, str]:
     return raw.decode("latin-1"), "latin-1"
 
 
+def _part(p, offset: int, limit: int) -> tuple[list[str], int, bool]:
+    """(the lines asked for, how many the file has, is that all of them?); [] and -1: not a text file. Of a file above 20 MB
+    only the lines up to there are read, never the whole of it at once."""
+    with open(p, "rb") as fh:
+        head = fh.read(4096)
+        if b"\0" in head and head[:2] not in (b"\xff\xfe", b"\xfe\xff"):
+            return [], -1, True
+        if p.stat().st_size <= 20 << 20:
+            lines = decode(head + fh.read())[0].splitlines()
+            return lines[offset - 1:offset - 1 + limit], len(lines), True
+        head += fh.read(1 << 20)
+    enc = decode(head[:head.rfind(b"\n") + 1] or head)[1]
+    out, n = [], 0
+    with open(p, encoding=enc, errors="replace") as fh:
+        while line := fh.readline(100_000):  # a file without line breaks comes in pieces
+            n += 1
+            if n >= offset + limit:
+                return out, n, False
+            if n >= offset:
+                out.append(line.rstrip("\n"))
+    return out, n, True
+
+
 def _bytes(text: str, enc: str, p) -> bytes:
     """Encoded before the file is opened for writing: what cannot be written must not empty the file."""
     try:
@@ -70,22 +93,22 @@ async def read_file(ctx: ToolContext, path: str, offset: int = 1, limit: int = 4
         if text is None:
             raise ToolError(f"File not found: {path}")
         lines = text.splitlines()
+        got = lambda a, n: (lines[a - 1:a - 1 + n], len(lines), True)  # noqa: E731
     else:
         p = ctx.resolve(path)
         if not p.exists():
             raise ToolError(f"File not found: {p}")
         if p.is_dir():
             raise ToolError(f"{p} is a directory; use list_dir")
-        raw = p.read_bytes()
-        if b"\0" in raw[:4096] and raw[:2] not in (b"\xff\xfe", b"\xfe\xff"):
-            return f"[binary file, {len(raw)} bytes]"
-        lines = decode(raw)[0].splitlines()
+        got = lambda a, n: _part(p, a, n)  # noqa: E731
     offset = max(1, int(offset or 1))
     limit = max(1, int(limit or 400))
-    chunk = lines[offset - 1: offset - 1 + limit]
+    chunk, total, whole = await asyncio.to_thread(got, offset, limit)
+    if total < 0:
+        return f"[binary file, {p.stat().st_size} bytes]"
     out = "\n".join(f"{i:>5}\t{line}" for i, line in enumerate(chunk, offset))
-    if offset - 1 + limit < len(lines):
-        out += f"\n… ({len(lines)} lines total; continue with offset={offset + limit})"
+    if offset - 1 + limit < total:
+        out += f"\n… ({f'{total} lines total' if whole else 'a big file, more lines follow'}; continue with offset={offset + limit})"
     return out or "(empty file)"
 
 
@@ -174,16 +197,22 @@ async def list_dir(ctx: ToolContext, path: str = ".", depth: int = 2):
       {"properties": {"pattern": {"type": "string"}, "path": {"type": "string"}}, "required": ["pattern"]})
 async def glob_tool(ctx: ToolContext, pattern: str, path: str = "."):
     root = ctx.resolve(path)
-    out = []
-    for dp, dirs, files in os.walk(root):
-        dirs[:] = [d for d in dirs if d not in SKIP_DIRS]
-        for f in files:
-            rel = os.path.relpath(os.path.join(dp, f), root).replace("\\", "/")
-            if fnmatch.fnmatch(rel, pattern) or fnmatch.fnmatch(f, pattern):
-                out.append(rel)
-                if len(out) >= 300:
-                    return "\n".join(out) + "\n… (truncated at 300)"
-    return "\n".join(out) or "No matches."
+    pattern = pattern.replace("\\", "/").removeprefix("./")
+    # "**/" also stands for no folder at all; fnmatch wants at least one
+    patterns = {pattern, pattern.replace("**/", "")}
+
+    def find() -> str:
+        out = []
+        for dp, dirs, files in os.walk(root):
+            dirs[:] = [d for d in dirs if d not in SKIP_DIRS]
+            for f in files:
+                rel = os.path.relpath(os.path.join(dp, f), root).replace("\\", "/")
+                if any(fnmatch.fnmatch(rel, x) for x in patterns) or fnmatch.fnmatch(f, pattern):
+                    out.append(rel)
+                    if len(out) >= 300:
+                        return "\n".join(out) + "\n… (truncated at 300)"
+        return "\n".join(out) or "No matches."
+    return await asyncio.to_thread(find)
 
 
 def _without_secrets(lines: list[str], root) -> tuple[list[str], int]:
@@ -220,10 +249,15 @@ async def grep(ctx: ToolContext, pattern: str, path: str = ".", glob: str = "", 
         args += ["-e", pattern, str(root)]
         proc = await asyncio.create_subprocess_exec(*args, stdout=asyncio.subprocess.PIPE,
                                                     stderr=asyncio.subprocess.PIPE)
-        out, _ = await proc.communicate()
+        out, err = await proc.communicate()
         lines = out.decode("utf-8", "replace").splitlines()
+        if proc.returncode == 2 and not lines and (why := err.decode("utf-8", "replace").strip()):  # e.g. a mistake in the pattern
+            raise ToolError(f"The search failed: {why[:600]}")
     else:
-        rx = re.compile(pattern, re.I if ignore_case else 0)
+        try:
+            rx = re.compile(pattern, re.I if ignore_case else 0)
+        except re.error as e:
+            raise ToolError(f"The search failed: the pattern {pattern!r} is not a valid regular expression: {e}") from e
         lines = []
 
         def scan():

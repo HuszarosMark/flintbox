@@ -13,6 +13,8 @@ under the minor version they belong to, and they are included in the next publis
   subagents are shown, and the notice that no folder is open stays.
 - Setup ends the hidden server of the VS Code extension before it replaces files (from the next update on; the panel starts
   it again with your next message), and programs that are taken out lose their shortcuts and their start with Windows.
+- The file search finds files in the top folder with `**/*.py`, a mistake in a search pattern is reported to the model
+  instead of "No matches", and reading a huge file no longer loads all of it. Long folder searches no longer stop the program.
 
 ## 0.24.15 – 2026-12-28
 
