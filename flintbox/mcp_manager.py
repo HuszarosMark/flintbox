@@ -120,6 +120,7 @@ class Server:
         self.sign_in_url = ""  # the page that is open in the browser while the user signs in
         self._auth: mcp_auth.SignIn | None = None
         self._refused = False  # the server answered 401
+        self._sign_ins = 0.0  # the state of the stored sign-ins at the last attempt
         self._reading: asyncio.Task | None = None
         self.retired = False  # switched off, removed or replaced: must not start any more
 
@@ -184,7 +185,7 @@ class Server:
             self._refused = True
 
     async def _run(self, listener=None):
-        self._refused, self._auth = False, None
+        self._refused, self._auth, self._sign_ins = False, None, mcp_auth.changed()
         spec = config.expand(self.spec)
         try:
             async with AsyncExitStack() as stack:
@@ -450,6 +451,8 @@ class MCPManager:
         """Before a request: connect programs that were started, or started again, since the last attempt."""
         again = [s for s in self.servers.values() if s.status in ("error", "stopped") and
                  (s.was_connected or urlsplit(s.spec.get("url") or "").hostname in ("127.0.0.1", "localhost", "::1"))]
+        again += [s for s in self.servers.values() if s.status == "needs_auth" and not s.sign_in_url  # signed in in another program?
+                  and mcp_auth.changed() != s._sign_ins and mcp_auth.signed_in(s.name, s.spec.get("url") or "")]
         new = []
         for s in again:
             if s.name not in self._revivals and time.monotonic() >= self._pause.get(s.name, (0, 0))[0]:

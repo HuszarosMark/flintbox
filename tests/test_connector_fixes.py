@@ -16,7 +16,7 @@ from types import SimpleNamespace as NS
 import httpx
 import pytest
 from fastapi import HTTPException
-from flintbox import apps, config, desktop, mcp_manager, plugins, serve, server, share
+from flintbox import apps, config, desktop, mcp_auth, mcp_manager, plugins, serve, server, share
 FAKE = Path(config.__file__).resolve().parent.parent / "tests" / "fake_mcp_server.py"
 KEY = "fb-shared-key-0123456789"
 
@@ -268,3 +268,30 @@ def test_tools_with_long_names_are_all_there(run):
         names = [t.name for t in s.tools]
         assert len(set(names)) == 2, names
     run(go())
+
+
+def test_a_sign_in_made_in_another_flintbox_program_is_noticed(manager, run):
+    """After the user signed in in the window, the VS Code server connects before its next message."""
+    from test_mcp_auth import Service, spec
+    mcp_auth.PATH.unlink(missing_ok=True)
+    with Service() as svc:
+        async def go():
+            s = manager.servers["svc"] = mcp_manager.Server("svc", spec(svc))
+            await s.start()
+            assert s.status == "needs_auth", (s.status, s.error)
+            svc.valid.add("other") if isinstance(svc.valid, set) else None
+            mcp_auth.store("svc", s.spec["url"], {"tokens": {"access_token": "other", "token_type": "Bearer", "expires_in": 3600},
+                                                  "client": {"client_id": "c", "redirect_uris": ["http://127.0.0.1/callback"]},
+                                                  "expires_at": time.time() + 3600})
+            probe = mcp_manager.Server("svc", spec(svc))  # the stored sign-in is good
+            await probe.start()
+            ok = probe.status, probe.error
+            await probe.stop()
+            assert ok[0] == "connected", ok
+            await manager.revive()
+            await asyncio.sleep(0.5)
+            got = s.status
+            await manager.shutdown()
+            assert got == "connected", got
+        run(go())
+    mcp_auth.PATH.unlink(missing_ok=True)

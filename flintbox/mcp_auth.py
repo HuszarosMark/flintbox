@@ -109,6 +109,14 @@ def forget(name: str) -> bool:
         return True
 
 
+def changed() -> float:
+    """When a sign-in was last stored, by whichever Flintbox program."""
+    try:
+        return PATH.stat().st_mtime
+    except OSError:
+        return 0.0
+
+
 def signed_in(name: str, url: str) -> bool:
     return bool(load(name, url).get("tokens"))
 
