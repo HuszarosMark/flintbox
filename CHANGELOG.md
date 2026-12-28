@@ -9,6 +9,12 @@ under the minor version they belong to, and they are included in the next publis
   versions is removed.
 - Pinned conversations stay in the list however old they are, the conversations of Flintbox RAG no longer take the place of
   the agent's, and older ones than the newest 200 can be shown. Rewinding is fast with a long history.
+- Knowledge bases read documents better: paragraphs in the cells of a Word or PowerPoint table and tabs in OpenDocument
+  files no longer join words, speaker notes belong to their slide, merged cells and Excel times are right, and web pages
+  in older encodings keep their accents. Short pages, slides and sheets keep their own number or name. Rebuild a
+  knowledge base to have this for documents that are already in it.
+- A file that cannot be read as text (an old .doc, a picture, a zip) is refused with a message instead of being indexed as
+  noise.
 
 ## 0.24.13 – 2026-12-28
 

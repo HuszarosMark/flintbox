@@ -12,6 +12,7 @@ import httpx
 
 from . import ToolContext, ToolError, tool
 from .. import config
+from ..doctext import decode_html
 from ..guard import private_host
 
 UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36"
@@ -159,7 +160,7 @@ class _Text(HTMLParser):
     def handle_starttag(self, tag, attrs):
         if tag in self.SKIP:
             self.skip += 1
-        elif tag == "title":
+        elif tag == "title" and not self.skip:  # not the title of a drawing in the page
             self._in_title = True
         elif tag in ("td", "th"):  # one row, one line: | KX-40 | 12500 |
             self.out.append(" | ")
@@ -271,7 +272,7 @@ async def web_fetch(ctx: ToolContext, url: str, offset: int = 0, max_chars: int 
     if "html" in ct:
         def read():
             p = _Text(str(r.url))
-            p.feed(r.text)
+            p.feed(decode_html(r.content, r.charset_encoding))
             return p.text(), p.title.strip()
         body, title = await asyncio.to_thread(read)
     elif "json" in ct or "text" in ct or "xml" in ct:

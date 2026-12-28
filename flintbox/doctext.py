@@ -4,6 +4,7 @@ What search and the model need is kept: headings ("# …"), tables ("| a | b |",
 ("[page 3]", "[slide 2]", "[sheet Prices]"). rag.chunk_text() uses these to cut the text."""
 from __future__ import annotations
 
+import codecs
 import io
 import json
 import re
@@ -43,7 +44,7 @@ def table(rows: list[list[str]]) -> str:
     most = max(map(filled, rows))
     if most < 2:
         return "\n".join(" ".join(filter(None, r)) for r in rows)
-    first = next(i for i, r in enumerate(rows[:10] + rows) if filled(r) * 2 > most)
+    first = next(i for i, r in enumerate(rows) if filled(r) * 2 > most)
     head = [" ".join(filter(None, r)) for r in rows[:first]]
     keep = [i for i in range(max(map(len, rows))) if any(i < len(r) and r[i] for r in rows[first:])]
     line = lambda r: "| " + " | ".join(r[i] if i < len(r) else "" for i in keep) + " |"
@@ -57,9 +58,15 @@ def _run_text(e) -> str:
         t = _tag(x)
         if t == "t":
             out.append(x.text or "")
-        elif t in ("tab", "br", "cr"):
+        elif t in ("tab", "br", "cr") or t == "p" and x is not e:  # also between the paragraphs of a cell or footnote
             out.append(" ")
     return "".join(out).strip()
+
+
+def _cells(c) -> list[str]:
+    """A table cell, with an empty one for every further column it spans: the values after it stay under their names."""
+    span = next((_attr(x, "val") for p in c if _tag(p) == "tcPr" for x in p if _tag(x) == "gridSpan"), "") or c.get("gridSpan") or "1"
+    return [_run_text(c)] + [""] * (min(int(span), 100) - 1 if span.isdigit() else 0)
 
 
 def _word(body, styles: dict[str, int]) -> list[str]:
@@ -73,7 +80,7 @@ def _word(body, styles: dict[str, int]) -> list[str]:
             if text:
                 out.append("#" * level + " " + text if level else text)
         elif t == "tbl":
-            out.append(table([[_run_text(c) for c in r if _tag(c) == "tc"] for r in e if _tag(r) == "tr"]))
+            out.append(table([[x for c in r if _tag(c) == "tc" for x in _cells(c)] for r in e if _tag(r) == "tr"]))
         elif t in ("sdt", "sdtContent", "ins", "customXml", "smartTag"):
             out += _word(e, styles)
     return out
@@ -101,6 +108,15 @@ def _docx(z: zipfile.ZipFile) -> str:
     return "\n\n".join(filter(None, out))
 
 
+def _odt_text(e) -> str:
+    """Tabs, line breaks and several spaces are empty elements in OpenDocument."""
+    out = [e.text or ""]
+    for x in e:
+        t = _tag(x)
+        out += [" " if t in ("tab", "line-break", "s", "p", "h") else "", _odt_text(x), x.tail or ""]
+    return "".join(out)
+
+
 def _odt(z: zipfile.ZipFile) -> str:
     out = []
 
@@ -108,11 +124,11 @@ def _odt(z: zipfile.ZipFile) -> str:
         for x in e:
             t = _tag(x)
             if t in ("p", "h"):
-                text = re.sub(r"\s+", " ", "".join(x.itertext())).strip()
+                text = re.sub(r"\s+", " ", _odt_text(x)).strip()
                 if text:
                     out.append("#" * min(6, int(_attr(x, "outline-level") or 1)) + " " + text if t == "h" else text)
             elif t == "table":
-                out.append(table([["".join(c.itertext()) for c in r if _tag(c) == "table-cell"]
+                out.append(table([[_odt_text(c) for c in r if _tag(c) == "table-cell"]
                                   for r in x.iter() if _tag(r) == "table-row"]))
             else:
                 walk(x)
@@ -134,7 +150,9 @@ def _pptx(z: zipfile.ZipFile) -> str:
                 parts.append(("## " if id(e) in title else "") + text)
             elif _tag(e) == "tbl":
                 parts.append("\n" + table([[_run_text(c) for c in r if _tag(c) == "tc"] for r in e if _tag(r) == "tr"]) + "\n")
-        notes = f"ppt/notesSlides/notesSlide{number(n)}.xml"
+        rels = f"ppt/slides/_rels/{n.rsplit('/', 1)[-1]}.rels"  # the notes files have numbers of their own
+        notes = next((_attr(x, "Target").replace("../", "ppt/").lstrip("/") for x in _read(z, rels) if _attr(x, "Type").endswith("/notesSlide")),
+                     "") if rels in names else ""
         if notes in names:
             text = "\n".join(t for p in _read(z, notes).iter() if _tag(p) == "p" and (t := _run_text(p)) and not t.isdigit())
             parts += ["", "Notes: " + text] if text else []
@@ -143,15 +161,30 @@ def _pptx(z: zipfile.ZipFile) -> str:
 
 
 # ------------------------------------------------------------------ Excel
-def _date_styles(z: zipfile.ZipFile) -> set[int]:
-    """The cell styles that show a number as a date."""
+def _date_styles(z: zipfile.ZipFile) -> dict[int, str]:
+    """The cell styles that show a number as a "date" or a "time"."""
     if "xl/styles.xml" not in z.namelist():
-        return set()
+        return {}
     root = _read(z, "xl/styles.xml")
-    custom = {_attr(e, "numFmtId") for e in root.iter() if _tag(e) == "numFmt" and
-              re.search(r"[yd]", re.sub(r'"[^"]*"|\[[^\]]*\]|\\.', "", _attr(e, "formatCode")).lower())}
+    kinds = {**{str(n): "date" for n in (14, 15, 16, 17, 22)}, **{str(n): "time" for n in (18, 19, 20, 21, 45, 46, 47)}}
+    for e in root.iter():
+        if _tag(e) == "numFmt":
+            code = re.sub(r'"[^"]*"|\[(?![hms]+\])[^\]]*\]|\\.', "", _attr(e, "formatCode").lower())
+            kinds[_attr(e, "numFmtId")] = "date" if re.search(r"[yd]", code) else "time" if re.search(r"h\]?:|:\[?[ms]", code) else ""
     xfs = next((e for e in root if _tag(e) == "cellXfs"), [])
-    return {i for i, x in enumerate(xfs) if _attr(x, "numFmtId") in custom | {str(n) for n in range(14, 18)} | {"22"}}
+    return {i: k for i, x in enumerate(xfs) if (k := kinds.get(_attr(x, "numFmtId")))}
+
+
+def _shown(v: str, kind: str) -> str:
+    """The number of a cell as Excel shows it: days since 1900, or a time or duration."""
+    try:
+        if kind == "time" and 0 <= float(v) < 1000:
+            s = round(float(v) * 86400)
+            return f"{s // 3600}:{s // 60 % 60:02}" + (f":{s % 60:02}" if s % 60 else "")
+        d = datetime(1899, 12, 30) + timedelta(days=float(v))
+        return d.strftime("%Y-%m-%d %H:%M" if float(v) % 1 else "%Y-%m-%d")
+    except (ValueError, OverflowError):
+        return v
 
 
 def _column(ref: str) -> int:
@@ -187,12 +220,8 @@ def _xlsx(z: zipfile.ZipFile) -> str:
                     v = text(c)
                 elif kind == "b":
                     v = "yes" if v == "1" else "no"
-                elif v and not kind and (c.get("s") or "0").isdigit() and int(c.get("s") or 0) in dates:
-                    try:
-                        d = datetime(1899, 12, 30) + timedelta(days=float(v))
-                        v = d.strftime("%Y-%m-%d %H:%M" if float(v) % 1 else "%Y-%m-%d")
-                    except (ValueError, OverflowError):
-                        pass
+                elif v and not kind and (c.get("s") or "0").isdigit() and (as_ := dates.get(int(c.get("s") or 0))):
+                    v = _shown(v, as_)
                 at = _column(c.get("r", ""))
                 cells += [""] * (min(at, 500) - len(cells))
                 cells.append(v)
@@ -242,6 +271,28 @@ def _pdf(p: Path) -> tuple[str, str]:
     return "\n\n".join(f"[page {i}]\n{t}" for i, t in enumerate(pages, 1) if t.strip()), note
 
 
+# ------------------------------------------------------------------ plain text and web pages
+def binary(raw: bytes) -> bool:
+    return raw[:2] not in (b"\xff\xfe", b"\xfe\xff") and b"\0" in raw[:4096]
+
+
+def decode_html(raw: bytes, charset: str | None = None) -> str:
+    """A web page as text: the encoding from the HTTP header, else the one the page names itself, else UTF-8, else cp1250."""
+    if raw[:2] in (b"\xff\xfe", b"\xfe\xff"):
+        return raw.decode("utf-16", "replace")
+    named = re.search(rb"<meta[^>]{0,200}?charset\s*=\s*[\"']?\s*([\w.:-]+)", raw[:4096], re.I)
+    for enc in (charset, named and named[1].decode("ascii")):
+        try:
+            if enc and not (enc.lower().startswith("utf-16") and b"\0" not in raw[:200]):  # it was readable, so it is not UTF-16
+                return raw.decode(codecs.lookup(enc).name, "replace")
+        except (LookupError, ValueError):
+            pass
+    try:
+        return raw.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        return raw.decode("cp1250", "replace")
+
+
 # ------------------------------------------------------------------
 def extract_bytes(name: str, data: bytes) -> str:
     """Text of a document that is only in memory (attachments of incognito conversations). Scanned pages stay empty: Windows'
@@ -256,7 +307,7 @@ def extract_bytes(name: str, data: bytes) -> str:
             return {".docx": _docx, ".odt": _odt, ".pptx": _pptx, ".xlsx": _xlsx}[ext](z)
     if data[:2] in (b"\xff\xfe", b"\xfe\xff"):
         return data.decode("utf-16", "replace")
-    if b"\0" in data[:4096]:
+    if binary(data):
         raise ValueError("this kind of file cannot be read")
     try:
         return data.decode("utf-8-sig")
@@ -276,6 +327,13 @@ def extract(p: Path) -> tuple[str, str]:
     if ext == ".ipynb":
         nb = json.loads(raw.decode("utf-8", "replace"))
         return "\n\n".join("".join(c.get("source", [])) for c in nb.get("cells", [])), ""
+    if binary(raw):
+        raise ValueError("this kind of file cannot be read")
+    if ext in (".html", ".htm"):
+        from .tools.web import _Text
+        t = _Text(str(p))
+        t.feed(decode_html(raw))
+        return t.text(), ""
     if raw[:2] in (b"\xff\xfe", b"\xfe\xff"):
         txt = raw.decode("utf-16", "replace")
     else:
@@ -283,16 +341,15 @@ def extract(p: Path) -> tuple[str, str]:
             txt = raw.decode("utf-8-sig")
         except UnicodeDecodeError:  # older Windows files; cp1250 has the Hungarian ő and ű
             txt = raw.decode("cp1250", "replace")
-    if ext in (".html", ".htm"):
-        from .tools.web import _Text
-        t = _Text(str(p))
-        t.feed(txt)
-        return t.text(), ""
     if ext in (".csv", ".tsv"):
         import csv
         try:
-            dialect = csv.Sniffer().sniff(txt[:5000], ",;\t")
-            return table(list(csv.reader(txt.splitlines(), dialect))), ""
+            kind = {"dialect": csv.Sniffer().sniff(txt[:5000], ",;\t")}
+        except csv.Error:  # it cannot tell from short files or fields with line breaks
+            first = txt.partition("\n")[0]
+            kind = {"delimiter": max(",;\t", key=first.count)}
+        try:
+            return table(list(csv.reader(io.StringIO(txt, newline=""), **kind))), ""
         except csv.Error:
             pass
     return txt, ""

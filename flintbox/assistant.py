@@ -147,7 +147,7 @@ async def t_check_site(run, url: str):
     """Reachability, robots.txt, language and content of one address, and how many pages lie below it."""
     from urllib.robotparser import RobotFileParser
 
-    from . import rag, textclean
+    from . import doctext, rag, textclean
     url = _public(url)
     p = urlsplit(url)
     out = {"url": url}
@@ -167,10 +167,11 @@ async def t_check_site(run, url: str):
     if "html" not in ct:
         out["content_type"] = ct
         return json.dumps(out, ensure_ascii=False)
-    text, title = rag._html_text(r.text, str(r.url))
+    html = doctext.decode_html(r.content, r.charset_encoding)
+    text, title = rag._html_text(html, str(r.url))
     clean, why = textclean.clean(text, {"min_chars": 200})
     scope = rag._scope(str(r.url))
-    links = {rag._norm_url(u) for u in rag._Links(r.text, str(r.url)).links}
+    links = {rag._norm_url(u) for u in rag._Links(html, str(r.url)).links}
     below = sorted(u for u in links if rag._in_scope(u, scope))
     out.update(title=title, final_url=str(r.url), text_chars=len(text), clean_chars=len(clean),
                quality_problem=why or None, language_hint=_lang(clean or text),

@@ -322,7 +322,7 @@ def chunk_text(text: str, size: int = CHUNK, overlap: int = 100, headings: bool 
     says where it is from ("[page 3] Travel rules › Hotels"). A table that is cut keeps its column names in every chunk."""
     text = re.sub(r"\r\n?", "\n", text).strip()
     chunks: list[str] = []
-    cur, start = "", ("", "")
+    cur, start, here = "", ("", ""), ""  # here: the page, slide or sheet of the last text in cur
 
     def close():
         nonlocal cur
@@ -334,11 +334,15 @@ def chunk_text(text: str, size: int = CHUNK, overlap: int = 100, headings: bool 
 
     fresh = False  # cur holds only the end of the chunk before
     for place, above, kind, t in _blocks(text, headings):
-        if cur and (place != start[0] and len(cur) > size // 3 or kind == "heading" and len(cur) > size // 3):
+        long = size // 3 if not place.startswith("[sheet") else 20  # rows of two sheets do not belong together
+        if cur and (place != here and len(cur) > long or kind == "heading" and len(cur) > size // 3):
             if fresh:
                 cur = ""
             else:
                 close()
+        if cur and place != here:  # a short page and the next one in one piece: each keeps its number
+            cur = f"{cur}\n\n{place}"
+        here = place
         if kind == "table" and len(t) > size:
             head, *rows = t.split("\n")
             if rows and re.fullmatch(r"[|\s:\-]+", rows[0]):  # Markdown's line below the column names
@@ -436,6 +440,19 @@ def _wanted(f: Path, root: Path | None = None) -> bool:
         return False
 
 
+def _refused(f: Path) -> str:
+    """Why a file the user chose is not taken; "" when it is. Unlike in a folder, any plain text will do."""
+    if _wanted(f):
+        return ""
+    try:
+        if f.stat().st_size > MAX_FILE and f.suffix.lower() != ".pdf" or f.stat().st_size > MAX_PDF:
+            return "too large"
+        with open(f, "rb") as fh:
+            return "this type of file cannot be read" if f.suffix.lower() in TEXT_EXT or doctext.binary(fh.read(4096)) else ""
+    except OSError as e:
+        return str(e)
+
+
 def _under(path: str, root: str) -> bool:
     r = root.rstrip("\\/")
     return path == r or path.startswith(r + "\\") or path.startswith(r + "/")
@@ -467,7 +484,8 @@ def watch_state(cid: str) -> dict | None:
 def _iter_files(src: str):
     p = Path(src).expanduser()
     if p.is_file():
-        yield p
+        if not _refused(p):
+            yield p
     elif p.is_dir():
         for folder, dirs, files in os.walk(p):
             dirs[:] = sorted(d for d in dirs if d.lower() not in SKIP_DIRS)
@@ -719,7 +737,7 @@ async def crawl(start: str, depth: int = -1, max_pages: int = WEB_MAX, should_st
                 ct = r.headers.get("content-type", "").lower()
                 ext = Path(urlsplit(final).path).suffix.lower()
                 if "html" in ct or "xhtml" in ct:
-                    html = r.text
+                    html = doctext.decode_html(r.content, r.charset_encoding)
                     lk = _Links(html, final)
                     if depth < 0 or d < depth:
                         for nu in map(_link, lk.links):
@@ -811,7 +829,7 @@ def _changed_files(coll: dict, paths: set[str]) -> tuple[list[Path], set[str]]:
             r = Path(root)
             if r != f and any(part.lower() in SKIP_DIRS for part in f.relative_to(r).parts):
                 files = {k: v for k, v in files.items() if not _under(k, p)}
-        elif _wanted(f, Path(root) if Path(root).is_dir() else None):
+        elif _wanted(f, Path(root)) if Path(root).is_dir() else f.is_file() and not _refused(f):
             files[str(f)] = f
         if not f.exists():
             gone.update(k for k in known if _under(k, p))
@@ -855,6 +873,8 @@ def start_index(cid: str, full: bool = False, paths: set[str] | None = None) -> 
                     errors.append(f"{s}: not found (drive or folder not available) – kept its previous index")
                 else:
                     files += await asyncio.to_thread(lambda s=s: list(_iter_files(s)))
+                    if Path(s).expanduser().is_file() and (why := await asyncio.to_thread(_refused, Path(s).expanduser())):
+                        errors.append(f"{Path(s).name}: not indexed, {why}")
         known = {d["path"]: d for d in docs(cid)}
         with _lock:  # stored without their text by Flintbox 0.24 or older: read them again
             for r in db().execute("SELECT path FROM docs d WHERE coll=? AND n_chunks>0 AND NOT EXISTS "

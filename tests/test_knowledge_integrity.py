@@ -4,9 +4,10 @@ import json
 import os
 import sqlite3
 import time
+import zipfile
 import httpx
 import pytest
-from flintbox import rag
+from flintbox import doctext, rag
 LONG = "This sentence is long enough to make a chunk on its own and talks about {}. "
 REAL_CLIENT = httpx.AsyncClient
 
@@ -19,6 +20,13 @@ async def _index(cid, **kw):
 
 def _names(cid):
     return sorted(d["title"] for d in rag.docs(cid))
+
+
+def _zip(path, files):
+    with zipfile.ZipFile(path, "w") as z:
+        for name, text in files.items():
+            z.writestr(name, text)
+    return path
 
 
 @pytest.fixture
@@ -125,6 +133,13 @@ def test_uploads_with_the_same_name_are_both_kept(kb, run):
     rag.save_upload(cid, "report.txt", (LONG.format("zeppelins in autumn") * 2).encode())
     run(_index(cid))
     assert run(rag.search("spring audit", [cid], k=1)), "the first upload was overwritten by the second"
+
+
+def test_a_binary_file_is_not_indexed_as_text(kb, run):
+    cid, _ = kb
+    rag.save_upload(cid, "old.doc", b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1" + bytes(range(256)) * 40)
+    run(_index(cid))
+    assert "old.doc" not in _names(cid)
 
 
 def test_an_embedding_server_that_is_down_fails_the_update(kb, run, monkeypatch):
@@ -239,7 +254,66 @@ def test_one_damaged_attachment_does_not_end_the_crawl(web, run):
     assert _names(c) == ["alpha", "start"]
 
 
+def test_a_page_says_its_encoding_in_the_html(site, run):
+    page = "<html><head><meta charset='iso-8859-2'><title>Szabályzat</title></head><body><p>A gépkocsivezető köteles a tűzoltó " \
+           "készüléket évente ellenőriztetni a szervizben.</p></body></html>"
+    site["/"] = (200, "text/html", page.encode("iso-8859-2"))
+
+    async def go():
+        return [text async for _, _, text in rag.crawl("http://site.test/", depth=0)]
+    assert "gépkocsivezető" in run(go())[0]
+
+
 def test_cells_of_an_html_table_are_not_joined(tmp_path):
     f = tmp_path / "a.html"
     f.write_text("<table><tr><th>Part</th><th>Price</th></tr><tr><td>KX-40</td><td>12500</td></tr></table>", encoding="utf-8")
     assert "KX-4012500" not in rag.extract_text(f)
+
+
+def test_paragraphs_in_a_table_cell_are_not_joined(tmp_path):
+    """(Word)"""
+    p = "<w:p><w:r><w:t>{}</w:t></w:r></w:p>"
+    f = _zip(tmp_path / "a.docx", {"word/document.xml": "<w:document xmlns:w='w'><w:body><w:tbl><w:tr><w:tc>" + p.format("Budapest") +
+                                   p.format("Szeged") + "</w:tc><w:tc>" + p.format("depot") + "</w:tc></w:tr></w:tbl></w:body></w:document>"})
+    assert "BudapestSzeged" not in rag.extract_text(f)
+
+
+def test_tabs_and_line_breaks_of_opendocument_are_spaces(tmp_path):
+    """(OpenDocument)"""
+    f = _zip(tmp_path / "a.odt", {"content.xml": "<o:body xmlns:o='o' xmlns:t='t'><t:p>Pressure<t:tab/>16 bar<t:line-break/>Weight</t:p></o:body>"})
+    assert rag.extract_text(f).split() == ["Pressure", "16", "bar", "Weight"]
+
+
+def test_speaker_notes_belong_to_their_slide(tmp_path):
+    """PowerPoint numbers the notes files on their own"""
+    a = "<p:sld xmlns:p='p' xmlns:a='a'><a:p><a:r><a:t>{}</a:t></a:r></a:p></p:sld>"
+    rel = "<Relationships><Relationship Id='rId2' Type='http://schemas.openxmlformats.org/officeDocument/2006/relationships/notesSlide' " \
+          "Target='../notesSlides/notesSlide1.xml'/></Relationships>"
+    f = _zip(tmp_path / "a.pptx", {"ppt/slides/slide1.xml": a.format("First"), "ppt/slides/slide2.xml": a.format("Second"),
+                                   "ppt/slides/_rels/slide2.xml.rels": rel, "ppt/notesSlides/notesSlide1.xml": a.format("said here")})
+    text = rag.extract_text(f)
+    assert text.index("said here") > text.index("[slide 2]")
+
+
+def test_a_short_sheet_does_not_swallow_the_name_of_the_next():
+    text = "[sheet Prices]\n\n| Part | Price |\n| KX-40 | 12500 |\n\n[sheet Discounts]\n\n| Buyer | Percent |\n| Schools | 15 |"
+    assert any("[sheet Discounts]" in c for c in rag.chunk_text(text))
+
+
+def test_a_cover_page_keeps_its_number_and_so_does_the_next():
+    c = rag.chunk_text("[page 1]\nThe title of this short report\n\n[page 2]\n" + "A longer text about pumps. " * 10)
+    assert len(c) == 1 and c[0].startswith("[page 1]") and "[page 2]\nA longer text" in c[0].replace("\n\n", "\n")
+
+
+def test_smaller_things_in_tables(tmp_path):
+    f = tmp_path / "a.csv"
+    f.write_text('Name,Note\nKX,"first line\nsecond line"\nKY,none\n', encoding="utf-8")
+    assert "| KX | first line second line |" in rag.extract_text(f)
+    rows = [["Report"]] * 12 + [["Part", "Price", "Stock"], ["KX", "1", "2"]]
+    assert "| Part | Price | Stock |\n| KX | 1 | 2 |" in doctext.table(rows)
+    cell = "<w:tc><w:tcPr><w:gridSpan w:val='{}'/></w:tcPr><w:p><w:r><w:t>{}</w:t></w:r></w:p></w:tc>"
+    f = _zip(tmp_path / "b.docx", {"word/document.xml": "<w:document xmlns:w='w'><w:body><w:tbl><w:tr>" + "".join(cell.format(1, x) for x in "ABC") +
+                                   "</w:tr><w:tr>" + cell.format(2, "wide") + cell.format(1, "last") + "</w:tr></w:tbl></w:body></w:document>"})
+    assert "| wide |  | last |" in rag.extract_text(f)
+    assert [doctext._shown(v, "time") for v in ("0.354166666", "1.5", "0.50001157")] == ["8:30", "36:00", "12:00:01"]
+    assert doctext._shown("45000", "date") == "2023-03-15"
