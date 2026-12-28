@@ -11,7 +11,7 @@ import sys
 import time
 from pathlib import Path
 import pytest
-from flintbox import builder, config, evals, insight, probe, train, trainenv
+from flintbox import builder, config, engine, evals, insight, probe, train, trainenv
 PY = sys.executable
 
 
@@ -465,3 +465,15 @@ def test_a_deleted_gguf_can_be_exported_again():
     m = train.my_models()[0]
     assert not [f for f in m["files"] if f["kind"] == "gguf"]
     assert m["export_error"], "the page shows the export button only with this text"
+
+
+def test_a_model_whose_gguf_was_deleted_is_not_offered_as_set_up(monkeypatch):
+    """An engine setup whose file is gone is not shown as ready ("starts on first use")."""
+    d = old_job("b", kind="build")
+    g = d / "out" / "m-Q8_0.gguf"
+    gguf(g, {"blk.0.attn_k.weight": [4, 4]})
+    train.save_job_cfg("b", gguf=str(g))
+    engine.deploy_gguf("b")
+    g.unlink()
+    dep = train.my_models()[0]["deployments"]
+    assert not dep or dep[0].get("missing") or dep[0].get("error"), dep

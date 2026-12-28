@@ -948,7 +948,7 @@ def my_models() -> list[dict]:
                 files.append({"kind": k, "path": str(od / sub), "size": sum(f.stat().st_size for f in (od / sub).glob("*") if f.is_file())})
         deps = []
         for m in engines:
-            if m.get("job") == jid:
+            if m.get("job") == jid and (engine.is_poly(m) or not m.get("gguf") or Path(m["gguf"]).exists()):  # without its file it cannot start
                 deps.append({"engine": "adapter" if m.get("loras") else "gguf", "id": m["id"], "name": m.get("name"),
                              "listed": m.get("listed", True), "port": m.get("port"), "quant": m.get("quant")})
         if cfg.get("ollama_model"):
