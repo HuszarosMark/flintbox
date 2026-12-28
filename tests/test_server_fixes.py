@@ -33,6 +33,13 @@ def client():
     settings()
 
 
+def switch_theme(client):
+    """What a page does when the user changes any one setting."""
+    page = client.get("/api/config").json()
+    r = client.put("/api/config", json={**page, "theme": "light"})
+    assert r.status_code == 200, r.text
+
+
 @pytest.fixture
 def org(tmp_path, monkeypatch):
     f = tmp_path / "policy.json"
@@ -254,3 +261,26 @@ def test_a_message_to_a_deleted_conversation_says_so(program):
 def test_an_address_with_capital_https_is_understood():
     """The connection dialog takes HTTPS://… as it is, not as a host called "HTTPS"."""
     assert connect.normalize_base("HTTPS://api.example.com/v1").lower() == "https://api.example.com/v1"
+
+
+@pytest.mark.parametrize("providers", [
+    {"mine": {**CONN, "api_key": "sk-my-own-key-123"}},
+    [CONN, {k: v for k, v in {**CONN, "name": "Mine", "api_key": "sk-my-own-key-123"}.items() if k != "id"}],
+], ids=["object instead of list", "connection without id"])
+def test_a_mistake_in_config_json_does_not_delete_the_connections(client, providers):
+    """Connections that Flintbox cannot use stay somewhere the user can get them back from when another setting is saved."""
+    settings(providers=providers)
+    switch_theme(client)
+    used = any(p.get("api_key") == "sk-my-own-key-123" for p in config.load()["providers"])
+    kept = [f for f in config.DATA_DIR.rglob("*.json*") if "sk-my-own-key-123" in f.read_text("utf-8", "replace")]
+    assert used or kept, "the connection and its key are gone from the disk"
+    said = [n for n in client.get("/api/data").json()["notices"] if n["level"] == "error" and "providers" in n["text"]]
+    assert said and any(f.name in said[-1]["text"] for f in kept), "the user is not told where the copy is"
+
+
+def test_a_damaged_connector_entry_stays_out_after_saving(client):
+    """An entry that is no connector is ignored after a setting was saved too, not only right after the start."""
+    settings(mcpServers={"command": "uvx", "good": {"type": "http", "url": "http://127.0.0.1:9/", "enabled": False}})
+    assert client.get("/api/mcp").status_code == 200
+    switch_theme(client)
+    assert client.get("/api/mcp").status_code == 200, "after saving any setting the list of connectors fails"

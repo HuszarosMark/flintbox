@@ -325,21 +325,33 @@ def unprotect(cfg: dict) -> dict:
     return cfg
 
 
-def _usable(user) -> dict:
-    """What config.json holds, without values of the wrong kind (a mistake while editing it by hand): the defaults stand in for them."""
+def _parse(text: str) -> dict:
+    return _usable(json.loads(text), text)
+
+
+def _usable(user, text: str = "") -> dict:
+    """What config.json holds, without values of the wrong kind (a mistake while editing it by hand): the defaults stand in for them.
+    text: the file as it is. A copy of it is kept when something is left out, because the next save writes the file without it."""
     if not isinstance(user, dict):
         raise ValueError("not a settings object")
+    left_out = []
     for k in wrong_kinds(user):
-        log.warning("config.json: %s has a value of the wrong kind; the default is used", k)
-        from . import datafiles
-        datafiles.notice(f"Settings: “{k}” in config.json has a value of the wrong kind, so the default is used. Correct the file or set it again.")
+        left_out.append(f"“{k}” has a value of the wrong kind")
         del user[k]
     for k in AT_LEAST_ONE:  # 0 output tokens: no model could answer
         if k in user and too_small(user[k]):
             del user[k]
     for k in ("providers", "engines"):
-        if k in user and any(not isinstance(x, dict) or not x.get("id") for x in user[k] or []):
-            user[k] = [x for x in user[k] if isinstance(x, dict) and x.get("id")]
+        good = [x for x in user.get(k) or [] if isinstance(x, dict) and x.get("id")]
+        if len(good) < len(user.get(k) or []):
+            left_out.append(f"“{k}” has an entry without an “id”")
+            user[k] = good
+    if len(good := _connectors(dict(user))["mcpServers"]) < len(user.get("mcpServers") or {}):
+        left_out.append("“mcpServers” has an entry that is no connector")
+        user["mcpServers"] = good
+    if left_out and text:
+        from . import datafiles
+        datafiles.keep_settings(text, "; ".join(left_out))
     return user
 
 
@@ -347,14 +359,14 @@ def _read_user() -> dict:
     """Several Flintbox programs share config.json; on Windows a read can meet another program's replace for a moment."""
     for i in range(20):
         try:
-            return unprotect(_usable(json.loads(CONFIG_PATH.read_text(encoding="utf-8-sig"))))
+            return unprotect(_parse(CONFIG_PATH.read_text(encoding="utf-8-sig")))
         except (PermissionError, ValueError) as e:  # ValueError: not JSON, or not even text
             if i == 19:
                 if isinstance(e, PermissionError):
                     raise
                 from . import datafiles
                 found = datafiles.recover_settings()
-                return unprotect(_usable(found)) if isinstance(found, dict) else {}
+                return unprotect(_parse(json.dumps(found, ensure_ascii=False))) if isinstance(found, dict) else {}
             time.sleep(0.05)
     return {}
 
@@ -368,7 +380,7 @@ def save(cfg: dict) -> None:
         # the file is newer than what this program read, or this copy is older than what another thread wrote
         if base is not None and (_disk_mtime() != _mtime or base is not getattr(_config, "base", None)):
             try:
-                now = _merge(DEFAULT_CONFIG, unprotect(_usable(json.loads(CONFIG_PATH.read_text(encoding="utf-8-sig")))))
+                now = _merge(DEFAULT_CONFIG, unprotect(_parse(CONFIG_PATH.read_text(encoding="utf-8-sig"))))
             except (OSError, ValueError):
                 now = base
             if now != base:

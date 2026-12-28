@@ -291,9 +291,30 @@ def _replace_damaged(key: str, path: Path):
         else:
             notice(f"{name}: the file was damaged and there is no backup, so an empty one is in use. The damaged file was kept "
                    f"in {BACKUPS}.", "error")
-        for old in [x for x in backups(key) if x["reason"] == "damaged"][KEEP["damaged"]:]:
-            for end in ("-wal", "-shm", ""):
-                Path(f"{BACKUPS / old['file']}{end}").unlink(missing_ok=True)
+        _drop_old_damaged(key)
+
+
+def _drop_old_damaged(key: str):
+    for old in [x for x in backups(key) if x["reason"] == "damaged"][KEEP["damaged"]:]:
+        for end in ("-wal", "-shm", ""):
+            Path(f"{BACKUPS / old['file']}{end}").unlink(missing_ok=True)
+
+
+def keep_settings(text: str, why: str):
+    """Parts of config.json cannot be used and will be missing from it after the next save: keep the file as it is now."""
+    said = f"Settings: in config.json {why}. Flintbox goes on without that. "
+    try:
+        same = [b["file"] for b in backups("settings") if b["reason"] == "damaged" and (BACKUPS / b["file"]).read_bytes() == text.encode("utf-8")]
+        if not same:
+            BACKUPS.mkdir(parents=True, exist_ok=True)
+            f = _target("settings", "damaged", ".json")
+            f.write_bytes(text.encode("utf-8"))
+            same = [f.name]
+            _drop_old_damaged("settings")
+        notice(f"{said}The file as it was is kept as {BACKUPS / same[0]}. Set the missing part again, or close all Flintbox programs, "
+               "correct that copy and put it in the place of config.json.", "error")
+    except OSError as e:
+        notice(f"{said}No copy of the file could be made ({e}): correct it before you change a setting, or that part is lost.", "error")
 
 
 def recover_settings() -> dict:
