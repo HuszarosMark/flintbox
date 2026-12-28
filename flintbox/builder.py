@@ -438,22 +438,12 @@ async def start_build(design: dict, force: bool = False) -> train.Job:
             job.save()
         cmd = await asyncio.to_thread(trainenv.python_cmd, [str(SCRIPT), str(job.dir / "config.json")], job.cfg.get("wsl_pidfile", ""))
         await job.run_cmds([cmd])
+        if job.status == "failed":  # what it had saved is exported, but nobody should take it for the finished model
+            job.cfg["error"] = "The training ended with an error (see the log). This is the last model it had saved, not the finished one."
         if job.status == "done" or (od / "model" / "config.json").exists() and job.status != "stopped":
-            await export(job)
+            await job.guard(export(job), export=True)
 
-    async def guarded():
-        try:
-            await run()
-        except Exception as e:  # noqa: BLE001 – show it on the build instead of leaving it "running"
-            with open(job.log, "a", encoding="utf-8") as fh:
-                fh.write(f"\nERROR: {e}\n")
-            if job.status == "running":
-                job.status = "failed"
-                job.ended = time.time()
-                job.save()
-
-    job.task = asyncio.create_task(guarded())
-    return job
+    return job.go(run())
 
 
 class GpuBusy(RuntimeError):
@@ -477,8 +467,7 @@ def start_export(jid: str) -> train.Job:
         raise RuntimeError("This build has no saved model yet")
     job.status = "running"
     job.save()
-    job.task = asyncio.create_task(export(job))
-    return job
+    return job.go(export(job), export=True)
 
 
 async def export(job: train.Job):

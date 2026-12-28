@@ -46,6 +46,7 @@ window.MyModels = (() => {
       <div class="kv" style="margin:10px 0">${isBuild ? `<span>Built</span><span>${esc(START[m.design?.start] || "")}${m.design?.teacher ? ` · teacher <span class="mono" style="font-size:12px">${esc(m.design.teacher)}</span>` : ""}</span>` : `<span>Base model</span><span class="mono" style="font-size:12px">${esc(m.base_model)}</span>`}
         <span>Folder</span><span class="row" style="gap:6px"><span class="mono grow" style="font-size:12px;word-break:break-all">${esc(m.folder)}</span><button class="btn sm" data-open>${icon("folder", 13)} Open</button></span>${files}</div>
       ${training ? `<div class="note">Still working – ${isBuild ? "building or exporting (see the New model page)" : "training or GGUF export in progress (see the Adapt a model page)"}.</div>` : ""}
+      ${m.error && !training ? `<div class="errbox" style="margin-bottom:8px">${esc(m.error)}</div>` : ""}
       ${m.export_error && !training ? `<div class="errbox" style="margin-bottom:8px">${esc(m.export_error)}</div><button class="btn sm pri" data-export>${icon("refresh", 13)} ${isBuild && !m.files.some(f => f.kind === "gguf") ? "Export GGUF" : "Retry GGUF export"}</button>` : ""}
       <h4 style="margin:14px 0 6px">Engines</h4><div class="list mmeng"></div>
       ${isBuild || !hasView("evals") ? "" : `<div class="btns" style="margin-top:10px"><button class="btn sm" data-eval>${icon("check", 13)} Evaluate</button><button class="btn sm" data-ins>${icon("layers", 13)} Insight</button></div>`}

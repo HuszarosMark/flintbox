@@ -98,12 +98,16 @@ class Job:
     async def run_cmds(self, cmds: list[list[str]]):
         with open(self.log, "ab") as fh:
             for c in cmds:
+                if self.status == "stopped":  # pressed while something was prepared, before there was a process to end
+                    break
                 fh.write(("\n$ " + " ".join(c) + "\n").encode())
                 fh.flush()
                 self.proc = await asyncio.create_subprocess_exec(*c, stdout=fh, stderr=subprocess.STDOUT,
                                                                  stdin=subprocess.DEVNULL, cwd=str(self.dir),
                                                                  env=_child_env(),
                                                                  **({"creationflags": subprocess.CREATE_NO_WINDOW} if IS_WIN else {}))
+                if self.status == "stopped":
+                    await asyncio.to_thread(self._end_process)
                 rc = await self.proc.wait()
                 if self.status == "stopped":
                     break
@@ -125,12 +129,34 @@ class Job:
                 trainenv.stop_pid(self.cfg["wsl_pidfile"])
             except Exception:  # noqa: BLE001
                 pass
+        self._end_process()
+        self.save()
+
+    def _end_process(self):
         if self.proc and self.proc.returncode is None:
             if IS_WIN:
                 subprocess.run(["taskkill", "/T", "/F", "/PID", str(self.proc.pid)], capture_output=True)
             else:
                 self.proc.kill()
-        self.save()
+
+    async def guard(self, work, export: bool = False):
+        """Await a part of the job. Whatever goes wrong in it ends up on the job, which would otherwise stay "running" for
+        ever. export: only the export failed; the trained model is there, so the run is done and can be exported again."""
+        try:
+            await work
+        except Exception as e:  # noqa: BLE001
+            with open(self.log, "a", encoding="utf-8") as fh:
+                fh.write(f"\nERROR: {e}\n")
+            if self.status == "running":
+                self.status = "done" if export else "failed"
+                if export:
+                    self.cfg["export_error"] = f"The export failed: {e}"
+                self.ended = time.time()
+                self.save()
+
+    def go(self, work, export: bool = False):
+        self.task = asyncio.create_task(self.guard(work, export))
+        return self
 
     def _ending(self) -> bool:
         """Stopped, but the rented machine is still saving its checkpoint."""
@@ -230,6 +256,19 @@ def newest_first(folder: Path) -> list[Path]:
     return sorted((d for d in folder.iterdir() if d.is_dir()), key=lambda d: (started(d), d.name), reverse=True)
 
 
+def read_meta(d: Path) -> dict | None:
+    """job.json of a run, also one of this program. "running" without a program that runs it: that was closed meanwhile."""
+    if j := JOBS_LIVE.get(d.name):
+        return {"id": d.name, "kind": j.kind, "cfg": j.cfg, "status": j.status, "started": j.started, "ended": j.ended}
+    try:
+        meta = json.loads((d / "job.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    if meta.get("status") == "running":
+        meta["status"] = "interrupted"
+    return meta
+
+
 def list_jobs() -> list[dict]:
     _dirs()
     out = []
@@ -237,12 +276,9 @@ def list_jobs() -> list[dict]:
         if d.name in JOBS_LIVE:
             j = JOBS_LIVE[d.name].info()
         else:
-            try:
-                meta = json.loads((d / "job.json").read_text(encoding="utf-8"))
-            except Exception:
+            meta = read_meta(d)
+            if not meta:
                 continue
-            if meta["status"] == "running":
-                meta["status"] = "interrupted"
             j = {**meta, "metrics": [], "log": "", "outputs": {}}
         last = next((m for m in reversed(j["metrics"]) if "loss" in m), None)
         out.append({k: j[k] for k in ("id", "kind", "status", "started", "ended")} |
@@ -297,7 +333,7 @@ def start_install(variant: str = "cuda", backend: str = "windows", distro: str =
             trainenv._home.pop(d, None)
             if job.status == "done" and not (load_cfg().get("train") or {}).get("wsl_distro"):
                 trainenv.save(trainenv.settings()["backend"], d)  # remember the distribution
-        job.task = asyncio.create_task(run())
+        job.go(run())
         return job
     uv = shutil.which("uv")
     if not uv:
@@ -311,7 +347,7 @@ def start_install(variant: str = "cuda", backend: str = "windows", distro: str =
     pk = PKGS + (install_spec()["cuda_extra"] if variant == "cuda" else [])
     cmds.append([uv, "pip", "install", "--python", py, *pk])
     JOBS_LIVE[job.id] = job
-    job.task = asyncio.create_task(job.run_cmds(cmds))
+    job.go(job.run_cmds(cmds))
     return job
 
 
@@ -424,10 +460,9 @@ def _launch(job: Job) -> Job:
             return
         await job.run_cmds([cmd])
         if job.status == "done":
-            await export_gguf(job)
+            await job.guard(export_gguf(job), export=True)
 
-    job.task = asyncio.create_task(run())
-    return job
+    return job.go(run())
 
 
 def start_export_gguf(jid: str) -> Job:
@@ -447,8 +482,7 @@ def start_export_gguf(jid: str) -> Job:
         raise RuntimeError("This run has no trained model to export")
     job.status = "running"
     job.save()
-    job.task = asyncio.create_task(export_gguf(job))
-    return job
+    return job.go(export_gguf(job), export=True)
 
 
 async def export_gguf(job: Job):
@@ -777,7 +811,7 @@ def start_ollama_import(jid: str, model_name: str = "") -> Job:
         if job.status == "done":
             save_job_cfg(jid, ollama_model=name)
 
-    job.task = asyncio.create_task(run())
+    job.go(run())
     return job
 
 
@@ -824,20 +858,16 @@ def my_models() -> list[dict]:
             busy.setdefault(j.cfg["source"], []).append(j.kind)
     out = []
     for d in newest_first(JOBS):
-        try:
-            meta = json.loads((d / "job.json").read_text(encoding="utf-8")) if d.name not in JOBS_LIVE else \
-                {"id": d.name, "kind": JOBS_LIVE[d.name].kind, "cfg": JOBS_LIVE[d.name].cfg,
-                 "status": JOBS_LIVE[d.name].status, "started": JOBS_LIVE[d.name].started, "ended": JOBS_LIVE[d.name].ended}
-        except Exception:  # noqa: BLE001
+        meta = read_meta(d)
+        if not meta or meta["kind"] not in ("train", "build"):
             continue
         kind = meta["kind"]
-        if kind not in ("train", "build") or meta["status"] not in ("done", "running", "stopped", "failed"):
-            continue
         cfg, jid = meta["cfg"], meta["id"]
         od = job_out(jid, cfg)
-        if kind == "train" and (meta["status"] not in ("done", "running") or
-                                not ((od / "adapter").exists() or (od / "merged" / "config.json").exists())):
+        if kind == "train" and not ((od / "adapter").exists() or (od / "merged" / "config.json").exists()):
             continue
+        if kind == "train" and meta["status"] in ("stopped", "failed", "interrupted") and checkpoint(jid, cfg):
+            continue  # not finished: it can be continued on the training page
         if kind == "build" and not ((od / "model" / "config.json").exists() or meta["status"] == "running"):
             continue
         files = []
@@ -858,12 +888,13 @@ def my_models() -> list[dict]:
             deps.append({"engine": "ollama", "id": cfg["ollama_model"], "name": cfg["ollama_model"],
                          "listed": ollama_in_flintbox(cfg["ollama_model"])})
         design = cfg.get("design") or {}
-        if kind == "build" and not cfg.get("gguf") and meta["status"] in ("stopped", "failed") and not cfg.get("export_error"):
-            cfg = {**cfg, "export_error": f"The build was {meta['status']} – the last saved model can still be exported"}
+        if not cfg.get("gguf") and meta["status"] in ("stopped", "failed", "interrupted") and not cfg.get("export_error"):
+            cfg = {**cfg, "export_error": f"The build {'was ' if meta['status'] != 'failed' else ''}{meta['status']} – the last saved model can still be exported"
+                   if kind == "build" else "The training is finished, but its last step (merging or exporting) was not. The adapter can be used."}
         out.append({"id": jid, "kind": kind, "name": cfg.get("name") or jid, "base_model": cfg.get("base_model", ""),
                     "method": cfg.get("method") or ("build" if kind == "build" else "lora"),
                     "design": {k: design.get(k) for k in ("arch", "start", "teacher")} if design else None,
                     "started": meta["started"], "ended": meta["ended"], "status": meta["status"], "folder": str(od),
-                    "quant": cfg.get("gguf_quant"), "export_error": cfg.get("export_error"), "files": files,
+                    "quant": cfg.get("gguf_quant"), "export_error": cfg.get("export_error"), "error": cfg.get("error"), "files": files,
                     "deployments": deps, "busy": busy.get(jid, []) + (["train"] if meta["status"] == "running" else [])})
     return out
