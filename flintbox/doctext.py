@@ -25,7 +25,12 @@ def _read(z: zipfile.ZipFile, name: str):
     if b"<!DOCTYPE" in data[:2000] or b"<!ENTITY" in data[:2000]:  # Office never writes these
         raise ValueError(f"{name} contains a document type definition")
     try:
-        return ElementTree.fromstring(data)
+        root = ElementTree.fromstring(data)
+        if b"Fallback" in data:  # the same text box once more, for older programs
+            for e in list(root.iter()):
+                for x in [x for x in e if _tag(x) == "Fallback"]:
+                    e.remove(x)
+        return root
     except ElementTree.ParseError as e:
         raise ValueError(f"{name} cannot be read: {e}") from e
 
@@ -58,6 +63,8 @@ def _run_text(e) -> str:
         t = _tag(x)
         if t == "t":
             out.append(x.text or "")
+        elif t == "noBreakHyphen":  # KX-40
+            out.append("-")
         elif t in ("tab", "br", "cr") or t == "p" and x is not e:  # also between the paragraphs of a cell or footnote
             out.append(" ")
     return "".join(out).strip()
@@ -128,9 +135,9 @@ def _odt(z: zipfile.ZipFile) -> str:
                 if text:
                     out.append("#" * min(6, int(_attr(x, "outline-level") or 1)) + " " + text if t == "h" else text)
             elif t == "table":
-                out.append(table([[_odt_text(c) for c in r if _tag(c) == "table-cell"]
+                out.append(table([[_odt_text(c) if _tag(c) == "table-cell" else "" for c in r if _tag(c) in ("table-cell", "covered-table-cell")]
                                   for r in x.iter() if _tag(r) == "table-row"]))
-            else:
+            elif t != "tracked-changes":  # deleted text
                 walk(x)
     walk(_read(z, "content.xml"))
     return "\n\n".join(filter(None, out))

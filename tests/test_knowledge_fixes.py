@@ -325,3 +325,22 @@ def test_numbers_of_excel_are_as_shown(tmp_path):
     f = _zip(tmp_path / "prices.xlsx", {"xl/worksheets/sheet1.xml": '<worksheet xmlns="http://x"><sheetData>' + row.format(1, "KX-39", "18", "")
                                         + row.format(2, "KX-40", "19.989999999999998", "") + "</sheetData></worksheet>"})
     assert "| KX-40 | 19.99 |" in doctext.extract(f)[0].splitlines(), doctext.extract(f)[0]
+
+
+def test_small_losses_in_word_and_opendocument(tmp_path):
+    """Text is there once, deleted text is not, part numbers stay whole, and values stay under their column names."""
+    w = lambda b: {"word/document.xml": f'<w:document xmlns:w="http://w" xmlns:mc="http://mc"><w:body>{b}</w:body></w:document>'}
+    o = lambda b: {"content.xml": f'<o:doc xmlns:o="http://o" xmlns:t="http://t"><o:body>{b}</o:body></o:doc>'}
+    p = lambda x: f"<w:p><w:r><w:t>{x}</w:t></w:r></w:p>"
+    cell = lambda x: f"<t:table-cell><t:p>{x}</t:p></t:table-cell>"
+    got = {n: doctext.extract(_zip(tmp_path / n, files))[0] for n, files in {
+        "hyphen.docx": w("<w:p><w:r><w:t>KX</w:t><w:noBreakHyphen/><w:t>40</w:t></w:r></w:p>"),
+        "box.docx": w(f"<w:p><w:r><mc:AlternateContent><mc:Choice>{p('Note')}</mc:Choice><mc:Fallback>{p('Note')}</mc:Fallback>"
+                      "</mc:AlternateContent></w:r></w:p>"),
+        "deleted.odt": o("<t:tracked-changes><t:changed-region><t:deletion><t:p>old 100</t:p></t:deletion></t:changed-region>"
+                         "</t:tracked-changes><t:p>new 200</t:p>"),
+        "merged.odt": o(f"<t:table><t:table-row>{cell('Part')}{cell('Size')}{cell('Price')}</t:table-row><t:table-row>"
+                        f"<t:table-cell t:number-columns-spanned=\"2\"><t:p>KX</t:p></t:table-cell><t:covered-table-cell/>{cell('300')}"
+                        "</t:table-row></t:table>")}.items()}
+    assert got == {"hyphen.docx": "KX-40", "box.docx": "Note", "deleted.odt": "new 200",
+                   "merged.odt": "| Part | Size | Price |\n| KX |  | 300 |"}
