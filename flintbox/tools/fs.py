@@ -197,13 +197,24 @@ async def list_dir(ctx: ToolContext, path: str = ".", depth: int = 2):
     return "\n".join(lines)
 
 
+def _globs(pattern: str) -> set[str]:
+    """The patterns for fnmatch behind one with "**/" and {a,b}: "**/" also stands for no folder at all."""
+    pattern = pattern.replace("\\", "/").removeprefix("./")
+    if m := re.search(r"\{([^{}]*,[^{}]*)\}", pattern):
+        return set().union(*(_globs(pattern[:m.start()] + x + pattern[m.end():]) for x in m[1].split(",")))
+    return {pattern, pattern.replace("**/", "")}
+
+
+def _fits(rel: str, patterns: set[str]) -> bool:
+    name = rel.rpartition("/")[2]
+    return any(fnmatch.fnmatch(rel, x) or fnmatch.fnmatch(name, x) for x in patterns)
+
+
 @tool("glob", "Find files by glob pattern, e.g. '**/*.py'. Returns paths relative to the search root.",
       {"properties": {"pattern": {"type": "string"}, "path": {"type": "string"}}, "required": ["pattern"]})
 async def glob_tool(ctx: ToolContext, pattern: str, path: str = "."):
     root = ctx.resolve(path)
-    pattern = pattern.replace("\\", "/").removeprefix("./")
-    # "**/" also stands for no folder at all; fnmatch wants at least one
-    patterns = {pattern, pattern.replace("**/", "")}
+    patterns = _globs(pattern)
 
     def find() -> str:
         out = []
@@ -211,7 +222,7 @@ async def glob_tool(ctx: ToolContext, pattern: str, path: str = "."):
             dirs[:] = [d for d in dirs if d not in SKIP_DIRS]
             for f in files:
                 rel = os.path.relpath(os.path.join(dp, f), root).replace("\\", "/")
-                if any(fnmatch.fnmatch(rel, x) for x in patterns) or fnmatch.fnmatch(f, pattern):
+                if _fits(rel, patterns):
                     out.append(rel)
                     if len(out) >= 300:
                         return "\n".join(out) + "\n… (truncated at 300)"
@@ -249,12 +260,15 @@ async def grep(ctx: ToolContext, pattern: str, path: str = ".", glob: str = "", 
         if ignore_case:
             args.append("-i")
         if glob:
-            args += ["-g", glob]
-        args += ["-e", pattern, str(root)]
-        proc = await asyncio.create_subprocess_exec(*args, stdout=asyncio.subprocess.PIPE,
+            args += ["-g", glob.replace("\\", "/").removeprefix("./")]
+        inside = root.is_dir()  # ripgrep reads filters with a folder in them from where it runs
+        args += ["-e", pattern, "." if inside else str(root)]
+        proc = await asyncio.create_subprocess_exec(*args, cwd=str(root) if inside else None, stdout=asyncio.subprocess.PIPE,
                                                     stderr=asyncio.subprocess.PIPE)
         out, err = await proc.communicate()
         lines = out.decode("utf-8", "replace").splitlines()
+        if inside:
+            lines = [str(root).rstrip("\\/") + os.sep + ln[2:] if ln[:2] in ("./", ".\\") else ln for ln in lines]
         if proc.returncode == 2 and not lines and (why := err.decode("utf-8", "replace").strip()):  # e.g. a mistake in the pattern
             raise ToolError(f"The search failed: {why[:600]}")
     else:
@@ -264,13 +278,15 @@ async def grep(ctx: ToolContext, pattern: str, path: str = ".", glob: str = "", 
             raise ToolError(f"The search failed: the pattern {pattern!r} is not a valid regular expression: {e}") from e
         lines = []
 
+        wanted = _globs(glob)
+
         def scan():
             files = [root] if root.is_file() else None
             if files is None:
                 files = []
                 for dp, dirs, fs in os.walk(root):
                     dirs[:] = [d for d in dirs if d not in SKIP_DIRS]
-                    files += [os.path.join(dp, f) for f in fs if not glob or fnmatch.fnmatch(f, glob)]
+                    files += [x for f in fs if (x := os.path.join(dp, f)) and (not glob or _fits(os.path.relpath(x, root).replace("\\", "/"), wanted))]
             for f in files:
                 try:
                     with open(f, encoding="utf-8", errors="strict") as fh:

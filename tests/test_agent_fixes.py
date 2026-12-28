@@ -4,13 +4,15 @@ import asyncio
 import json
 import os
 import time
+from pathlib import Path
 import httpx
 import pytest
 from fastapi.testclient import TestClient
 from flintbox import assistant, auth, cmdcheck, config, guard, llm, rag, server, store
 from flintbox.agent import Agent, _est
-from flintbox.tools import REGISTRY, ToolContext, load_builtin, web
+from flintbox.tools import REGISTRY, ToolContext, load_builtin, fs, web
 load_builtin()
+RG = Path(__file__).resolve().parents[1] / "build/dist/Flintbox/tools/rg/rg.exe"
 
 
 @pytest.fixture
@@ -202,6 +204,18 @@ def test_a_command_that_reads_a_credential_file_asks(make, args):
     """Credential files ask in every mode, also when the folder is given as cwd or the name has no dot."""
     a, ctx, _ = make()
     assert a._decide(REGISTRY["run_command"], args, ctx)[0] == "ask"
+
+
+@pytest.mark.parametrize("rg", [None, str(RG)], ids=["own search", "ripgrep"])
+def test_grep_accepts_a_filter_with_a_folder(make, workspace, monkeypatch, run, rg):
+    """glob='src/**/*.py' finds the text in src, as the glob tool does with the same pattern."""
+    if rg and not RG.exists():
+        pytest.skip("no ripgrep")
+    monkeypatch.setattr(fs.shutil, "which", lambda n: rg)
+    _, ctx, _ = make()
+    (workspace / "src" / "a").mkdir(parents=True)
+    (workspace / "src" / "a" / "m.py").write_text("needle\n", encoding="utf-8")
+    assert "needle" in run(fs.grep(ctx, "needle", glob="src/**/*.py"))
 
 
 def test_a_single_task_object_starts_one_subagent(make, run):
