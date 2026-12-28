@@ -13,6 +13,8 @@ Corrections only. Updating is recommended to everybody who uses 1.0.0.
 - The permission mode chosen before the first message counts. Choosing *Plan* on the start page showed and used *Ask before changes*
   instead. The same with *Self-check*, and with a choice made while a conversation was loading.
 - VS Code: a message goes to the chat that was opened last. After *New chat* it could go to the chat before.
+- When the program of a model ends in the middle of an answer, the message says so also for models that fill the graphics card. In 1.0.0
+  it often said only that the server had closed the connection.
 - Thoughts that a model ends in the middle of a line are no longer shown as part of the answer.
 - A model that went on after its Flintbox was killed can be stopped, changed and deleted. This concerns Flintbox run from source.
 - Model Builder: a training that is over is no longer reported as going on at a paid machine; and before a build starts, Flintbox says
