@@ -11,6 +11,9 @@ under the minor version they belong to, and they are included in the next publis
 - **Fixed: the agent could wait for an answer that nobody was asked for,** when a model sent a file's content as an object instead of text.
   Arguments now get the type the tool asks for, so small models can also write JSON files.
 - Rewinding says which files it could not bring back (20 MB and more), and a second attachment with the same name no longer replaces the first.
+- **Fixed: knowledge bases could break while they were indexed.** When another Flintbox program was busy, one failed write left the knowledge
+  bases unusable until a restart; a document that could not be stored lost its text for good; a source added during a run was never indexed;
+  and changing the search mode during a run mixed old and new vectors. Damaged documents are found and read again by themselves.
 
 ## 0.24.6 – 2026-12-28
 

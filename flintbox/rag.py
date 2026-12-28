@@ -6,6 +6,7 @@ endpoint, e.g. Ollama `nomic-embed-text`), vector similarity is fused with BM25 
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import logging
 import math
@@ -74,6 +75,24 @@ def db() -> sqlite3.Connection:
         return _conn
 
 
+@contextlib.contextmanager
+def _write():
+    """One change of the database: all of it or nothing. Without the rollback a write that failed (another Flintbox program
+    was busy) would leave a half transaction open, and this program could neither read what is new nor write any more."""
+    with _lock:
+        c = db()
+        if c.in_transaction:  # part of a bigger change
+            yield c
+            return
+        c.execute("BEGIN IMMEDIATE")
+        try:
+            yield c
+            c.commit()
+        except BaseException:
+            c.rollback()
+            raise
+
+
 def reopen():
     """The database was restored from a backup: nothing that was read from it before is true any more."""
     global _conn
@@ -81,8 +100,8 @@ def reopen():
         if _conn is not None:
             _conn.close()
             _conn = None
-        db().execute("UPDATE collections SET rev=?", (int(time.time()),))  # vectors and graphs in memory, in every program
-        db().commit()
+        with _write() as c:
+            c.execute("UPDATE collections SET rev=?", (int(time.time()),))  # vectors and graphs in memory, in every program
 
 
 def _changed(cid: str):
@@ -122,12 +141,13 @@ def get_collection(cid: str) -> dict | None:
 
 
 def create_collection(name: str, description: str = "", embed_provider: str = "", embed_model: str = "") -> dict:
-    cid = _slug(name)
-    with _lock:
+    with _write():
+        cid = _slug(name)
+        for t in ("chunks", "docs"):  # left by a run that went on after a knowledge base of this name was deleted
+            db().execute(f"DELETE FROM {t} WHERE coll=?", (cid,))
         db().execute("INSERT INTO collections(id,name,description,embed_provider,embed_model,created,chunk_chars,format) "
                      "VALUES(?,?,?,?,?,?,?,?)",
                      (cid, name.strip() or cid, description, embed_provider, embed_model, time.time(), CHUNK, FORMAT))
-        db().commit()
     return get_collection(cid)
 
 
@@ -140,7 +160,7 @@ def update_collection(cid: str, **kw) -> dict:
     if "watch" in sets:
         sets["watch"] = 1 if sets["watch"] else 0
     if sets:
-        with _lock:
+        with _write():
             db().execute(f"UPDATE collections SET {', '.join(k + '=?' for k in sets)} WHERE id=?", (*sets.values(), cid))
             if ("embed_model" in sets and sets["embed_model"] != old["embed_model"]) or \
                ("embed_provider" in sets and sets["embed_provider"] != old["embed_provider"]):
@@ -148,7 +168,6 @@ def update_collection(cid: str, **kw) -> dict:
                 _changed(cid)
                 # force re-embed on next index: files by mtime, web pages by content hash
                 db().execute("UPDATE docs SET mtime=0, hash='' WHERE coll=?", (cid,))
-            db().commit()
     return get_collection(cid)
 
 
@@ -156,11 +175,10 @@ def delete_collection(cid: str):
     t = tasks.running("index", cid)
     if t:
         tasks.stop(t.id)
-    with _lock:
-        db().execute("DELETE FROM chunks WHERE coll=?", (cid,))
-        db().execute("DELETE FROM docs WHERE coll=?", (cid,))
-        db().execute("DELETE FROM collections WHERE id=?", (cid,))
-        db().commit()
+    with _write() as c:
+        c.execute("DELETE FROM chunks WHERE coll=?", (cid,))
+        c.execute("DELETE FROM docs WHERE coll=?", (cid,))
+        c.execute("DELETE FROM collections WHERE id=?", (cid,))
     up = RAG_DIR / "files" / cid
     if up.exists():
         import shutil
@@ -169,6 +187,11 @@ def delete_collection(cid: str):
 
 def set_sources(cid: str, add: list[str] = (), remove: list[str] = (), web: dict | None = None) -> dict:
     """web: crawl options for URL sources added now, {"depth": -1 (unlimited) | 0 (only that page) | n, "max": pages}."""
+    with _write():
+        return _set_sources(cid, add, remove, web)
+
+
+def _set_sources(cid: str, add, remove, web) -> dict:
     c = get_collection(cid)
     if not c:
         raise KeyError(cid)
@@ -180,20 +203,18 @@ def set_sources(cid: str, add: list[str] = (), remove: list[str] = (), web: dict
             src.append(s)
         if s.startswith(("http://", "https://")):
             wopts[s] = {"depth": int((web or {}).get("depth", -1)), "max": int((web or {}).get("max", WEB_MAX))}
-    with _lock:
-        db().execute("UPDATE collections SET sources=?, web=? WHERE id=?",
-                     (json.dumps(src, ensure_ascii=False), json.dumps(wopts, ensure_ascii=False), cid))
-        if remove:  # drop docs that came from removed sources
-            for r in remove:
-                pats = [r.rstrip("\\/") + "%"]
-                if r.startswith(("http://", "https://")):
-                    pats.append(_scope(r)[2] + "%")
-                for pat in pats:
-                    db().execute("DELETE FROM chunks WHERE doc IN (SELECT id FROM docs WHERE coll=? AND (path=? OR path LIKE ?))",
-                                 (cid, r, pat))
-                    db().execute("DELETE FROM docs WHERE coll=? AND (path=? OR path LIKE ?)", (cid, r, pat))
-            _changed(cid)
-        db().commit()
+    db().execute("UPDATE collections SET sources=?, web=? WHERE id=?",
+                 (json.dumps(src, ensure_ascii=False), json.dumps(wopts, ensure_ascii=False), cid))
+    if remove:  # drop docs that came from removed sources
+        for r in remove:
+            pats = [r.rstrip("\\/") + "%"]
+            if r.startswith(("http://", "https://")):
+                pats.append(_scope(r)[2] + "%")
+            for pat in pats:
+                db().execute("DELETE FROM chunks WHERE doc IN (SELECT id FROM docs WHERE coll=? AND (path=? OR path LIKE ?))",
+                             (cid, r, pat))
+                db().execute("DELETE FROM docs WHERE coll=? AND (path=? OR path LIKE ?)", (cid, r, pat))
+        _changed(cid)
     return get_collection(cid)
 
 
@@ -351,6 +372,10 @@ def _prefix(model: str, kind: str) -> str:
     if "mxbai" in m and kind == "query":
         return "Represent this sentence for searching relevant passages: "
     return ""
+
+
+class EmbedError(RuntimeError):
+    """The embedding model does not answer as it should."""
 
 
 async def embed(provider_id: str, model: str, texts: list[str], kind: str = "doc") -> list[list[float]]:
@@ -658,10 +683,26 @@ async def _fetch_url(url: str) -> tuple[str, str]:
     raise RuntimeError("The page is not readable")
 
 
+class Superseded(Exception):
+    """The knowledge base was deleted, or its embedding model changed, while a run was busy with it."""
+
+
+def _state(cid: str) -> tuple | None:
+    """What a run depends on: when the knowledge base was made and how it is embedded. None: it is gone."""
+    r = db().execute("SELECT created, embed_provider, embed_model FROM collections WHERE id=?", (cid,)).fetchone()
+    return tuple(r) if r else None
+
+
 def _store_doc(cid: str, path: str, title: str, mtime: float, size: int, chunks: list[str],
-               vecs: list[list[float]] | None, h: str = ""):
-    with _lock:
-        c = db()
+               vecs: list[list[float]] | None, h: str = "", state: tuple | None = None):
+    if vecs is not None and len(vecs) != len(chunks):
+        raise EmbedError(f"Embedding error: {len(vecs)} vectors for {len(chunks)} passages")
+    clean = lambda s: s.encode("utf-8", "replace").decode("utf-8")  # half an emoji cannot be stored  # noqa: E731
+    rows = [(i, clean(t), _pack(vecs[i]) if vecs else None) for i, t in enumerate(chunks)]
+    title = clean(title)
+    with _write() as c:
+        if state is not None and _state(cid) != state:
+            raise Superseded
         old = c.execute("SELECT id FROM docs WHERE coll=? AND path=?", (cid, path)).fetchone()
         if old:
             c.execute("DELETE FROM chunks WHERE doc=?", (old["id"],))
@@ -672,9 +713,8 @@ def _store_doc(cid: str, path: str, title: str, mtime: float, size: int, chunks:
             did = c.execute("INSERT INTO docs(coll,path,title,mtime,size,n_chunks,hash) VALUES(?,?,?,?,?,?,?)",
                             (cid, path, title, mtime, size, len(chunks), h)).lastrowid
         c.executemany("INSERT INTO chunks(coll,doc,ord,text,vec) VALUES(?,?,?,?,?)",
-                      [(cid, did, i, t, _pack(vecs[i]) if vecs else None) for i, t in enumerate(chunks)])
+                      [(cid, did, *r) for r in rows])
         _changed(cid)
-        c.commit()
 
 
 def _changed_files(coll: dict, paths: set[str]) -> tuple[list[Path], set[str]]:
@@ -702,13 +742,21 @@ def _changed_files(coll: dict, paths: set[str]) -> tuple[list[Path], set[str]]:
 
 def start_index(cid: str, full: bool = False, paths: set[str] | None = None) -> tasks.Task:
     """Index a collection. paths: only these changed files/folders (the folder watcher); otherwise every source,
-    skipping files whose modification time is unchanged."""
-    t = tasks.running("index", cid)
-    if t:
-        return t
+    skipping files whose modification time is unchanged. While a run is busy, what it does not cover yet (new sources, a
+    changed search mode, a full rebuild) is done by another one right after it."""
     coll = get_collection(cid)
     if not coll:
         raise KeyError(cid)
+    plan = {"full": full, "paths": paths, "covers": (coll["sources"], coll["web"], _state(cid))}
+    t = tasks.running("index", cid)
+    if t:
+        now = _runs.get(t.id)
+        if paths is not None or (full and not (now and now["full"])) or (now and (now["paths"] is not None or now["covers"] != plan["covers"])):
+            w = _next.get(cid)
+            both = None if paths is None or (w and w["paths"] is None) else (w["paths"] if w else set()) | set(paths)
+            _next[cid] = {"full": full or bool(w and w["full"]), "paths": both}
+        return t
+    state = _state(cid)
 
     async def run(task: tasks.Task):
         import hashlib
@@ -730,6 +778,10 @@ def start_index(cid: str, full: bool = False, paths: set[str] | None = None) -> 
                 else:
                     files += await asyncio.to_thread(lambda s=s: list(_iter_files(s)))
         known = {d["path"]: d for d in docs(cid)}
+        with _lock:  # stored without their text by Flintbox 0.24 or older: read them again
+            for r in db().execute("SELECT path FROM docs d WHERE coll=? AND n_chunks>0 AND NOT EXISTS "
+                                  "(SELECT 1 FROM chunks k WHERE k.doc=d.id)", (cid,)).fetchall():
+                known[r["path"]].update(mtime=-1, hash="")
         seen: set[str] = set()
         stats = {"chunks": 0, "pages": 0, "unchanged": 0}
         emb = (coll["embed_provider"], coll["embed_model"]) if coll["embed_model"] else None
@@ -746,7 +798,7 @@ def start_index(cid: str, full: bool = False, paths: set[str] | None = None) -> 
                 for b in range(0, len(chunks), 32):
                     task.check()
                     vecs += await embed(emb[0], emb[1], [f"{title}\n{c}" for c in chunks[b:b + 32]])
-            await asyncio.to_thread(_store_doc, cid, path, title, mtime, fsize, chunks, vecs, h)
+            await asyncio.to_thread(_store_doc, cid, path, title, mtime, fsize, chunks, vecs, h, state)
             stats["chunks"] += len(chunks)
 
         def failed(name: str, e: Exception):
@@ -768,7 +820,7 @@ def start_index(cid: str, full: bool = False, paths: set[str] | None = None) -> 
                 if missing:
                     errors.append(f"{f.name}: {missing}")
                 await store(path, f.name, text, st.st_mtime, st.st_size, headings=f.suffix.lower() in doctext.HEADED)
-            except asyncio.CancelledError:
+            except (asyncio.CancelledError, Superseded):
                 raise
             except Exception as e:  # noqa: BLE001
                 failed(f.name, e)
@@ -791,11 +843,11 @@ def start_index(cid: str, full: bool = False, paths: set[str] | None = None) -> 
                         continue
                     try:
                         await store(url, title, text, time.time(), len(text), h)
-                    except asyncio.CancelledError:
+                    except (asyncio.CancelledError, Superseded):
                         raise
                     except Exception as e:  # noqa: BLE001
                         failed(url, e)
-            except asyncio.CancelledError:
+            except (asyncio.CancelledError, Superseded):
                 raise
             except Exception as e:  # noqa: BLE001
                 failed(w, e)
@@ -808,7 +860,9 @@ def start_index(cid: str, full: bool = False, paths: set[str] | None = None) -> 
             gone_all = gone_paths & set(known)
         else:
             gone_all = {p for p in set(known) - seen if not any(_under(p, k) for k in keep)}
-        with _lock:
+        with _write():
+            if _state(cid) != state:
+                raise Superseded
             for gone in gone_all:
                 db().execute("DELETE FROM chunks WHERE doc=?", (known[gone]["id"],))
                 db().execute("DELETE FROM docs WHERE id=?", (known[gone]["id"],))
@@ -816,13 +870,34 @@ def start_index(cid: str, full: bool = False, paths: set[str] | None = None) -> 
             db().execute("UPDATE collections SET indexed=? WHERE id=?", (time.time(), cid))
             if full and paths is None and not keep:
                 db().execute("UPDATE collections SET format=? WHERE id=?", (FORMAT, cid))
-            db().commit()
         task.progress(base + stats["pages"], base + stats["pages"], detail="Done")
         return {"files": len(files), "pages": stats["pages"], "unchanged_pages": stats["unchanged"],
                 "chunks": stats["chunks"], "removed": len(gone_all), "errors": errors[:20]}
 
     title = f"Updating: {coll['name']}" if paths is not None else f"Indexing: {coll['name']}"
-    return tasks.start("index", title, run, ref=cid)
+
+    async def whole(task: tasks.Task):
+        try:
+            return await run(task)
+        except Superseded:
+            if _state(cid) is None:
+                return {"files": 0, "pages": 0, "unchanged_pages": 0, "chunks": 0, "removed": 0, "errors": ["The knowledge base was deleted"]}
+            _next.setdefault(cid, {"full": full, "paths": None})  # the search mode changed: again, with the new one
+            return {"files": 0, "pages": 0, "unchanged_pages": 0, "chunks": 0, "removed": 0, "errors": []}
+
+    def after(_):
+        _runs.pop(t.id, None)
+        w = _next.pop(cid, None)
+        if w and t.status != "stopped" and _state(cid) is not None:
+            start_index(cid, **w)
+    t = tasks.start("index", title, whole, ref=cid)
+    _runs[t.id] = plan
+    t._task.add_done_callback(after)
+    return t
+
+
+_runs: dict[str, dict] = {}  # task id -> what the run covers
+_next: dict[str, dict] = {}  # collection -> the run that has to follow the present one
 
 
 # ------------------------------------------------------------------ search

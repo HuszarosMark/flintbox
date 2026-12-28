@@ -1,0 +1,130 @@
+"""Knowledge bases keep what they have and find what is in them: regressions."""
+import asyncio
+import json
+import os
+import sqlite3
+import time
+import pytest
+from flintbox import rag
+LONG = "This sentence is long enough to make a chunk on its own and talks about {}. "
+
+
+async def _index(cid, **kw):
+    t = rag.start_index(cid, **kw)
+    await asyncio.wait({t._task})
+    return t
+
+
+def _names(cid):
+    return sorted(d["title"] for d in rag.docs(cid))
+
+
+@pytest.fixture
+def kb(tmp_path):
+    src = tmp_path / "docs"
+    src.mkdir()
+    (src / "pumps.md").write_text(LONG.format("centrifugal pumps") * 3, encoding="utf-8")
+    c = rag.create_collection(f"D {tmp_path.name}")
+    rag.set_sources(c["id"], add=[str(src)])
+    yield c["id"], src
+    if rag.db().in_transaction:
+        rag.db().rollback()
+    rag.delete_collection(c["id"])
+
+
+def test_a_source_added_while_indexing_is_indexed(kb, run, tmp_path):
+    cid, _ = kb
+    more = tmp_path / "more"
+    more.mkdir()
+    (more / "valves.md").write_text(LONG.format("butterfly valves") * 3, encoding="utf-8")
+
+    async def go():
+        first = rag.start_index(cid)
+        rag.set_sources(cid, add=[str(more)])  # what POST /sources does while the first run is busy
+        second = rag.start_index(cid)
+        await asyncio.wait({first._task, second._task})
+        for _ in range(20):
+            await asyncio.sleep(0.05)
+            if t := rag.tasks.running("index", cid):
+                await asyncio.wait({t._task})
+    run(go())
+    assert _names(cid) == ["pumps.md", "valves.md"]
+
+
+def test_vectors_of_the_old_model_do_not_stay_after_a_change_while_indexing(kb, run, monkeypatch):
+    cid, src = kb
+    for i in range(4):
+        (src / f"n{i}.md").write_text(LONG.format(f"subject {i}") * 3, encoding="utf-8")
+    rag.update_collection(cid, embed_provider="p", embed_model="old")
+
+    async def embed(provider, model, texts, kind="doc"):
+        await asyncio.sleep(0.03)
+        return [[1.0, 0.0] if model == "old" else [0.0, 1.0] for _ in texts]
+    monkeypatch.setattr(rag, "embed", embed)
+
+    async def go():
+        t = rag.start_index(cid)
+        await asyncio.sleep(0.05)
+        rag.update_collection(cid, embed_model="new")
+        t2 = rag.start_index(cid)  # what the page does after the change
+        await asyncio.wait({t._task, t2._task})
+        while t := rag.tasks.running("index", cid):
+            await asyncio.wait({t._task})
+        await _index(cid)  # and even one more Refresh
+    run(go())
+    old = [r for r in rag.db().execute("SELECT vec FROM chunks WHERE coll=?", (cid,)) if r["vec"] == rag._pack([1.0, 0.0])]
+    assert not old, f"{len(old)} chunks keep vectors of the old model"
+
+
+def test_a_document_that_cannot_be_stored_is_tried_again(kb, run):
+    cid, src = kb
+    nb = src / "note.ipynb"
+    nb.write_text(json.dumps({"cells": [{"source": [LONG.format("good text") * 2]}]}), encoding="utf-8")
+    run(_index(cid))
+    assert run(rag.search("good text", [cid]))
+    nb.write_text('{"cells":[{"source":["' + LONG.format("good text") * 2 + ' \\ud83d broken"]}]}', encoding="utf-8")
+    os.utime(nb, (time.time() + 5, time.time() + 5))
+    run(_index(cid))
+    d = next(d for d in rag.docs(cid) if d["title"] == "note.ipynb")
+    n = rag.db().execute("SELECT COUNT(*) FROM chunks WHERE doc=?", (d["id"],)).fetchone()[0]
+    assert n == d["n_chunks"] > 0, f"the document says {d['n_chunks']} chunks, the index has {n}"
+
+
+def test_a_busy_database_does_not_break_the_connection_for_good(kb, run):
+    cid, _ = kb
+    c = rag.db()
+    c.execute("PRAGMA busy_timeout=100")
+    other = sqlite3.connect(rag.DB_PATH, isolation_level=None)  # another Flintbox program
+    try:
+        other.execute("BEGIN IMMEDIATE")
+        with pytest.raises(sqlite3.OperationalError):
+            rag.update_collection(cid, description="first")
+        rag.list_collections()  # the page asks every few seconds
+        other.execute("UPDATE collections SET description='from the other program' WHERE id=?", (cid,))
+        other.execute("COMMIT")
+        assert rag.get_collection(cid)["description"] == "from the other program", "stale read"
+        rag.update_collection(cid, description="second")
+    finally:
+        other.close()
+        c.rollback()
+        c.execute("PRAGMA busy_timeout=15000")
+
+
+def test_a_deleted_collection_does_not_come_back(run, tmp_path):
+    """another program deletes the knowledge base while this one indexes it"""
+    c = rag.create_collection(f"Ghost {tmp_path.name}")["id"]
+    f = tmp_path / "a.md"
+    f.write_text(LONG.format("secret things") * 3, encoding="utf-8")
+    rag.set_sources(c, add=[str(f)])
+
+    async def go():
+        t = rag.start_index(c)
+        rag.db().execute("DELETE FROM collections WHERE id=?", (c,))  # as delete_collection does it in another process
+        rag.db().commit()
+        await asyncio.wait({t._task})
+    run(go())
+    try:
+        again = rag.create_collection(f"Ghost {tmp_path.name}")
+        assert again["n_docs"] == 0, "a new knowledge base starts with the documents of the deleted one"
+    finally:
+        rag.delete_collection(c)
