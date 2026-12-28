@@ -3,7 +3,7 @@
 Versions follow `MAJOR.MINOR.PATCH`. Patch builds are usually not published separately: their changes are then listed
 under the minor version they belong to, and they are included in the next published release.
 
-## Unreleased
+## 0.24.8 – 2026-12-28
 
 - **Security: tools that were switched off still ran when a model named them.** This concerned the organization policy `web_access: false`, *Web* off
   in a conversation, read-only subagents and the page assistants of Data Prep and Model Builder. Only tools that are offered run now.
