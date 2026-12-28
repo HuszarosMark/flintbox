@@ -4,7 +4,7 @@ The automatic tests run without a graphics card. This one takes the built `Flint
 them badly. Run it before a release:
 
 ```
-python scripts/stability/run.py --program build/dist/Flintbox --gguf MODEL.gguf --out DIR [--llama DIR] [--minutes 8] [--train-env DIR]
+python scripts/stability/run.py --program build/dist/Flintbox --gguf MODEL.gguf --out DIR [--llama DIR] [--polystrata SETUP.json --extra "…"] [--minutes 8] [--train-env DIR]
 ```
 
 Everything happens in data folders of its own below `--out`; an installed Flintbox and its data are not touched. `--only load,stop`
@@ -27,6 +27,26 @@ Flintbox Serve runs from the source here and is reachable from this computer onl
 is tried on GitHub for every release (`packaging/try_installer.ps1`): update of a running older version, all five programs, the bundled
 tools, removal.
 
+## Flintbox 1.0.0 with PolyStrata
+
+28 December 2026, on the same laptop: PolyStrata 0.2.20-poly.18 with Qwen4-35B-A3B, UD-Q3_K_XL (30.9 GB, context 32,768), shortly before the
+release.
+
+| Check | Result |
+|---|---|
+| `load` | Loaded in 16 to 22 s; the card went from 1.0 to 4.4 GB and back each time |
+| `stop` | The answer ended at once; the next one came after 2 to 3 s |
+| `many` | Six conversations, all right after 14 to 17 s |
+| `crash` | A readable message, and the conversation went on after about 33 s, which is the engine's new start |
+| `power` | No process left, the card free, the conversation still there |
+| `soak` | 2 minutes: 129 answers, 24 stopped ones, 20 updates of a knowledge base, no error; the card up to 5.3 GB and 79 °C |
+
+The first run found that an error of PolyStrata reached the user as raw text. That was corrected before the release. `serve`, `long` and
+`train` were not run with PolyStrata.
+
+The installer of 1.0.0 updated a running 0.24.19 on a clean Windows at GitHub; the conversation and the settings were still there, and
+all five programs started.
+
 ## Flintbox 0.24.19
 
 28 December 2026, RTX 3060 Laptop (6 GB), 64 GB of RAM, Windows 11, llama.cpp b13726 (CUDA), a 9B model of 5.6 GB. All checks passed.
@@ -34,5 +54,5 @@ A 30B model of 13.8 GB, which does not fit on the card, passed `load`, `stop`, `
 
 - Mixed work for 8 minutes: 95 answers, 96 stopped ones, 80 updates of a knowledge base and 2,135 page requests without an error. The
   program used 590 MB in the middle and 591 MB at the end; the slowest page took 0.2 s.
-- 24 clients of Flintbox Serve were done after 133 s, each with the right answer.
+- 24 clients of Flintbox Serve were done after 133 s; everyone who stayed got the right answer.
 - The tiny model was built in 34 s with the card at up to 92 %.
