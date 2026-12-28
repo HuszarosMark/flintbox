@@ -3,7 +3,7 @@
 Versions follow `MAJOR.MINOR.PATCH`. Patch builds are usually not published separately: their changes are then listed
 under the minor version they belong to, and they are included in the next published release.
 
-## Unreleased
+## 0.24.12 – 2026-12-28
 
 - With several NVIDIA cards llama.cpp now divides a model between them. The memory plan knew the first card only and
   left the rest of the model on the processor.
