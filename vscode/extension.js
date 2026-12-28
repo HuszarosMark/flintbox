@@ -78,6 +78,8 @@ function tokenFile() {
   try { return fs.readFileSync(path.join(home, ".api-token"), "utf8").trim(); } catch (_) { return ""; }
 }
 
+let onServerEnd = () => {};  // the chat panel wants to know when a running server ends by itself
+
 async function ensureServer() {
   if (server) return server.url;
   if (starting) return starting;
@@ -116,7 +118,7 @@ async function ensureServer() {
     proc.stderr && proc.stderr.on("data", d => log.append(d.toString()));
     proc.on("exit", code => {
       log.appendLine(`Flintbox server exited (${code})`);
-      if (server && server.proc === proc) server = null;
+      if (server && server.proc === proc) { server = null; onServerEnd(); }
     });
     if (!(await waitReady(url, 60000, token))) {
       try { proc.kill(); } catch (_) { /* gone */ }
@@ -351,6 +353,7 @@ class ChatView {
 function activate(ctx) {
   log = vscode.window.createOutputChannel("Flintbox");
   const chat = new ChatView(ctx);
+  onServerEnd = () => chat.post({ type: "gone" });
   ctx.subscriptions.push(
     log,
     vscode.window.registerWebviewViewProvider("flintbox.chat", chat, { webviewOptions: { retainContextWhenHidden: true } }),

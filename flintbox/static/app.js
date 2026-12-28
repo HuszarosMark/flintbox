@@ -94,13 +94,21 @@ function renderSessions(results) {
       if (s.incognito) return endIncognito(s.id);
       if (!confirm(`Delete this conversation?\n\n${s.title}`)) return;
       await api(`/api/sessions/${s.id}`, { method: "DELETE" });
-      if (s.id === S.sid) { S.sid = null; S.session = null; showEmpty(); }
+      if (s.id === S.sid) leaveSession();
       loadSessions();
     };
     box.append(it);
   }
 }
+// Two clicks or files dropped together make one conversation, not two.
+let creating = null;
 async function newSession(extra = {}) {
+  if (creating && !extra.incognito) return creating;
+  await creating?.catch(() => {});
+  const mine = creating = createSession(extra);
+  try { return await mine; } finally { if (creating === mine) creating = null; }
+}
+async function createSession(extra) {
   if (APP === "rag") extra = { collections: S.ragSel ?? undefined, web: S.ragWeb ?? true, ...extra };
   const s = await api("/api/sessions", { method: "POST", body: { workspace: S.session?.workspace || S.cfg.default_workspace, ...extra } });
   await loadSessions(); await openSession(s.id); $("#input").focus();
@@ -111,13 +119,15 @@ const newIncognito = () => newSession({ incognito: true }).catch(e => toast(e.me
 async function endIncognito(sid = S.sid) {
   if (!confirm("End this incognito conversation?\n\nIt is deleted from memory at once and cannot be brought back.")) return;
   await api(`/api/sessions/${sid}`, { method: "DELETE" });
-  if (sid === S.sid) {
-    if (S.ws) { S.ws.onclose = null; S.ws.close(); S.ws = null; }
-    Object.assign(S, { sid: null, session: null, cards: {}, subs: {}, cur: null, todos: [], changed: [], images: [] });
-    input.value = ""; autosize(); renderThumbs(); setRunning(false); $("#ctx").textContent = "";
-    markIncognito(); window.Perf?.reset(); showEmpty(); renderRight(); setWs(S.cfg.default_workspace);
-  }
+  if (sid === S.sid) { S.images = []; input.value = ""; autosize(); renderThumbs(); leaveSession(); }
   await loadSessions(); toast("The conversation is forgotten");
+}
+// The open conversation is gone: back to the start page, with nothing of it left on the screen.
+function leaveSession() {
+  if (S.ws) { S.ws.onclose = null; S.ws.close(); S.ws = null; }
+  Object.assign(S, { sid: null, session: null, cards: {}, subs: {}, cur: null, todos: [], changed: [] });
+  setRunning(false); $("#ctx").textContent = "";
+  markIncognito(); window.Perf?.reset(); showEmpty(); renderRight(); setWs(S.cfg.default_workspace);
 }
 function markIncognito() { const on = !!S.session?.incognito; $("#incogTag").hidden = !on; $("#view-chat").classList.toggle("incog", on); }
 async function incognitoIntro(sid) {
@@ -130,11 +140,16 @@ async function incognitoIntro(sid) {
   const r = await api(`/api/sessions/${sid}/incognito`).catch(() => null);
   if (r && e.isConnected) e.querySelectorAll("ul")[1].prepend(...r.notes.map(n => el("li", "", `<b>${esc(n)}</b>`)));
 }
-async function openSession(sid) {
+// The page changes to another conversation in one step, when it has arrived. S.opening: a message typed meanwhile waits for it.
+function openSession(sid) {
+  const mine = S.opening = showSession(sid, () => S.opening === mine).finally(() => { if (S.opening === mine) S.opening = null; });
+  return mine;
+}
+async function showSession(sid, wanted) {
   showView("chat");
-  S.sid = sid;
   const s = await api(`/api/sessions/${sid}`);
-  S.session = s; S.todos = s.meta.todos || []; S.changed = s.changed_files || [];
+  if (!wanted()) return;  // another one was opened in the meantime
+  S.sid = sid; S.session = s; S.todos = s.meta.todos || []; S.changed = s.changed_files || [];
   if (s.title === "New session" || s.title === "Új beszélgetés") s.title = "New conversation";
   $("#title").value = s.title; setWs(s.workspace);
   renderMode(); $("#verifyTgl").checked = s.meta.auto_verify ?? S.cfg.auto_verify;
@@ -176,15 +191,20 @@ function connectWS(sid) {
   ws.onmessage = m => { if (sid === S.sid) handle(JSON.parse(m.data)); };
   ws.onclose = e => {
     if (e.code === 4401) { toast("Flintbox refused the connection: open it from the Flintbox window (access token).", 8000); return; }
+    if (e.code === 4404) { if (S.sid === sid) { leaveSession(); loadSessions(); toast("This conversation was deleted."); } return; }
     if (S.ws === ws) setTimeout(() => S.sid === sid && connectWS(sid), 1500);
   };
 }
-// a message sent right after a new session is created waits for its socket to open
+// false: not sent, so what was typed or asked must stay on the screen
 const send = obj => {
-  const ws = S.ws; if (!ws) return;
-  if (ws.readyState === 1) ws.send(JSON.stringify(obj));
-  else if (ws.readyState === 0) ws.addEventListener("open", () => ws.send(JSON.stringify(obj)), { once: true });
+  if (S.ws?.readyState === 1) { S.ws.send(JSON.stringify(obj)); return true; }
+  toast("Not connected to Flintbox at the moment. Try again in a few seconds."); return false;
 };
+// The socket of a new conversation needs a moment to open, and a lost one is back after 1.5 s.
+async function connected(sid, seconds = 8) {
+  for (let i = 0; i < seconds * 10 && S.sid === sid && S.ws?.readyState !== 1; i++) await new Promise(r => setTimeout(r, 100));
+  return S.sid === sid && S.ws?.readyState === 1;
+}
 
 // ---------------- rendering ----------------
 const thread = () => $("#thread");
@@ -202,12 +222,17 @@ function userBubble(content, turn, display) {
   const m = typeof text === "string" && text.match(/^(\/[\w:\-.]+)([\s\S]*)$/);
   if (m) { b.append(el("span", "slash", esc(m[1]))); b.append(document.createTextNode(m[2])); } else b.append(document.createTextNode(text || ""));
   imgs.forEach(u => { const i = el("img"); i.src = u; b.append(i); });
-  if (turn) {
-    const r = el("button", "ibtn turnact", icon("undo")); r.title = "Rewind to before this request (files and conversation)";
-    r.onclick = () => rewindTurn(turn, display || text); b.append(r);
-  }
+  b.request = display || text;
+  if (turn) rewindButton(b, turn);
   thread().append(b); return b;
 }
+function rewindButton(b, turn) {
+  if (b.turn) return;
+  b.turn = turn;
+  const r = el("button", "ibtn turnact", icon("undo")); r.title = "Rewind to before this request (files and conversation)";
+  r.onclick = () => rewindTurn(turn, b.request); b.append(r);
+}
+const lastRequest = () => [...thread().querySelectorAll(".msg-user")].pop();
 function aiBlock() { const w = el("div", "msg-ai"); thread().append(w); return { body: w, seg: null }; }
 function newSegment(blk) { blk.seg = { think: null, thinkRaw: "", text: null, raw: "" }; }
 function addThinking(blk, delta) {
@@ -323,8 +348,7 @@ function approvalCard(ev) {
   c.innerHTML = `<h4>Approve: ${esc(label)}${ev.agent ? `<span class="badge">${esc(ev.agent)}</span>` : ""}${ev.outside_workspace ? '<span class="badge err">outside the workspace</span>' : ""}${ev.guard ? '<span class="badge warn">guard</span>' : ""}</h4>${why}${detail}
     <div class="btns"><button class="btn pri" data-d="allow">Allow</button>${ev.guard ? "" : '<button class="btn" data-d="always">Always, in this conversation</button>'}<button class="btn ghost" data-d="deny">Deny</button><input class="inp grow" placeholder="Message to the agent (optional)" style="min-width:160px"></div>`;
   c.querySelectorAll("button[data-d]").forEach(b => b.onclick = () => {
-    send({ type: "approval", id: ev.id, decision: b.dataset.d, text: c.querySelector("input").value });
-    approvalDone(ev.id, b.dataset.d);
+    if (send({ type: "approval", id: ev.id, decision: b.dataset.d, text: c.querySelector("input").value })) approvalDone(ev.id, b.dataset.d);
   });
   c.dataset.label = label;
   (S.cur ? S.cur.body : thread()).append(c); scroll(true);
@@ -335,11 +359,15 @@ function approvalDone(id, decision) {
   const c = document.querySelector(`.ask[data-ask="${id}"]`); if (!c) return;
   c.className = "note"; c.textContent = `${DECIDED[decision] || decision}: ${c.dataset.label}`;
 }
+function clarifyDone(id, text) {
+  const c = document.querySelector(`.ask[data-ask="${id}"]`);
+  if (c) { c.className = "note"; c.textContent = text == null ? "Not answered" : "Answer: " + text; }
+}
 function clarifyCard(ev) {
-  const c = el("div", "ask");
+  const c = el("div", "ask"); c.dataset.ask = ev.id;
   c.innerHTML = `<h4>Question</h4><div class="md">${MD.render(ev.question)}</div><div class="btns opts">${[ev.options || []].flat().map(o => `<button class="btn">${esc(o)}</button>`).join("")}</div>
     <div class="btns"><input class="inp grow" placeholder="Your own answer"><button class="btn pri">Answer</button></div>`;
-  const answer = v => { send({ type: "clarify", id: ev.id, decision: "answer", text: v }); c.className = "note"; c.textContent = "Answer: " + v; };
+  const answer = v => { if (send({ type: "clarify", id: ev.id, decision: "answer", text: v })) clarifyDone(ev.id, v); };
   c.querySelectorAll(".opts .btn").forEach(b => b.onclick = () => answer(b.textContent));
   const inp = c.querySelector("input"); c.querySelector(".btn.pri").onclick = () => inp.value && answer(inp.value);
   inp.onkeydown = e => { if (e.key === "Enter" && inp.value) answer(inp.value); };
@@ -348,7 +376,13 @@ function clarifyCard(ev) {
 function handle(ev) {
   window.Perf?.event(ev);
   switch (ev.type) {
-    case "replay": ev.events.forEach(handle); break;
+    case "replay": {  // the whole running turn; a part of it may be on the screen already
+      const last = lastRequest();
+      if (last) while (last.nextSibling) last.nextSibling.remove();
+      S.cur = null; S.subs = {}; ev.events.forEach(handle); break;
+    }
+    case "idle": if (S.running) openSession(S.sid); break;  // the turn ended while there was no connection
+    case "turn": { const b = lastRequest(); if (b) rewindButton(b, ev.turn); break; }
     case "turn_start": setRunning(true); S.cur = aiBlock(); statusLine("Working…"); break;
     case "assistant_start": if (!S.cur) S.cur = aiBlock(); newSegment(S.cur); statusLine("Answering…"); break;
     case "thinking": if (S.cur) { addThinking(S.cur, ev.delta); statusLine("Thinking…"); } break;
@@ -360,6 +394,7 @@ function handle(ev) {
     case "approval": approvalCard(ev); break;
     case "approval_done": approvalDone(ev.id, ev.decision); break;
     case "clarify": clarifyCard(ev); break;
+    case "clarify_done": clarifyDone(ev.id, ev.text); break;
     case "verify_start": statusLine("Independent verification running…"); break;
     case "verify_end": {
       const v = Object.values(S.subs).filter(s => s.box.classList.contains("verify")).pop();
@@ -437,15 +472,24 @@ function renderThumbs() {
   const t = $("#thumbs"); t.innerHTML = "";
   S.images.forEach((u, i) => { const im = el("img"); im.src = u; im.title = "Remove"; im.onclick = () => { S.images.splice(i, 1); renderThumbs(); }; t.append(im); });
 }
+let sending = false;
 async function submit() {
+  if (sending) return;  // Enter pressed twice
+  sending = true;
+  try { await sendInput(); } finally { sending = false; }
+}
+async function sendInput() {
+  if (S.opening) await S.opening;
   if (S.running) { send({ type: "stop" }); return; }
-  const text = input.value.trim();
-  if (!text && !S.images.length) return;
+  if (!input.value.trim() && !S.images.length) return;
   if (!S.sid) await newSession();
+  if (S.ws?.readyState !== 1 && !(await connected(S.sid))) { toast("Not connected to Flintbox. Your message is still in the input box."); return; }
+  const text = input.value.trim();
+  if (S.running || !text && !S.images.length) return;
   if (thread().querySelector(".empty")) thread().innerHTML = "";
   const content = S.images.length ? [{ type: "text", text }, ...S.images.map(u => ({ type: "image_url", image_url: { url: u } }))] : text;
+  if (!send({ type: "send", content: text, images: S.images })) return;
   userBubble(content);
-  send({ type: "send", content: text, images: S.images });
   input.value = ""; S.images = []; renderThumbs(); autosize(); scroll(true);
 }
 $("#sendBtn").onclick = submit;

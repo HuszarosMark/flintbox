@@ -194,6 +194,19 @@ def test_a_pinned_search_engine_is_the_only_one_asked(run, ctx, monkeypatch, kee
     assert set(hosts) == {"127.0.0.1"}
 
 
+def test_the_automatic_title_does_not_replace_the_users_title(run, workspace):
+    sid = store.create_session(str(workspace), "New conversation")["id"]
+
+    class Model:
+        async def simple(self, *a, **k):
+            store.update_session(sid, title="My own title")  # the user renames it while the model is thinking
+            return "Automatic title"
+    r = server.Runner(sid)
+    r.agent = type("A", (), {"llm": lambda self: Model()})()
+    run(r._auto_title("hello"))
+    assert store.get_session(sid)["title"] == "My own title"
+
+
 def test_web_fetch_does_not_load_endless_answers_into_memory(run, ctx, monkeypatch):
     sent = []
 

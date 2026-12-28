@@ -100,6 +100,9 @@ class Runner:
                 title = t
         except Exception:
             pass
+        now = store.get_session(self.sid)
+        if not now or now["title"] != s["title"]:
+            return  # deleted, or the user gave it a title while the model was thinking
         store.update_session(self.sid, title=title)
         await self.emit({"type": "session_updated", "title": title})
 
@@ -767,6 +770,8 @@ async def ws_endpoint(ws: WebSocket, sid: str):
     r.sockets.add(ws)
     if r.running:  # replay the in-flight turn
         await ws.send_json({"type": "replay", "events": r.buffer})
+    else:  # a page that lost the connection may still think that it runs
+        await ws.send_json({"type": "idle"})
     try:
         while True:
             msg = await ws.receive_json()

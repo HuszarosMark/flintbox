@@ -178,18 +178,25 @@
       // The replay is the whole running turn. The history (or an earlier connection) may already show part of it:
       // drop everything after the last question and redraw the turn from the replay.
       const users = log.querySelectorAll(".msg.user");
-      const last = users[users.length - 1];
+      const last = users[users.length - 1]; S.lost = false;
       if (last) while (last.nextSibling) last.nextSibling.remove();
       ev.events.forEach(handle);
     };
     ws.onclose = ev => {
       if (ev.code === 4404) { newSession(); return; }
       if (ev.code === 4401 || ev.code === 4403) { setRunning(false); toast("Flintbox refused the connection (access token). Run 'Flintbox: Restart the Flintbox server'."); return; }
+      S.lost = S.lost || S.running;  // its end may be missed: "idle" then loads the answer
       setRunning(false);
-      setTimeout(() => { if (S.ws === ws) connect(); }, 1500);
+      if (!S.gone) setTimeout(() => { if (S.ws === ws) connect(); }, 1500);
     };
   }
-  const send = obj => { if (S.ws && S.ws.readyState === 1) S.ws.send(JSON.stringify(obj)); else toast("Not connected to Flintbox yet"); };
+  // false: not sent, so what was typed or asked must stay in the panel
+  const send = obj => {
+    if (S.ws && S.ws.readyState === 1) { S.ws.send(JSON.stringify(obj)); return true; }
+    if (S.gone) { toast("The Flintbox server has ended and is started again. Send it once more in a moment."); tell("ready"); }
+    else toast("Not connected to Flintbox at the moment. Try again in a few seconds.");
+    return false;
+  };
 
   function setRunning(on) { S.running = on; $("#send").hidden = on; $("#stop").hidden = !on; }
 
@@ -264,8 +271,7 @@
       <div class="row wrap"><button data-d="allow">Allow</button>${ev.guard ? "" : '<button class="ghost" data-d="always">Always in this chat</button>'}<button class="ghost" data-d="deny">Deny</button></div>
       <input class="note" placeholder="Note to Flintbox (optional, e.g. why you deny)">`;
     c.querySelectorAll("[data-d]").forEach(btn => btn.onclick = () => {
-      send({ type: "approval", id: ev.id, decision: btn.dataset.d, text: c.querySelector(".note").value });
-      approvalDone(ev.id, btn.dataset.d);
+      if (send({ type: "approval", id: ev.id, decision: btn.dataset.d, text: c.querySelector(".note").value })) approvalDone(ev.id, btn.dataset.d);
     });
     const d = c.querySelector("[data-x=diff]"); if (d) d.onclick = () => tell("diff", { tool: ev.tool, args: a });
     const o = c.querySelector("[data-x=open]"); if (o) o.onclick = () => tell("open", { path: a.path });
@@ -281,11 +287,16 @@
     c.innerHTML = `<div class="head">${DECIDED[decision] || esc(decision)}: ${esc(c.dataset.label)}</div>`;
   }
 
+  function clarifyDone(id, text) {
+    const c = log.querySelector(`.clarify[data-ask="${id}"]`); if (!c) return;
+    c.className = "bubble done clarify"; c.innerHTML = `<div class="head">${text == null ? "Not answered" : `You answered: ${esc(text)}`}</div>`;
+  }
+
   function clarifyCard(ev) {
-    const c = el("div", "bubble clarify");
+    const c = el("div", "bubble clarify"); c.dataset.ask = ev.id;
     c.innerHTML = `<div class="head">${esc(ev.question)}</div><div class="row wrap">${(ev.options || []).map(o => `<button class="ghost" data-o="${esc(o)}">${esc(o)}</button>`).join("")}</div>
       <div class="row"><input class="note grow" placeholder="Your answer"><button data-a>Answer</button></div>`;
-    const answer = v => { send({ type: "clarify", id: ev.id, decision: "answer", text: v }); c.className = "bubble done clarify"; c.innerHTML = `<div class="head">You answered: ${esc(v)}</div>`; };
+    const answer = v => { if (send({ type: "clarify", id: ev.id, decision: "answer", text: v })) clarifyDone(ev.id, v); };
     c.querySelectorAll("[data-o]").forEach(b => b.onclick = () => answer(b.dataset.o));
     c.querySelector("[data-a]").onclick = () => answer(c.querySelector(".note").value);
     log.append(c); scroll();
@@ -326,6 +337,8 @@
       case "approval": approvalCard(ev); break;
       case "approval_done": approvalDone(ev.id, ev.decision); break;
       case "clarify": clarifyCard(ev); break;
+      case "clarify_done": clarifyDone(ev.id, ev.text); break;
+      case "idle": if (S.running || S.lost) { S.lost = false; setRunning(false); openSession(S.sid).catch(e => toast(e.message)); } break;
       case "files_changed": filesCard(ev); break;
       case "status": { const s = el("div", "faint status", esc(ev.text)); log.append(s); scroll(); break; }
       case "subagent_start": log.append(el("div", "faint status", `Subagent: ${esc(ev.goal || ev.role || "")}`)); break;
@@ -371,6 +384,7 @@
     const text = input.value.trim();
     if ((!text && !S.images.length) || S.running) return;
     refreshCfg();
+    if (S.gone) { send({}); return; }  // starts it again; the text stays
     if (!S.sid) await newSession();
     await S.saving;
     let content = text;
@@ -384,8 +398,9 @@
         content += block + "\n</editor_context>";
       }
     }
+    for (let i = 0; i < 30 && S.ws && S.ws.readyState === 0; i++) await new Promise(r => setTimeout(r, 100));  // a new chat connects
+    if (!send({ type: "send", content, display: content !== text ? text : undefined, images: S.images.length ? S.images : undefined })) return;
     addUser(text, S.images);
-    send({ type: "send", content, display: content !== text ? text : undefined, images: S.images.length ? S.images : undefined });
     input.value = ""; S.images = []; drawChips();
   }
   $("#send").onclick = submit;
@@ -414,7 +429,13 @@
       return;
     }
     if (m.type === "fatal") { log.innerHTML = `<div class="bubble errbox"><div class="head">Flintbox could not start</div><div class="what">${esc(m.text)}</div><div class="row"><button id="retry">Try again</button></div></div>`; $("#retry").onclick = () => tell("restart"); return; }
+    if (m.type === "gone") {  // the server ended by itself: a crash, or a new version was installed
+      S.gone = true;
+      log.append(el("div", "bubble errbox", '<div class="head">The Flintbox server has ended</div><div class="what">It is started again with your next message.</div>')); scroll();
+      return;
+    }
     if (m.type === "init") {
+      S.gone = false;
       S.url = m.url; S.token = m.token || ""; S.workspace = m.workspace; S.settings = m.settings;
       $("#mode").value = m.settings.permissionMode; $("#scope").value = m.settings.fileAccess;
       $("#web").checked = !!m.settings.webAccess; $("#ctx").checked = !!m.settings.includeEditorContext;

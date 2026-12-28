@@ -11,6 +11,14 @@ under the minor version they belong to, and they are included in the next publis
   `name@connection` always works.
 - Flintbox Serve can make a certificate on a computer with accented letters in its name, its counters for Prometheus no
   longer go down when old figures are deleted, and the key dialog always shows the present models.
+- A message can no longer go to the conversation that was open before, when the next one is still loading. Pressing Enter
+  twice on the start page sends once.
+- A message, an approval or an answer that cannot be sent because the connection is down stays on the screen, in the app
+  and in VS Code. When the server of the VS Code extension ends, the panel says so and starts it again.
+- Coming back to a conversation that is still working shows every step once, answered questions stay answered, and an
+  answer that ended while there was no connection is loaded.
+- A new request has its rewind button at once, deleting the conversation that is answering no longer blocks the Send
+  button, and the automatic title does not replace one you typed.
 
 ## 0.24.12 – 2026-12-28
 

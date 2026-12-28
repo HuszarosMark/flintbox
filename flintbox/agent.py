@@ -841,13 +841,16 @@ class Agent:
         fut = asyncio.get_running_loop().create_future()
         self.pending[aid] = fut
         await self._emit({"type": "clarify", "id": aid, "question": question, "options": options})
+        text = None
         try:
             stop = asyncio.ensure_future(self.stop_event.wait())
             done, _ = await asyncio.wait([fut, stop], return_when=asyncio.FIRST_COMPLETED)
             stop.cancel()
-            return fut.result()[1] if fut in done else "(no answer — user stopped the run)"
+            text = fut.result()[1] if fut in done else None
+            return "(no answer — user stopped the run)" if text is None else text
         finally:
             self.pending.pop(aid, None)
+            await self._emit({"type": "clarify_done", "id": aid, "text": text})
 
     def resolve(self, aid: str, decision: str, text: str = ""):
         f = self.pending.get(aid)
@@ -944,6 +947,8 @@ class Agent:
             if meta.get("collections") and meta.get("rag_auto", True):
                 await self._retrieve(umsg, display or request_text, meta["collections"])
         self._save(umsg, turn)
+        if self.depth == 0:
+            await self.emit({"type": "turn", "turn": turn})  # from now on this request can be rewound
         verify_left = int(self.cfg.get("verify_rounds", 2))
         ctx = ToolContext(self.session_id, self.workspace, turn, self.emit, self, self.depth,
                           extra={"stop_event": self.stop_event, "changed": set()})

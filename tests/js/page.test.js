@@ -131,6 +131,47 @@ test("a key typed in the settings is saved after the window lost and got back th
   assert.equal(put.body.secrets.HF_TOKEN, "typed-key");
 });
 
+test("a message goes to the conversation that is open, also while it is still loading", async () => {
+  let release; const wait = new Promise(r => { release = r; });
+  const p = page((m, u) => u === "/api/sessions/a" ? session("a") : u === "/api/sessions/b" ? wait.then(() => session("b")) : undefined);
+  await p.openSession("a");
+  const opening = p.openSession("b");        // a long conversation: its messages are still on the way
+  p.input.value = "only for b"; const shown = p.S.sid;   // the conversation the page says is open
+  const sending = p.submit();
+  await settle(); release(); await opening; await sending; await settle();
+  const wrong = Socket.all.filter(w => w.url.endsWith("/ws/a")).flatMap(w => w.sent).filter(x => x.type === "send");
+  assert.deepEqual(shown === "a" ? [] : plain(wrong), [], "the message was sent to conversation a");
+});
+
+test("a message is not thrown away while the connection is down", async () => {
+  const p = page((m, u) => u === "/api/sessions/a" ? session("a") : undefined);
+  await p.openSession("a");
+  const ws = Socket.all.at(-1); ws.readyState = 3; ws.onclose({ code: 1006 });
+  p.input.value = "a long question"; await p.submit();
+  await settle(1700);                        // it connects again after 1.5 s
+  const sent = Socket.all.flatMap(w => w.sent).some(x => x.content === "a long question");
+  assert.ok(sent || p.input.value === "a long question", "neither sent nor still in the input box");
+});
+
+test("coming back to a conversation at work shows every step once", async () => {
+  const call = { id: "c1", function: { name: "read_file", arguments: "{\"path\":\"x\"}" } };
+  const p = page((m, u) => u === "/api/sessions/a" ? session("a", { running: true, messages: [{ role: "user", content: "go", _turn: 1 }, { role: "assistant", content: "I look at x", tool_calls: [call] }] }) : undefined);
+  await p.openSession("a");
+  Socket.all.at(-1).onmessage({ data: JSON.stringify({ type: "replay", events: [{ type: "turn_start" }, { type: "assistant_start" }, { type: "assistant_end", content: "I look at x", tool_calls: [call] },
+    { type: "tool_call", id: "c1", name: "read_file", args: call.function.arguments }] }) });
+  assert.equal(p.thread.querySelectorAll(".tool").length, 1);
+});
+
+test("deleting the conversation that is answering leaves a usable Send button", async () => {
+  const p = page((m, u) => u === "/api/sessions/a" ? (m === "DELETE" ? { ok: true } : session("a", { running: true })) : undefined);
+  await p.openSession("a");
+  p.S.sessions = [{ ...session("a"), updated: 0 }]; p.renderSessions();
+  await p.byId("sessions").children[0].querySelector(".del").onclick(); await settle();
+  Socket.all.at(-1).onmessage({ data: JSON.stringify({ type: "turn_end" }) });
+  assert.equal(p.S.sid, null);
+  assert.equal(p.S.running, false);
+});
+
 test("an approval is shown when the model gave the file's content as an object", () => {
   const p = page();
   let error = null;
@@ -146,6 +187,40 @@ test("instructions being typed stay when the agent writes its notes", async () =
   p.byId("cInstr").value = "what the user is typing";
   p.handle({ type: "notes", notes: "n" }); await settle();
   assert.equal(p.byId("cInstr").value, "what the user is typing");
+});
+
+test("a request that was just sent can be rewound", async () => {
+  const p = page((m, u) => u === "/api/sessions/a" ? session("a") : undefined);
+  await p.openSession("a");
+  p.input.value = "change it"; await p.submit();
+  p.handle({ type: "turn_start" }); p.handle({ type: "turn", turn: 3 }); p.handle({ type: "turn", turn: 3 });
+  const b = p.thread.querySelectorAll(".msg-user").at(-1);
+  assert.equal(b.querySelectorAll(".turnact").length, 1);
+  assert.equal(b.turn, 3);
+});
+
+test("Enter pressed twice on the start page sends once, in one conversation", async () => {
+  const p = page((m, u) => u === "/api/sessions" && m === "POST" ? session("n") : u === "/api/sessions/n" ? session("n") : undefined);
+  p.input.value = "hello"; await Promise.all([p.submit(), p.submit()]); await settle();
+  assert.equal(p.calls.filter(c => c.method === "POST" && c.path === "/api/sessions").length, 1);
+  assert.equal(Socket.all.flatMap(w => w.sent).filter(x => x.type === "send").length, 1);
+});
+
+test("an answer that ended while the connection was down is loaded", async () => {
+  let done = false;
+  const p = page((m, u) => u === "/api/sessions/a" ? session("a", done ? { messages: [{ role: "user", content: "go", _turn: 1 }, { role: "assistant", content: "finished" }] } : { running: true }) : undefined);
+  await p.openSession("a"); done = true;
+  Socket.all.at(-1).onmessage({ data: JSON.stringify({ type: "idle" }) }); await settle();
+  assert.equal(p.S.running, false);
+  assert.equal(p.thread.querySelectorAll(".msg-ai").length, 1);
+});
+
+test("VS Code: a message is not thrown away while the connection is down", async () => {
+  const p = panel(); p.connect();
+  Socket.all.at(-1).readyState = 3;
+  p.input.value = "a long question"; await p.submit();
+  assert.ok(p.told.some(m => m.type === "toast"));
+  assert.equal(p.input.value, "a long question");
 });
 
 test("VS Code: an edit of several lines in a file with Windows line ends is shown as a diff", async () => {
