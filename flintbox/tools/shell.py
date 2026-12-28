@@ -14,11 +14,15 @@ from ..config import IS_WIN, LOGS_DIR
 PROCS: dict[str, dict] = {}
 
 
+# PowerShell reports every failed program as 1; pytest's 5 or robocopy's 3 say more
+_EXIT = "\nif (-not $?) { if ($LASTEXITCODE) { exit $LASTEXITCODE } else { exit 1 } } else { exit 0 }"
+
+
 def _argv(command: str) -> list[str]:
     if IS_WIN:
         exe = shutil.which("pwsh") or "powershell.exe"
         prefix = "[Console]::OutputEncoding=[Text.Encoding]::UTF8; $ProgressPreference='SilentlyContinue'; "
-        return [exe, "-NoLogo", "-NoProfile", "-NonInteractive", "-Command", prefix + command]
+        return [exe, "-NoLogo", "-NoProfile", "-NonInteractive", "-Command", prefix + command + _EXIT]
     return [shutil.which("bash") or "/bin/sh", "-lc", command]
 
 

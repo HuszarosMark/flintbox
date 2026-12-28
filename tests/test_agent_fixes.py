@@ -325,3 +325,10 @@ def test_an_answer_about_the_think_tag_is_shown(cfg, monkeypatch, run):
     model(monkeypatch, lambda b, n: sse({"reasoning_content": "Easy."}, {"content": "The <think> tag opens a thought."}))
     r = run(llm.LLM(cfg["providers"][0], "m").complete([], []))
     assert r["content"] == "The <think> tag opens a thought."
+
+
+@pytest.mark.skipif(os.name != "nt", reason="PowerShell")
+def test_the_exit_code_of_a_program_is_reported(make, run):
+    """pytest ends with 5 for 'no tests' and 1 for 'failed'; the agent must see which."""
+    _, ctx, _ = make()
+    assert run(shell.run_command(ctx, "cmd /c exit 5")).startswith("exit code: 5")
