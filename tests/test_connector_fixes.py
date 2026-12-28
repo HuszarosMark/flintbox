@@ -5,7 +5,12 @@ import contextlib
 import copy
 import json
 import os
+import socket
+import subprocess
 import sys
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from types import SimpleNamespace as NS
 import httpx
@@ -175,6 +180,58 @@ def test_adding_a_connector_does_not_replace_another_makers(manager, run, monkey
         urls = {s.get("url") for s in config.load()["mcpServers"].values()}
         assert urls == {"https://mcp.one.example/mcp", "https://mcp.two.example/mcp"}, urls
     run(go())
+
+
+def test_a_connector_on_this_computer_is_reached_without_the_systems_proxy(manager, run, monkeypatch):
+    """A program on this computer is asked directly, also where a proxy is set."""
+    seen = []
+
+    class Proxy(BaseHTTPRequestHandler):
+        def do_POST(self):
+            seen.append(self.path)
+            self.send_response(403)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+        do_GET = do_DELETE = do_POST
+
+        def log_message(self, *a):
+            pass
+    proxy = ThreadingHTTPServer(("127.0.0.1", 0), Proxy)
+    threading.Thread(target=proxy.serve_forever, daemon=True).start()
+    for n in ("NO_PROXY", "no_proxy"):
+        monkeypatch.delenv(n, raising=False)
+    monkeypatch.setenv("HTTP_PROXY", f"http://127.0.0.1:{proxy.server_port}")
+
+    async def go():
+        with http_server() as url:
+            s = mcp_manager.Server("cad", {"type": "http", "url": url})
+            await s.start(timeout=10)
+            got = s.status, s.error
+            await s.stop()
+        return got
+    try:
+        got = run(go())
+    finally:
+        proxy.shutdown()
+        proxy.server_close()
+    assert got[0] == "connected" and not seen, f"{got}; the proxy was asked for {seen}"
+
+
+@contextlib.contextmanager
+def http_server():
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    p = subprocess.Popen([sys.executable, str(FAKE), str(port)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:
+        for _ in range(150):
+            with contextlib.suppress(OSError), socket.create_connection(("127.0.0.1", port), 0.2):
+                break
+            time.sleep(0.1)
+        yield f"http://127.0.0.1:{port}/mcp"
+    finally:
+        p.kill()
+        p.wait()
 
 
 def test_one_malformed_connector_does_not_stop_the_others(manager, run):

@@ -19,7 +19,7 @@ from mcp.client.sse import sse_client
 from mcp.client.stdio import stdio_client
 from mcp.client.streamable_http import create_mcp_http_client, streamable_http_client
 
-from . import config, logos, mcp_auth, mcp_notes
+from . import config, logos, mcp_auth, mcp_notes, tls
 from .config import LOGS_DIR
 from .tools import Output, Tool, ToolContext, ToolError
 
@@ -87,6 +87,16 @@ def read_content(content) -> tuple[str, list[str]]:
         else:
             parts.append(str(c))
     return "\n".join(parts), images
+
+
+def _client(url: str):
+    """create_mcp_http_client, for a program on this computer or in the local network without the system's proxy."""
+    def make(headers=None, timeout=None, auth=None):
+        if tls.by_proxy(url):
+            return create_mcp_http_client(headers=headers, timeout=timeout, auth=auth)
+        usual = create_mcp_http_client(timeout=timeout)
+        return type(usual)(headers=headers, timeout=usual.timeout, auth=auth, follow_redirects=usual.follow_redirects, trust_env=False)
+    return make
 
 
 def _filled(spec: dict) -> str:
@@ -194,10 +204,11 @@ class Server:
                                               cwd=spec.get("cwd") or None), errlog=errlog))
                 elif t == "sse":
                     self._auth = self._login(listener)
-                    streams = await stack.enter_async_context(sse_client(spec["url"], headers=self._headers() or None, auth=self._auth))
+                    streams = await stack.enter_async_context(sse_client(spec["url"], headers=self._headers() or None, auth=self._auth,
+                                                                        httpx_client_factory=_client(spec["url"])))
                 else:
                     self._auth = self._login(listener)
-                    client = create_mcp_http_client(headers=self._headers() or None, auth=self._auth)
+                    client = _client(spec["url"])(headers=self._headers() or None, auth=self._auth)
                     client.event_hooks["response"].append(self._watch)
                     await stack.enter_async_context(client)
                     streams = await stack.enter_async_context(streamable_http_client(spec["url"], http_client=client))
