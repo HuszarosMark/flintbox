@@ -158,9 +158,9 @@ def _disk_mtime() -> tuple:
 
 
 @contextlib.contextmanager
-def _alone():
-    """One Flintbox program at a time writes config.json. After 10 s it goes on without: a hanging program must not block all."""
-    with open(DATA_DIR / "config.lock", "a+b") as fh:
+def _alone(name: str = "config.lock"):
+    """One Flintbox program at a time writes config.json (or what `name` stands for). After 10 s it goes on without: a hanging program must not block all."""
+    with open(DATA_DIR / name, "a+b") as fh:
         held = False
         for _ in range(500):
             try:

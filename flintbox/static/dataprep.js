@@ -285,9 +285,9 @@ window.DataPrep = (() => {
       else if (ev?.stage === "examples") det = `${ev.done}/${ev.total} pieces · ${ev.examples.toLocaleString()} examples${fmtOf(D.s) === "preference" ? ` · ${ev.pairs.toLocaleString()} pairs` : ""}${ev.eta_s ? ` · ~${eta(ev.eta_s)} left` : ""}`;
       const llm = ev?.llm ? ` · model: ${ev.llm.calls} calls, ${ev.llm.cached} from cache${ev.llm.errors ? `, ${ev.llm.errors} errors` : ""}` : "";
       const run = j ? runCost(j, ev) : "";
-      box.innerHTML = `<div class="row" style="gap:8px"><span class="spin">${icon("refresh", 14)}</span><b>${esc(ph?.phase || "Preparing…")}</b><span class="spacer"></span><button class="btn sm danger" id="dpStop">Stop</button></div>
+      box.innerHTML = `<div class="row" style="gap:8px"><span class="spin">${icon("refresh", 14)}</span><b>${st.stopping ? "Stopping…" : esc(ph?.phase || "Preparing…")}</b><span class="spacer"></span>${st.stopping ? "" : '<button class="btn sm danger" id="dpStop">Stop</button>'}</div>
         <div class="faint" style="margin-top:4px">${det}${llm}</div>${run ? `<div class="faint" style="margin-top:2px">${run}</div>` : ""}`;
-      $("#dpStop").onclick = async () => { await api(`/api/train/jobs/${st.running}/stop`, { method: "POST" }); setTimeout(drawStatus, 800); };
+      if (!st.stopping) $("#dpStop").onclick = async () => { await api(`/api/train/jobs/${st.running}/stop`, { method: "POST" }); setTimeout(drawStatus, 800); };
       return;
     }
     const ok = m && m.complete;

@@ -49,7 +49,11 @@ def notice(text: str, level: str = "info"):
 
 @contextlib.contextmanager
 def _alone(wait: float = 30):
-    """Only one Flintbox program at a time replaces or backs up files. wait=0: give up at once (BlockingIOError)."""
+    """Only one Flintbox program at a time replaces or backs up files. wait=0: give up at once (BlockingIOError). Inside of
+    it, the same thread may ask for it again."""
+    if getattr(_held, "on", False):
+        yield
+        return
     BACKUPS.mkdir(parents=True, exist_ok=True)
     with _lock, open(BACKUPS / ".lock", "a+b") as fh:
         end = time.monotonic() + wait
@@ -61,11 +65,16 @@ def _alone(wait: float = 30):
                 if time.monotonic() >= end:
                     raise BlockingIOError("another Flintbox program is working on the data files") from None
                 time.sleep(0.05)
+        _held.on = True
         try:
             yield
         finally:
+            _held.on = False
             with contextlib.suppress(OSError):
                 _flock(fh, False)
+
+
+_held = threading.local()
 
 
 def _flock(fh, on: bool):

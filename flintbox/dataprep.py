@@ -330,13 +330,18 @@ def inspect(d: str, suits: str = "") -> dict:
     return s
 
 
+def _busy(j) -> bool:
+    """Also after Stop, until the last answers are in and the files are closed."""
+    return j.kind == "dataprep" and (j.status == "running" or bool(j.task and not j.task.done()))
+
+
 def status(spec: dict) -> dict:
     s = validate(spec)
     d = folder(s)
     st = {"dir": str(d), "ready": False, "up_to_date": False, "running": None}
     for j in train.JOBS_LIVE.values():
-        if j.kind == "dataprep" and j.status == "running" and j.cfg.get("out_dir") == str(d):
-            st["running"] = j.id
+        if _busy(j) and j.cfg.get("out_dir") == str(d):
+            st.update(running=j.id, stopping=j.status != "running")
     if (d / MANIFEST).exists():
         try:
             m = read_manifest(d)
@@ -554,15 +559,22 @@ class _Model:
                 raise RuntimeError(self.broken)
             t0 = time.time()
             self.stats["calls"] += 1
+            work = asyncio.ensure_future(self.llm.complete([{"role": "system", "content": system}, {"role": "user", "content": user}],
+                                                           temperature=temperature, max_tokens=max_tokens, extra=NO_THINK))
             try:
-                r = await self.llm.complete([{"role": "system", "content": system}, {"role": "user", "content": user}],
-                                            temperature=temperature, max_tokens=max_tokens, extra=NO_THINK)
+                while not (await asyncio.wait({work}, timeout=0.5))[0]:
+                    if self.job.status != "running":  # Stop: an answer can take minutes
+                        raise asyncio.CancelledError
+                r = work.result()
             except Exception as e:
                 self.fails += 1
                 if self.fails >= max(5, self.parallel):  # it does not answer any more: no more of the text goes by
                     self.broken = self.broken or str(e)[:300]
                 raise
             finally:
+                if not work.done():
+                    work.cancel()
+                    await asyncio.gather(work, return_exceptions=True)
                 self.stats["secs"] += time.time() - t0
             self.fails = 0
             if r.get("finish_reason") == "length":  # the answer was cut off: not a finished piece, never saved as one
@@ -589,10 +601,10 @@ class _Model:
                 self.stats["fallback"] += 1
                 self.stats["errors"] += 1
                 return text
-            # a model that starts to invent or chat instead of cleaning: keep the rule-cleaned text
+            # a model that starts to invent or chat instead of cleaning: keep the rule-cleaned text, and ask again next time
             if len(out) > 1.25 * len(text) + 200 or out.lower().startswith(("here is", "itt van", "here's", "sure", "certainly")):
                 self.stats["fallback"] += 1
-                out = text
+                return text
             f.write_text(out, encoding="utf-8")
         if out.strip().upper().rstrip(".") == "NONE":
             self.stats["none"] += 1
@@ -761,18 +773,21 @@ async def prepare(spec: dict, out: Path, job, llm=None) -> dict:
         n = c = 0
         t0 = time.time()
         with (out / "text" / "local.jsonl").open("w", encoding="utf-8") as fh:
-            for i, (title, path, text) in enumerate(local):
+            step = model.parallel * 2 if model and q["llm"] == "all" else 10
+            for i in range(0, len(local), step):
                 if stopped():
                     return man
-                t = await finish(textclean.normalize(text), title, path, q["llm"] == "all")
-                if t:
-                    rec = {"text": t, "source": "local", "title": title, "path": path}
-                    fh.write(json.dumps(rec, ensure_ascii=False) + "\n")
-                    docs.append(rec)
-                    n, c = n + 1, c + len(t)
-                if i % 10 == 0:
-                    _emit(job, stage="local", done=i + 1, total=len(local), docs=n, chars=c, llm=model and model.stats,
-                          eta_s=int((time.time() - t0) / (i + 1) * (len(local) - i - 1)))
+                part = local[i:i + step]
+                res = await asyncio.gather(*(finish(textclean.normalize(text), title, path, q["llm"] == "all") for title, path, text in part))
+                for (title, path, _), t in zip(part, res):
+                    if t:
+                        rec = {"text": t, "source": "local", "title": title, "path": path}
+                        fh.write(json.dumps(rec, ensure_ascii=False) + "\n")
+                        docs.append(rec)
+                        n, c = n + 1, c + len(t)
+                done = i + len(part)
+                _emit(job, stage="local", done=done, total=len(local), docs=n, chars=c, llm=model and model.stats,
+                      eta_s=int((time.time() - t0) / done * (len(local) - done)))
         man["sources"]["local"] = {"docs": n, "chars": c, "read": len(local)}
         man["files"]["text"].append("text/local.jsonl")
 
@@ -1032,8 +1047,9 @@ def start(spec: dict) -> train.Job:
     if out.exists() and any(out.iterdir()) and not (out / MANIFEST).exists() and not (out / "cache" / "llm").exists():
         raise RuntimeError(f"{out} is not empty and is not a Data Prep folder – choose an empty or new folder")
     for j in train.JOBS_LIVE.values():
-        if j.kind == "dataprep" and j.status == "running":
-            raise RuntimeError("Data is already being prepared – wait for it or stop it")
+        if _busy(j):
+            raise RuntimeError("Data is already being prepared – wait for it or stop it" if j.status == "running" else
+                               "The preparation that was stopped is still ending. Try again in a moment.")
     job = train.Job("dataprep", {"name": spec["name"], "base_model": TYPES[spec["type"]]["label"], "out_dir": str(out),
                                  "type": spec["type"], **({"on_machine": True} if on_machine else {})})
     train.JOBS_LIVE[job.id] = job

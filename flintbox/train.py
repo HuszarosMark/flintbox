@@ -260,6 +260,8 @@ def shutdown():
     """The program ends: Windows ends its own processes with it, a training inside WSL would go on without anybody."""
     from . import trainenv
     for j in list(JOBS_LIVE.values()):
+        if j.kind == "dataprep" and j.status == "running" and j.proc:  # its download would write on
+            j.stop()
         if j.status == "running" and j.cfg.get("wsl_pidfile"):
             try:
                 trainenv.stop_pid(j.cfg["wsl_pidfile"])

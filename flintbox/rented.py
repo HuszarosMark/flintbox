@@ -21,6 +21,7 @@ from .machines import Link, Tunnel
 
 POLL = 6.0
 CHECKPOINT_MAX = 2 * 10**9  # smaller checkpoints are also kept here: a run survives the loss of the whole machine
+SILENT = 45 * 60  # seconds without a word from a language model that is being started
 PREFIX = "machine:"  # a Data Prep model choice "machine:<id>"
 
 TRAIN_ENV = {"torch_index": train.TORCH_INDEX["cuda"], "packages": [*train.PKGS, "bitsandbytes>=0.45"]}
@@ -458,12 +459,13 @@ async def language_model(job, choice: dict):
             st = await _start(link, {"name": name, "argv": llm_argv(env, model, len(info["gpus"])), "service": True, "port": True}, child)
             follow = asyncio.create_task(_follow(link, _Quiet(job), name, job.id))
             async with Tunnel(link, st["port"]) as tun:
-                base = f"http://127.0.0.1:{tun.port}/v1"
+                base = lambda: f"http://127.0.0.1:{tun.port}/v1"  # noqa: E731
+                heard = time.monotonic()
 
                 async def answers() -> bool:
                     try:
                         async with httpx.AsyncClient(timeout=15, trust_env=False) as c:
-                            return (await c.get(base + "/models", headers={"Authorization": f"Bearer {key}"})).status_code == 200
+                            return (await c.get(base() + "/models", headers={"Authorization": f"Bearer {key}"})).status_code == 200
                     except httpx.HTTPError:
                         return False
 
@@ -475,12 +477,21 @@ async def language_model(job, choice: dict):
                         raise asyncio.CancelledError
                     return await answers()
                 try:
+                    said = job.dir / "language-model.txt"
+                    size = 0
                     while not await usable():
+                        now = said.stat().st_size if said.exists() else 0
+                        if now != size:
+                            size, heard = now, time.monotonic()
+                        if time.monotonic() - heard > SILENT:  # the machine is paid for by the hour
+                            raise RuntimeError(f"{model} did not start: nothing has happened on {m['name']} for {SILENT // 60} minutes. "
+                                               "See language-model.txt in the job's folder.")
                         await asyncio.sleep(3)
+                    tun.settled = True
                 except asyncio.CancelledError:
                     raise RuntimeError("Stopped") from None
                 job.phase(f"{model} answers on {m['name']}")
-                llm = LLM({"id": choice["provider"], "name": m["name"], "base_url": base, "api_key": key, "remote": True}, model, timeout=900)
+                llm = LLM({"id": choice["provider"], "name": m["name"], "base_url": base(), "api_key": key, "remote": True}, model, timeout=900)
                 yield _SteadyLLM(llm, usable)
                 ok = job.status == "running"
     except asyncio.CancelledError:  # Flintbox is being closed: the machine ends the unused model after the idle time

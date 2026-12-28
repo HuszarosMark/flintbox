@@ -28,7 +28,7 @@ import time
 import uuid
 from pathlib import Path, PurePosixPath
 
-from . import audit, policy
+from . import audit, config, policy
 from .config import DATA_DIR, IS_WIN
 
 DIR = DATA_DIR / "machines"
@@ -76,7 +76,7 @@ def _read() -> list[dict]:
 
 def _write(ms: list[dict]):
     DIR.mkdir(parents=True, exist_ok=True)
-    tmp = LIST.with_name(f"machines.{os.getpid()}.tmp")
+    tmp = LIST.with_name(f"machines.{uuid.uuid4().hex[:8]}.tmp")
     tmp.write_text(json.dumps(ms, indent=2), encoding="utf-8")
     for i in range(20):
         try:
@@ -171,6 +171,14 @@ def validate(m: dict) -> dict:
 def save(m: dict) -> dict:
     """Add or change a machine. A new address needs its identity confirmed again (host_keys from `scan`)."""
     allowed()
+    with config._alone("machines.lock"):  # reading and writing belong together: Model Builder and Data Prep share the list
+        new, old = _save(m)
+    audit.log("rented_machine", action="changed" if old else "added", machine=new["name"], host=new["host"],
+              identity=[fingerprint(k) for k in new["host_keys"]])
+    return new
+
+
+def _save(m: dict) -> tuple[dict, dict | None]:
     new, ms = validate(m), _read()
     old = next((x for x in ms if x["id"] == m.get("id")), None)
     if old:
@@ -183,18 +191,18 @@ def save(m: dict) -> dict:
     if m.get("host_keys"):
         new["host_keys"] = _check_keys(m["host_keys"])
     _write([new if x["id"] == new["id"] else x for x in ms] if old else [*ms, new])
-    audit.log("rented_machine", action="changed" if old else "added", machine=new["name"], host=new["host"],
-              identity=[fingerprint(k) for k in new["host_keys"]])
-    return new
+    return new, old
 
 
 def remember(mid: str, **kw):
-    _write([{**x, **kw} if x["id"] == mid else x for x in _read()])
+    with config._alone("machines.lock"):
+        _write([{**x, **kw} if x["id"] == mid else x for x in _read()])
 
 
 def delete(mid: str):
     m = get(mid)
-    _write([x for x in _read() if x["id"] != mid])
+    with config._alone("machines.lock"):
+        _write([x for x in _read() if x["id"] != mid])
     audit.log("rented_machine", action="removed", machine=m["name"], host=m["host"])
 
 
@@ -336,6 +344,15 @@ def free_port() -> int:
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         return s.getsockname()[1]
+
+
+def port_free(port: int) -> bool:
+    try:
+        with socket.socket() as s:
+            s.bind(("127.0.0.1", port))
+            return True
+    except OSError:
+        return False
 
 
 # what a training run may bring home: weights that cannot carry code, their descriptions and the tokenizer. Pickled files
@@ -573,6 +590,7 @@ class Tunnel:
     def __init__(self, link: Link, remote: int):
         self.link, self.remote, self.port = link, remote, free_port()
         self.proc = self.task = None
+        self.settled = False  # the port is in use by now and must stay the same
 
     async def __aenter__(self):
         async def loop():
@@ -581,6 +599,8 @@ class Tunnel:
                 t0 = time.monotonic()
                 self.proc = await self.link.ssh.tunnel(self.port, self.remote)
                 await self.proc.wait()
+                if not self.settled and time.monotonic() - t0 < 15 and not port_free(self.port):
+                    self.port = free_port()  # another program took it before ssh could
                 wait = 1.0 if time.monotonic() - t0 > 60 else min(30.0, wait * 1.7)
                 await asyncio.sleep(wait)
         self.task = asyncio.create_task(loop())
