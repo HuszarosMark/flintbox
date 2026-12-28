@@ -3,7 +3,7 @@
 Versions follow `MAJOR.MINOR.PATCH`. Patch builds are usually not published separately: their changes are then listed
 under the minor version they belong to, and they are included in the next published release.
 
-## Unreleased
+## 0.24.17 – 2026-12-28
 
 - The documentation and the five user manuals describe the changes since 0.24.5.
 
