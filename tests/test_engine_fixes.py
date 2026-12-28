@@ -90,3 +90,24 @@ def test_several_cards_an_idle_model_makes_room(fake, run, monkeypatch):  # noqa
     state["free"] = 300  # the idle model fills both
     run(engine.ensure(m["id"]))
     assert idle["id"] not in engine.PROCS, "the idle model keeps both cards, the new one has to run on the CPU"
+
+
+def test_stop_while_the_start_is_being_planned(fake, run, monkeypatch):  # noqa: F811
+    """Stop (or Delete) also counts in the seconds before the program of the model exists."""
+    state, m = fake
+    planning = asyncio.Event()
+
+    async def settle():
+        planning.set()
+        for _ in range(20):
+            await REAL_SLEEP(0.01)
+    monkeypatch.setattr(engine, "_settle", settle)
+
+    async def go():
+        t = asyncio.create_task(engine.ensure(m["id"], timeout=1))
+        await planning.wait()
+        engine.stop(m["id"])  # the Stop button; Delete does the same first
+        await asyncio.gather(t, return_exceptions=True)
+    run(go())
+    assert not state["starts"] and m["id"] not in engine.PROCS, "the model the user stopped was loaded all the same"
+REAL_SLEEP = asyncio.sleep

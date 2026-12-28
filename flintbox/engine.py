@@ -643,6 +643,17 @@ async def ensure(eid: str, timeout: float = 240) -> dict:
     touch(eid)
     lock = _locks.setdefault(eid, asyncio.Lock())
     async with lock:
+        stops = _stops.get(eid, 0)
+
+        def go_on():
+            """Stop, Delete and new settings also count while the start is still planned, when there is no process to end."""
+            if _stops.get(eid, 0) != stops:
+                raise RuntimeError("The model was stopped while it was loading")
+
+        async def end():
+            nonlocal stops
+            stops += 1  # this one is part of the start
+            await asyncio.to_thread(stop, eid)
         ours = eid in PROCS and PROCS[eid].poll() is None
         if not ours and await _loading(m["port"]):  # another Flintbox program is starting it
             end = time.time() + timeout
@@ -655,14 +666,14 @@ async def ensure(eid: str, timeout: float = 240) -> dict:
             if not await _better_place(m):
                 return {"running": True, "port": m["port"], "started": False, "plan": PLANS.get(eid) or None}
             _note(eid, "there is room on the graphics card again: moving the model from the CPU to it")
-            await asyncio.to_thread(stop, eid)
+            await end()
         p = PROCS.get(eid)
         if p and p.poll() is None:  # started, still loading
             return await _wait_up(m, p, max(timeout, POLY_TIMEOUT) if is_poly(m) else timeout, PLANS.get(eid))
         if not Path(m["gguf"]).exists():
             raise RuntimeError(f"The model file does not exist: {m['gguf']}")
         if is_poly(m):
-            return await _ensure_poly(m)
+            return await _ensure_poly(m, go_on, end)
         auto = auto_mem(m)
         extra, last_err = 0, ""
         attempts = [("plan", 0), ("plan", 1024), ("fit", 0)] if auto else [("fit", 0)]
@@ -686,6 +697,7 @@ async def ensure(eid: str, timeout: float = 240) -> dict:
                     if await _evict_for(m, int(need), together=True):
                         await _settle()
                 m = {**m, "_fit_target": 1024 + extra}
+            go_on()
             p = _start(m, plan)
             try:
                 r = await _wait_up(m, p, timeout, plan)
@@ -700,7 +712,7 @@ async def ensure(eid: str, timeout: float = 240) -> dict:
                     attempts.insert(0, (kind, add))
                     continue
                 if oom and kind != "fit":
-                    await asyncio.to_thread(stop, eid)
+                    await end()
                     FREED["t"] = time.time()
                     extra += 1024
                     continue
@@ -712,7 +724,7 @@ async def ensure(eid: str, timeout: float = 240) -> dict:
                     short = MIN_FREE_MIB - cards[0]["free_mib"] + 256
                     _note(eid, f"only {cards[0]['free_mib']} MiB of VRAM left after the start: restarting with "
                                f"{short} MiB more reserve")
-                    await asyncio.to_thread(stop, eid)
+                    await end()
                     extra += short
                     continue
                 r["free_mib_after"] = cards[0]["free_mib"] if cards else None
@@ -720,7 +732,7 @@ async def ensure(eid: str, timeout: float = 240) -> dict:
         raise RuntimeError(last_err or "llama-server could not be started")
 
 
-async def _ensure_poly(m: dict) -> dict:
+async def _ensure_poly(m: dict, go_on=lambda: None, end=None) -> dict:
     """PolyStrata fills the card with the model's experts by itself, so other idle models give theirs back first."""
     from . import polystrata
     if not Path(m["strata"]).exists():
@@ -732,17 +744,19 @@ async def _ensure_poly(m: dict) -> dict:
     if cards:
         await _evict_for(m, cards[0]["total_mib"])
         await _settle()
+    go_on()
     if m["id"] in ROOM:  # for this start only, and no larger reserve even if the engine caps itself: that is what failed
         return await _wait_up(m, _start({**m, "extra": polystrata.with_reserve(m, ROOM[m["id"]])}, None), POLY_TIMEOUT, None)
     for last in (False, False, True):
         lg = polystrata.engine_log(m)
         size = lg.stat().st_size if lg and lg.exists() else 0
+        go_on()
         r = await _wait_up(m, _start(m, None), POLY_TIMEOUT, None)
         if last or not polystrata.capped(lg, size):
             return r
         m = upsert({"id": m["id"], "extra": polystrata.more_reserve(m)})
         _note(m["id"], f"the engine limited its own graphics memory by mistake: starting again with {m['extra']}")
-        await asyncio.to_thread(stop, m["id"])
+        await (end() if end else asyncio.to_thread(stop, m["id"]))
         await asyncio.sleep(1)
 
 
@@ -835,7 +849,11 @@ async def idle_check(now: float | None = None) -> list[str]:
     return out
 
 
+_stops: dict[str, int] = {}  # model -> how often it was stopped
+
+
 def stop(eid: str):
+    _stops[eid] = _stops.get(eid, 0) + 1
     ROOM.pop(eid, None)
     plan = PLANS.pop(eid, None)
     p = PROCS.pop(eid, None)
