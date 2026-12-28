@@ -252,13 +252,24 @@ def _without_running_lines(pages: list[str]) -> list[str]:
     drop = {k for k, c in seen.items() if c > len(pages) * 0.6}
     if not drop:
         return pages
-    out = []
+    out, kept = [], set()
+
+    def once(line: str, n: int) -> list[str]:  # the first time it stays: it can be the column names of a table
+        k = key(line, n)
+        if k in kept or "#" in k:
+            return []
+        kept.add(k)
+        return [line]
+
     for n, x in enumerate(split, 1):
+        head, tail = [], []
         while x and key(x[0], n) in drop:
+            head += once(x[0], n)
             x = x[1:]
         while x and key(x[-1], n) in drop:
+            tail = once(x[-1], n) + tail
             x = x[:-1]
-        out.append("\n".join(x))
+        out.append("\n".join(head + x + tail))
     return out
 
 

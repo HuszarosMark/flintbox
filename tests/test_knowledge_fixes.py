@@ -344,3 +344,9 @@ def test_small_losses_in_word_and_opendocument(tmp_path):
                         "</t:table-row></t:table>")}.items()}
     assert got == {"hyphen.docx": "KX-40", "box.docx": "Note", "deleted.odt": "new 200",
                    "merged.odt": "| Part | Size | Price |\n| KX |  | 300 |"}
+
+
+def test_column_names_repeated_on_every_page_are_kept_once():
+    """A price list repeats its column names at the top of every page: they are still in the text."""
+    pages = [f"Part Description Price\nKX-{i} grinder {i}500" for i in range(1, 7)]
+    assert "Part Description Price" in "\n".join(doctext._without_running_lines(pages))
