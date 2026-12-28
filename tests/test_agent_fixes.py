@@ -72,3 +72,10 @@ def test_common_spellings_of_risky_commands_ask(workspace, command):
 def test_formatting_output_is_no_change_to_disks(workspace, command):
     """These commands only print something."""
     assert cmdcheck.check(command, workspace) == (True, "")
+
+
+@pytest.mark.parametrize("args", [{"command": "Get-Content credentials", "cwd": "~/.aws"}, {"command": "Get-Content id_rsa"}])
+def test_a_command_that_reads_a_credential_file_asks(make, args):
+    """Credential files ask in every mode, also when the folder is given as cwd or the name has no dot."""
+    a, ctx, _ = make()
+    assert a._decide(REGISTRY["run_command"], args, ctx)[0] == "ask"

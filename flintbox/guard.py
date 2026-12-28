@@ -362,11 +362,19 @@ def paid_command(cmd: str) -> str:
             if _RENTAL_COMMAND.search(cmd or "") else "")
 
 
-def sensitive_command(cmd: str) -> str:
+def sensitive_command(cmd: str, base: str | Path = "", outside: bool = False) -> str:
+    """`base`: the folder the command runs in; `outside`: that is not the working folder, so names are judged with it."""
     if not cmd:
         return ""
     for tok in re.findall(r"[^\s\"'|;&<>()]+", cmd):
-        why = sensitive_path(tok) if ("/" in tok or "\\" in tok or "." in tok) else ""
+        if "/" in tok or "\\" in tok or "." in tok:
+            why = sensitive_path(tok) or (sensitive_path(Path(base) / tok) if outside and tok[0] not in "/\\" else "")
+        else:  # a name such as `credentials` is an ordinary word too, unless there is such a file
+            try:
+                named = re.fullmatch(r"id_(?:rsa|dsa|ecdsa|ed25519)", tok, re.I) or bool(base) and (Path(base) / tok).is_file()
+            except (OSError, ValueError):
+                named = False
+            why = sensitive_path(tok) if named else ""
         if why:
             return why
     if re.search(r"\b(?:cmdkey|vaultcmd|mimikatz|Get-StoredCredential|dpapi|ConvertFrom-SecureString|"

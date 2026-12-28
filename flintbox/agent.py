@@ -704,7 +704,9 @@ class Agent:
             if why:
                 return "ask", f"Reading {p}: {why}."
         if t.name == "run_command":
-            why = guard.sensitive_command(str(args.get("command", "")))
+            base = ctx.resolve(str(args["cwd"])) if args.get("cwd") else ctx.workspace
+            away = not ctx.inside(base)
+            why = away and guard.sensitive_path(base) or guard.sensitive_command(str(args.get("command", "")), base, away)
             if why:
                 return "ask", f"The command touches {why}."
             if guard.find_secret(str(args.get("command", "")), cfg):
