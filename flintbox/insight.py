@@ -484,7 +484,7 @@ async def sources() -> dict:
     """Suggestions for the picker: trained adapters, Ollama models, downloaded GGUFs, recent base models."""
     jobs, bases = [], []
     if JOBS.exists():
-        for d in sorted(JOBS.iterdir(), reverse=True)[:40]:
+        for d in train.newest_first(JOBS)[:40]:
             try:
                 m = json.loads((d / "job.json").read_text(encoding="utf-8"))
             except Exception:  # noqa: BLE001

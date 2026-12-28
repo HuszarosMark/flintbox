@@ -80,7 +80,7 @@ async def env_status(force=False) -> dict:
 # ------------------------------------------------------------------ jobs
 class Job:
     def __init__(self, kind: str, cfg: dict | None = None, jid: str | None = None, root: Path | None = None):
-        self.id = jid or time.strftime("%m%d-%H%M%S-") + uuid.uuid4().hex[:4]
+        self.id = jid or time.strftime("%Y%m%d-%H%M%S-") + uuid.uuid4().hex[:4]
         self.kind, self.cfg = kind, cfg or {}
         self.dir = (root or JOBS) / self.id
         self.dir.mkdir(parents=True, exist_ok=True)
@@ -213,10 +213,24 @@ def _child_env() -> dict:
     return trainenv.child_env(env)
 
 
+def newest_first(folder: Path) -> list[Path]:
+    """The folders of runs, by the time they were started. Their names do not say it: older ones have no year."""
+    def started(d: Path) -> float:
+        if d.name in JOBS_LIVE:
+            return JOBS_LIVE[d.name].started
+        for f in ("job.json", "run.json"):
+            try:
+                return float(json.loads((d / f).read_text(encoding="utf-8"))["started"])
+            except (OSError, ValueError, KeyError, TypeError):
+                pass
+        return 0.0
+    return sorted((d for d in folder.iterdir() if d.is_dir()), key=lambda d: (started(d), d.name), reverse=True)
+
+
 def list_jobs() -> list[dict]:
     _dirs()
     out = []
-    for d in sorted(JOBS.iterdir(), reverse=True):
+    for d in newest_first(JOBS):
         if d.name in JOBS_LIVE:
             j = JOBS_LIVE[d.name].info()
         else:
@@ -804,7 +818,7 @@ def my_models() -> list[dict]:
         if j.status == "running" and j.cfg.get("source"):
             busy.setdefault(j.cfg["source"], []).append(j.kind)
     out = []
-    for d in sorted(JOBS.iterdir(), reverse=True):
+    for d in newest_first(JOBS):
         try:
             meta = json.loads((d / "job.json").read_text(encoding="utf-8")) if d.name not in JOBS_LIVE else \
                 {"id": d.name, "kind": JOBS_LIVE[d.name].kind, "cfg": JOBS_LIVE[d.name].cfg,

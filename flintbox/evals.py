@@ -19,7 +19,7 @@ import time
 from pathlib import Path
 
 from . import config
-from .train import DATASETS, JOBS, JOBS_LIVE, Job, _safe, env_python, job_out
+from .train import DATASETS, JOBS, JOBS_LIVE, Job, _safe, env_python, job_out, newest_first
 
 EVALS = JOBS.parent / "evals"
 SETS = EVALS / "sets"
@@ -292,7 +292,7 @@ def _save_run(run: dict):
 def list_runs(set_name: str | None = None) -> list[dict]:
     _dirs()
     out = []
-    for d in sorted(RUNS.iterdir(), reverse=True):
+    for d in newest_first(RUNS):
         try:
             run = json.loads((d / "run.json").read_text(encoding="utf-8"))
         except Exception:  # noqa: BLE001

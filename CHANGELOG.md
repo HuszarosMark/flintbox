@@ -3,6 +3,10 @@
 Versions follow `MAJOR.MINOR.PATCH`. Patch builds are usually not published separately: their changes are then listed
 under the minor version they belong to, and they are included in the next published release.
 
+## Unreleased
+
+- **Fixed: after New Year, new trainings, builds and test runs were listed below the old ones** and could drop out of the list.
+
 ## 0.24.5 – 2026-12-27
 
 - **Fixed: local models read the whole conversation again with every new minute.** The instructions to the model held the time; now only
