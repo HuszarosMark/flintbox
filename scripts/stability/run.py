@@ -241,8 +241,8 @@ class Run:
             pid = self.server(p)
             subprocess.run(["taskkill", "/F", "/PID", str(pid)], capture_output=True, creationflags=QUIET)
             th.join(120)
-            r = self.turn(p, sid, SHORT)
-            self.say("the model server is killed while it answers", pid and out.get("done") and "102" in r["text"],
+            r, n = self.turn(p, sid, SHORT), self.turn(p, p.session(self.ws), SHORT)  # in the old one it may finish the story first
+            self.say("the model server is killed while it answers", pid and out.get("errors") and r["text"] and not r["errors"] and "102" in n["text"],
                      f"told the user: {(out.get('errors') or ['nothing'])[0][:160]!r}; next answer {r['text'][:40]!r} after {r['total_s']} s {r['errors'] or ''}")
 
     def power(self):
@@ -263,8 +263,8 @@ class Run:
             p.proc.wait(20)
             p.start()
             kept = len(p.messages(sid))
-            r = self.turn(p, sid, SHORT)
-            self.say("the program is killed while it answers", not left and more < 250 and kept >= 2 and "102" in r["text"],
+            r, n = self.turn(p, sid, SHORT), self.turn(p, p.session(self.ws), SHORT)
+            self.say("the program is killed while it answers", not left and more < 250 and kept >= 2 and r["text"] and not r["errors"] and "102" in n["text"],
                      f"processes left: {[family[x] for x in left]}, card {more:+} MiB, {kept} messages kept, next answer {r['text'][:40]!r} {r['errors'] or ''}")
 
     def _quietly(self, p, sid):
