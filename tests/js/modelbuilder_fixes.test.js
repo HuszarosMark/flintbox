@@ -1,0 +1,77 @@
+// Model Builder: regressions. Generated stand-in for the browser below.
+"use strict";
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const vm = require("node:vm");
+
+const ROOT = path.resolve(__dirname, "..", "..");
+const settle = (ms = 15) => new Promise(r => setTimeout(r, ms));
+
+function page(file, api) {
+  const ids = new Map(), ticks = [];
+  class El {
+    constructor() { Object.assign(this, { children: [], className: "", dataset: {}, style: {}, value: "", _h: "", on: {}, classList: { add() {}, remove() {}, toggle() {}, contains: () => false } }); }
+    get innerHTML() { return this._h; }
+    set innerHTML(h) { this._h = String(h); this.children = []; for (const m of this._h.matchAll(/\bid="([\w-]+)"/g)) ids.set(m[1], new El()); }
+    get textContent() { return this._h; } set textContent(t) { this._h = String(t); }
+    append(...x) { this.children.push(...x); }
+    addEventListener(t, f) { this.on[t] = f; }
+    querySelector() { return new El(); } querySelectorAll() { return []; }
+    setAttribute() {} insertAdjacentHTML() {} scrollIntoView() {} remove() {}
+  }
+  // only what is in the markup now (or a page root) is found, like in a browser
+  const roots = new Set(["insRoot", "trainRoot", "bldRoot", "evalRoot"]);
+  const $ = s => { const id = s.slice(1); if (!ids.has(id) && roots.has(id)) ids.set(id, new El()); return ids.get(id) || null; };
+  const S = { view: "", cfg: { providers: [], active: { model: "m" } } }, toasts = [];
+  const window = { addEventListener() {}, Machines: { load: async () => {}, all: () => [], byId: () => null }, Assistant: { mount: () => ({}) } };
+  const box = {
+    window, $, S, api, console, setTimeout, clearTimeout, URLSearchParams, setInterval: f => { ticks.push(f); return ticks.length; },
+    esc: x => String(x ?? ""), icon: () => "", ago: () => "now", toast: t => toasts.push(t), hasView: () => true, showView: () => {}, hydrateIcons: () => {}, launchApp: () => {},
+    el: (t, c, h) => { const e = new El(); e.className = c || ""; e.innerHTML = h ?? ""; return e; }, modal: () => ({ body: new El(), close() {} }),
+    localStorage: { getItem: () => null, setItem() {}, removeItem() {} }, document: { querySelectorAll: () => [], body: new El(), createElement: () => new El() }, confirm: () => true,
+  };
+  vm.runInNewContext(fs.readFileSync(path.join(ROOT, "flintbox/static", file), "utf8"), box);
+  return { window, $, S, ticks, toasts, tick: () => Promise.all(ticks.map(f => f())), html: id => $("#" + id)?.innerHTML ?? "" };
+}
+
+const report = name => ({ arch: { name, architecture: "llama", context: 4096, layers: 0 }, totals: { params: 1, core_params: 1, bytes: 1, bpw: 16 }, source: { kind: "hf", ref: name }, format: "gguf",
+  components: [], globals: [], layers: [], quant: [], kv: null, alt_quants: [] });
+
+test("Insight shows the model asked for last, not the one whose answer came last", async () => {
+  const p = page("insight.js", async url => {
+    if (!url.startsWith("/api/insight/analyze")) return null;
+    const src = decodeURIComponent(url.split("src=")[1]);
+    await settle(src === "org/slow" ? 60 : 5);
+    return report(src);
+  });
+  const a = p.window.Insight.open("org/slow");
+  await settle(5);
+  const b = p.window.Insight.open("org/quick");
+  await b;
+  assert.match(p.html("insBody"), /org\/quick/);
+  await a.catch(() => {});
+  assert.equal(p.$("#insSrc").value, "org/quick");
+  assert.doesNotMatch(p.html("insBody"), /org\/slow/, "the page shows org/slow while org/quick is in the field");
+});
+
+const META = { methods: [{ id: "qlora", label: "QLoRA", data: "chat", adapter: true, desc: "" }], defaults: { qlora: { method: "qlora", name: "x" } }, data_type: { qlora: "chat" }, families: {}, licenses: [], gpu: {}, datasets: [], output_root: "" };
+const job = (id, more = {}) => ({ id, kind: "train", status: "running", started: 1, ended: null, cfg: { name: id, base_model: "b", method: "qlora" }, metrics: [], outputs: {}, log: "", ...more });
+
+const builder = detail => page("builder.js", async url => {
+  if (url === "/api/builder/meta") return { hardware: { detected: { name: "", vram_gb: 0, ram_gb: 8, tflops: 1 }, catalog: [] }, env: {}, archs: { llama: { label: "Llama" } }, teachers: { qwen35: [], qwen3: [] }, datasets: [], output_root: "",
+    default: { name: "m", arch: "llama", start: "scratch", teacher: "", dims: {}, train: {}, data: {}, out: {} } };
+  if (url === "/api/builder/jobs") return [{ id: "b1", name: "b1", status: detail.status, base_model: "", started: 1 }];
+  if (url === "/api/train/jobs/b1") return detail;
+  if (url.startsWith("/api/dataprep")) return [];
+  return { rows: [], current: null };
+});
+async function shown(detail) {
+  const p = builder(detail); p.S.view = "builder";
+  await p.window.Builder.render(); await settle();
+  p.$("#bJobList").children[0].onclick(); await settle();
+  return p.html("bJob");
+}
+const design = { arch: "llama", start: "scratch" };
+

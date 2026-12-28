@@ -37,12 +37,13 @@ window.Insight = (() => {
   }
   async function open(src, file) {
     src = (src || "").trim(); if (!src) return;
+    const mine = I.asked = (I.asked || 0) + 1;  // a slow answer about an earlier model must not replace this one
     await render();
     $("#insSrc").value = src;
     const body = $("#insBody");
     body.innerHTML = `<div class="card"><span class="muted">Recognizing and analyzing… (for Hugging Face models, fetching the file headers takes a few seconds)</span></div>`;
-    try { I.rep = await api(`/api/insight/analyze?src=${encodeURIComponent(src)}${file ? "&file=" + encodeURIComponent(file) : ""}`); }
-    catch (e) { body.innerHTML = `<div class="errbox">${esc(e.message)}</div>`; return; }
+    try { I.rep = await api(`/api/insight/analyze?src=${encodeURIComponent(src)}${file ? "&file=" + encodeURIComponent(file) : ""}`).then(r => mine === I.asked ? r : I.rep); if (mine !== I.asked) return; }
+    catch (e) { if (mine !== I.asked) return; body.innerHTML = `<div class="errbox">${esc(e.message)}</div>`; return; }
     I.layer = null; I.cell = null; I.cmpData = null;
     I.ctx = Math.min(I.rep.arch.context || 8192, 8192);
     if (I.tab === "lora" && !I.rep.lora) I.tab = "layers";
