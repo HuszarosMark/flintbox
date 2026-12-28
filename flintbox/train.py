@@ -122,6 +122,8 @@ class Job:
         _env_cache.clear()
 
     def stop(self):
+        if self.status != "running":  # it has just ended: the page did not know yet
+            return
         self.status = "stopped"
         if self.cfg.get("wsl_pidfile"):  # the Linux process does not end with wsl.exe
             from . import trainenv

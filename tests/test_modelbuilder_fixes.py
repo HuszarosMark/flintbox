@@ -113,3 +113,16 @@ def test_two_runs_of_one_name_do_not_share_one_ollama_model(run, monkeypatch):
     run(go())
     runs = {jid: made[train.job_cfg(jid)["ollama_model"]] for jid in want}  # which weights answer for each model
     assert runs == want
+
+
+def test_stop_on_a_run_that_just_finished_keeps_it_done(run):
+    """A Stop that arrives after the run has ended (the page still shows the button) does not turn it into a stopped run."""
+    async def go():
+        job = train.Job("train", {"name": "x", "base_model": "b"})
+        train.JOBS_LIVE[job.id] = job
+        await job.run_cmds([[PY, "-c", "pass"]])
+        assert job.status == "done"
+        train.stop_job(job.id)
+        return job
+    job = run(go())
+    assert json.loads((job.dir / "job.json").read_text())["status"] == "done"
