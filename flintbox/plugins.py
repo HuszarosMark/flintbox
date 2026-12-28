@@ -557,8 +557,13 @@ def registry_bundle(entry: dict) -> dict | None:
 
 def _package_env(pkg: dict, env: dict, secrets: list[str]):
     for e in pkg.get("environmentVariables", []) or []:
-        need = bool(e.get("isRequired") or e.get("isSecret"))
-        env[e["name"]] = "${" + e["name"] + ("}" if e.get("isRequired") else f":-{str(e.get('default') or '').replace('}', '')}}}")
+        given = str(e.get("value") or "")
+        if given and "${" not in given:  # fixed by the maker, maybe with a part that the user fills in
+            env[e["name"]] = _filled({**e, "isRequired": True}, e["name"], secrets)
+            continue
+        default = str(e.get("default") or "").replace("}", "")
+        need = bool(e.get("isRequired") and not default or e.get("isSecret"))
+        env[e["name"]] = "${" + e["name"] + ("}" if e.get("isRequired") and not default else f":-{default}}}")
         if need and e["name"] not in secrets:
             secrets.append(e["name"])
 

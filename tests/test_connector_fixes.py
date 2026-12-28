@@ -295,3 +295,11 @@ def test_a_sign_in_made_in_another_flintbox_program_is_noticed(manager, run):
             assert got == "connected", got
         run(go())
     mcp_auth.PATH.unlink(missing_ok=True)
+
+
+def test_fixed_and_default_settings_of_a_registry_package_are_used():
+    """A value that the registry fixes reaches the program, and a required setting that has a default is not "missing"."""
+    _, spec, _ = plugins.registry_to_spec({"name": "x/y", "packages": [{"registryType": "npm", "identifier": "y", "environmentVariables": [
+        {"name": "G9_MODE", "value": "stdio"}, {"name": "G9_PORT", "isRequired": True, "default": "3000"}]}]})
+    got = config.expand(spec["env"]), config.missing_vars(spec)
+    assert got == ({"G9_MODE": "stdio", "G9_PORT": "3000"}, []), got
