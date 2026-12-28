@@ -30,7 +30,9 @@ def normalize_base(url: str) -> str:
     u = url.strip().rstrip("/")
     if not u:
         return u
-    if not re.match(r"^https?://", u):
+    if m := re.match(r"https?://", u, re.I):
+        u = m[0].lower() + u[m.end():]
+    else:
         u = ("http://" if _LAN_RE.match(u) else "https://") + u
     u = re.sub(r"/(chat/completions|completions|models|embeddings)$", "", u)
     return u

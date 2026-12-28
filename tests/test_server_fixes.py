@@ -12,7 +12,7 @@ from pathlib import Path
 import httpx
 import pytest
 from starlette.testclient import TestClient
-from flintbox import audit, auth, config, engine, policy, rag, server
+from flintbox import audit, auth, config, connect, engine, policy, rag, server
 from live import Program, ScriptedModel
 ROOT = Path(__file__).resolve().parents[1]
 CONN = {"id": "a", "name": "A", "base_url": "http://127.0.0.1:9/v1", "api_key": "", "models": ["m1", "m2"], "context_length": 8192}
@@ -249,3 +249,8 @@ def test_a_message_to_a_deleted_conversation_says_so(program):
     finally:
         model.close()
     assert not any("KeyError" in t for t in texts), texts
+
+
+def test_an_address_with_capital_https_is_understood():
+    """The connection dialog takes HTTPS://… as it is, not as a host called "HTTPS"."""
+    assert connect.normalize_base("HTTPS://api.example.com/v1").lower() == "https://api.example.com/v1"
