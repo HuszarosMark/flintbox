@@ -175,6 +175,16 @@ def python_cmd(args: list[str], pidfile: str = "", cfg: dict | None = None) -> l
     return [*wsl_prefix(d, pidfile), wsl_python(d), *[to_wsl(a) for a in args]]
 
 
+def job_python(job):
+    """py(*args): a command with the chosen backend's python for this job. In WSL it writes its process id and carries the job's
+    name (`-X` takes any), so that Stop finds and ends the Linux process too."""
+    if not is_wsl():
+        return lambda *a: python_cmd([str(x) for x in a])
+    job.cfg["wsl_pidfile"] = f"/tmp/flintbox-{job.id}.pid"
+    job.save()
+    return lambda *a: python_cmd(["-X", f"flintbox={job.id}", *(str(x) for x in a)], job.cfg["wsl_pidfile"])
+
+
 def child_env(env: dict, cfg: dict | None = None) -> dict:
     """Variables that must reach the Linux process (wsl.exe passes only those named in WSLENV)."""
     if not is_wsl(cfg):

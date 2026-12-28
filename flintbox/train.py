@@ -530,7 +530,7 @@ async def export_gguf(job: Job):
         if job.status == "stopped":
             return
     conv = converter_dir()
-    py = lambda *a: trainenv.python_cmd([str(x) for x in a])  # noqa: E731 – the training backend's python
+    py = trainenv.job_python(job)
     base_txt = job.dir / "base_path.txt"
     base = job.cfg.get("base_model", "")
     merged = out / "merged"

@@ -163,3 +163,25 @@ def test_stop_while_wsl_starts_for_an_export_stops_it(run, monkeypatch, kind):
         return job
     job = run(go())
     assert job.status == "stopped" and not started, f"status {job.status}, {len(started)} programs were started after Stop"
+
+
+def test_stopping_an_export_in_wsl_ends_its_linux_process(run, monkeypatch):
+    """Every long Linux process of a job can be ended by Stop: like the training, the converter needs its pid file."""
+    old_job("r", kind="build")
+    monkeypatch.setattr(trainenv, "is_wsl", lambda cfg=None: True)
+    monkeypatch.setattr(trainenv, "settings", lambda cfg=None: {"backend": "wsl", "distro": "D"})
+    monkeypatch.setattr(trainenv, "_wsl_exe", lambda: "wsl.exe")
+    monkeypatch.setattr(trainenv, "wsl_home", lambda d: "/root")
+    asked, cmds = [], []
+    monkeypatch.setattr(trainenv, "stop_pid", lambda f, cfg=None: asked.append(f))
+
+    async def fake(self, cs):  # the converter is running when Stop is pressed
+        cmds.extend(cs)
+        self.stop()
+    monkeypatch.setattr(train.Job, "run_cmds", fake)
+
+    async def go():
+        await builder.start_export("r").task
+    run(go())
+    conv = next(c for c in cmds if any("convert_hf_to_gguf" in x for x in c))
+    assert asked and any(asked[0] in part for part in conv), "Stop only ends wsl.exe; the Linux converter has no pid file"

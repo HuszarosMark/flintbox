@@ -499,7 +499,7 @@ async def export(job: train.Job):
         if job.status == "stopped":
             return
     conv = train.converter_dir()
-    py = lambda *a: trainenv.python_cmd([str(x) for x in a])  # noqa: E731 – the training backend's python
+    py = trainenv.job_python(job)
     final, tmp16 = out / f"{name}-{quant}.gguf", out / f"{name}-F16.gguf"
     extra = ["--no-mtp"] if (job.cfg.get("design") or {}).get("arch") == "qwen35" else []
     cmds = list(setup)
