@@ -765,16 +765,10 @@ async def prepare(spec: dict, out: Path, job, llm=None) -> dict:
     src, q, ch, f_ = spec["sources"], spec["quality"], spec["chat"], fmt(spec)
     rules = q["rules"]
     out.mkdir(parents=True, exist_ok=True)
-    for sub in ("text", "raw"):
-        (out / sub).mkdir(exist_ok=True)
-    for old in ("chat", "preference"):  # a folder prepared before in another format
-        for f in (out / old).glob("*.jsonl") if (out / old).exists() else []:
-            f.unlink()
     man = {"format": FORMAT, "version": VERSION, "name": spec["name"], "created": time.time(), "complete": False,
            "training_type": spec["type"], "data_format": f_, "suits": SUITS[f_], "signature": signature(spec),
            "spec": {k: spec[k] for k in ("sources", "quality", "chat")}, "sources": {}, "dropped": {}, "counts": {},
            "files": {"text": []}}
-    _write_json(out / MANIFEST, man)  # not complete yet: marks the folder as ours, so a stopped run can be started again
     dd = textclean.Dedupe() if q["dedupe"] else None
     model = None
     if needs_model(spec):
@@ -791,6 +785,13 @@ async def prepare(spec: dict, out: Path, job, llm=None) -> dict:
         _log(job, f"language model: {model.model}, {model.parallel} at a time"
              + (f" – cleaning {'web pages' if q['llm'] == 'web' else 'all text'}" if q["llm"] != "off" else "")
              + (f" – writing {FORMATS[f_]}" if f_ != "text" else ""))
+    # only now, with a model that answers, the finished data of an earlier run goes
+    for sub in ("text", "raw"):
+        (out / sub).mkdir(exist_ok=True)
+    for old in ("chat", "preference"):  # a folder prepared before in another format
+        for f in (out / old).glob("*.jsonl") if (out / old).exists() else []:
+            f.unlink()
+    _write_json(out / MANIFEST, man)  # not complete yet: marks the folder as ours, so a stopped run can be started again
 
     def drop(why: str, n: int = 1):
         man["dropped"][why] = man["dropped"].get(why, 0) + n

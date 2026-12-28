@@ -169,3 +169,19 @@ def test_stop_while_the_model_is_checked_ends_the_run_quickly(tmp_path, monkeypa
         return busy, refused
     busy, refused = asyncio.run(scenario())
     assert not busy and not refused, f"3 s after Stop: still busy, a new run is refused: {refused!r}"
+
+
+def test_prepare_again_with_the_model_off_keeps_the_finished_folder(tmp_path):
+    """Preparing again while the model does not answer fails before it touches the finished folder."""
+    s = spec(tmp_path, type="qlora")
+    go(s, LLM(chat))
+    out = Path(s["out_dir"])
+    dead = LLM(chat)
+
+    async def refused(*a, **k):
+        raise RuntimeError("connection refused")
+    dead.complete = refused
+    with pytest.raises(RuntimeError, match="does not answer"):
+        go(s, dead)
+    assert (out / "chat/train.jsonl").exists(), "the chat examples were deleted"
+    assert dataprep.read_manifest(out)["complete"], "the folder is no longer finished (Model Builder does not list it)"
