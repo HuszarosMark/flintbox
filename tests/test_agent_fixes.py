@@ -364,6 +364,17 @@ def test_a_key_on_its_own_line_does_not_leave(make, before):
     assert a._decide(REGISTRY["web_search"], {"query": f"what is this:{before}{key}"}, ctx)[0] == "deny"
 
 
+@pytest.mark.parametrize("error, said", [
+    ({"type": "server_error", "message": "the engine stopped unexpectedly (process exited; status unavailable): strata-poly: ready"}, "Send your message again"),
+    ({"code": 500, "message": "slot unavailable"}, "reports an error: slot unavailable$"), ("plain text", "plain text"), ({"code": 7}, "'code': 7")])
+def test_an_error_in_the_middle_of_an_answer_is_shown_in_words(monkeypatch, run, error, said):
+    """Not as the raw object of the server's protocol."""
+    model(monkeypatch, lambda b, n: "data: " + json.dumps({"error": error}) + "\n\n")
+    with pytest.raises(llm.LLMError, match=said) as e:
+        run(llm.LLM({"base_url": "http://127.0.0.1:1/v1"}, "m").complete([{"role": "user", "content": "hi"}]))
+    assert "{'type'" not in str(e.value)
+
+
 @pytest.mark.parametrize("ended, said", [(True, "Send your message again: Flintbox starts it anew"), (False, "the model server closed the connection")])
 def test_a_model_that_breaks_off_is_reported_with_a_reason(monkeypatch, run, ended, said):
     """The error of a broken connection often has no text: the user still learns what happened, and what to do."""

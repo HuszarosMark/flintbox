@@ -8,7 +8,7 @@ under the minor version they belong to, and they are included in the next publis
 The first stable version. It holds what 0.24.19 has, plus the three faults its stability test found:
 
 - When the program of a model ends in the middle of an answer, the message says so, and that sending your message again starts it
-  anew. Before, it ended after a colon with nothing behind it.
+  anew. Before, it ended after a colon with nothing behind it, or was the raw text of the server's protocol (PolyStrata).
 - Flintbox Serve counts requests that the other computer cancelled apart from failed ones, on its pages and in the Prometheus figures.
 - Model Builder: a vocabulary that is too large for the training text is explained, with the largest one that is possible.
 

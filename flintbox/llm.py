@@ -44,6 +44,15 @@ def learn(base: str, model: str, error: str) -> bool:
     return bool(new)
 
 
+def _reported(error) -> str:
+    """An error a model server sends in the middle of an answer, in words: often an object with a type, a code and a message."""
+    said = str((error.get("message") if isinstance(error, dict) else "") or error).strip()
+    if m := re.match(r"the engine stopped unexpectedly\b[^:]*:?\s*", said, re.I):  # PolyStrata; its server starts the engine anew
+        rest = said[m.end():][:300]
+        return "The model's program ended while it was working on the answer. Send your message again: it starts anew." + (f" Its last words: {rest}" if rest else "")
+    return f"The model server reports an error: {said[:800]}"
+
+
 def adapt(body: dict, base: str) -> dict:
     """The request as this service wants it for this model."""
     no = _other.get((base, body.get("model")), ())
@@ -390,7 +399,7 @@ class LLM:
                         except json.JSONDecodeError:
                             continue
                         if ev.get("error"):
-                            raise LLMError(str(ev["error"]))
+                            raise LLMError(_reported(ev["error"]))
                         if ev.get("usage"):
                             usage = ev["usage"]
                         if isinstance(ev.get("timings"), dict):  # llama-server measures itself
