@@ -571,9 +571,11 @@ def start_file_download(repo: str, files: list[str], to_engine: bool = False) ->
     async def run(t: tasks.Task):
         t.unit = "B"
         dest.mkdir(parents=True, exist_ok=True)
-        # another Flintbox program may be downloading this very file: two writers would mix it up
-        async with only_here(t, dest / ".download.lock", "Waiting for a download in another Flintbox program"), \
-                httpx.AsyncClient(timeout=httpx.Timeout(60, read=300), follow_redirects=True) as c:
+        # another download may be writing this very file: two writers would mix it up
+        async with contextlib.AsyncExitStack() as locks, httpx.AsyncClient(timeout=httpx.Timeout(60, read=300), follow_redirects=True) as c:
+            (dest / ".locks").mkdir(exist_ok=True)
+            for f in sorted(set(files)):
+                await locks.enter_async_context(only_here(t, dest / ".locks" / f"{f.replace('/', '__')}.lock", "Waiting for another download of the same file"))
             try:
                 published = {f["path"]: (f.get("lfs") or {}).get("oid") for f in await _tree(c, repo, fresh=True)}
             except (httpx.HTTPError, ValueError) as e:

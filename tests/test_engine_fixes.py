@@ -10,7 +10,7 @@ import textwrap
 import time
 from pathlib import Path
 import pytest
-from flintbox import config, engine, llm, polystrata, rented, rerank, train
+from flintbox import config, engine, hub, llm, polystrata, rented, rerank, train
 from flintbox import memplan as mp
 from test_engine_lifecycle import REAL_BUSY, REAL_HEALTHY, REAL_START, reply, server  # noqa: F401
 from test_engine_memory import FakeProc, fake  # noqa: F401
@@ -332,3 +332,32 @@ def test_a_model_of_another_program_with_a_lowered_context(fake, run, monkeypatc
     finally:
         config.save(before)
     assert final == "fine", f"the user gets: {final}"
+
+
+def test_two_models_of_one_repository(run, monkeypatch, tmp_path):
+    """A second download from the same repository does not claim that another Flintbox program is in its way."""
+    monkeypatch.setattr(hub, "MODELS_DIR", tmp_path)
+
+    async def tree(*_a, **_k):
+        return []
+
+    async def size(*_a):
+        return 4
+
+    async def get(_c, url, part, _size, _t, report, headers=None):
+        await asyncio.sleep(1.5)
+        part.write_bytes(b"GGUF")
+        report(4)
+    monkeypatch.setattr(hub, "_tree", tree)
+    monkeypatch.setattr(hub, "_size", size)
+    monkeypatch.setattr(hub, "_get", get)
+
+    async def go():
+        ts = [hub.start_file_download("some/repo", [f"m-{q}.gguf"]) for q in ("Q4_K_M", "Q8_0")]
+        await asyncio.sleep(0.7)
+        says = [t.detail for t in ts]
+        await asyncio.wait([t._task for t in ts])
+        assert [t.status for t in ts] == ["done", "done"], [t.error for t in ts]
+        return says
+    says = run(go())
+    assert not any("another Flintbox program" in x for x in says), says
