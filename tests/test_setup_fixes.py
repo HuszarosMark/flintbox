@@ -68,6 +68,8 @@ def test_a_server_ended_by_vscode_leaves_nothing_setup_waits_for(tmp_path):
     finally:
         subprocess.run(["taskkill", "/PID", str(p.pid), "/T", "/F"], capture_output=True)
         p.wait(10)
-    left = [f.name for f in (tmp_path / "headless").iterdir()]
+    end = time.monotonic() + 5  # Windows removes it when the server itself has ended, a moment after the launcher waited for above
+    while (left := [f.name for f in (tmp_path / "headless").iterdir()]) and time.monotonic() < end:
+        time.sleep(.05)
     checks_pid = "OpenProcess" in (ROOT / "packaging" / "flintbox.iss").read_text(encoding="utf-8")
     assert not left or checks_pid, f"left behind by the ended server {pid}: {json.dumps(left)}"
