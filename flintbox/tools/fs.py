@@ -73,10 +73,11 @@ def _find(text: str, old: str) -> list[tuple[int, int]]:
     if not any(lines):
         return []
     hidden = f"(?:{_INVISIBLE.pattern})*"
-    plain = r"[ \t]*\r?\n".join(re.escape(ln) for ln in lines)
+    end = r"(?=\s|\Z)" if lines[-1] and old[-1:].isspace() else ""  # "x = 1 " is not the beginning of "x = 10"
+    plain = r"[ \t]*\r?\n".join(re.escape(ln) for ln in lines) + end
     if found := [m.span() for m in re.finditer(plain, text)]:
         return found
-    loose = r"[ \t]*\r?\n".join(hidden.join(re.escape(c) for c in ln) for ln in lines)
+    loose = r"[ \t]*\r?\n".join(hidden.join(re.escape(c) for c in ln) for ln in lines) + end
     return [m.span() for m in re.finditer(loose, text)] if _INVISIBLE.search(text) and len(old) < 20_000 else []
 
 

@@ -258,6 +258,14 @@ def test_a_patch_without_old_text_does_not_damage_a_skill(make, run):
     assert all_skills()["audit-demo"]["description"] == "Use for demos"
 
 
+def test_a_tolerant_edit_does_not_match_half_a_number(make, workspace, run):
+    """'x = 1 ' (with a space) is not in 'x = 10': the edit is refused instead of making 'x = 50'."""
+    a, ctx, _ = make()
+    (workspace / "p.py").write_text("x = 10\n", encoding="utf-8")
+    run(a.exec_tool(call("edit_file", path="p.py", old_text="x = 1 ", new_text="x = 5"), ctx))
+    assert (workspace / "p.py").read_text() == "x = 10\n"
+
+
 def test_code_on_a_web_page_keeps_its_indentation():
     """Python and YAML examples are useless, or wrong, without it."""
     p = web._Text("https://x.example/")
