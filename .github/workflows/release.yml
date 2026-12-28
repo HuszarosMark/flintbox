@@ -4,7 +4,8 @@
 #   2. sign the five programs                                    SignPath, artifact configuration "programs"
 #   3. the installer (with the signed programs) + VS Code .vsix  build.ps1 -Stage package
 #   4. sign the installer                                        SignPath, artifact configuration "installer"
-#   5. upload: workflow artifact "flintbox-release"; on a v* tag also a draft GitHub release
+#   5. try the installer: install it, start the five programs, remove it      try_installer.ps1
+#   6. upload: workflow artifact "flintbox-release"; on a v* tag also a draft GitHub release
 #
 # Signing runs only when the repository variable SIGNPATH_ORGANIZATION_ID is set (see docs/signing.md); without
 # it the workflow builds unsigned files. Every signing request waits for manual approval in SignPath.
@@ -129,6 +130,12 @@ jobs:
           $s = Get-AuthenticodeSignature "build/installer/Flintbox-Setup-${{ steps.v.outputs.version }}.exe"
           "installer: $($s.Status) ($($s.SignerCertificate.Subject))"
           if ($s.Status -ne "Valid") { throw "The installer is not validly signed" }
+
+      # ---------------------------------------------------------------- try it
+      - name: Install it, start all five programs, remove it
+        shell: pwsh
+        timeout-minutes: 40
+        run: ./packaging/try_installer.ps1 -Setup "build/installer/Flintbox-Setup-${{ steps.v.outputs.version }}.exe" -Version "${{ steps.v.outputs.version }}"
 
       # ---------------------------------------------------------------- publish
       - name: Checksums
