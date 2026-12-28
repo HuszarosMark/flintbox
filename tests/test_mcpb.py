@@ -1,4 +1,5 @@
 """MCP bundles (.mcpb): downloaded, checked, unpacked and started; a bundle cannot leave its folder or name a key."""
+import copy
 import asyncio
 import hashlib
 import io
@@ -51,7 +52,7 @@ def web(monkeypatch):
         return {"name": "io.github.demo/cad", "description": "CAD", "remotes": [], "packages": [
             {"registryType": "mcpb", "identifier": URL, "fileSha256": hashlib.sha256(data).hexdigest(), **pkg}]}
     entry.pages = pages
-    before = config.load()
+    before = copy.deepcopy(config.load())
     yield entry
     config.save(before)
     shutil.rmtree(mcpb.CONNECTORS, ignore_errors=True)

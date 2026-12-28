@@ -1,4 +1,5 @@
 """An agent that goes round in circles is told so, and then stopped."""
+import copy
 import http.server
 import json
 import threading
@@ -83,7 +84,7 @@ class Stuck:
 
 @pytest.fixture
 def stuck():
-    before = config.load()
+    before = copy.deepcopy(config.load())
     m = Stuck()
     cfg = config.load()
     cfg["providers"] = [{"id": "t", "name": "t", "base_url": f"http://127.0.0.1:{m.http.server_port}/v1", "api_key": "", "models": ["m"]}]

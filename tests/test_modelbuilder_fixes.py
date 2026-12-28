@@ -1,6 +1,7 @@
 """Model Builder: regressions."""
 # ruff: noqa: F811
 from __future__ import annotations
+import copy
 import asyncio
 import json
 import os
@@ -489,7 +490,7 @@ def test_ollama_on_another_port_can_be_added_once(monkeypatch):
     """With OLLAMA_HOST on another port, "Add to Flintbox" adds one connection, and My models then shows it as added."""
     from flintbox import hub
     monkeypatch.setattr(hub, "OLLAMA", "http://127.0.0.1:11999")
-    keep = config.load()
+    keep = copy.deepcopy(config.load())
     try:
         cfg = config.load()
         cfg["providers"] = []

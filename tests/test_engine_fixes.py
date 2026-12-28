@@ -1,6 +1,7 @@
 """Model engines, downloads and rented machines: regressions."""
 # ruff: noqa: F811
 from __future__ import annotations
+import copy
 import asyncio
 import contextlib
 import json
@@ -316,7 +317,7 @@ def test_a_model_of_another_program_with_a_lowered_context(fake, run, monkeypatc
         reply(h, 200, b'data: {"choices":[{"delta":{"content":"fine"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n', "text/event-stream")
     server(model, m["port"])
     monkeypatch.setattr(engine, "_healthy", REAL_HEALTHY)
-    before = config.load()
+    before = copy.deepcopy(config.load())
     config.save({**before, "active": {"provider": engine.provider_id(m["id"]), "model": m["alias"]}})
     try:
         s = store.create_session(str(workspace), "test")

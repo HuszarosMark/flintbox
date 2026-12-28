@@ -1,5 +1,6 @@
 """Knowledge bases, crawling and text extraction: regressions."""
 # ruff: noqa: F811
+import copy
 import asyncio
 import json
 import os
@@ -116,7 +117,7 @@ def test_an_index_run_without_its_model_connection_fails(kb, run):
     cid, src = kb
     for i in range(3):
         (src / f"a{i}.md").write_text(_text(f"part {i}"), encoding="utf-8")
-    old = config.load()
+    old = copy.deepcopy(config.load())
     config.save({**old, "providers": [{"id": "other", "name": "Other", "base_url": "http://127.0.0.1:9/v1", "models": []}]})
     try:
         rag.update_collection(cid, embed_provider="deleted", embed_model="m")

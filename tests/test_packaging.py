@@ -1,4 +1,5 @@
 """Installer and settings of the page: regressions."""
+import copy
 import re
 from pathlib import Path
 import flintbox
@@ -11,7 +12,7 @@ def page_saves(monkeypatch, run, change):
     async def nothing(*_):
         return None
     monkeypatch.setattr(server, "_sync_connectors", nothing)
-    before = config.load()
+    before = copy.deepcopy(config.load())
 
     async def go():
         copy = await server.get_config()

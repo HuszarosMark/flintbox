@@ -1,4 +1,5 @@
 """MCP connections: real servers over stdio and HTTP, their tools, errors and pictures, and what of it the model gets."""
+import copy
 import asyncio
 import base64
 import contextlib
@@ -27,7 +28,7 @@ PIC = "data:image/png;base64," + base64.b64encode(b"picture").decode()
 
 @pytest.fixture(autouse=True)
 def restore():
-    before = config.load()
+    before = copy.deepcopy(config.load())
     llm._VISION.clear()
     yield
     config.save(before)

@@ -1,4 +1,5 @@
 """Signing in to an MCP server in the browser, against a real server that wants OAuth; and calls that can cost money."""
+import copy
 import asyncio
 import base64
 import contextlib
@@ -136,7 +137,7 @@ def browser(monkeypatch):
     B.opened = []
     monkeypatch.setattr(mcp_auth.webbrowser, "open", open_)
     mcp_auth.PATH.unlink(missing_ok=True)
-    before = config.load()
+    before = copy.deepcopy(config.load())
     yield B
     config.save(before)
     mcp_auth.PATH.unlink(missing_ok=True)
