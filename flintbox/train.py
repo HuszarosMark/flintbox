@@ -955,6 +955,8 @@ def my_models() -> list[dict]:
             deps.append({"engine": "ollama", "id": cfg["ollama_model"], "name": cfg["ollama_model"],
                          "listed": ollama_in_flintbox(cfg["ollama_model"])})
         design = cfg.get("design") or {}
+        if cfg.get("gguf") and not Path(cfg["gguf"]).exists() and meta["status"] != "running" and not cfg.get("export_error"):
+            cfg = {**cfg, "export_error": "The GGUF file was deleted or moved. It can be made again."}
         if not cfg.get("gguf") and meta["status"] in ("stopped", "failed", "interrupted") and not cfg.get("export_error"):
             cfg = {**cfg, "export_error": f"The build {'was ' if meta['status'] != 'failed' else ''}{meta['status']} – the last saved model can still be exported"
                    if kind == "build" else "The training is finished, but its last step (merging or exporting) was not. The adapter can be used."}

@@ -456,3 +456,12 @@ def test_after_a_slow_start_the_inspector_answers_the_right_question(run, monkey
         return got
     got = run(go())
     assert got[2:] == [True, True] or got[1:3] == [True, True], got
+
+
+def test_a_deleted_gguf_can_be_exported_again():
+    """My models offers the export again when the GGUF was deleted and the model is still there."""
+    d = old_job("b", kind="build")
+    train.save_job_cfg("b", gguf=str(d / "out" / "gone-Q8_0.gguf"), gguf_quant="Q8_0")
+    m = train.my_models()[0]
+    assert not [f for f in m["files"] if f["kind"] == "gguf"]
+    assert m["export_error"], "the page shows the export button only with this text"
