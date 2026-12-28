@@ -655,6 +655,21 @@ async def _sitemap_urls(c: httpx.AsyncClient, root: str, robots_txt: str, limit:
     return urls
 
 
+async def _load(c: httpx.AsyncClient, url: str) -> httpx.Response:
+    """One answer. The body only when it can be a page or a document, and at most MAX_FILE of it (then marked "cut"): a link may
+    lead to a disk image or to a stream without an end."""
+    async with c.stream("GET", url) as r:
+        ct = r.headers.get("content-type", "").lower()
+        body, cut = bytearray(), False
+        if r.status_code < 400 and ("html" in ct or "pdf" in ct or ct.startswith("text/") or Path(r.url.path).suffix.lower() in DOC_EXT):
+            async for part in r.aiter_bytes():
+                body += part
+                if cut := len(body) > MAX_FILE:
+                    break
+        h = [(k, v) for k, v in r.headers.multi_items() if k.lower() not in ("content-encoding", "transfer-encoding", "content-length")]
+        return httpx.Response(r.status_code, headers=h, content=bytes(body), request=r.request, extensions={"cut": cut})
+
+
 async def crawl(start: str, depth: int = -1, max_pages: int = WEB_MAX, should_stop=None, on_progress=None,
                 stats: dict | None = None, trouble: dict | None = None, indexed=()):
     """Breadth-first crawl of every page below `start` (same host, same path prefix), seeded by the site's sitemaps.
@@ -709,7 +724,7 @@ async def crawl(start: str, depth: int = -1, max_pages: int = WEB_MAX, should_st
         async def fetch(u: str):
             async with sem:
                 try:
-                    r = await c.get(u)
+                    r = await _load(c, u)
                 except Exception as e:  # noqa: BLE001
                     return u, None, str(e)[:160]
                 return u, r, None
@@ -764,7 +779,7 @@ async def crawl(start: str, depth: int = -1, max_pages: int = WEB_MAX, should_st
                         continue
                     text, title = _html_text(html, final)
                 elif "pdf" in ct or ext in DOC_EXT or ct.startswith("text/"):
-                    if len(r.content) > MAX_FILE:
+                    if r.extensions.get("cut"):
                         continue
                     try:
                         text = await asyncio.to_thread(_doc_text, r.content, final, ct)

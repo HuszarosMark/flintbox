@@ -3,7 +3,9 @@
 import asyncio
 import json
 import os
+import threading
 import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import httpx
 import pytest
 from flintbox import config, doctext, rag, ragwatch, tasks
@@ -147,6 +149,43 @@ def test_a_broken_canonical_address_does_not_end_the_crawl(web, run):
     pages["/b"] = status, kind, body.replace("<title>", '<link rel="canonical" href="http://[site]/b"><title>')
     run(_index(cid))
     assert _names(cid) == ["alpha", "beta", "delta", "gamma", "start"]
+
+
+def test_a_huge_download_is_not_read_into_memory(run):
+    """Of a link to a disk image the crawler reads at most what it would index (30 MB)."""
+    sent = [0]
+
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def do_GET(self):
+            page = f"<title>Start</title><p>{_text('downloads')}</p><a href='/download?id=5'>image</a>".encode()
+            big = self.path.startswith("/download")
+            self.send_response(200 if big or self.path == "/" else 404)
+            self.send_header("Content-Type", "application/octet-stream" if big else "text/html")
+            self.send_header("Content-Length", str(120 << 20 if big else len(page)))
+            self.end_headers()
+            try:
+                if not big:
+                    self.wfile.write(page)
+                for _ in range(120 if big else 0):
+                    self.wfile.write(b"\0" * (1 << 20))
+                    sent[0] += 1
+            except OSError:
+                pass
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    server.daemon_threads = True
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+
+    async def go():
+        return [u async for u, _, _ in rag.crawl(f"http://127.0.0.1:{server.server_port}/")]
+    try:
+        assert len(run(go())) == 1
+    finally:
+        server.shutdown()
+        server.server_close()
+    assert sent[0] < 60, f"{sent[0]} MB were downloaded and thrown away"
 
 
 def test_one_damaged_attachment_does_not_keep_removed_pages(web, run, monkeypatch):
