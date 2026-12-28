@@ -148,3 +148,15 @@ def test_deleting_the_only_connection_keeps_a_model_added_meanwhile(client):
     page["providers"] = []
     client.put("/api/config", json=page)
     assert [p["id"] for p in config.load()["providers"]] == [engine.provider_id("new")]
+
+
+@pytest.mark.parametrize("wrong", ['{"providers": [], "secrets": null}', "[]"])
+def test_a_settings_file_of_the_wrong_kind_does_not_stop_the_start(client, wrong):
+    """config.json is valid JSON but not settings (edited by hand): defaults or the backup are used, the program starts."""
+    config._config, config._mtime = None, ()
+    config.CONFIG_PATH.write_text(wrong, "utf-8")
+    try:
+        config.load()  # the first thing every program does
+    except Exception as e:  # noqa: BLE001
+        pytest.fail(f"Flintbox cannot start: {type(e).__name__}: {e}")
+    assert client.get("/api/config").status_code == 200, "the page cannot be drawn"
