@@ -160,6 +160,17 @@ test("serve keeps typed networks when another part of the page is saved", async 
   assert.equal(p.byId("svNets").value, "192.168.10.0/24");
 });
 
+// An emptied number field is not saved as 0: 0 output tokens means no answer at all.
+test("an emptied output limit is not saved as zero", async () => {
+  const p = page(undefined, ["connect.js", "models.js"]), c = new p.El();
+  Object.assign(p.S.cfg, { max_tokens: 4096, temperature: .6 });
+  p.ctx.window.ModelSettings.draw(c); await settle();
+  c.querySelector("#temp").value = "0.6"; c.querySelector("#maxTok").value = "";
+  c.querySelector("#saveM").onclick(); await settle();
+  const put = p.calls.filter(x => x.method === "PUT").at(-1);
+  assert.notEqual(put?.body.max_tokens ?? 4096, 0);
+});
+
 // ---------------------------------------------------------------- Markdown
 // Points under a numbered step do not take part in the numbering.
 test("points under a numbered step do not change the numbers", () => {

@@ -190,6 +190,13 @@ def _alone(name: str = "config.lock"):
                     msvcrt.locking(fh.fileno(), msvcrt.LK_UNLCK, 1)
 
 
+AT_LEAST_ONE = ("max_tokens", "max_iterations")
+
+
+def too_small(v) -> bool:
+    return isinstance(v, bool) or not isinstance(v, (int, float)) or v < 1
+
+
 def wrong_kinds(cfg: dict) -> list[str]:
     """The settings whose value is of another kind than it has to be, e.g. "security": "strict"."""
     return [k for k, d in DEFAULT_CONFIG.items() if k in cfg and isinstance(d, (dict, list)) and not isinstance(cfg[k], type(d))]
@@ -327,6 +334,9 @@ def _usable(user) -> dict:
         from . import datafiles
         datafiles.notice(f"Settings: “{k}” in config.json has a value of the wrong kind, so the default is used. Correct the file or set it again.")
         del user[k]
+    for k in AT_LEAST_ONE:  # 0 output tokens: no model could answer
+        if k in user and too_small(user[k]):
+            del user[k]
     for k in ("providers", "engines"):
         if k in user and any(not isinstance(x, dict) or not x.get("id") for x in user[k] or []):
             user[k] = [x for x in user[k] if isinstance(x, dict) and x.get("id")]

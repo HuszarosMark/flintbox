@@ -52,7 +52,8 @@ window.ModelSettings = (() => {
     hydrateIcons(c);
     c.querySelector("#cAdd").onclick = () => Conn.open(null, () => openSettings("models"));
     c.querySelector("#impGoose").onclick = async () => { const r = await api("/api/import/goose_providers", { method: "POST" }); S.cfg = await api("/api/config"); toast(`Imported: ${r.added.join(", ") || "nothing new"}`); draw(c); renderModels(); };
-    c.querySelector("#saveM").onclick = () => { S.cfg.subagent = { provider: c.querySelector("#subProv").value, model: c.querySelector("#subModel").value }; S.cfg.temperature = +c.querySelector("#temp").value; S.cfg.max_tokens = +c.querySelector("#maxTok").value; saveCfg(); };
+    c.querySelector("#saveM").onclick = () => { S.cfg.subagent = { provider: c.querySelector("#subProv").value, model: c.querySelector("#subModel").value }; const t = c.querySelector("#temp").value, n = c.querySelector("#maxTok").value;  // empty: as it was
+      if (t !== "") S.cfg.temperature = +t; if (n !== "") S.cfg.max_tokens = +n; saveCfg(); };
     c.querySelector("#mMem").ontoggle = e => { M.memory = e.target.open; };
     list(); memory(); window.Hub?.watch();
     await load();

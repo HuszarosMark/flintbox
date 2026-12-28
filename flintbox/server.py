@@ -369,6 +369,8 @@ async def put_config(cfg: dict = Body(...)):
     import copy as _copy
     if wrong := config.wrong_kinds(cfg):
         raise HTTPException(400, f"Not saved: these settings have a value of the wrong kind: {', '.join(wrong)}")
+    if small := [k for k in config.AT_LEAST_ONE if k in cfg and config.too_small(cfg[k])]:
+        raise HTTPException(400, f"Not saved: {' and '.join(small)} must be at least 1")
     old = _copy.deepcopy(config.load())
     new = config.Settings(config.from_page(cfg, old))
     new.base = _copy.deepcopy(dict(old))  # what another thread saves meanwhile stays
