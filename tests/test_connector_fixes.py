@@ -163,6 +163,20 @@ def test_a_connector_starts_when_its_missing_key_is_entered(manager, run):
     run(go())
 
 
+def test_adding_a_connector_does_not_replace_another_makers(manager, run, monkeypatch):
+    """Two registry entries of different makers that end in the same word are two connectors."""
+    async def nothing():
+        return None
+    monkeypatch.setattr(manager, "sync", nothing)
+
+    async def go():
+        for maker in ("one", "two"):
+            await server.registry_add({"name": f"com.{maker}/mcp", "remotes": [{"type": "streamable-http", "url": f"https://mcp.{maker}.example/mcp"}]})
+        urls = {s.get("url") for s in config.load()["mcpServers"].values()}
+        assert urls == {"https://mcp.one.example/mcp", "https://mcp.two.example/mcp"}, urls
+    run(go())
+
+
 def test_one_malformed_connector_does_not_stop_the_others(manager, run):
     """Pasting `{"command": "uvx", "args": []}` without a name under Add manually must not break the connector list."""
     good = {"type": "stdio", "command": sys.executable, "args": [str(FAKE)], "enabled": True}

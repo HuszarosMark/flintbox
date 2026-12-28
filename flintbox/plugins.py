@@ -529,6 +529,24 @@ def registry_name(entry: dict) -> str:
     return re.sub(r"[^a-zA-Z0-9_\-]", "-", entry["name"].split("/")[-1])[:40] or "connector"
 
 
+def registry_free_name(entry: dict, servers: dict) -> str:
+    """registry_name, or a longer one when a connector of somebody else has it: com.one/mcp and com.two/mcp are two."""
+    def same(cur: dict) -> bool:
+        if cur.get("registry"):
+            return cur["registry"] == entry["name"]
+        if cur.get("bundle"):
+            return bool(registry_bundle(entry))
+        known = {r.get("url") for r in entry.get("remotes") or []} | {mcpb.DIRECT.get(entry["name"], {}).get("url")}  # added before 0.24.18
+        args = " ".join(map(str, cur.get("args") or []))
+        return bool(cur.get("url") and cur["url"] in known) or any(p.get("identifier") and p["identifier"] in args for p in entry.get("packages") or [])
+    short = registry_name(entry)
+    maker = re.sub(r"[^a-zA-Z0-9_\-]", "-", re.split(r"[./]", entry["name"].rpartition("/")[0])[-1])[:20]
+    for name in (short, f"{maker}-{short}" if maker else f"{short}-2", *(f"{short}-{i}" for i in range(2, 100))):
+        if name not in servers or same(servers[name]):
+            return name
+    return short
+
+
 def registry_bundle(entry: dict) -> dict | None:
     """The .mcpb package of an entry that offers nothing else, None when it need not be downloaded."""
     pkgs = entry.get("packages") or []
@@ -572,9 +590,9 @@ def _arguments(given, short: str, secrets: list[str]) -> list[str]:
     return out
 
 
-def install_bundle(entry: dict, pkg: dict) -> tuple[str, dict, list[str], list[str]]:
+def install_bundle(entry: dict, pkg: dict, name: str = "") -> tuple[str, dict, list[str], list[str]]:
     """Install a bundle: (name, spec, required settings, all its settings)."""
-    short = registry_name(entry)
+    short = name or registry_name(entry)
     spec, needed, names = mcpb.install(short, pkg)
     extra: dict = {}
     _package_env({"environmentVariables": [e for e in pkg.get("environmentVariables") or [] if e.get("name") not in spec["env"]]},
@@ -583,9 +601,9 @@ def install_bundle(entry: dict, pkg: dict) -> tuple[str, dict, list[str], list[s
     return short, spec, needed, [*names, *extra]
 
 
-def registry_to_spec(entry: dict) -> tuple[str, dict, list[str]]:
+def registry_to_spec(entry: dict, name: str = "") -> tuple[str, dict, list[str]]:
     """Convert a registry entry to a Flintbox mcpServers spec. Returns (name, spec, required secret names)."""
-    short = registry_name(entry)
+    short = name or registry_name(entry)
     secrets = []
     if entry["name"] in mcpb.DIRECT:
         return short, {"type": "http", "url": mcpb.DIRECT[entry["name"]]["url"]}, secrets

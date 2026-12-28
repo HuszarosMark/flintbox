@@ -923,26 +923,26 @@ async def registry_search(q: str = ""):
 @app.post("/api/registry/add")
 async def registry_add(body: dict = Body(...)):
     from . import mcpb, policy
-    name = plugins.registry_name(body)
+    name = plugins.registry_free_name(body, config.load().get("mcpServers") or {})
     if not policy.mcp_allowed(name):
         raise HTTPException(403, "Your organization does not allow this connector")
     try:
         if pkg := plugins.registry_bundle(body):
             await MANAGER.release(name)  # a running program keeps its files locked
             try:
-                name, spec, secrets, names = await asyncio.to_thread(plugins.install_bundle, body, pkg)
+                name, spec, secrets, names = await asyncio.to_thread(plugins.install_bundle, body, pkg, name)
             except Exception:
                 asyncio.create_task(MANAGER.sync())  # start the installed version again
                 raise
         else:
-            name, spec, secrets = plugins.registry_to_spec(body)
+            name, spec, secrets = plugins.registry_to_spec(body, name)
             names = secrets
     except (ValueError, RuntimeError) as e:
         raise HTTPException(400, str(e))
     except (httpx.HTTPError, OSError) as e:
         raise HTTPException(502, f"The connector could not be installed: {e}")
     cfg = config.load()
-    spec.update(enabled=True, description=body.get("description", "")[:200],
+    spec.update(enabled=True, registry=body["name"], description=body.get("description", "")[:200],
                 logo=[str(x) for x in (body.get("logo") or [])[:4] if isinstance(x, str)])
     cfg["mcpServers"][name] = spec
     for s in names:
