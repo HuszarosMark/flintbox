@@ -479,10 +479,25 @@ def _job_meta(jid: str) -> dict:
 _cache: dict[str, tuple[float, dict]] = {}
 
 
+def _stamp(src: str) -> str:
+    """Size and time of what is on the disk: a new export under the same name is another model, and a deleted one is none."""
+    p = Path(src).expanduser()
+    if src.startswith("job:"):
+        try:
+            p = train.job_out(src[4:], _job_meta(src[4:])["cfg"])
+        except (RuntimeError, OSError, ValueError):
+            return ""
+    try:
+        files = [p] if p.is_file() else sorted([*p.glob("*"), *p.glob("*/*")])[:2000] if p.is_dir() else []
+        return ",".join(f"{f.name}:{(s := f.stat()).st_size}:{s.st_mtime_ns}" for f in files if f.is_file())
+    except OSError:
+        return ""
+
+
 def analyze(src: str, file: str | None = None) -> dict:
     """Recognise what `src` is (job:ID, ollama:NAME, local path, HF repo, or an Ollama model name) and analyse it."""
     src = src.strip().strip('"')
-    key = f"{src}|{file or ''}"
+    key = f"{src}|{file or ''}|{_stamp(src)}"
     hit = _cache.get(key)
     if hit and time.time() - hit[0] < 1800:
         return hit[1]

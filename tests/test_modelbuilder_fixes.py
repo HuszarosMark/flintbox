@@ -414,3 +414,12 @@ def test_holding_out_examples_loses_none():
     evals.set_from_dataset("t", "d", n=10)
     left = len(f.read_text(encoding="utf-8").splitlines())
     assert left + len(evals.get_set("t")["items"]) == 20
+
+
+def test_insight_describes_the_file_that_is_there_now(tmp_path):
+    """A model file replaced under the same name (a new export) is analysed again, not answered from the old one."""
+    p = tmp_path / "Kérdés modell" / "ő.gguf"
+    gguf(p, {"blk.0.attn_k.weight": [4, 4]})
+    assert insight.analyze(str(p))["totals"]["params"] == 16
+    gguf(p, {"blk.0.attn_k.weight": [8, 8]})
+    assert insight.analyze(str(p))["totals"]["params"] == 64
