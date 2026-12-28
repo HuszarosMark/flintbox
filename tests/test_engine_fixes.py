@@ -10,7 +10,7 @@ import textwrap
 import time
 from pathlib import Path
 import pytest
-from flintbox import config, engine, llm, rented, train
+from flintbox import config, engine, llm, polystrata, rented, train
 from flintbox import memplan as mp
 from test_engine_lifecycle import REAL_BUSY, REAL_HEALTHY, REAL_START, reply, server  # noqa: F401
 from test_engine_memory import FakeProc, fake  # noqa: F401
@@ -192,3 +192,23 @@ def test_polystrata_ends_completely_when_its_entry_is_gone(poly, run):  # noqa: 
     if alive:
         subprocess.run(["taskkill", "/PID", str(child), "/F"], capture_output=True)  # started by this test
     assert not alive, "the engine process goes on and keeps the graphics memory; nobody knows it any more"
+
+
+def test_one_lost_model_file_does_not_block_polystrata(poly, tmp_path):  # noqa: F811
+    """A model whose file the user moved away must not keep every other PolyStrata model from being installed or updated."""
+    a = install()
+    assert a.status == "done", a.error
+    setup = source_zip()
+    # the user's own file, used where it is; later deleted
+    term = polystrata.program() / "terminal"
+    (term / "strata-qwen36-mine.json").write_text(json.dumps({"exe": "x", "args": ["--model", str(tmp_path / "gone.gguf"), "--max-context", "32768"],
+                                                              "display_name": "Mine", "port": 8131}))
+    import tests.test_polystrata as tp
+    strict = tp.SETUP.replace('        gguf = Path(arg("--custom-gguf"))\n', '        gguf = Path(arg("--custom-gguf"))\n'
+                              '        if not gguf.exists(): ev("error", message="no such file: " + str(gguf), exit_code=1); ev("done", exit_code=1, run_config=None); sys.exit(1)\n')
+    assert strict != tp.SETUP and setup
+    poly.update(NEWER, data=source_zip({"terminal/setup.py": strict}))
+    polystrata._release["t"] = 0
+    t = install()  # any model, with the new release
+    t = install() if t.status != "done" else t  # and again
+    assert t.status == "done", f"no PolyStrata model can be installed any more: {t.error}"

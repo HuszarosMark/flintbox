@@ -763,16 +763,37 @@ async def _move_models(t: tasks.Task, old: Path, new: Path, h: Path):
     if (old / ".flintbox-moved").exists():
         return await asyncio.to_thread(_delete_version, old)
     named = {os.path.normcase(v): k for k, v in ready(old).items()}
-    moved = []
+    # one after the other: a model whose file is gone, or that the new version refuses, must not keep the others from working
+    done, left = old / ".flintbox-moving", []
+    finished = set(done.read_text("utf-8").splitlines()) if done.exists() else set()
     for c in filter(None, map(read_config, _configs(old / "terminal"))):
-        key = named.get(os.path.normcase(c["config"]))
+        was = os.path.normcase(c["config"])
+        key = named.get(was)
         family, model = key.split("/") if key else ("", "")
-        moved.append((c["config"], await _setup(t, new, h, family, model, c["ctx"], c["vision"], "" if key else c["gguf"])))
-    entries = _entries()
-    for was, now in moved:
-        if m := entries.get(os.path.normcase(was)):
-            await asyncio.to_thread(engine.stop, m["id"])
-            engine.upsert({"id": m["id"], "strata": now, "gguf": read_config(Path(now))["gguf"]})
+        if was in finished:
+            continue
+        if not key and not Path(c["gguf"]).exists():
+            log.warning("PolyStrata: %s is not taken to the new version, its file is gone: %s", c["name"], c["gguf"])
+        else:
+            try:
+                now = await _setup(t, new, h, family, model, c["ctx"], c["vision"], "" if key else c["gguf"])
+            except (RuntimeError, OSError) as e:
+                log.warning("PolyStrata: %s stays with the old version for now: %s", c["name"], e)
+                left.append((was, c["name"], str(e)))
+                continue
+            if m := _entries().get(was):
+                await asyncio.to_thread(engine.stop, m["id"])
+                engine.upsert({"id": m["id"], "strata": now, "gguf": read_config(Path(now))["gguf"]})
+        with open(done, "a", encoding="utf-8") as fh:
+            fh.write(was + "\n")
+    if left:  # the old version stays for them. Said once; the next installation tries again, but does not stop at them
+        refused = old / ".flintbox-refused"
+        told = set(refused.read_text("utf-8").splitlines()) if refused.exists() else set()
+        refused.write_text("\n".join(w for w, _, _ in left), "utf-8")
+        if new_ones := [x for x in left if x[0] not in told]:
+            raise RuntimeError(f"{', '.join(n for _, n, _ in new_ones)} could not be set up with the new version and goes on with the old one: "
+                               f"{new_ones[0][2]}. Other models can be installed: start the installation again.")
+        return
     (old / ".flintbox-moved").write_text(new.name, "utf-8")
     await asyncio.to_thread(_delete_version, old)
 
