@@ -804,13 +804,17 @@ async def prepare(spec: dict, out: Path, job, llm=None) -> dict:
                                "the model, then prepare again.")
         return job.status != "running"
 
-    async def finish(text: str, title: str, where: str, by_model: bool) -> str:
-        """Model (optional) -> rules -> duplicates. '' when the document does not stay."""
-        if by_model and model and len(text) >= max(40, q["min_chars"] // 2):
-            text = await model.clean(title, where, text)
-            if not text.strip():
-                drop("no content (model)")
-                return ""
+    async def finish(items: list[tuple[str, str, str]], by_model: bool) -> list[str]:
+        """Model (optional, several at a time) -> rules -> duplicates of (text, title, where). '' when a document does not stay.
+        Duplicates go in the order of the documents, not of the answers: the same sources give the same data every time."""
+        async def cleaned(text: str, title: str, where: str) -> str:
+            return await model.clean(title, where, text) if by_model and model and len(text) >= max(40, q["min_chars"] // 2) else text
+        return [settle(text, new) for (text, _, _), new in zip(items, await asyncio.gather(*(cleaned(*x) for x in items)))]
+
+    def settle(before: str, text: str) -> str:
+        if text is not before and not text.strip():
+            drop("no content (model)")
+            return ""
         if rules:
             text, why = textclean.clean(text, q)
             if why:
@@ -856,7 +860,7 @@ async def prepare(spec: dict, out: Path, job, llm=None) -> dict:
                 if stopped():
                     return man
                 part = local[i:i + step]
-                res = await asyncio.gather(*(finish(textclean.normalize(text), title, path, q["llm"] == "all") for title, path, text in part))
+                res = await finish([(textclean.normalize(text), title, path) for title, path, text in part], q["llm"] == "all")
                 for (title, path, _), t in zip(part, res):
                     if t:
                         rec = {"text": t, "source": "local", "title": title, "path": path}
@@ -906,7 +910,7 @@ async def prepare(spec: dict, out: Path, job, llm=None) -> dict:
 
             async def flush():
                 nonlocal n, c
-                res = await asyncio.gather(*(finish(t, ti, u, q["llm"] != "off") for u, ti, t in batch))
+                res = await finish([(t, ti, u) for u, ti, t in batch], q["llm"] != "off")
                 for (u, ti, _), t in zip(batch, res):
                     if t:
                         rec = {"text": t, "source": "web", "title": ti, "url": u}

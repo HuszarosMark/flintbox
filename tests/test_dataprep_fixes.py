@@ -202,3 +202,26 @@ def test_long_text_without_line_or_sentence_ends_is_not_cut_inside_a_word():
     """Pieces are cut at a space when there is no line or sentence end, so no word is split in two."""
     text = " ".join(f"word{i}" for i in range(4000))
     assert " ".join(dataprep._pieces(text)).split() == text.split()
+
+
+def test_the_same_sources_give_the_same_text_every_run(tmp_path):
+    """Duplicate removal does not depend on which model answer came first: preparing again gives the same files."""
+    shared = ("This long shared paragraph explains in detail how the heat exchanger of the boiler works, why it needs "
+              "cleaning every year and what happens otherwise.")
+    d = tmp_path / "in"
+    d.mkdir()
+    for n in "ab":
+        (d / f"{n}.txt").write_text(f"Document {n} starts with its own introduction about pumps and valves in the house "
+                                    f"of {n}, written for owners who maintain it themselves.\n\n{shared}\n\nDocument {n} "
+                                    f"ends with own remarks about the warranty of the pump {n} and the service contact.", "utf-8")
+    s = {"name": "d", "type": "continued", "out_dir": str(tmp_path / "o"), "sources": {"files": [str(d)]},
+         "quality": {"llm": "all", "min_chars": 50}}
+
+    async def a_is_slow(m):
+        if "Document a" in m[-1]["content"]:
+            await asyncio.sleep(0.5)
+        return body(m)
+    go(s, LLM(a_is_slow))
+    first = (tmp_path / "o/text/local.jsonl").read_text("utf-8")
+    go(s, LLM(a_is_slow))  # every answer from the cache now
+    assert (tmp_path / "o/text/local.jsonl").read_text("utf-8") == first
