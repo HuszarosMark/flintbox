@@ -3,6 +3,7 @@
 import asyncio
 import json
 import os
+import sys
 import time
 from pathlib import Path
 import httpx
@@ -13,6 +14,7 @@ from flintbox.agent import Agent, _est
 from flintbox.tools import REGISTRY, ToolContext, load_builtin, fs, shell, web
 load_builtin()
 RG = Path(__file__).resolve().parents[1] / "build/dist/Flintbox/tools/rg/rg.exe"
+windows = pytest.mark.skipif(sys.platform != "win32", reason="PowerShell")
 
 
 @pytest.fixture
@@ -342,3 +344,13 @@ def test_grep_says_when_it_leaves_matches_out(make, workspace, monkeypatch, run)
     (workspace / "big.txt").write_text("many\n" * 120, encoding="utf-8")
     out = run(fs.grep(ctx, "many"))
     assert out.count("many") == 120 or "more" in out
+
+
+@windows
+@pytest.mark.parametrize("command", ["[pscustomobject]@{Name='needle'; Length=5}",
+                                     "Get-ChildItem *.txt | Select-Object Name,Length",
+                                     "[pscustomobject]@{Name='needle'}; cmd /c exit 5"])
+def test_commands_that_return_objects_show_them(ctx, run, command):
+    """What a PowerShell command returns is in the result, also when it is an object that PowerShell shows as a table."""
+    (ctx.workspace / "needle.txt").write_text("x", encoding="utf-8")
+    assert "needle" in run(shell.run_command(ctx, command))

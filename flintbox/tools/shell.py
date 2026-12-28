@@ -15,7 +15,8 @@ PROCS: dict[str, dict] = {}
 
 
 # PowerShell reports every failed program as 1; pytest's 5 or robocopy's 3 say more
-_EXIT = "\nif (-not $?) { if ($LASTEXITCODE) { exit $LASTEXITCODE } else { exit 1 } } else { exit 0 }"
+# (not with `exit`: it drops the table PowerShell is still holding back)
+_EXIT = "\n$fbok = $?; if (-not $fbok) { if ($LASTEXITCODE) { $host.SetShouldExit($LASTEXITCODE) } else { $host.SetShouldExit(1) } }"
 
 
 def _argv(command: str) -> list[str]:
