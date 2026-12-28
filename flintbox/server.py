@@ -520,8 +520,9 @@ async def rewind(sid: str, body: dict = Body(...)):
     if body.get("conversation"):
         store.truncate_messages(sid, turn)
         store.update_session(sid, meta={"turn": turn - 1, "compact_from": 0, "summary": ""})
-    lost = [p.removesuffix(store.NOT_RESTORED) for p in restored if p.endswith(store.NOT_RESTORED)]
-    return {"restored": [p for p in restored if not p.endswith(store.NOT_RESTORED)], "not_restored": lost}
+    named = lambda end: [p.removesuffix(end) for p in restored if p.endswith(end)]  # noqa: E731
+    return {"restored": [p for p in restored if not p.endswith((store.NOT_RESTORED, store.IN_USE))],
+            "not_restored": named(store.NOT_RESTORED), "in_use": named(store.IN_USE)}
 
 
 @app.get("/api/search")

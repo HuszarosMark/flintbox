@@ -317,12 +317,14 @@
       `</div><div class="row"><button class="ghost" data-u>Undo these changes</button></div>`;
     c.querySelectorAll("[data-p]").forEach(e => e.onclick = () => tell("open", { path: e.dataset.p }));
     c.querySelectorAll("[data-c]").forEach(e => e.onclick = () => tell("showChange", { url: S.url, sid: S.sid, turn: ev.turn, path: e.dataset.c }));
-    c.querySelector("[data-u]").onclick = async () => {
+    const undo = async () => {
       try {
         const r = await api(`/api/sessions/${S.sid}/rewind`, { method: "POST", body: { turn: ev.turn } });
-        c.querySelector(".row").innerHTML = `<span class="faint">↺ Restored ${r.restored.length} file(s) to how they were before this turn.${r.not_restored?.length ? ` <b>Not restored</b> (20 MB or more, no copy is kept): ${esc(r.not_restored.join(", "))}` : ""}</span>`;
+        c.querySelector(".row").innerHTML = `<span class="faint">↺ Restored ${r.restored.length} file(s) to how they were before this turn.${r.not_restored?.length ? ` <b>Not restored</b> (20 MB or more, no copy is kept): ${esc(r.not_restored.join(", "))}` : ""}${r.in_use?.length ? ` <b>Not restored</b> (open in another program; close it and try again): ${esc(r.in_use.join(", "))}` : ""}</span>${r.in_use?.length ? " <button class=\"ghost\" data-u>Try again</button>" : ""}`;
+        const again = c.querySelector("[data-u]"); if (again) again.onclick = undo;
       } catch (e) { toast(e.message); }
     };
+    c.querySelector("[data-u]").onclick = undo;
     log.append(c); scroll();
   }
 

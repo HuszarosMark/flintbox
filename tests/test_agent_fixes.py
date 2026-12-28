@@ -4,7 +4,8 @@ import json
 import os
 import httpx
 import pytest
-from flintbox import cmdcheck, config, guard, llm, store
+from fastapi.testclient import TestClient
+from flintbox import auth, cmdcheck, config, guard, llm, server, store
 from flintbox.agent import Agent
 from flintbox.tools import REGISTRY, ToolContext, load_builtin
 load_builtin()
@@ -34,6 +35,12 @@ def make(cfg, workspace):
     return go
 
 
+@pytest.fixture
+def client():
+    with TestClient(server.app, base_url="http://127.0.0.1", headers=auth.headers(), raise_server_exceptions=False) as c:
+        yield c
+
+
 def model(monkeypatch, answer):
     """A model server; answer(request body, number) -> the text of the stream, or an httpx.Response. Returns the bodies it got."""
     asked = []
@@ -47,6 +54,24 @@ def model(monkeypatch, answer):
     return asked
 
 
+def call(name, /, **args):
+    return {"id": "x", "type": "function", "function": {"name": name, "arguments": json.dumps(args)}}
+
+
+def test_a_failed_write_to_a_folder_does_not_block_rewind(make, workspace, run):
+    """Rewind restores the changed files, also when one call tried to write to a path that is a folder."""
+    a, ctx, _ = make()
+    (workspace / "src").mkdir()
+    (workspace / "b.txt").write_text("before", encoding="utf-8")
+    run(a.exec_tool(call("write_file", path="src", content="x"), ctx))
+    run(a.exec_tool(call("write_file", path="b.txt", content="after"), ctx))
+    try:
+        store.rewind(ctx.session_id, 1)
+    except OSError as e:
+        pytest.fail(f"rewind failed: {e!r}; b.txt still holds {(workspace / 'b.txt').read_text()!r}")
+    assert (workspace / "b.txt").read_text() == "before"
+
+
 @pytest.mark.parametrize("url", ["https://learn.example.com/windows/disk-management-overview-guide", "https://blog.example/task-management-dashboard-tutorial"])
 def test_an_ordinary_web_address_is_no_key(make, url):
     """A page whose address contains words like disk-… or task-… can be opened."""
@@ -58,6 +83,18 @@ def test_commands_keep_their_path(cfg, monkeypatch):
     """PATH holds no key only because one of its folders is called task-…; without it no program is found."""
     monkeypatch.setenv("PATH", os.environ["PATH"] + os.pathsep + r"C:\dev\task-management-dashboard-app\node_modules\.bin")
     assert "PATH" in {k.upper() for k in guard.command_env(cfg)}
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows locks open files")
+def test_one_open_file_does_not_stop_the_rewind(client, make, workspace, run):
+    """The other files come back, and the user hears which one did not."""
+    a, ctx, _ = make()
+    (workspace / "b.txt").write_text("before", encoding="utf-8")
+    run(a.exec_tool(call("write_file", path="new.log", content="x"), ctx))
+    run(a.exec_tool(call("write_file", path="b.txt", content="after"), ctx))
+    with open(workspace / "new.log"):
+        r = client.post(f"/api/sessions/{ctx.session_id}/rewind", json={"turn": 1, "conversation": True})
+    assert (r.status_code, (workspace / "b.txt").read_text()) == (200, "before")
 
 
 @pytest.mark.parametrize("command", [

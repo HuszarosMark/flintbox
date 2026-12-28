@@ -119,6 +119,8 @@ async def write_file(ctx: ToolContext, path: str, content: str):
     from ..guard import unbreak
     content = unbreak(content)  # chat-template tokens the guard spaced out when the model read them
     p = ctx.resolve(path)
+    if p.is_dir():
+        raise ToolError(f"{p} is a folder. Give the path of a file.")
     data, existed = _bytes(content, "utf-8", p), p.exists()
     _checkpoint(ctx, p)
     p.parent.mkdir(parents=True, exist_ok=True)
@@ -137,6 +139,8 @@ async def edit_file(ctx: ToolContext, path: str, old_text: str, new_text: str, r
     p = ctx.resolve(path)
     if not p.exists():
         raise ToolError(f"File not found: {p}")
+    if p.is_dir():
+        raise ToolError(f"{p} is a folder. Give the path of a file.")
     if not old_text:
         raise ToolError("old_text is empty. Give the text to replace, or use write_file for a new file.")
     text, enc = decode(p.read_bytes())
