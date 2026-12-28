@@ -503,6 +503,13 @@ def start_export_gguf(jid: str) -> Job:
     return job.go(export_gguf(job), export=True)
 
 
+# base model + adapter -> one model, as at the end of train_script.py
+MERGE = ("import sys,torch;from transformers import AutoModelForCausalLM as M,AutoTokenizer as T;from peft import PeftModel as P;"
+         "b,a,o,t=sys.argv[1:5];m=P.from_pretrained(M.from_pretrained(b,torch_dtype=torch.float16,low_cpu_mem_usage=True,trust_remote_code=bool(t)),a)"
+         ".merge_and_unload();m.save_pretrained(o+'.tmp',safe_serialization=True);T.from_pretrained(a,trust_remote_code=bool(t)).save_pretrained(o+'.tmp');"
+         "import os;os.rename(o+'.tmp',o)")
+
+
 async def export_gguf(job: Job):
     """After training: the LoRA adapter as GGUF + one standalone GGUF (base model and LoRA merged, quantized).
     A failed export leaves the run 'done' (the adapter is fine) with export_error set, so it can be retried."""
@@ -554,9 +561,11 @@ async def export_gguf(job: Job):
             bp = base_txt.read_text(encoding="utf-8").strip()
             steps.append(py(conv / "convert_lora_to_gguf.py", adapter, "--base", bp, "--outfile", out / "adapter-lora.gguf",
                             "--outtype", "f16"))
-        if not merged.exists():
+        if not merged.exists() and adapter.exists():  # the training could not merge them, for example for want of memory
+            steps.append(py("-c", MERGE, bp, adapter, merged, "1" if job.cfg.get("trust_remote_code") else ""))
+        elif not merged.exists():
             job.cfg["export_error"] = "The merged model is missing – the training did not finish its merge step"
-        else:
+        if merged.exists() or adapter.exists():
             if quant in ("F16", "Q8_0"):
                 steps.append(py(conv / "convert_hf_to_gguf.py", merged, "--outfile", final, "--outtype", quant.lower()))
             else:

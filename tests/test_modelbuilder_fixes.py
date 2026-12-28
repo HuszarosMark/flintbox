@@ -185,3 +185,25 @@ def test_stopping_an_export_in_wsl_ends_its_linux_process(run, monkeypatch):
     run(go())
     conv = next(c for c in cmds if any("convert_hf_to_gguf" in x for x in c))
     assert asked and any(asked[0] in part for part in conv), "Stop only ends wsl.exe; the Linux converter has no pid file"
+
+
+def test_an_export_can_be_repeated_when_the_merge_failed(run, monkeypatch):
+    """"Retry GGUF export" leads to a GGUF or says how to get one, also when the failed step was the merge."""
+    old_job("r", status="failed")
+    monkeypatch.setattr(train.Job, "run_cmds", lambda self, cs: _ok(self))
+    (train.JOBS / "r" / "base_path.txt").write_text("C:/base", encoding="utf-8")
+    shown = next(m for m in train.my_models() if m["id"] == "r")
+    assert shown["export_error"]  # this makes the page show the button "Retry GGUF export"
+    seen = []
+
+    async def go():
+        for _ in range(2):
+            job = train.start_export_gguf("r")
+            await job.task
+            seen.append(job.cfg.get("export_error"))
+    run(go())
+    assert not any(s and "did not finish its merge step" in s for s in seen), seen
+
+
+async def _ok(job):
+    job.status = "done"
