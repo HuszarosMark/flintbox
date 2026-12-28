@@ -332,3 +332,32 @@ def test_the_own_training_is_not_a_foreign_program(run, monkeypatch):
             job.stop()
             await job.task
     assert run(go()) == []
+
+
+def test_stop_ends_the_kernel_installation_of_a_build(run, monkeypatch, tmp_path):
+    """Stop during "installing fast kernels" ends that installation: it changes the environment the next job uses."""
+    marker = tmp_path / "installed"
+    fake = script(tmp_path, f"import time; time.sleep(1.2); open({str(marker)!r}, 'w').close()")
+    real = subprocess.run
+    monkeypatch.setattr(builder.shutil, "which", lambda n: "uv" if n == "uv" else shutil.which(n))
+
+    def srun(cmd, *a, **k):
+        if cmd[0] == "uv":
+            return real([PY, str(fake)], *a, **k)
+        if "find_spec('fla')" in str(cmd[-1]):
+            return subprocess.CompletedProcess(cmd, 1)
+        return real(cmd, *a, **k)
+    monkeypatch.setattr(builder.subprocess, "run", srun)
+    popen = subprocess.Popen
+    monkeypatch.setattr(builder.subprocess, "Popen", lambda cmd, *a, **k: popen([PY, str(fake)] if cmd[0] == "uv" else cmd, *a, **k))  # never the real uv
+
+    async def go():
+        job = train.Job("build", {"name": "x"})
+        train.JOBS_LIVE[job.id] = job
+        job.go(asyncio.to_thread(builder._ensure_fla, job))
+        assert await until(lambda: "installing flash" in job.log.read_text() if job.log.exists() else False)
+        await asyncio.sleep(0.2)
+        train.stop_job(job.id)
+        await job.task
+    run(go())
+    assert not marker.exists()

@@ -435,9 +435,17 @@ def _ensure_fla(job) -> None:
     with open(job.log, "ab") as fh:
         fh.write(b"\n$ installing flash-linear-attention (fast Gated DeltaNet kernels)\n")
         fh.flush()
-        r = subprocess.run([uv, "pip", "install", "--python", py, *train.FLA_PKGS], stdout=fh, stderr=subprocess.STDOUT,
-                           stdin=subprocess.DEVNULL, **_NOWIN)
-        if r.returncode:
+        p = subprocess.Popen([uv, "pip", "install", "--python", py, *train.FLA_PKGS], stdout=fh, stderr=subprocess.STDOUT,
+                             stdin=subprocess.DEVNULL, **_NOWIN)
+        while p.poll() is None:
+            if job.status == "stopped":  # it changes the environment that the next job uses
+                if IS_WIN:
+                    subprocess.run(["taskkill", "/T", "/F", "/PID", str(p.pid)], capture_output=True, **_NOWIN)
+                p.kill()
+                p.wait()
+                return
+            time.sleep(0.2)
+        if p.returncode:
             fh.write(b"[could not install them - training uses the slower PyTorch path]\n")
 
 
