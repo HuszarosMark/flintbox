@@ -10,7 +10,7 @@ import pytest
 from fastapi.testclient import TestClient
 from flintbox import assistant, auth, cmdcheck, config, guard, llm, rag, server, store
 from flintbox.agent import Agent, _est
-from flintbox.tools import REGISTRY, ToolContext, load_builtin, fs, web
+from flintbox.tools import REGISTRY, ToolContext, load_builtin, fs, shell, web
 load_builtin()
 RG = Path(__file__).resolve().parents[1] / "build/dist/Flintbox/tools/rg/rg.exe"
 
@@ -289,6 +289,22 @@ def test_code_on_a_web_page_keeps_its_indentation():
     p = web._Text("https://x.example/")
     p.feed("<p>Example</p><pre><code>def f(x):\n    if x:\n        return 1\n    return 2\n</code></pre>")
     assert "    if x:\n        return 1\n    return 2" in p.text()
+
+
+def test_deleting_a_conversation_ends_its_background_commands(client, make, run):
+    """After the deletion neither the command nor the file with its output is left."""
+    _, ctx, _ = make()
+
+    async def go():
+        await shell.run_command(ctx, "echo secret-output; Start-Sleep 20" if os.name == "nt" else "echo secret-output; sleep 20", background=True)
+    run(go())
+    pid, p = next((k, v) for k, v in shell.PROCS.items() if v["session"] == ctx.session_id)
+    log = p["log"]
+    try:
+        assert client.delete(f"/api/sessions/{ctx.session_id}").status_code == 200
+        assert (pid in shell.PROCS, log.exists()) == (False, False)
+    finally:
+        shell.forget(ctx.session_id)
 
 
 def test_an_answer_about_the_think_tag_is_shown(cfg, monkeypatch, run):

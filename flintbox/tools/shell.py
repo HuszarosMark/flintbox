@@ -101,6 +101,15 @@ async def _collect(stream, buf: bytearray, most: int = 2_000_000):
         del buf[:-most]
 
 
+def _drop_log(p: dict):
+    p["fh"].close()
+    for _ in range(20):  # the program that wrote it may take a moment to end
+        try:
+            return p["log"].unlink(missing_ok=True)
+        except OSError:
+            time.sleep(0.05)
+
+
 def forget(sid: str):
     """End the background commands of a session and drop their output."""
     for pid in [k for k, v in PROCS.items() if v["session"] == sid]:
@@ -110,7 +119,7 @@ def forget(sid: str):
         if isinstance(p["log"], bytearray):
             p["log"].clear()
         else:
-            p["fh"].close()
+            _drop_log(p)
 
 
 def _mine(ctx: ToolContext) -> dict[str, dict]:
@@ -152,5 +161,5 @@ async def process_kill(ctx: ToolContext, id: str):
     PROCS.pop(id)
     _kill(p["proc"])
     if "fh" in p:
-        p["fh"].close()
+        _drop_log(p)
     return f"Killed {id}"

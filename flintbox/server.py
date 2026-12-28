@@ -520,6 +520,8 @@ async def del_session(sid: str):
         if not done:
             r.task.cancel()
             await asyncio.wait({r.task}, timeout=5)
+    from .tools import shell
+    await asyncio.to_thread(shell.forget, sid)  # its background commands and what they wrote
     store.delete_session(sid)
     return {"ok": True}
 
