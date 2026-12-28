@@ -668,9 +668,11 @@ class _Model:
         (also when the model's verdict cannot be read: a doubtful pair is better left out)."""
         user = f"EXCERPT:\n{source}\n\nQUESTION:\n{question}\n\nCANDIDATE ANSWER:\n{candidate}"
         f = self._cached("judge", JUDGE_SYSTEM, user)
-        if f.exists():
+        # a word nobody asked for ("better") counts as equal: the model did answer
+        verdict = lambda s: re.search(r'"verdict"\s*:\s*"(\w+)"', s.lower()) or re.search(r"\b(worse|equal)\b", s.lower())  # noqa: E731
+        m = verdict(f.read_text(encoding="utf-8")) if f.exists() else None
+        if m:
             self.stats["cached"] += 1
-            out = f.read_text(encoding="utf-8")
         else:
             try:
                 out = await self._ask(JUDGE_SYSTEM, user, 0.0, 200)
@@ -680,9 +682,12 @@ class _Model:
                 _log(self.job, f"model error (judging a pair): {str(e)[:200]}")
                 self.stats["errors"] += 1
                 return "equal"
+            m = verdict(out)
+            if not m:  # empty or something else: not kept, so the next run asks again
+                self.stats["errors"] += 1
+                return "equal"
             self._keep(f, out)
-        m = re.search(r'"verdict"\s*:\s*"(\w+)"', out) or re.search(r"\b(worse|equal)\b", out.lower())
-        return "worse" if m and m.group(1).lower() == "worse" else "equal"
+        return "worse" if m.group(1) == "worse" else "equal"
 
     async def rejected(self, question: str) -> str:
         f = self._cached("reject", REJECT_SYSTEM, question)

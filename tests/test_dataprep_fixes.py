@@ -225,3 +225,39 @@ def test_the_same_sources_give_the_same_text_every_run(tmp_path):
     first = (tmp_path / "o/text/local.jsonl").read_text("utf-8")
     go(s, LLM(a_is_slow))  # every answer from the cache now
     assert (tmp_path / "o/text/local.jsonl").read_text("utf-8") == first
+
+
+def _go(s, llm=None):
+    j = train.Job("dataprep", {})
+    try:
+        m = asyncio.run(dataprep.prepare(s, Path(s["out_dir"]), j, llm=llm))
+    except RuntimeError as e:
+        m = {"error": str(e)}
+    return m, j
+
+
+def test_empty_judge_answer_is_not_kept(tmp_path):
+    """An empty verdict is a failed answer: preparing again with a working model judges the pair again."""
+    def pref(m, verdict=""):
+        if m[0]["content"] == dataprep.JUDGE_SYSTEM:
+            return verdict
+        if m[0]["content"] == dataprep.REJECT_SYSTEM:
+            return "Generally, pumps are devices that move fluids using mechanical action in many homes."
+        return chat(m)
+    s = spec(tmp_path, type="dpo")
+    _go(s, LLM(pref))
+    m, _ = _go(s, LLM(lambda x: pref(x, '{"verdict": "worse", "reason": "vague"}')))
+    assert m.get("counts", {}).get("pref_train", 0) + m.get("counts", {}).get("pref_eval", 0) > 0, m
+
+
+def test_a_readable_verdict_is_asked_for_once(tmp_path):
+    """Verdicts that can be read, also one in other words, are kept: the next run does not pay for them again."""
+    def pref(m):
+        if m[0]["content"] == dataprep.JUDGE_SYSTEM:
+            return '{"verdict": "better", "reason": "not worse at all"}'
+        return "Generally, pumps are devices that move fluids using mechanical action in many homes." if m[0]["content"] == dataprep.REJECT_SYSTEM else chat(m)
+    s = spec(tmp_path, type="dpo")
+    m, _ = _go(s, LLM(pref))
+    again = LLM(pref)
+    _go(s, again)
+    assert again.calls == 0 and not m.get("counts", {}).get("pref_train")
