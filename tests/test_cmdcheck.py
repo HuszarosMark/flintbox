@@ -20,6 +20,8 @@ WS = Path("C:/proj") if __import__("os").name == "nt" else Path("/proj")
     "cat README.md",
     "git show HEAD:config/editor.py",
     "git config user.name",
+    "Get-Content .vscode/settings.json",
+    "cat .git/config",
     ".venv/Scripts/python.exe run.py" if __import__("os").name == "nt" else ".venv/bin/python run.py",
 ])
 def test_confined_commands_run_without_asking(command):
@@ -33,6 +35,8 @@ def test_confined_commands_run_without_asking(command):
     ("git push", "rewrites or publishes git history"),
     ("echo x > .git/hooks/pre-commit", "touches files or settings that other programs run by themselves"),
     ("git -C sub config core.hooksPath hooks", "touches files or settings that other programs run by themselves"),
+    ("cat x > .git/hooks/pre-commit", "touches files or settings that other programs run by themselves"),
+    ("Get-Content x | Set-Content .envrc", "touches files or settings that other programs run by themselves"),
     ("Set-Content .vscode/tasks.json x", "touches files or settings that other programs run by themselves"),
     ("curl http://example.com", "downloads from the network"),
     ("Stop-Process -Name x", "stops processes"),

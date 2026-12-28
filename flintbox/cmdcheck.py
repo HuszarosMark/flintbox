@@ -12,6 +12,8 @@ from pathlib import Path
 
 # Things that are risky wherever they run: hard to undo, system-wide, networked installs, or elevation.
 _OPT = r"(?:\s+-\S+(?:\s+[^-\s]\S*)?)*"  # options between a program and its command: git -C sub push
+_BY_ITSELF = "touches files or settings that other programs run by themselves"
+_JUST_READS = re.compile(r"\s*(?:cat|type|gc|get-content|ls|dir|gci|get-childitem|test-path|rg|grep|select-string|sls|more)\s[^>|;&\n(]*$", re.I)
 _RISKY = [
     (r"\b(remove-item|ri|rm|rmdir|rd|del|erase)\b[^|;&\n]*(-r(?:ec?|ecu\w*)?\b|-rf\b|-fr\b|/s\b)", "deletes recursively"),
     (r"\bformat-volume\b|(?:^|[|;&(\n]\s*|/c\s+)format(?:\.com)?\s+[a-z]:|\bdiskpart\b|\bclear-disk\b|\binitialize-disk\b|\bbcdedit\b|\bcipher\b\s+/w", "changes disks"),
@@ -30,7 +32,7 @@ _RISKY = [
     (r"\bgit(?:\.exe)?" + _OPT + r"\s+(push|reset\b[^|;&\n]*\s--hard|clean\b|checkout\s+(?:--|-f\b|\.(?:\s|$))|restore\b|rebase\b|filter-branch|reflog\s+expire|gc\b)", "rewrites or publishes git history"),
     (r"\.git[\\/](?:hooks|config|info)\b|\.(?:husky|vscode|idea|claude|cursor|devcontainer)[\\/]|\.pre-commit-config\.ya?ml\b|\.envrc\b|(?<![\w-])\.?mcp\.json\b"
      r"|\bgit(?:\s+-\S+(?:\s+[^-\s]\S*)?)*\s+config\s[^|;&\n]*(?:hookspath|fsmonitor|sshcommand|\balias\.|\bfilter\.|editor|pager)",
-     "touches files or settings that other programs run by themselves"),
+     _BY_ITSELF),
     (r"\b(set-acl|icacls|takeown|attrib\s+[-+][shr])\b", "changes file permissions"),
 ]
 _RISKY = [(re.compile(p, re.I), why) for p, why in _RISKY]
@@ -55,6 +57,8 @@ def check(command: str, workspace: Path, cwd: Path | None = None) -> tuple[bool,
     if cwd is not None and not _inside(cwd, workspace):
         return False, "runs outside the working folder"
     for rx, why in _RISKY:
+        if why is _BY_ITSELF and _JUST_READS.match(command):
+            continue
         if rx.search(command):
             return False, why
     for m in _QUOTED.finditer(command):
