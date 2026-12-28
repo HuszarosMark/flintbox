@@ -45,6 +45,7 @@ which is also shown in the job view. Start there.
 | The model gets slower with a longer context | A larger KV cache leaves less VRAM for layers or experts | Lower the model's context to what you need; *Show the memory plan* shows the difference |
 | Speed drops sharply when another program starts | The card is overfull and Windows uses shared memory | Close the program, or raise *VRAM to keep free* and restart the model |
 | `unknown model architecture` in the log | This llama.cpp build is older than the model | *Settings › Models › Memory and llama.cpp*: **Get llama.cpp** |
+| “… arrived damaged and was deleted” | The file differs from the checksum that Hugging Face publishes | Start the download again. Look at the disk and the connection if it happens again |
 
 ## VS Code extension
 

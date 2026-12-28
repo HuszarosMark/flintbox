@@ -206,7 +206,8 @@ When a model is busy, further requests wait for their turn. The order is:
 
 1. the higher **priority**;
 2. whoever has the **fewest requests running**;
-3. who came first.
+3. whoever has waited the longest since their last turn;
+4. who came first.
 
 So a person who sends twenty requests cannot block somebody who sends one. If a person gives up, their place becomes free, and the
 model stops working on an answer nobody reads.

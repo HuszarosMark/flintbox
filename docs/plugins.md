@@ -43,6 +43,8 @@ model can hand a part of the work to such a subagent.
 `.mcp.json` (or `mcpServers` in `plugin.json`) in the Claude Desktop format: `command`, `args`, `env` for a program that
 Flintbox starts, `type: "http"` and `url` for a running server. `${CLAUDE_PLUGIN_ROOT}` is the plugin's folder.
 
+Values that the user gives are written as `${NAME}`; with `${NAME:-}` it may stay empty, and a header without a value is left out.
+
 ## Check it
 
 ```powershell

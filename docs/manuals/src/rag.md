@@ -116,7 +116,7 @@ clicking a card opens its details on the right.]]
 |---|---|
 | **Description** | Editable; the model sees it. |
 | **Search mode** | The embedding model. Changing it re-indexes the knowledge base. |
-| **Sources** | Every folder, file and website, with **×** to remove one. Drop files onto the box below to upload them, or use *choose files*, *folder* or *website*. |
+| **Sources** | Every folder, file and website, with **×** to remove one. Drop files onto the box below to upload them, or use *choose files*, *folder* or *website*. A file without text in it, such as a picture, is refused. |
 | **Refresh** | Indexes what changed since the last run: new, changed and deleted files. |
 | **Full re-index** | Processes every document again. Rarely needed. Knowledge bases made before version 0.18 offer it once as **Rebuild this knowledge base**: documents are then read in the new, better way. |
 | **Watch for changes…** | Keeps the index current by itself (see *Keeping knowledge bases current*). |
@@ -142,7 +142,7 @@ Enter an address in the sources box, for example `https://example.com/docs/`, an
 | **Only this page** | Just the one page. |
 | **1, 2, 3 or 5 levels** | Pages reachable by that many links from the start page. |
 
-The crawler reads the site's sitemaps, respects `robots.txt` and *noindex* / *nofollow*, makes at most 6 requests at a
+For a whole site the crawler also reads its sitemaps. It respects `robots.txt` and *noindex* / *nofollow*, makes at most 6 requests at a
 time, skips duplicate pages and tracking parameters, and indexes linked PDF and Office documents too. It stops at 3000
 pages per source unless you raise the limit. If the site cannot be reached during a refresh, its pages stay in the
 index.

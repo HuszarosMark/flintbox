@@ -49,8 +49,7 @@ it by writing `headless-stop` into the data folder, so that an update can replac
 - Once the server answers, it prints `FLINTBOX_SERVER_READY http://127.0.0.1:N`. The installed executables have no
   console, so their output goes to `~/.flintbox/logs/flintbox-headless.log` instead. Run from source, it goes to the console
   (and to the extension's *Flintbox* output channel).
-- With `--parent-pid`, it checks the parent process every two seconds and exits within about two seconds after the
-  parent ends. Without it, the server runs until it is stopped.
+- With `--parent-pid`, it checks the parent process every second and exits within about a second after the parent ends. Without it, the server runs until it is stopped.
 - The bundled tools are put on `PATH` and child processes join a job object, as in the app, so commands and engine
   models stop with the server.
 
@@ -111,7 +110,7 @@ All other events are the same as in the app (`text`, `thinking`, `tool_call`, `t
   - local origins (`127.0.0.1`, `localhost`, `::1`), which the Flintbox apps use;
   - clients that send no `Origin` header (non-browser clients).
 
-  A WebSocket opened by any other web page is refused with HTTP 403. The API takes JSON bodies, which browsers send
+  A WebSocket opened by any other web page is closed at once with code 4403. The API takes JSON bodies, which browsers send
   only after a CORS preflight, so other pages cannot call it either.
 - **Webview.** The panel runs with a strict content security policy: scripts only from the extension with a nonce,
   connections only to `127.0.0.1` and `localhost`.

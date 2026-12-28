@@ -90,8 +90,10 @@ run. They are stored in `<training folder>/base-models` when a training folder i
 
 A model starts on its first request. It stops when the program exits, when it has been idle for
 `engine.idle_unload_min` minutes (20 by default; per model `idle_min`, 0 = never), or when another Flintbox model
-needs its VRAM. Each model gets its own port, starting at **8190**, and its own API key. The command line and the
-memory plan are written to `~/.flintbox/logs/engine-<id>.log`:
+needs its VRAM. With several NVIDIA cards llama.cpp divides the model between them; the memory plan below is made for one
+card. Each model gets its own port, starting at **8190**, and its own API key. The command line and the
+memory plan are written to `~/.flintbox/logs/engine-<id>.log` (above 5 MB a new file begins and the last one is kept as
+`.old.log`):
 
 ```
 llama-server -m <model.gguf> --host 127.0.0.1 --port <port> -np 1 --jinja -fa auto -a <alias> --no-webui

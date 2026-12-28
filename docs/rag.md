@@ -38,6 +38,7 @@ A knowledge base has any number of sources:
 |---|---|
 | File | One file of a supported type, up to 30 MB (PDF: 200 MB) |
 | Folder | Every supported file below it, recursively. These folders are skipped: `.git`, `node_modules`, `.venv`, `venv`, `__pycache__`, `.idea`, `.vscode`, `dist`, `build`, `.next`, `.cache`, `target`, `site-packages` |
+| Single file | Any file with text in it, also of a type that is not in the list below. Other files (an old `.doc`, a picture, a zip) are refused with a message |
 | Upload | Files dropped into the window, stored in the knowledge base's upload folder |
 | Website | Every page below an address, see [Website crawler](#website-crawler) |
 
@@ -52,13 +53,14 @@ A knowledge base has any number of sources:
 How the text is extracted (`doctext.py`):
 - **PDF** with `pypdf`, page by page; headers and footers that repeat on most pages are left out. Pages without text
   (scans) are read with the **text recognition built into Windows**: offline, nothing to install, in the languages
-  whose Windows language pack includes it; at most 300 scanned pages per file. If it is not available, the index run
-  says which file is incomplete.
+  whose Windows language pack includes it; at most 300 scanned pages per file. The index run says which file is
+  incomplete and which pages could not be read.
 - **Word and OpenDocument:** paragraphs, headings (recognised by their outline level, in any language), tables,
   footnotes (Word). **PowerPoint:** slides with titles, tables and speaker notes. **Excel:** every sheet as a table with
-  its name; dates as dates.
+  its name; dates and times as shown in Excel.
 - **CSV / TSV** as tables. **HTML** is reduced to its readable text, without scripts, styles and navigation markup.
-- Text files that are not UTF-8 are read as UTF-16 (with a byte order mark) or Windows-1250.
+- Text files that are not UTF-8 are read as UTF-16 (with a byte order mark) or Windows-1250; web pages in the encoding they
+  name.
 
 ## Website crawler
 
@@ -81,7 +83,8 @@ Documents are split into **chunks of about 800 characters**. You can change the 
 (`chunk_chars`); where running text has to be cut, neighbours overlap by a tenth of it.
 
 1. A chunk starts at a heading or a new page where possible; very short sections are kept together.
-2. Its first line says where it is from: `[page 3] Travel rules › Hotels`. Search and the model both see it.
+2. Its first line says where it is from: `[page 3] Travel rules › Hotels`. Search and the model both see it. When short pages
+   or slides share a chunk, each one keeps its own `[page n]` line; two sheets never share one.
 3. A table that is longer than a chunk is cut between rows, and **every part repeats the column names**.
 4. A paragraph that is too long is split at line breaks, then at sentence ends, and only then hard.
 5. Fragments of 20 characters or less are dropped.
@@ -250,7 +253,7 @@ Switch on *Watch for changes and update automatically* in a knowledge base, and 
 - **Skipped:** the folders Flintbox never indexes (`.git`, `node_modules`, `.venv` and the like), Office lock files
   (`~$…`) and temporary download files.
 - **Catching up:** when watching starts (Flintbox starts, the switch is turned on, a drive is plugged back in), one normal
-  incremental index picks up whatever changed while nothing was watching.
+  incremental index picks up whatever changed in files and folders while nothing was watching.
 - **Drives without notifications:** some network shares do not send them. Flintbox then polls that source every 20
   seconds; the knowledge base shows *polling*.
 - **Errors:** if an update fails (for example the embedding server is not running), the same files are tried again a

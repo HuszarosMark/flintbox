@@ -117,7 +117,10 @@ whose answer failed keeps the rule-cleaned text (or gives no examples) and is no
 once more; the log counts them. When the model stops answering (failures in a row, at least 5 or as many as the requests
 at a time), the run stops with an error instead of going on without it. What was finished is in the cache.
 
-The model works with fixed instructions The model works with three **fixed instructions**, shown read-only in the program:
+**Stop** also ends the requests that are on their way. The page shows *Stopping…* until the files are closed; only then can
+another preparation start.
+
+The model works with three **fixed instructions**, shown read-only in the program:
 
 - **Cleaning** – return only the real content, word for word; answer `NONE` for pages without content.
 - **Writing examples** – self-contained realistic questions of mixed kinds, answers based only on the excerpt, in the
