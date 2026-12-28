@@ -18,6 +18,17 @@
     s = s.replace(/\u0001(\d+)\u0001/g, (_, i) => tags[+i] ?? "");
     return s.replace(/\u0000(\d+)\u0000/g, (_, i) => `<code>${esc(codes[+i])}</code>`);
   }
+  const ITEM = /^(\s*)([-*+]|\d+[.)])\s+(.*)/;
+  const width = s => s.replace(/\t/g, "    ").length;
+  const oneLine = l => /^\s*(```|~~~).*\1\s*\S*\s*$/.test(l.trim()) && l.trim().length > 6;  // ```npm install```: code in a line, not the start of a block
+  // An item: its text, and what is indented below it (points, code, tables) as a small document of its own.
+  function item(lines) {
+    const plain = x => x.trim() && !/^\s*(#{1,6}\s|```|~~~|>|\||([-*+]|\d+[.)])\s)/.test(x);
+    let n = 1; while (n < lines.length && plain(lines[n])) n++;
+    const rest = lines.slice(n), by = Math.min(...rest.filter(x => x.trim()).map(x => width(x.match(/^\s*/)[0])));
+    const cut = x => x.replace(/^\t+/, t => "    ".repeat(t.length)).replace(new RegExp(`^ {0,${by}}`), "");
+    return inline(lines.slice(0, n).map((x, k) => k ? x.trim() : x).join("\n")).replace(/\n/g, "<br>") + (rest.some(x => x.trim()) ? render(rest.map(cut).join("\n")) : "");
+  }
   function render(src) {
     const lines = (src || "").replace(/\r\n/g, "\n").split("\n");
     let out = [], i = 0;
@@ -47,17 +58,23 @@
         out.push(`<table><tr>${hd.map(c => `<th>${inline(c)}</th>`).join("")}</tr>${rows.map(r => `<tr>${r.map(c => `<td>${inline(c)}</td>`).join("")}</tr>`).join("")}</table>`);
         continue;
       }
-      const li = l.match(/^(\s*)([-*+]|\d+[.)])\s+(.*)/);
+      const li = l.match(ITEM);
       if (li) {
-        const ordered = /\d/.test(li[2]); const items = [];
+        const ordered = /\d/.test(li[2]), at = width(li[1]); const items = [];
         while (i < lines.length) {
-          const m = lines[i].match(/^(\s*)([-*+]|\d+[.)])\s+(.*)/);
-          if (m) { items.push(m[3].replace(/^\[ \]\s/, "☐ ").replace(/^\[x\]\s/i, "☑ ")); i++; }
-          else if (/^\s{2,}\S/.test(lines[i]) && items.length) { items[items.length - 1] += "\n" + lines[i].trim(); i++; }
+          const m = lines[i].match(ITEM);
+          if (m && width(m[1]) < at + 2) {
+            if (/\d/.test(m[2]) !== ordered) break;  // "- x" after "1. a": a list of its own, the numbers go on after it
+            items.push([m[3].replace(/^\[ \]\s/, "☐ ").replace(/^\[x\]\s/i, "☑ ")]); i++;
+          } else if (width(lines[i].match(/^\s*/)[0]) >= at + 2 && lines[i].trim()) {  // belongs to the item: more text, points of its own, code
+            const f = lines[i].match(/^\s*(```|~~~)/);
+            items.at(-1).push(lines[i++]);
+            if (f && !oneLine(lines[i - 1])) while (i < lines.length) { items.at(-1).push(lines[i++]); if (lines[i - 1].trim().startsWith(f[1])) break; }
+          } else if (!lines[i].trim() && lines.slice(i).find(x => x.trim())?.match(/^\s*/)[0].replace(/\t/g, "    ").length >= at + 2) items.at(-1).push(lines[i++]);
           else break;
         }
         const tag = ordered ? "ol" : "ul", first = parseInt(li[2]);  // items with text or an empty line between them are lists of their own
-        out.push(`<${tag}${ordered && first !== 1 ? ` start="${first}"` : ""}>${items.map(t => `<li>${inline(t).replace(/\n/g, "<br>")}</li>`).join("")}</${tag}>`);
+        out.push(`<${tag}${ordered && first !== 1 ? ` start="${first}"` : ""}>${items.map(t => `<li>${item(t)}</li>`).join("")}</${tag}>`);
         continue;
       }
       const buf = [];

@@ -131,6 +131,14 @@ test("enter while the agent works does not stop it", async () => {
   assert.equal(Socket.all.flatMap(w => w.sent).filter(x => x.type === "stop").length, 0, "Enter stopped the run");
 });
 
+// ---------------------------------------------------------------- Markdown
+// Points under a numbered step do not take part in the numbering.
+test("points under a numbered step do not change the numbers", () => {
+  const out = md("1. Install\n   - on Windows\n   - on Linux\n2. Start it\n   - click the icon\n3. Done");
+  const steps = out.replace(/<ul>.*?<\/ul>/g, "").match(/<li/g).length;
+  assert.ok(steps === 3 || /<ol start="3"/.test(out), `"Done" is not number 3: ${out}`);
+});
+
 // The README describes what "Always in this chat" really does.
 test("vscode readme describes always as it is", () => {
   assert.doesNotMatch(read("vscode/README.md"), /stops asking for commands in this chat/);
