@@ -207,3 +207,12 @@ def test_an_export_can_be_repeated_when_the_merge_failed(run, monkeypatch):
 
 async def _ok(job):
     job.status = "done"
+
+
+def test_builds_stay_listed_behind_many_data_prep_jobs():
+    """The list of builds shows the builds, also when 50 newer jobs of other programs exist."""
+    old_job("20260101-000000-aaaa", kind="build", started=1)
+    for i in range(50):
+        old_job(f"20260102-0000{i:02d}-bbbb", kind="dataprep", started=100 + i)
+    from flintbox import server
+    assert [j["id"] for j in asyncio.run(server.builder_jobs())] == ["20260101-000000-aaaa"]

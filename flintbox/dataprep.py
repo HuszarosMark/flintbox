@@ -1158,5 +1158,5 @@ def start(spec: dict) -> train.Job:
 
 
 def jobs() -> list[dict]:
-    return [j for j in train.list_jobs() if j["kind"] == "dataprep"]
+    return train.list_jobs("dataprep")
 

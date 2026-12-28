@@ -1949,7 +1949,7 @@ async def builder_build(body: dict = Body(...)):
 
 @app.get("/api/builder/jobs")
 async def builder_jobs():
-    return [j for j in await asyncio.to_thread(train.list_jobs) if j["kind"] == "build"]
+    return await asyncio.to_thread(train.list_jobs, "build")
 
 
 # ---------------- Flintbox Data Prep: sources -> cleaned text, chat examples or preference pairs in a folder ----------------

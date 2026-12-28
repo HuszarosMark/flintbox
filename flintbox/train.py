@@ -284,10 +284,13 @@ def read_meta(d: Path) -> dict | None:
     return meta
 
 
-def list_jobs() -> list[dict]:
+def list_jobs(kind: str = "") -> list[dict]:
+    """The newest 50 runs, of one kind or of all, and every one that is still running."""
     _dirs()
     out = []
     for d in newest_first(JOBS):
+        if len(out) >= 50 and d.name not in JOBS_LIVE:
+            continue
         if d.name in JOBS_LIVE:
             j = JOBS_LIVE[d.name].info()
         else:
@@ -295,11 +298,13 @@ def list_jobs() -> list[dict]:
             if not meta:
                 continue
             j = {**meta, "metrics": [], "log": "", "outputs": {}}
+        if kind and j["kind"] != kind or len(out) >= 50 and j["status"] != "running":
+            continue
         last = next((m for m in reversed(j["metrics"]) if "loss" in m), None)
         out.append({k: j[k] for k in ("id", "kind", "status", "started", "ended")} |
                    {"name": j["cfg"].get("name", ""), "base_model": j["cfg"].get("base_model", ""),
                     "last_loss": last and last["loss"]})
-    return out[:50]
+    return out
 
 
 def job_info(jid: str) -> dict:
