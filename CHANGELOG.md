@@ -3,7 +3,7 @@
 Versions follow `MAJOR.MINOR.PATCH`. Patch builds are usually not published separately: their changes are then listed
 under the minor version they belong to, and they are included in the next published release.
 
-## Unreleased
+## 0.24.7 – 2026-12-28
 
 - **Fixed: `edit_file` damaged files that are not UTF-8 and changed all Windows line ends.** One small edit turned every accented letter of an
   older file into a question mark, and git showed the whole file as changed. Files now keep their encoding and line ends, a text
