@@ -3,6 +3,13 @@
 Versions follow `MAJOR.MINOR.PATCH`. Patch builds are usually not published separately: their changes are then listed
 under the minor version they belong to, and they are included in the next published release.
 
+## Unreleased
+
+- Deleting a conversation that is still answering leaves nothing of it in the database, and what was left by earlier
+  versions is removed.
+- Pinned conversations stay in the list however old they are, the conversations of Flintbox RAG no longer take the place of
+  the agent's, and older ones than the newest 200 can be shown. Rewinding is fast with a long history.
+
 ## 0.24.13 – 2026-12-28
 
 - Flintbox Serve: two background servers started at the same moment no longer overwrite each other's address; the second

@@ -43,7 +43,13 @@ def _baseline(c: sqlite3.Connection):
             c.execute(sql)
 
 
-MIGRATIONS = [_baseline]  # append only: a database remembers how many of them it has
+def _orphans(c: sqlite3.Connection):
+    """Migration 2: conversations deleted while they were answering left messages and file copies behind."""
+    for table in ("messages", "messages_fts", "checkpoints"):
+        c.execute(f"DELETE FROM {table} WHERE session_id NOT IN (SELECT id FROM sessions)")
+
+
+MIGRATIONS = [_baseline, _orphans]  # append only: a database remembers how many of them it has
 
 DEFAULT_META = {
     "instructions": "",      # per-session system instructions
@@ -120,8 +126,13 @@ def get_session(sid: str) -> dict | None:
     return _row(r) if r else None
 
 
-def list_sessions(limit=200) -> list[dict]:
-    rows = db().execute("SELECT * FROM sessions ORDER BY updated DESC LIMIT ?", (limit,)).fetchall()
+def list_sessions(limit=200, rag: bool | None = None) -> list[dict]:
+    """The newest `limit` conversations and every pinned one. `rag`: only those of Flintbox RAG (True) or of the others."""
+    key = "CASE WHEN json_valid(meta) THEN json_extract(meta, '$.{}') END".format
+    rows = db().execute(f"""SELECT id, title, workspace, created, updated, meta FROM (
+        SELECT *, ROW_NUMBER() OVER (ORDER BY updated DESC) n FROM (
+            SELECT *, COALESCE({key("app")}, 'core')='rag' is_rag, COALESCE({key("pinned")}, 0) pinned FROM sessions)
+        WHERE ? IS NULL OR is_rag=?) WHERE n<=? OR pinned""", (rag, rag, limit)).fetchall()
     for c in list(_private.values()):
         rows += c.execute("SELECT * FROM sessions").fetchall()
     out = []
@@ -182,8 +193,14 @@ def _text_of(msg: dict) -> str:
     return "\n".join(parts)
 
 
+def _exists(c: sqlite3.Connection, sid: str) -> bool:
+    return bool(c.execute("SELECT 1 FROM sessions WHERE id=?", (sid,)).fetchone())
+
+
 def add_message(sid: str, msg: dict, turn: int) -> int:
     c = db(sid)
+    if not _exists(c, sid):  # deleted while its answer was written: nothing of it may be kept
+        return 0
     cur = c.execute("INSERT INTO messages(session_id, role, data, turn, created) VALUES(?,?,?,?,?)",
                     (sid, msg["role"], json.dumps(msg, ensure_ascii=False), turn, time.time()))
     mid = cur.lastrowid
@@ -208,8 +225,9 @@ def get_messages(sid: str) -> list[dict]:
 
 def truncate_messages(sid: str, from_turn: int):
     c = db(sid)
-    ids = [r[0] for r in c.execute("SELECT id FROM messages WHERE session_id=? AND turn>=?", (sid, from_turn))]
-    c.executemany("DELETE FROM messages_fts WHERE message_id=?", [(i,) for i in ids])
+    # one pass over the search index, not one for every message
+    c.execute("DELETE FROM messages_fts WHERE session_id=? AND message_id IN (SELECT id FROM messages WHERE session_id=? AND turn>=?)",
+              (sid, sid, from_turn))
     c.execute("DELETE FROM messages WHERE session_id=? AND turn>=?", (sid, from_turn))
     c.commit()
 
@@ -228,6 +246,8 @@ def search(query: str, limit=20, exclude: str | None = None) -> list[dict]:
 # ---- checkpoints (file rewind) ----
 def checkpoint(sid: str, turn: int, path: Path):
     c = db(sid)
+    if not _exists(c, sid):
+        return
     if c.execute("SELECT 1 FROM checkpoints WHERE session_id=? AND turn=? AND path=?", (sid, turn, str(path))).fetchone():
         return
     existed = path.exists() and path.is_file()

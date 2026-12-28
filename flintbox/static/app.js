@@ -72,7 +72,7 @@ function showView(v) {
 document.querySelectorAll("#nav [data-view]").forEach(b => b.onclick = () => showView(b.dataset.view));
 
 // ---------------- sessions ----------------
-async function loadSessions() { S.sessions = (await api("/api/sessions")).map(s => ({ ...s, title: s.title === "Új beszélgetés" ? "New conversation" : s.title === "New session" ? "New conversation" : s.title })); renderSessions(); }
+async function loadSessions() { S.sessions = (await api(`/api/sessions?limit=${S.most ||= 200}`)).map(s => ({ ...s, title: s.title === "Új beszélgetés" ? "New conversation" : s.title === "New session" ? "New conversation" : s.title })); renderSessions(); }
 function renderSessions(results) {
   const box = $("#sessions"); box.innerHTML = "";
   if (results) {
@@ -98,6 +98,10 @@ function renderSessions(results) {
       loadSessions();
     };
     box.append(it);
+  }
+  if (S.sessions.length >= S.most) {
+    const b = el("button", "btn ghost sm", "Show older conversations"); b.onclick = () => { S.most *= 4; loadSessions(); };
+    box.append(b);
   }
 }
 // Two clicks or files dropped together make one conversation, not two.

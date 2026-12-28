@@ -1,4 +1,5 @@
 """Settings, organization rules, keys and web access: regressions."""
+import asyncio
 import json
 import os
 import socket
@@ -205,6 +206,27 @@ def test_the_automatic_title_does_not_replace_the_users_title(run, workspace):
     r.agent = type("A", (), {"llm": lambda self: Model()})()
     run(r._auto_title("hello"))
     assert store.get_session(sid)["title"] == "My own title"
+
+
+def test_a_conversation_deleted_while_it_runs_leaves_no_text(run, workspace):
+    sid = store.create_session(str(workspace), "t")["id"]
+
+    async def go():
+        r = server.runner(sid)
+
+        async def emit(ev):
+            return None
+        r.agent = Agent(sid, emit, workspace=str(workspace))
+
+        async def turn():
+            await r.agent.stop_event.wait()
+            r.agent._save({"role": "assistant", "content": "partial confidential answer"}, 1)
+        r.task = asyncio.create_task(turn())
+        await asyncio.sleep(0)
+        await server.del_session(sid)
+        await asyncio.wait([r.task], timeout=5)
+    run(go())
+    assert store.get_messages(sid) == []
 
 
 def test_web_fetch_does_not_load_endless_answers_into_memory(run, ctx, monkeypatch):

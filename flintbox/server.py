@@ -414,8 +414,8 @@ def _mine(app: str) -> bool:
 
 
 @app.get("/api/sessions")
-async def sessions():
-    out = [s for s in store.list_sessions() if _mine(s.get("app", "core"))]
+async def sessions(limit: int = 200):
+    out = [s for s in store.list_sessions(max(1, min(limit, 100_000)), rag=apps.APP == "rag") if _mine(s.get("app", "core"))]
     for s in out:
         s["running"] = s["id"] in RUNNERS and RUNNERS[s["id"]].running
     return out
@@ -485,6 +485,11 @@ async def del_session(sid: str):
         if r:
             r.buffer, r.agent = [], None
         return {"ok": True}
+    if r and r.task:  # it still saves what it has; only then everything is deleted
+        done, _ = await asyncio.wait({r.task}, timeout=5)
+        if not done:
+            r.task.cancel()
+            await asyncio.wait({r.task}, timeout=5)
     store.delete_session(sid)
     return {"ok": True}
 

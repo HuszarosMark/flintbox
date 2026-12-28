@@ -304,6 +304,30 @@ def test_a_malformed_task_leaves_no_subagent_running(make, monkeypatch, run):
     assert later == at_return, f"a subagent went on after the tool had returned: {out}"
 
 
+def test_a_deleted_conversation_gets_no_more_messages(make):
+    """deleting a running conversation"""
+    a, _, _ = make()
+    store.delete_session(a.session_id)
+    try:
+        a._save({"role": "assistant", "content": "written after the deletion"}, 1)
+    except KeyError:
+        pass
+    assert store.get_messages(a.session_id) == []
+
+
+def test_a_pinned_conversation_stays_in_the_list(workspace):
+    """only the newest 200 conversations are listed"""
+    s = store.create_session(str(workspace), "important", meta={"pinned": True})
+    store.db().execute("UPDATE sessions SET updated=1 WHERE id=?", (s["id"],))  # used long ago
+    store.db().commit()
+    made = [store.create_session(str(workspace), f"n{i}", meta={"app": "rag"})["id"] for i in range(201)]
+    try:
+        assert s["id"] in {x["id"] for x in store.list_sessions()}
+    finally:
+        for sid in made:
+            store.delete_session(sid)
+
+
 class Model:
     model, provider, context_length = "fake", {"id": "x", "base_url": "https://cloud.example/v1"}, 16384
 
