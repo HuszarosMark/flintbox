@@ -271,3 +271,19 @@ def test_two_quick_starts_make_one_build(run, monkeypatch, tmp_path):
         await asyncio.gather(*(j.task for j in jobs))
         return jobs
     assert len(run(go())) == 1
+
+
+def test_a_build_that_cannot_start_leaves_no_ghost(run, monkeypatch, tmp_path):
+    """A build refused because its folder cannot be made does not appear in the list as an interrupted build."""
+    monkeypatch.setattr("flintbox.dataprep.inspect", lambda *a, **k: {"dir": str(tmp_path), "docs": 1, "tokens_est": 1})
+
+    async def free():
+        return []
+    monkeypatch.setattr(builder, "free_gpu", free)
+    monkeypatch.setattr(builder, "gpu_users", lambda: [])
+    (tmp_path / "file").write_text("x")
+    d = builder.default_design()
+    d["data"]["folder"], d["out"]["root"] = str(tmp_path), str(tmp_path / "file")  # e.g. a drive that is not there
+    with pytest.raises(Exception):
+        run(builder.start_build(d))
+    assert [j["status"] for j in train.list_jobs()] == []

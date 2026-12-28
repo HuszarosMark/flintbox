@@ -20,6 +20,7 @@ import re
 import shutil
 import subprocess
 import time
+import uuid
 from pathlib import Path
 
 from . import train
@@ -417,12 +418,13 @@ async def _start_build(design: dict, force: bool) -> train.Job:
     if users and not force:
         raise GpuBusy(users)
     root = (design.get("out") or {}).get("root") or train.output_root()
-    job = train.Job("build", {"name": design["name"], "base_model": design.get("teacher") or "from scratch",
-                              "design": design, "gguf_quant": (design.get("out") or {}).get("quant", "Q8_0").upper()})
-    od = (Path(root).expanduser() if root else job.dir) / (train._safe(design["name"]) if root else "out")
+    jid = time.strftime("%Y%m%d-%H%M%S-") + uuid.uuid4().hex[:4]
+    od = (Path(root).expanduser() if root else train.JOBS / jid) / (train._safe(design["name"]) if root else "out")
     if root and od.exists() and any(od.iterdir()):
-        od = od.with_name(f"{od.name}-{job.id}")
-    od.mkdir(parents=True, exist_ok=True)
+        od = od.with_name(f"{od.name}-{jid}")
+    od.mkdir(parents=True, exist_ok=True)  # before there is a job: a missing drive must not leave one behind
+    job = train.Job("build", {"name": design["name"], "base_model": design.get("teacher") or "from scratch",
+                              "design": design, "gguf_quant": (design.get("out") or {}).get("quant", "Q8_0").upper()}, jid=jid)
     job.cfg["out_dir"] = str(od)
     job.save()
     train.JOBS_LIVE[job.id] = job
