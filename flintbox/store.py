@@ -257,6 +257,14 @@ def checkpoint(sid: str, turn: int, path: Path):
     c.commit()
 
 
+def begin_turn(sid: str, turn: int):
+    """A request begins. After a rewind it gets the number of an earlier one, whose copies may still be there (IN_USE): as copies
+    of this request they would bring back a file from before the user's own later work."""
+    c = db(sid)
+    c.execute("DELETE FROM checkpoints WHERE session_id=? AND turn>=?", (sid, turn))
+    c.commit()
+
+
 def changed_files(sid: str, turn: int | None = None) -> list[str]:
     if turn is None:
         rows = db(sid).execute("SELECT DISTINCT path FROM checkpoints WHERE session_id=?", (sid,))

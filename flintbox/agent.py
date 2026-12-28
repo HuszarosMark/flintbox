@@ -964,6 +964,7 @@ class Agent:
             turn = int(self.meta().get("turn", 0)) + 1
             if self.depth == 0:
                 store.update_session(self.session_id, meta={"turn": turn})
+                store.begin_turn(self.session_id, turn)
         self.turn = turn
         umsg = {"role": "user", "content": user_content}
         if display:

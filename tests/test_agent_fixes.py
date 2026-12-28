@@ -386,3 +386,24 @@ def test_a_model_that_breaks_off_is_reported_with_a_reason(monkeypatch, run, end
     model(monkeypatch, gone)
     with pytest.raises(llm.LLMError, match=said):
         run(client.complete([{"role": "user", "content": "hi"}]))
+
+
+def test_kept_copies_do_not_overwrite_later_work(make, workspace, run, monkeypatch):
+    """Rewinding a request brings back the file as it was before that request, not as it was in a conversation rewound earlier."""
+    a, ctx, _ = make()
+    f = workspace / "report.txt"
+    f.write_text("first version", encoding="utf-8")
+    model(monkeypatch, lambda b, n: sse(tool("write_file", {"path": "report.txt", "content": f"by the agent {n}"}), finish="tool_calls") if n % 2 else sse({"content": "Done"}))
+    run(a.run_turn("write it"))
+    os.chmod(f, 0o444)  # it cannot be written, as when another program has it open
+    try:
+        assert store.rewind(ctx.session_id, 1)[0].endswith(store.IN_USE)
+    finally:
+        os.chmod(f, 0o666)
+    store.truncate_messages(ctx.session_id, 1)  # as the server does; the next request is number 1 again
+    store.update_session(ctx.session_id, meta={"turn": 0})
+    f.write_text("two hours of the user's own work", encoding="utf-8")
+    run(a.run_turn("write it again"))
+    assert f.read_text(encoding="utf-8") == "by the agent 3"
+    store.rewind(ctx.session_id, 1)
+    assert f.read_text(encoding="utf-8") == "two hours of the user's own work"
