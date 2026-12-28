@@ -145,6 +145,8 @@ async def skill_manage(ctx: ToolContext, action: str, name: str, description: st
         shutil.rmtree(d)
         await ctx.emit({"type": "skills_updated"})
         return f"Skill '{name}' deleted."
+    if not old_text:
+        raise ToolError("old_text is empty. Give the text of the skill to replace; to write all of it anew use action=create.")
     txt = f.read_text(encoding="utf-8")
     if old_text not in txt:
         raise ToolError("old_text not found in skill")

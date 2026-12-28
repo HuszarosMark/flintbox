@@ -249,6 +249,15 @@ def test_a_plan_of_plain_texts_is_not_kept_broken(make, run):
     assert all(isinstance(t, dict) and t.get("content") for t in a.meta()["todos"]), a.meta()["todos"]
 
 
+def test_a_patch_without_old_text_does_not_damage_a_skill(make, run):
+    """A skill keeps its name and description when the model forgets old_text."""
+    from flintbox.tools.hermes import all_skills
+    a, ctx, _ = make()
+    run(a.exec_tool(call("skill_manage", action="create", name="audit-demo", description="Use for demos", content="Step 1"), ctx))
+    run(a.exec_tool(call("skill_manage", action="patch", name="audit-demo", new_text="Step 2"), ctx))
+    assert all_skills()["audit-demo"]["description"] == "Use for demos"
+
+
 def test_code_on_a_web_page_keeps_its_indentation():
     """Python and YAML examples are useless, or wrong, without it."""
     p = web._Text("https://x.example/")
