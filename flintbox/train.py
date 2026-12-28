@@ -184,6 +184,8 @@ class Job:
             if self.cfg.get("gguf") and Path(self.cfg["gguf"]).exists():
                 outs["gguf"] = self.cfg["gguf"]
             outs["folder"] = str(od)
+        elif self.kind == "build":
+            outs["folder"] = str(job_out(self.id, self.cfg))
         resumable = (self.kind == "train" and self.status in ("stopped", "failed", "interrupted")
                      and (bool(self.cfg.get("attempt")) if self.cfg.get("machine") else bool(checkpoint(self.id, self.cfg)))
                      and not self._ending())

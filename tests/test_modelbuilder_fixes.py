@@ -477,3 +477,9 @@ def test_a_model_whose_gguf_was_deleted_is_not_offered_as_set_up(monkeypatch):
     g.unlink()
     dep = train.my_models()[0]["deployments"]
     assert not dep or dep[0].get("missing") or dep[0].get("error"), dep
+
+
+def test_the_page_of_a_build_names_its_folder():
+    """New model has a row "Folder" for a build; the server gives the folder, as it does for a training."""
+    d = old_job("b", kind="build")
+    assert train.job_info("b")["outputs"].get("folder") == str(d / "out")
