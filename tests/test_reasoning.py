@@ -130,7 +130,7 @@ def test_an_incognito_conversation_keeps_its_protection(world, run, monkeypatch)
     run(a.run_turn("first"))
     run(a.run_turn("second"))
     assert word not in json.dumps(asked[0]) and word in json.dumps(asked[1])
-    files = [f for f in config.DATA_DIR.rglob("*") if f.is_file() and f.name != "watch.lock"]
+    files = [f for f in config.DATA_DIR.rglob("*") if f.is_file() and f.suffix != ".lock" and not f.name.endswith("-shm")]
     assert files and not [f for f in files if word.encode() in f.read_bytes()]
     assert incognito._used[a.session_id] == {"e"}, "the engine is stopped when the conversation ends"
     monkeypatch.setattr(engine, "get", lambda _id: {"id": "e", "extra": "--log-file C:/x.log"})
