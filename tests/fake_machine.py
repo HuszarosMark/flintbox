@@ -46,10 +46,16 @@ class FakeMachine:
 
     def end(self):
         """Nothing of the machine outlives the test: without a lease the watchdog ends, and commands end when asked."""
-        (self.root / "lease.json").unlink(missing_ok=True)
+        until = time.monotonic() + 15
+        while True:
+            try:
+                (self.root / "lease.json").unlink(missing_ok=True)
+                break
+            except PermissionError:  # Windows: the watchdog is reading it just now
+                assert time.monotonic() < until, "lease.json stays in use"
+                time.sleep(0.02)
         for d in (self.root / "jobs").glob("*"):
             (d / "stop").touch()
-        until = time.monotonic() + 15
         while time.monotonic() < until and ((self.root / "watch.alive").exists() or any(
                 '"state": "running"' in f.read_text(encoding="utf-8") for f in (self.root / "jobs").glob("*/state.json"))):
             time.sleep(0.05)
