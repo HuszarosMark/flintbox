@@ -328,6 +328,22 @@ def test_a_pinned_conversation_stays_in_the_list(workspace):
             store.delete_session(sid)
 
 
+def test_own_skills_are_listed_beside_many_plugin_skills(make, monkeypatch, tmp_path):
+    """own skills disappear behind 40 plugin skills"""
+    from flintbox import plugins
+    for i in range(45):
+        d = tmp_path / "plug" / f"s{i:02}"
+        d.mkdir(parents=True)
+        (d / "SKILL.md").write_text(f"---\nname: s{i:02}\ndescription: d\n---\nx", encoding="utf-8")
+    own = tmp_path / "own" / "szamlazas"
+    own.mkdir(parents=True)
+    (own / "SKILL.md").write_text("---\nname: szamlazas\ndescription: my own\n---\nx", encoding="utf-8")
+    monkeypatch.setattr(plugins, "plugin_skill_roots", lambda: [("big", tmp_path / "plug")])
+    monkeypatch.setattr(hermes, "skill_roots", lambda: [(tmp_path / "own", True)])
+    a, _, _ = make()
+    assert "szamlazas" in a.system_prompt()
+
+
 class Model:
     model, provider, context_length = "fake", {"id": "x", "base_url": "https://cloud.example/v1"}, 16384
 

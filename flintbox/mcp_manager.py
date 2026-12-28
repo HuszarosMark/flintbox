@@ -130,10 +130,19 @@ class Server:
             self.sign_in_url = ""
             listener.close()
 
+    def _headers(self) -> dict:
+        """The headers that are sent: an optional one whose value was not given is left out."""
+        out = {}
+        for k, raw in (self.spec.get("headers") or {}).items():
+            v = config.expand(raw)
+            if not (":-}" in str(raw) and v == re.sub(r"\$\{[^}]*:-\}", "", str(raw))):
+                out[k] = v
+        return out
+
     def _login(self, listener) -> mcp_auth.SignIn | None:
         """The browser sign-in for this server: a new one, or the stored one. A server with a key of its own needs none."""
         url = self.spec.get("url") or ""
-        if any(k.lower() == "authorization" for k in self.spec.get("headers") or {}):
+        if any(k.lower() == "authorization" for k in self._headers()):
             return None
         if listener:
             return mcp_auth.SignIn(self.name, url, listener, lambda page: setattr(self, "sign_in_url", page))
@@ -143,7 +152,7 @@ class Server:
         """Did the connection end because the server wants a (new) sign-in?"""
         if not (self._auth.needed if self._auth else self._refused or (self.spec.get("url") and "401" in str(e or ""))):
             return False
-        if any(k.lower() == "authorization" for k in self.spec.get("headers") or {}):
+        if any(k.lower() == "authorization" for k in self._headers()):
             self.status, self.error = "error", "The server refused the key in the Authorization header (401)."
         else:
             self.status, self.error = "needs_auth", mcp_auth.NEEDED
@@ -174,10 +183,10 @@ class Server:
                                               cwd=spec.get("cwd") or None), errlog=errlog))
                 elif t == "sse":
                     self._auth = self._login(listener)
-                    streams = await stack.enter_async_context(sse_client(spec["url"], headers=spec.get("headers"), auth=self._auth))
+                    streams = await stack.enter_async_context(sse_client(spec["url"], headers=self._headers() or None, auth=self._auth))
                 else:
                     self._auth = self._login(listener)
-                    client = create_mcp_http_client(headers=spec.get("headers") or None, auth=self._auth)
+                    client = create_mcp_http_client(headers=self._headers() or None, auth=self._auth)
                     client.event_hooks["response"].append(self._watch)
                     await stack.enter_async_context(client)
                     streams = await stack.enter_async_context(streamable_http_client(spec["url"], http_client=client))

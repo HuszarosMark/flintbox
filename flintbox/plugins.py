@@ -46,7 +46,7 @@ def _fm(text: str) -> tuple[dict, str]:
 
 def _read(p: Path) -> str:
     try:
-        return p.read_text(encoding="utf-8", errors="replace")
+        return p.read_text(encoding="utf-8-sig", errors="replace")  # PowerShell writes a mark at the beginning
     except OSError:
         return ""
 
@@ -188,6 +188,22 @@ def check(root: Path) -> tuple[dict, list[str]]:
     return found, problems
 
 
+def _listed(entry: dict) -> list[str]:
+    s = entry.get("skills") or []
+    return [s] if isinstance(s, str) else [str(x) for x in s] if isinstance(s, list) else []
+
+
+def _skill_dir(mp: Path, src, rel: str) -> Path:
+    """A skill that a marketplace entry lists: its path starts at the entry's own folder."""
+    d = _rel(_rel(mp, src), rel) if isinstance(src, str) else None
+    return d if d and d.exists() else _rel(mp, rel)
+
+
+def _whole(mp: Path, src) -> bool:
+    """Is the entry's folder the whole marketplace? Then it is only what it lists, not everything that lies there."""
+    return isinstance(src, str) and _rel(mp, src).resolve() == mp.resolve()
+
+
 def catalog() -> list[dict]:
     """All plugins from configured marketplaces + Claude's local plugin directory cache."""
     installed = installed_plugins()
@@ -210,13 +226,19 @@ def catalog() -> list[dict]:
             entry = {"id": pid, "name": p["name"], "marketplace": m["name"],
                      "description": p.get("description", ""), "category": p.get("category", ""),
                      "author": (p.get("author") or {}).get("name", "") if isinstance(p.get("author"), dict) else "",
-                     "homepage": p.get("homepage", ""), "source": src, "skills_list": p.get("skills"),
+                     "homepage": p.get("homepage", ""), "source": src, "skills_list": _listed(p),
                      "installed": p["name"] in installed, "enabled": installed.get(p["name"], {}).get("enabled", False)}
             if local is not None and local.exists():
                 c = _contents(local)
-                if p.get("skills"):
-                    c["skills"] = [{"name": Path(s).name, "description": _fm(_read(mp / s / "SKILL.md"))[0].get("description", "")}
-                                   for s in p["skills"]]
+                try:
+                    more = [{"name": Path(s).name, "description": _fm(_read(_skill_dir(mp, src, s) / "SKILL.md"))[0].get("description", "")}
+                            for s in _listed(p)]
+                    if _whole(mp, src):
+                        c["skills"] = more or c["skills"]
+                    else:
+                        c["skills"] += [s for s in more if s["name"] not in {x["name"] for x in c["skills"]}]
+                except RuntimeError:  # a path that leaves the marketplace
+                    pass
                 entry["contents"] = c
             entry["logo"] = logos.plugin_refs(entry, mp)
             items.append(entry)
@@ -270,9 +292,11 @@ def install_skill(skill_id: str) -> str:
     if not (src / "SKILL.md").exists():
         raise FileNotFoundError(skill_id)
     dst = SKILLS_DIR / _name(src.name)
-    if dst.exists():
-        shutil.rmtree(dst)
-    shutil.copytree(src, dst, ignore=shutil.ignore_patterns(".git"))
+    SKILLS_DIR.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=SKILLS_DIR.parent, prefix=".new-", ignore_cleanup_errors=True) as tmp:
+        new = Path(tmp) / "files"
+        shutil.copytree(src, new, ignore=shutil.ignore_patterns(".git"))
+        mcpb.replace_dir(new, dst)
     return src.name
 
 
@@ -325,16 +349,21 @@ def install(plugin_id: str) -> dict:
     m = next((x for x in marketplaces() if x["name"] == item["marketplace"]), None)
     mp = market_path(m) if m else None
     dest = PLUGINS_DIR / _name(item["name"])
-    if dest.exists():
-        shutil.rmtree(dest)
     PLUGINS_DIR.mkdir(parents=True, exist_ok=True)
-    if item.get("skills_list"):  # marketplace entry that bundles skills from the repo root
-        dest.mkdir(parents=True)
-        for s in item["skills_list"]:
-            shutil.copytree(_rel(mp, s), dest / "skills" / _name(Path(s).name), ignore=shutil.ignore_patterns(".git"))
-    else:
-        _fetch_source(item["source"], mp, dest)
-    contents = _contents(dest)  # a plugin that cannot be read is not switched on
+    listed = item.get("skills_list") or []
+    with tempfile.TemporaryDirectory(dir=PLUGINS_DIR, prefix=".new-", ignore_cleanup_errors=True) as tmp:
+        new = Path(tmp) / "files"  # the installed version is replaced when the new one is complete
+        if listed and mp and _whole(mp, item["source"]):
+            new.mkdir()
+        else:
+            _fetch_source(item["source"], mp, new)
+        for s in listed:
+            to = new / "skills" / _name(Path(s).name)
+            at = _rel(new, s) if not isinstance(item["source"], str) and _rel(new, s).exists() else _skill_dir(mp, item["source"], s) if mp else None
+            if at and not to.exists():
+                shutil.copytree(at, to, ignore=shutil.ignore_patterns(".git"))
+        contents = _contents(new)  # a plugin that cannot be read is not switched on
+        mcpb.replace_dir(new, dest)
     cfg = config.load()
     cfg.setdefault("plugins", {})[item["name"]] = {"id": plugin_id, "enabled": True, "path": str(dest),
                                                    "installed": time.time(), "description": item["description"]}
@@ -460,9 +489,9 @@ def expand_slash(text: str) -> str | None:
     if not c:
         return None
     if c["kind"] == "command":
-        body = c["body"].replace("$ARGUMENTS", args)
-        for i, a in enumerate(args.split(), 1):
-            body = body.replace(f"${i}", a)
+        words = args.split()  # in one pass: what the user typed is not searched for placeholders again
+        body = re.sub(r"\$(ARGUMENTS\b|[1-9]\d?(?!\d))", lambda m: args if m[1] == "ARGUMENTS" else
+                      words[int(m[1]) - 1] if int(m[1]) <= len(words) else "", c["body"])
         return body if "$ARGUMENTS" in c["body"] or not args else f"{body}\n\nArguments: {args}"
     skill = _read(Path(c["path"]))
     return (f"Use the skill '{name}'. Its full instructions:\n\n<skill>\n{skill}\n</skill>\n\n"
@@ -516,6 +545,33 @@ def _package_env(pkg: dict, env: dict, secrets: list[str]):
             secrets.append(e["name"])
 
 
+def _filled(field: dict, name: str, secrets: list[str]) -> str:
+    """The value of a header or argument from the registry: "Bearer {api_key}" becomes "Bearer ${NAME}", which the user fills
+    in. What is not required may stay empty."""
+    end = ":-}" if field.get("isRequired") is False else "}"
+    val = str(field.get("value") or field.get("default") or "")
+    holes = re.findall(r"\{([^{}]+)\}", val)
+
+    def hole(part: str = "") -> str:
+        var = re.sub(r"[^A-Z0-9_]", "_", (f"{name}_{part}" if part else name).upper().lstrip("-"))
+        if var not in secrets:
+            secrets.append(var)
+        return "${" + var + end
+    if holes:
+        return re.sub(r"\{([^{}]+)\}", lambda m: hole(m[1] if len(holes) > 1 else ""), val)
+    return val or hole()
+
+
+def _arguments(given, short: str, secrets: list[str]) -> list[str]:
+    out = []
+    for a in given or []:
+        name = str(a.get("name") or "") if a.get("type") == "named" else ""
+        if a.get("value") or a.get("default") or a.get("isRequired"):
+            what = str(a.get("name") or a.get("valueHint") or "argument").strip("-")
+            out += [*([name] if name else []), _filled({"isRequired": True, **a}, f"{short}_{what}", secrets)]
+    return out
+
+
 def install_bundle(entry: dict, pkg: dict) -> tuple[str, dict, list[str], list[str]]:
     """Install a bundle: (name, spec, required settings, all its settings)."""
     short = registry_name(entry)
@@ -537,27 +593,19 @@ def registry_to_spec(entry: dict) -> tuple[str, dict, list[str]]:
         rm = entry["remotes"][0]
         headers = {}
         for h in rm.get("headers", []) or []:
-            var = re.sub(r"[^A-Z0-9_]", "_", f"{short}_{h['name']}".upper())
-            val = h.get("value") or ""
-            if "{" in val:  # e.g. "Bearer {api_key}" -> "Bearer ${VAR}"
-                val = re.sub(r"\{[^}]+\}", "${" + var + "}", val, count=1)
-            elif not val:
-                val = "${" + var + "}"
-            if "${" in val:
-                secrets.append(var)
-            headers[h["name"]] = val
+            headers[h["name"]] = _filled(h, f"{short}_{h['name']}", secrets)
         return short, {"type": "sse" if rm.get("type") == "sse" else "http", "url": rm["url"], "headers": headers}, secrets
     pkg = next((p for p in entry.get("packages", []) if p.get("registryType") in ("pypi", "npm")), None)
     if not pkg:
         raise ValueError("No supported package (remote, PyPI, npm and mcpb servers can be added automatically)")
     env: dict = {}
     _package_env(pkg, env, secrets)
-    args = [a.get("value") or a.get("default") or "" for a in pkg.get("packageArguments", []) or [] if a.get("value") or a.get("default")]
+    args, before = _arguments(pkg.get("packageArguments"), short, secrets), _arguments(pkg.get("runtimeArguments"), short, secrets)
     ident = pkg["identifier"] + (f"@{pkg['version']}" if pkg.get("version") and pkg["registryType"] == "npm" else "")
     if pkg["registryType"] == "pypi":
-        spec = {"type": "stdio", "command": "uvx", "args": [pkg["identifier"], *args], "env": env}
+        spec = {"type": "stdio", "command": "uvx", "args": [*before, pkg["identifier"], *args], "env": env}
     else:
-        spec = {"type": "stdio", "command": "npx", "args": ["-y", ident, *args], "env": env}
+        spec = {"type": "stdio", "command": "npx", "args": ["-y", *(x for x in before if x != "-y"), ident, *args], "env": env}
     return short, spec, secrets
 
 

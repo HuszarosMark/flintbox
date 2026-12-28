@@ -78,14 +78,14 @@ def all_skills() -> dict[str, dict]:
     from ..plugins import plugin_skill_roots
     for pname, root in plugin_skill_roots():
         for f in root.glob("*/SKILL.md"):
-            meta, body = parse_frontmatter(f.read_text(encoding="utf-8", errors="replace"))
+            meta, body = parse_frontmatter(f.read_text(encoding="utf-8-sig", errors="replace"))
             name = f"{pname}:{meta.get('name') or f.parent.name}"
             out[name] = {"name": name, "description": meta.get("description", body[:120].replace("\n", " ")),
                          "path": str(f), "own": False, "plugin": pname}
     for root, own in skill_roots():
         for f in list(root.glob("*/SKILL.md")) + list(root.glob("*/*/SKILL.md")) + list(root.glob("*.md")):
             try:
-                meta, body = parse_frontmatter(f.read_text(encoding="utf-8", errors="replace"))
+                meta, body = parse_frontmatter(f.read_text(encoding="utf-8-sig", errors="replace"))
             except OSError:
                 continue
             name = meta.get("name") or (f.parent.name if f.name == "SKILL.md" else f.stem)

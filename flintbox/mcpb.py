@@ -10,10 +10,12 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
 import shutil
 import sys
 import tempfile
+import time
 import zipfile
 from pathlib import Path
 
@@ -186,6 +188,31 @@ def spec_from(manifest: dict, root: Path, short: str) -> tuple[dict, list[str], 
     return spec, needed, names
 
 
+def replace_dir(new: Path, dest: Path) -> None:
+    """Put `new` in the place of `dest`, or leave everything as it is: a file in use makes Windows refuse the whole move,
+    while deleting would stop halfway."""
+    old = dest.with_name(f".old-{dest.name}-{os.getpid()}")
+    if dest.exists():
+        shutil.rmtree(old, ignore_errors=True)
+        for wait in (0.2, 0.5, 1, None):  # a program that was just ended frees its files a moment later
+            try:
+                dest.rename(old)
+                break
+            except OSError as e:
+                if wait is None:
+                    raise PermissionError(f"{dest.name} is in use by another program ({e.strerror or e}). The installed version stays. "
+                                       "Close other Flintbox windows and VS Code and try again.") from e
+                time.sleep(wait)
+    try:
+        shutil.move(str(new), str(dest))
+    except BaseException:
+        if old.exists():
+            shutil.rmtree(dest, ignore_errors=True)
+            old.rename(dest)
+        raise
+    shutil.rmtree(old, ignore_errors=True)
+
+
 def install(short: str, pkg: dict) -> tuple[dict, list[str], list[str]]:
     """Download, check and unpack a registry package. An installed version is replaced only when the new one is good."""
     dest = CONNECTORS / short
@@ -195,9 +222,7 @@ def install(short: str, pkg: dict) -> tuple[dict, list[str], list[str]]:
         download(str(pkg.get("identifier") or ""), pkg.get("fileSha256") or "", file)
         manifest = unpack(file, new)
         spec_from(manifest, new, short)  # refuse what cannot run before the old version goes
-        if dest.exists():
-            shutil.rmtree(dest)
-        shutil.move(str(new), str(dest))
+        replace_dir(new, dest)
     return spec_from(manifest, dest, short)
 
 

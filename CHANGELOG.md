@@ -11,6 +11,12 @@ under the minor version they belong to, and they are included in the next publis
 - Two Flintbox programs, for example the window and the VS Code server, share a sign-in to a connector without making it
   invalid for each other.
 - Uninstalling or updating a plugin first ends its programs, so that its files can really be replaced.
+- Updating a connector or plugin replaces the installed version completely or not at all, also when one of its files is in
+  use. Plugins of a marketplace that name their skills are installed with everything else they bring.
+- Connectors from the registry: optional headers may stay empty, and named arguments keep their names.
+- Your own skills come first in what the agent sees, and the names of all others are listed. Skills and plugin files saved
+  by PowerShell are read, `$10` in a slash command is the tenth word, and importing from VS Code and Cursor accepts files
+  with comments and says when one cannot be read.
 
 ## 0.24.14 – 2026-12-28
 

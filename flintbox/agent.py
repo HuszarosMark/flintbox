@@ -401,7 +401,10 @@ class Agent:
                              "\n".join(f"- {a['name']}: {a['description'][:140]}" for a in list(pa.values())[:30]))
             sk = all_skills()
             if sk:
-                lines = [f"- {s['name']}: {s['description'][:110]}" for s in list(sk.values())[:40]]
+                known = sorted(sk.values(), key=lambda s: bool(s.get("plugin")))  # the user's own first
+                lines = [f"- {s['name']}: {s['description'][:110]}" for s in known[:40]]
+                if known[40:]:
+                    lines.append(f"- {len(known) - 40} more: " + ", ".join(s["name"] for s in known[40:240]) + (" …" if known[240:] else ""))
                 parts.append("# Skills (load with skill_view before use)\n" + "\n".join(lines))
         deferred = self.deferred_names()
         if deferred:

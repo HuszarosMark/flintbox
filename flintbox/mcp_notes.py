@@ -36,7 +36,8 @@ def describe(tool: str, full_name: str, text: str) -> tuple[str, str]:
     more = (f'\n[Shortened: {len(text)} characters in all. Before using a part that is not described here, call mcp_tool_help '
             f'with tool "{full_name}"' + (f" and one of these sections: {', '.join(names)}" if names else "") + ".]")
     room = max(600, LIMIT - len(NOTES.get(tool, "")) - len(more))
-    return text[:room].rsplit("\n", 1)[0] + more, text
+    cut = max(text.rfind("\n", room // 2, room), 0) or max(text.rfind(" ", room // 2, room), 0) or room
+    return text[:cut] + more, text
 
 
 def read(text: str, section: str = "", offset: int = 0) -> str:

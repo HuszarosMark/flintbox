@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 from pathlib import Path
 
 import yaml
@@ -115,11 +116,26 @@ SOURCES = {
 }
 
 
+def _plain(text: str) -> str:
+    """JSON as editors write it, without its comments and the commas before a closing bracket."""
+    string = r'"(?:[^"\\]|\\.)*"'
+    text = re.sub(rf"({string})|//[^\n]*|/\*.*?\*/", lambda m: m[1] or " ", text, flags=re.S)
+    return re.sub(rf"({string})|,(?=\s*[}}\]])", lambda m: m[1] or "", text, flags=re.S)
+
+
 def _read(p: Path) -> dict:
+    """{} when the program has no such file; ValueError when it has one that cannot be read."""
     try:
-        return json.loads(p.read_text(encoding="utf-8-sig"))
-    except Exception:
+        text = p.read_text(encoding="utf-8-sig")
+    except FileNotFoundError:
         return {}
+    except (OSError, UnicodeDecodeError) as e:
+        raise ValueError(f"{p} cannot be read: {e}") from e
+    try:
+        d = json.loads(_plain(text))
+    except ValueError as e:
+        raise ValueError(f"{p} is not valid JSON: {e}") from e
+    return d if isinstance(d, dict) else {}
 
 
 def import_mcp(cfg: dict, source: str) -> list[str]:

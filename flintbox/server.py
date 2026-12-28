@@ -399,7 +399,10 @@ async def import_from(source: str):
     if source == "goose_providers":
         added = importers.import_goose_providers(cfg)
     elif source in importers.SOURCES:
-        added = importers.import_mcp(cfg, source)
+        try:
+            added = importers.import_mcp(cfg, source)
+        except ValueError as e:
+            raise HTTPException(400, str(e)) from e
     else:
         raise HTTPException(404, "unknown source")
     config.save(cfg)

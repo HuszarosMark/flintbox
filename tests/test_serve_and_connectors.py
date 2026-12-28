@@ -9,12 +9,13 @@ import sys
 import threading
 import time
 import urllib.parse
+import zipfile
 from pathlib import Path
 from types import SimpleNamespace as NS
 import httpx
 import pytest
 from fastapi.testclient import TestClient
-from flintbox import apps, auth, config, desktop, mcp_auth, mcp_manager, plugins, serve, share
+from flintbox import apps, auth, config, desktop, mcp_auth, mcp_manager, mcpb, plugins, serve, share
 REPO_TESTS = Path(config.__file__).resolve().parent.parent / "tests"
 KEY = "fb-shared-key-0123456789"
 
@@ -490,3 +491,58 @@ def test_the_reviewed_state_of_a_plugin_is_installed(tmp_path, monkeypatch):
     monkeypatch.setattr(plugins, "_url", lambda u: src.as_uri())
     plugins._fetch_source({"source": "git", "url": "https://example.com/x", "commit": commit}, None, tmp_path / "dest")
     assert (tmp_path / "dest" / "a.txt").read_text() == "reviewed"
+
+
+def test_an_update_that_fails_keeps_the_installed_bundle(tmp_path, monkeypatch):
+    """another Flintbox process runs a file of the installed version."""
+    if sys.platform != "win32":
+        pytest.skip("only Windows locks files that are in use")
+    monkeypatch.setattr(mcpb, "CONNECTORS", tmp_path / "connectors")
+    old = tmp_path / "connectors" / "cad"
+    old.mkdir(parents=True)
+    for n in ("a.py", "manifest.json", "z_running.exe"):
+        (old / n).write_text("old")
+
+    def download(url, sha, to):
+        with zipfile.ZipFile(to, "w") as z:
+            z.writestr("manifest.json", json.dumps({"server": {"type": "python", "mcp_config": {"command": sys.executable}}}))
+    monkeypatch.setattr(mcpb, "download", download)
+    with open(old / "z_running.exe"), contextlib.suppress(OSError):
+        mcpb.install("cad", {})
+    have = sorted(p.name for p in old.iterdir()) if old.exists() else []
+    assert have in (["a.py", "manifest.json", "z_running.exe"], ["manifest.json"]), f"half a connector is left: {have}"
+
+
+def test_an_optional_header_does_not_block_a_connector():
+    _, spec, needed = plugins.registry_to_spec({"name": "io.example/docs", "remotes": [
+        {"type": "streamable-http", "url": "https://example.com/mcp", "headers": [{"name": "X-Api-Key", "isRequired": False, "isSecret": True}]}]})
+    assert config.missing_vars(spec) == []
+
+
+def test_named_arguments_of_a_package_keep_their_names():
+    _, spec, _ = plugins.registry_to_spec({"name": "io.example/db", "packages": [
+        {"registryType": "npm", "identifier": "db-mcp", "version": "1.0.0", "packageArguments": [
+            {"type": "named", "name": "--transport", "value": "stdio"}, {"type": "positional", "value": "serve"}]}]})
+    args = " ".join(spec["args"]).replace("=", " ")
+    assert args == "-y db-mcp@1.0.0 --transport stdio serve"
+
+
+def test_skills_of_a_marketplace_entry_belong_to_its_source_and_the_rest_comes_too(monkeypatch, tmp_path):
+    root = tmp_path / "plugins" / "p"
+    (root / "skills" / "a").mkdir(parents=True)
+    (root / "skills" / "a" / "SKILL.md").write_text("---\nname: a\ndescription: d\n---\nx", encoding="utf-8")
+    (root / "commands").mkdir()
+    (root / "commands" / "go.md").write_text("---\ndescription: d\n---\nx", encoding="utf-8")
+    (tmp_path / ".claude-plugin").mkdir()
+    (tmp_path / ".claude-plugin" / "marketplace.json").write_text(json.dumps(
+        {"plugins": [{"name": "p", "source": "./plugins/p", "skills": ["./skills/a"]}]}), encoding="utf-8")
+    monkeypatch.setattr(plugins, "PLUGINS_DIR", tmp_path / "installed")
+    monkeypatch.setattr(plugins, "CLAUDE_PLUGINS", tmp_path / "none")
+    monkeypatch.setattr(plugins, "marketplaces", lambda: [{"name": "m"}])
+    monkeypatch.setattr(plugins, "market_path", lambda m: tmp_path)
+    try:
+        c = plugins.install("m/p")["contents"]
+        got = [s["name"] for s in c["skills"]], [s["name"] for s in c["commands"]]
+    except OSError as e:
+        got = f"{type(e).__name__}"
+    assert got == (["a"], ["go"])
