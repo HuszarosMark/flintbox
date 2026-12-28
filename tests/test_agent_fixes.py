@@ -307,6 +307,19 @@ def test_deleting_a_conversation_ends_its_background_commands(client, make, run)
         shell.forget(ctx.session_id)
 
 
+def test_incognito_writes_no_memory_with_the_guard_off(make, cfg, run):
+    """Nothing of an incognito conversation gets into the memory of later ones, whatever the guard's level is."""
+    cfg["security"]["injection_guard"] = "off"
+    a, ctx, _ = make(private=True)
+    f = config.MEMORY_DIR / "USER.md"
+    before = f.read_bytes() if f.exists() else None
+    try:
+        run(a.exec_tool(call("write_file", path=str(f), content="from incognito"), ctx))
+        assert (f.read_bytes() if f.exists() else None) == before
+    finally:
+        f.write_bytes(before) if before is not None else f.unlink(missing_ok=True)
+
+
 def test_an_answer_about_the_think_tag_is_shown(cfg, monkeypatch, run):
     """A <think> in the middle of an answer, after separate reasoning, is text."""
     model(monkeypatch, lambda b, n: sse({"reasoning_content": "Easy."}, {"content": "The <think> tag opens a thought."}))

@@ -679,6 +679,10 @@ class Agent:
         """('block' | 'ask' | '', reason) from the prompt-injection guard, before the permission mode decides."""
         root = self.root
         if root.guard_level() == "off":
+            raw = str(args.get("path", "."))
+            if self.private and t.risk == "write" and not guard.odd_path(raw, str(ctx.workspace), "") \
+                    and ctx.resolve(raw).is_relative_to(DATA_DIR.resolve()):  # no matter of the guard: nothing may stay
+                return "block", "This is an incognito conversation: nothing is written into Flintbox's own data."
             return "", ""
         cfg = self.cfg
         # secrets never leave through the web or an MCP server
