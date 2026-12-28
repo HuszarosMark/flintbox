@@ -3,6 +3,7 @@
 import asyncio
 import contextlib
 import copy
+import json
 import os
 import sys
 from pathlib import Path
@@ -10,7 +11,7 @@ from types import SimpleNamespace as NS
 import httpx
 import pytest
 from fastapi import HTTPException
-from flintbox import apps, config, desktop, mcp_manager, serve, server, share
+from flintbox import apps, config, desktop, mcp_manager, plugins, serve, server, share
 FAKE = Path(config.__file__).resolve().parent.parent / "tests" / "fake_mcp_server.py"
 KEY = "fb-shared-key-0123456789"
 
@@ -119,6 +120,29 @@ def test_a_connector_switched_off_right_after_a_change_does_not_run_on(manager, 
         for p in stop:
             with contextlib.suppress(OSError):
                 os.kill(p, 9)
+
+
+def test_a_failed_plugin_update_leaves_the_installed_connectors_running(manager, run, monkeypatch, tmp_path):
+    """When the update of a plugin fails, the installed version goes on, with its MCP servers."""
+    root = tmp_path / "demo"
+    root.mkdir()
+    (root / ".mcp.json").write_text(json.dumps({"mcpServers": {"s": {"command": sys.executable, "args": [str(FAKE)]}}}), encoding="utf-8")
+    setup(plugins={"demo": {"id": "m/demo", "enabled": True, "path": str(root)}})
+
+    def offline(pid):
+        raise RuntimeError("git clone failed: could not resolve host")
+    monkeypatch.setattr(plugins, "install", offline)
+
+    async def go():
+        await manager.sync()
+        assert manager.servers["demo:s"].status == "connected"
+        with pytest.raises(HTTPException):
+            await server.plugin_install({"id": "m/demo"})
+        await settle()
+        now = {s["name"]: s["status"] for s in manager.status()}
+        await manager.shutdown()
+        assert now == {"demo:s": "connected"}, f"after the failed update: {now}"
+    run(go())
 
 
 def test_one_malformed_connector_does_not_stop_the_others(manager, run):

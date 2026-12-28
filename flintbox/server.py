@@ -850,6 +850,7 @@ async def plugin_install(body: dict = Body(...)):
         await MANAGER.release(str(body["id"]).split("/", 1)[-1] + ":")  # an older version that runs keeps its files locked
         res = await asyncio.to_thread(plugins.install, body["id"])
     except Exception as e:
+        asyncio.create_task(MANAGER.sync())  # start the installed version again
         raise HTTPException(400, str(e))
     asyncio.create_task(MANAGER.sync())
     return res
