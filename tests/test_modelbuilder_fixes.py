@@ -1,0 +1,115 @@
+"""Model Builder: regressions."""
+# ruff: noqa: F811
+from __future__ import annotations
+import asyncio
+import json
+import shutil
+import struct
+import sys
+from pathlib import Path
+import pytest
+from flintbox import config, evals, insight, train, trainenv
+PY = sys.executable
+
+
+@pytest.fixture(autouse=True)
+def clean(monkeypatch):
+    train._dirs()
+    evals._dirs()
+    train.JOBS_LIVE.clear()
+    insight._cache.clear()
+    for d in (train.JOBS, train.DATASETS, evals.SETS, evals.RUNS):
+        shutil.rmtree(d, ignore_errors=True)
+    train._dirs()
+    evals._dirs()
+    monkeypatch.setattr(train, "env_python", lambda: Path(PY))
+    monkeypatch.setattr(evals, "env_python", lambda: Path(PY))
+    monkeypatch.setattr(trainenv, "is_wsl", lambda cfg=None: False)
+    monkeypatch.setattr(trainenv, "pip_cmd", lambda *a, **k: None)
+    monkeypatch.setattr(train, "_converter_setup", lambda: [])
+    yield
+    train.JOBS_LIVE.clear()
+
+
+def old_job(jid: str, kind="train", status="done", started=1.0, adapter=True, **cfg) -> Path:
+    """A run of an earlier program: only its files are there."""
+    d = train.JOBS / jid
+    (d / "out").mkdir(parents=True)
+    if adapter and kind == "train":
+        (d / "out" / "adapter").mkdir()
+        (d / "out" / "adapter" / "adapter_model.safetensors").write_bytes(b"x")
+    if kind == "build":
+        (d / "out" / "model").mkdir()
+        (d / "out" / "model" / "config.json").write_text("{}")
+        cfg.setdefault("design", {"arch": "llama", "start": "scratch"})
+    (d / "job.json").write_text(json.dumps({"id": jid, "kind": kind, "status": status, "started": started, "ended": started,
+                                            "cfg": {"name": jid, "base_model": "org/base", **cfg}}), encoding="utf-8")
+    return d
+
+
+def gguf(path: Path, tensors: dict[str, list[int]]):
+    """A small, valid GGUF with zeros."""
+    s = lambda x: struct.pack("<Q", len(x)) + x.encode()  # noqa: E731
+    b = b"GGUF" + struct.pack("<IQQ", 3, len(tensors), 1) + s("general.architecture") + struct.pack("<I", 8) + s("llama")
+    off = 0
+    for n, sh in tensors.items():
+        size = 4
+        for x in sh:
+            size *= x
+        b += s(n) + struct.pack("<I", len(sh)) + b"".join(struct.pack("<Q", x) for x in sh) + struct.pack("<IQ", 0, off)
+        off += (size + 31) // 32 * 32
+    b += b"\0" * (-len(b) % 32)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(b + b"\0" * off)
+
+
+class FakeLLM:
+    calls = 0
+    hook = None
+
+    def __init__(self, *a, **k):
+        pass
+
+    async def complete(self, *a, **k):
+        await asyncio.sleep(0)
+        return {"content": "Budapest"}
+
+    async def simple(self, *a, **k):
+        FakeLLM.calls += 1
+        if FakeLLM.hook:
+            FakeLLM.hook()
+        await asyncio.sleep(0)
+        return '{"A": 8}'
+
+
+@pytest.fixture
+def llm(monkeypatch):
+    FakeLLM.calls, FakeLLM.hook = 0, None
+    monkeypatch.setattr("flintbox.llm.LLM", FakeLLM)
+    monkeypatch.setattr(config, "get_provider", lambda cfg, pid=None: {"id": "p", "name": "P", "base_url": "http://127.0.0.1:9/v1"})
+    return FakeLLM
+
+
+def test_two_runs_of_one_name_do_not_share_one_ollama_model(run, monkeypatch):
+    """Two models of the same name set up in Ollama stay two models: the second must not replace the first."""
+    monkeypatch.setattr(train.shutil, "which", lambda n: "ollama" if n == "ollama" else None)
+    made: dict[str, str] = {}
+
+    async def fake(self, cmds):
+        made[cmds[0][2]] = Path(cmds[0][4]).read_text(encoding="utf-8").split('"')[1]  # what `ollama create` stores
+        self.status = "done"
+    monkeypatch.setattr(train.Job, "run_cmds", fake)
+    want = {}
+    for jid in ("run-a", "run-b"):
+        d = old_job(jid)
+        g = d / "out" / "support-Q4_K_M.gguf"
+        g.write_bytes(b"GGUF")
+        train.save_job_cfg(jid, name="support", gguf=str(g))
+        want[jid] = str(g)
+
+    async def go():
+        for jid in want:
+            await train.start_ollama_import(jid).task
+    run(go())
+    runs = {jid: made[train.job_cfg(jid)["ollama_model"]] for jid in want}  # which weights answer for each model
+    assert runs == want

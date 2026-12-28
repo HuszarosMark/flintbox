@@ -807,6 +807,32 @@ def _ollama_slug(name: str) -> str:
     return re.sub(r"[^a-z0-9._\-:]+", "-", name.lower()).strip("-") or "flintbox-model"
 
 
+_NOWIN = {"creationflags": subprocess.CREATE_NO_WINDOW} if IS_WIN else {}
+
+
+def _free_ollama_name(jid: str, name: str, exe: str) -> str:
+    """`name`, or with a number when another run or another model of the user has it: `ollama create` replaces without a question."""
+    taken = set()
+    try:
+        out = subprocess.run([exe, "list"], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=15, **_NOWIN).stdout
+        taken = {x.split()[0].removesuffix(":latest") for x in out.splitlines()[1:] if x.strip()}
+    except (OSError, subprocess.SubprocessError):
+        pass  # then at least the other runs count
+    if job_cfg(jid).get("ollama_model"):
+        taken.discard(job_cfg(jid)["ollama_model"].removesuffix(":latest"))  # its own: set up again
+    for d in JOBS.iterdir() if JOBS.exists() else []:
+        if d.name != jid and (meta := read_meta(d)):
+            taken |= {str(meta["cfg"].get("ollama_model") or "").removesuffix(":latest")}
+    taken |= {j.cfg["model"].removesuffix(":latest") for j in JOBS_LIVE.values()
+              if j.kind == "ollama" and j.status == "running" and j.cfg.get("source") != jid and j.cfg.get("model")}
+    base, colon, tag = name.partition(":")
+    for i in range(1, 1000):
+        new = (base if i == 1 else f"{base}-{i}") + colon + tag
+        if new.removesuffix(":latest") not in taken:
+            return new
+    return name
+
+
 def start_ollama_import(jid: str, model_name: str = "") -> Job:
     """A finished run's standalone GGUF -> an Ollama model (`ollama create`). It is NOT added to Flintbox's model picker:
     that is a separate, manual step (set_in_flintbox)."""
@@ -817,7 +843,7 @@ def start_ollama_import(jid: str, model_name: str = "") -> Job:
     gguf = cfg.get("gguf")
     if not gguf or not Path(gguf).exists():
         raise RuntimeError("This run has no GGUF yet – export it first")
-    name = _ollama_slug(model_name or cfg.get("name") or "flintbox-model")
+    name = _free_ollama_name(jid, _ollama_slug(model_name or cfg.get("name") or "flintbox-model"), exe)
     job = Job("ollama", {"name": f"Ollama: {name}", "model": name, "source": jid})
     JOBS_LIVE[job.id] = job
     mf = job.dir / "Modelfile"
