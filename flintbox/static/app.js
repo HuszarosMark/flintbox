@@ -515,7 +515,8 @@ async function rewindTurn(turn, text) {
   toast(`Restored: ${r.restored.length} files`);
   if (r.not_restored?.length) toast(`Not restored, because no copy is kept of files of 20 MB and more: ${r.not_restored.join(", ")}`, 12000);
   if (r.in_use?.length) toast(`Not restored, because another program has it open: ${r.in_use.join(", ")}`, 12000);
-  await openSession(S.sid); input.value = text; autosize();
+  const draft = input.value.trim();  // something new was being written
+  await openSession(S.sid); input.value = draft && draft !== text.trim() ? `${text}\n\n${draft}` : text; autosize();
 }
 
 // ---------------- top bar ----------------

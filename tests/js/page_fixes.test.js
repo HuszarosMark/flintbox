@@ -189,6 +189,14 @@ test("text that comes with a picture is pasted as text", () => {
   assert.ok(!stopped || p.input.value.includes("A1"), "the text was dropped and only the picture attached");
 });
 
+// Rewinding puts the old request back, but not at the cost of a message that is being written.
+test("rewinding keeps the draft in the input box", async () => {
+  const p = page((m, u) => u.endsWith("/rewind") ? { restored: [] } : only("a")(m, u));
+  await p.openSession("a"); p.input.value = "a long draft";
+  await p.rewindTurn(1, "old request"); await settle();
+  assert.match(p.input.value, /a long draft/);
+});
+
 // ---------------------------------------------------------------- Markdown
 // Points under a numbered step do not take part in the numbering.
 test("points under a numbered step do not change the numbers", () => {
