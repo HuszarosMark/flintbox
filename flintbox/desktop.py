@@ -222,8 +222,12 @@ def _headless_mark(folder: Path) -> Path:
         if f.name.isdigit() and not _pid_alive(int(f.name)):
             with contextlib.suppress(OSError):
                 f.unlink()
-    (d / str(os.getpid())).touch()
-    return d / str(os.getpid())
+    mine = d / str(os.getpid())
+    if sys.platform == "win32":  # Windows deletes it when this process ends, also when VS Code kills it
+        _headless_mark.open = os.open(mine, os.O_CREAT | os.O_RDWR | os.O_TEMPORARY)
+    else:
+        mine.touch()
+    return mine
 
 
 def _newer(f: Path, t: float) -> bool:

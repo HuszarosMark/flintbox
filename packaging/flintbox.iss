@@ -158,6 +158,13 @@ begin
   end;
 end;
 
+{ The same before the files are deleted }
+function InitializeUninstall(): Boolean;
+begin
+  StopHeadless;
+  Result := True;
+end;
+
 { Flintbox Serve runs without a window, so Setup cannot ask it to close like the others }
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
