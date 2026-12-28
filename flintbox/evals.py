@@ -141,8 +141,7 @@ def set_from_dataset(name: str, dataset: str, n: int = 20, holdout: bool = True,
     if not f.exists():
         raise RuntimeError("No such dataset")
     recs = [json.loads(l) for l in f.read_text(encoding="utf-8").splitlines() if l.strip()]
-    usable = [i for i, r in enumerate(recs)
-              if any(m.get("role") == "assistant" and m.get("content") for m in r.get("messages", []))]
+    usable = [i for i, r in enumerate(recs) if (it := _qa_item(r.get("messages") or [])) and _clean_item(it)]  # only what the set can hold
     if not usable:
         raise RuntimeError("The dataset has no assistant answers")
     if holdout and len(usable) - n < 4:

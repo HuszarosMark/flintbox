@@ -403,3 +403,14 @@ def test_stop_ends_the_judging(run, llm):
         await train.JOBS_LIVE[r["id"]].task
     run(go())
     assert llm.calls == 1
+
+
+def test_holding_out_examples_loses_none():
+    """Every example taken out of a dataset is in the test set."""
+    f = train.DATASETS / "d.jsonl"
+    good = [{"messages": [{"role": "user", "content": f"q{i}"}, {"role": "assistant", "content": f"a{i}"}]} for i in range(10)]
+    odd = [{"messages": [{"role": "system", "content": "s"}, {"role": "assistant", "content": f"greeting {i}"}]} for i in range(10)]
+    f.write_text("".join(json.dumps(x) + "\n" for x in good + odd), encoding="utf-8")
+    evals.set_from_dataset("t", "d", n=10)
+    left = len(f.read_text(encoding="utf-8").splitlines())
+    assert left + len(evals.get_set("t")["items"]) == 20
