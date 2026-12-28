@@ -81,6 +81,8 @@ class ThinkSplitter:
     def __init__(self):
         self.buf = ""
         self.in_think = False
+        self.apart = False  # the server sends the thoughts separately: a tag in the answer is part of the answer
+        self.line = ""  # what the answer has on its current line
 
     def feed(self, s: str) -> list[tuple[str, str]]:
         self.buf += s
@@ -88,6 +90,12 @@ class ThinkSplitter:
         while self.buf:
             tag = "</think>" if self.in_think else "<think>"
             i = self.buf.find(tag)
+            if i >= 0 and not self.in_think:
+                self.line = (self.line + self.buf[:i]).rpartition("\n")[2]
+                if self.apart or self.line.strip():  # in the middle of a sentence: the answer talks about the tag
+                    out.append(("text", self.buf[:i + len(tag)]))
+                    self.buf, self.line = self.buf[i + len(tag):], self.line + tag
+                    continue
             if i >= 0:
                 if i:
                     out.append(("thinking" if self.in_think else "text", self.buf[:i]))
@@ -102,6 +110,8 @@ class ThinkSplitter:
             emit = self.buf[: len(self.buf) - keep]
             if emit:
                 out.append(("thinking" if self.in_think else "text", emit))
+                if not self.in_think:
+                    self.line = (self.line + emit).rpartition("\n")[2]
             self.buf = self.buf[len(self.buf) - keep:]
             break
         return out
@@ -336,6 +346,7 @@ class LLM:
                                 t_first = t_first or t_last
                             rc = d.get("reasoning_content") or d.get("reasoning")
                             if rc:
+                                splitter.apart = not splitter.in_think
                                 await emit("thinking", rc)
                             if d.get("content"):
                                 for kind, s in splitter.feed(d["content"]):
@@ -365,9 +376,11 @@ class LLM:
         tool_calls = [calls[i] for i in sorted(calls)]
         for tc in tool_calls:
             tc["id"] = tc["id"] or "call_" + uuid.uuid4().hex[:12]
-        if "</think>" in text:  # the template had opened the thought already, so its beginning was not marked
-            before, _, text = text.partition("</think>")
-            reasoning.append(before)
+        # the template had opened the thought already, so its beginning was not marked (a tag inside a line is part of the answer)
+        if not reasoning and (end := re.search(r"^[ \t]*</think>|</think>[ \t]*$", text, re.M)):
+            before, _, after = text[end.start():].partition("</think>")
+            reasoning.append(text[:end.start()] + before)
+            text = after
         if finish == "stopped":
             tool_calls = [tc for tc in tool_calls if _is_object(tc["function"]["arguments"])]  # the last one may be half
         if not tool_calls and ("<tool_call>" in text or "<function=" in text):

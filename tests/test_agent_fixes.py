@@ -41,6 +41,11 @@ def client():
         yield c
 
 
+def sse(*deltas, finish="stop"):
+    evs = [{"choices": [{"delta": d}]} for d in deltas] + [{"choices": [{"delta": {}, "finish_reason": finish}]}]
+    return "".join(f"data: {json.dumps(e, ensure_ascii=False)}\n\n" for e in evs) + "data: [DONE]\n\n"
+
+
 def model(monkeypatch, answer):
     """A model server; answer(request body, number) -> the text of the stream, or an httpx.Response. Returns the bodies it got."""
     asked = []
@@ -85,6 +90,13 @@ def test_commands_keep_their_path(cfg, monkeypatch):
     assert "PATH" in {k.upper() for k in guard.command_env(cfg)}
 
 
+def test_an_answer_that_mentions_the_closing_think_tag_stays_whole(cfg, monkeypatch, run):
+    """The server sent the reasoning separately, so </think> in the answer is part of the answer."""
+    model(monkeypatch, lambda b, n: sse({"reasoning_content": "Easy."}, {"content": "Use this: "}, {"content": '`text.split("</think>")[-1]`'}))
+    r = run(llm.LLM(cfg["providers"][0], "m").complete([], []))
+    assert r["content"] == 'Use this: `text.split("</think>")[-1]`'
+
+
 @pytest.mark.skipif(os.name != "nt", reason="Windows locks open files")
 def test_one_open_file_does_not_stop_the_rewind(client, make, workspace, run):
     """The other files come back, and the user hears which one did not."""
@@ -116,3 +128,10 @@ def test_a_command_that_reads_a_credential_file_asks(make, args):
     """Credential files ask in every mode, also when the folder is given as cwd or the name has no dot."""
     a, ctx, _ = make()
     assert a._decide(REGISTRY["run_command"], args, ctx)[0] == "ask"
+
+
+def test_an_answer_about_the_think_tag_is_shown(cfg, monkeypatch, run):
+    """A <think> in the middle of an answer, after separate reasoning, is text."""
+    model(monkeypatch, lambda b, n: sse({"reasoning_content": "Easy."}, {"content": "The <think> tag opens a thought."}))
+    r = run(llm.LLM(cfg["providers"][0], "m").complete([], []))
+    assert r["content"] == "The <think> tag opens a thought."
