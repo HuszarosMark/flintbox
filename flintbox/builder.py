@@ -297,7 +297,7 @@ async def free_gpu() -> list[str]:
     from . import engine
     done = []
     for eid in list(engine.PROCS):
-        engine.stop(eid)
+        await asyncio.to_thread(engine.stop, eid)
         done.append(f"stopped Flintbox engine model {eid}")
     try:
         import httpx

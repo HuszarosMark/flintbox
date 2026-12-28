@@ -13,6 +13,11 @@ under the minor version they belong to, and they are included in the next publis
 - **Security:** plugins of the Claude directory are installed in the state that was reviewed, not in the newest one; the browser cookie of the page no longer holds
   the access token; an address written as `HTTPS://` keeps its certificate check; an empty token file no longer locks every program out; and the page says
   when its access was refused instead of trying again without end.
+- **Fixed: starting one model could stop another that was loading or answering.** A model somebody waits for is left alone, a server that is too busy to answer
+  counts as busy, and models on the processor are no longer stopped for graphics memory they do not hold.
+- **Fixed: *Stop* while a model was loading started it again,** a slow start could leave llama-server processes behind that nobody stopped, and two Flintbox
+  programs started the same model twice. A model that runs in another Flintbox program is shown as such.
+- A model whose port is taken by another program, or by another Windows account's Flintbox, moves to a free port instead of sending the conversation there.
 
 ## 0.24.8 – 2026-12-28
 

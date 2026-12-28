@@ -1322,7 +1322,7 @@ async def engine_update(eid: str, body: dict = Body(...)):
         raise HTTPException(404, "Unknown engine model")
     was = eid in engine.PROCS and set(body) != {"listed"}
     if set(body) != {"listed"}:  # only in or out of the model picker: a running model goes on
-        engine.stop(eid)
+        await asyncio.to_thread(engine.stop, eid)
     m = engine.upsert({**{k: v for k, v in body.items() if k in ("name", "ctx", "kv", "ncmoe", "ngl", "draft", "extra", "loras",
                                                                  "mem", "idle_min", "parallel", "listed")}, "id": eid})
     if was:
@@ -1332,7 +1332,7 @@ async def engine_update(eid: str, body: dict = Body(...)):
 
 @app.delete("/api/engine/models/{eid}")
 async def engine_delete(eid: str):
-    engine.remove(eid)
+    await asyncio.to_thread(engine.remove, eid)
     return {"ok": True}
 
 
@@ -1346,7 +1346,10 @@ async def engine_start(eid: str):
 
 @app.post("/api/engine/models/{eid}/stop")
 async def engine_stop(eid: str):
-    engine.stop(eid)
+    ours, m = eid in engine.PROCS, engine.get(eid)
+    await asyncio.to_thread(engine.stop, eid)
+    if m and not ours and await engine._healthy(m["port"]):
+        raise HTTPException(409, "This model was started by another Flintbox program. Stop it there, or close that program.")
     return {"ok": True}
 
 

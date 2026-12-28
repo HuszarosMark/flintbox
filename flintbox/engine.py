@@ -32,6 +32,7 @@ import secrets
 import shutil
 import socket
 import subprocess
+import threading
 import time
 import uuid
 from pathlib import Path
@@ -50,6 +51,7 @@ BIN_DIR = DATA_DIR / "tools" / "llama.cpp-bin"
 PORT_BASE = 8190
 
 _found: dict = {}
+_finding = threading.Lock()
 PROCS: dict[str, subprocess.Popen] = {}
 _locks: dict[str, asyncio.Lock] = {}
 LAST_USED: dict[str, float] = {}  # engine id -> last request (for idle unload and for choosing what to evict)
@@ -132,8 +134,20 @@ def flags() -> set[str]:
 
 def find(force: bool = False) -> dict:
     """Locate a working llama-server (prefer one that sees the GPU)."""
-    if _found and not force and time.time() - _found.get("t", 0) < 600:
+    fresh = lambda: _found and time.time() - _found.get("t", 0) < 600 and (  # noqa: E731
+        not _found.get("server") or Path(_found["server"]).exists())  # removed in another Flintbox program meanwhile?
+    if not force and fresh():
         return _found
+    with _finding:  # one search at a time; nobody sees a half result
+        if not force and fresh():
+            return _found
+        new = _search()
+        _found.clear()
+        _found.update(new)
+        return _found
+
+
+def _search() -> dict:
     best = None
     for d, src in _candidate_dirs():
         server = d / f"llama-server{EXE}"
@@ -155,20 +169,18 @@ def find(force: bool = False) -> dict:
             best = best or cand
         if best and best["devices"]:
             break
-    _found.clear()
-    _found.update(best or {"server": "", "devices": [], "source": ""})
-    _found["t"] = time.time()
+    out = dict(best or {"server": "", "devices": [], "source": ""})
     if best:
         try:
             r = subprocess.run([best["server"], "--version"], capture_output=True, text=True, timeout=20,
                                env=_env_for(Path(best["gpu_dir"]) if best["gpu_dir"] else None, Path(best["dir"])),
                                creationflags=subprocess.CREATE_NO_WINDOW if IS_WIN else 0)
             m = re.search(r"version:\s*(.+)", r.stdout + r.stderr)
-            _found["version"] = m.group(1).strip() if m else ""
+            out["version"] = m.group(1).strip() if m else ""
         except Exception:  # noqa: BLE001
-            _found["version"] = ""
-        _found["flags"] = _flags(Path(best["server"]), env_for_found(best))
-    return _found
+            out["version"] = ""
+        out["flags"] = _flags(Path(best["server"]), env_for_found(best))
+    return {**out, "t": time.time()}
 
 
 def env_for_found(f: dict) -> dict:
@@ -419,8 +431,15 @@ def evictable(eid: str) -> list[str]:
     if not _engine_cfg().get("evict", True):
         return []
     from . import serve
-    return sorted((e for e in PROCS if e != eid and PROCS[e].poll() is None and e not in serve.kept()),
+    return sorted((e for e in PROCS if e != eid and PROCS[e].poll() is None and e not in serve.kept() and not _in_use(e)
+                   and (PLANS.get(e) or {}).get("mode") != "cpu"),  # on the CPU it holds no graphics memory
                   key=lambda e: LAST_USED.get(e, 0))
+
+
+def _in_use(eid: str) -> bool:
+    """Somebody waits for this model: it is being started or stopped, or a request was let through a moment ago and is on its way."""
+    lock = _locks.get(eid)
+    return bool(lock and lock.locked()) or time.time() - LAST_USED.get(eid, 0) < 3
 
 
 async def _say_full(p: dict, own_mib: int = 0) -> dict:
@@ -530,18 +549,14 @@ async def _evict_for(m: dict, need_mib: int) -> list[str]:
     """Stop idle Flintbox engine models (least recently used first) until `need_mib` of VRAM is free."""
     stopped = []
     for eid in evictable(m["id"]):
-        cards = memplan.gpus(0)
+        cards = await asyncio.to_thread(memplan.gpus, 0)
         if not cards or cards[0]["free_mib"] >= need_mib:
             break
-        if await _busy(eid):
+        if await _busy(eid) or _in_use(eid):
             continue
-        stop(eid)
+        await asyncio.to_thread(stop, eid)
         stopped.append(eid)
-        for _ in range(20):  # the driver gives the memory back within a moment
-            await asyncio.sleep(0.25)
-            c = memplan.gpus(0)
-            if c and c[0]["free_mib"] >= need_mib:
-                break
+        await _settle()  # the driver gives the memory back within a moment
     return stopped
 
 
@@ -554,9 +569,46 @@ async def _busy(eid: str) -> bool:
         async with httpx.AsyncClient(timeout=httpx.Timeout(2, connect=0.3), verify=False, trust_env=False) as c:
             r = await c.get(f"http://127.0.0.1:{m['port']}/slots",
                             headers={"Authorization": f"Bearer {m['key']}"} if m.get("key") else {})
-            return r.status_code == 200 and any(s.get("is_processing") for s in r.json())
+            return r.status_code == 503 or r.status_code == 200 and any(s.get("is_processing") for s in r.json())
+    except httpx.ReadTimeout:  # it answers between two parts of a long prompt; only after half an hour it counts as hanging
+        return time.time() - LAST_USED.get(eid, time.time()) < 1800
     except Exception:  # noqa: BLE001
         return False
+
+
+async def _stranger(m: dict) -> bool:
+    """Something answers on the model's port, but it does not know the model's key: another Windows account's model, or another
+    program. It must not get the conversations."""
+    try:
+        async with httpx.AsyncClient(timeout=httpx.Timeout(5, connect=0.3), verify=False, trust_env=False) as c:
+            r = await c.get(f"http://127.0.0.1:{m['port']}/v1/models", headers={"Authorization": f"Bearer {m.get('key') or ''}"})
+            return r.status_code in (401, 403, 404) or r.status_code == 200 and not isinstance(r.json(), dict)
+    except httpx.TimeoutException:
+        return False  # busy
+    except Exception:  # noqa: BLE001
+        return True
+
+
+async def _loading(port: int) -> bool:
+    """A model server that is loading (503) - when it is not ours, another Flintbox program's."""
+    try:
+        async with httpx.AsyncClient(timeout=httpx.Timeout(2, connect=0.3), verify=False, trust_env=False) as c:
+            return (await c.get(f"http://127.0.0.1:{port}/health")).status_code == 503
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def _new_port(m: dict) -> dict:
+    cfg = config.load()
+    e = next(e for e in cfg["engines"] if e["id"] == m["id"])
+    e["port"] = _free_port()
+    config.save(cfg)
+    return upsert({"id": m["id"]})  # its connection follows
+
+
+def _this_start(eid: str) -> str:
+    """The log since the last start; what an earlier one wrote says nothing about this one."""
+    return _log_tail(eid, 60000).rpartition("\n$ ")[2][-6000:]
 
 
 async def ensure(eid: str, timeout: float = 240) -> dict:
@@ -569,6 +621,14 @@ async def ensure(eid: str, timeout: float = 240) -> dict:
     touch(eid)
     lock = _locks.setdefault(eid, asyncio.Lock())
     async with lock:
+        ours = eid in PROCS and PROCS[eid].poll() is None
+        if not ours and await _loading(m["port"]):  # another Flintbox program is starting it
+            end = time.time() + timeout
+            while time.time() < end and await _loading(m["port"]):
+                await asyncio.sleep(0.5)
+        if not ours and await _healthy(m["port"]) and await _stranger(m):
+            _note(eid, f"port {m['port']} is used by another program: the model gets a new one")
+            m = _new_port(m)
         if await _healthy(m["port"]):
             if not await _better_place(m):
                 return {"running": True, "port": m["port"], "started": False, "plan": PLANS.get(eid) or None}
@@ -605,24 +665,28 @@ async def ensure(eid: str, timeout: float = 240) -> dict:
                 r = await _wait_up(m, p, timeout, plan)
             except RuntimeError as e:
                 last_err = str(e)
-                if plan and plan.get("mtp") and p.poll() is not None and not OOM_RE.search(_log_tail(eid, 6000)):
+                if PROCS.get(eid) is not p:  # stopped, changed or deleted by the user meanwhile
+                    raise RuntimeError("The model was stopped while it was loading") from None
+                oom = OOM_RE.search(_this_start(eid))
+                if plan and plan.get("mtp") and p.poll() is not None and not oom:
                     _note(eid, "llama-server could not draft with this model's prediction layer: starting without it")
                     NO_MTP.add(eid)
                     attempts.insert(0, (kind, add))
                     continue
-                if OOM_RE.search(_log_tail(eid, 6000)) and kind != "fit":
+                if oom and kind != "fit":
+                    await asyncio.to_thread(stop, eid)
                     FREED["t"] = time.time()
                     extra += 1024
                     continue
                 raise
             if plan and plan.get("gpu"):
                 await asyncio.sleep(1.0)
-                cards = memplan.gpus(0)
+                cards = await asyncio.to_thread(memplan.gpus, 0)
                 if cards and cards[0]["free_mib"] < MIN_FREE_MIB and kind != "fit":
                     short = MIN_FREE_MIB - cards[0]["free_mib"] + 256
                     _note(eid, f"only {cards[0]['free_mib']} MiB of VRAM left after the start: restarting with "
                                f"{short} MiB more reserve")
-                    stop(eid)
+                    await asyncio.to_thread(stop, eid)
                     extra += short
                     continue
                 r["free_mib_after"] = cards[0]["free_mib"] if cards else None
@@ -638,7 +702,7 @@ async def _ensure_poly(m: dict) -> dict:
     if other := await polystrata.running_elsewhere():
         raise RuntimeError(f"PolyStrata already runs outside Flintbox ({other[1]}, port {other[0]}) and holds the graphics "
                            "memory. Close its window first, or use its own connection.")
-    cards = memplan.gpus(0)
+    cards = await asyncio.to_thread(memplan.gpus, 0)
     if cards:
         await _evict_for(m, cards[0]["total_mib"])
         await _settle()
@@ -652,7 +716,7 @@ async def _ensure_poly(m: dict) -> dict:
             return r
         m = upsert({"id": m["id"], "extra": polystrata.more_reserve(m)})
         _note(m["id"], f"the engine limited its own graphics memory by mistake: starting again with {m['extra']}")
-        stop(m["id"])
+        await asyncio.to_thread(stop, m["id"])
         await asyncio.sleep(1)
 
 
@@ -736,11 +800,11 @@ async def idle_check(now: float | None = None) -> list[str]:
         mins = float(m.get("idle_min") if m.get("idle_min") not in (None, "") else default)
         if mins <= 0 or eid in serve.kept() or now - LAST_USED.get(eid, now) < mins * 60:
             continue
-        if await _busy(eid):
+        if (_locks.get(eid) and _locks[eid].locked()) or await _busy(eid):
             touch(eid)
             continue
         _note(eid, f"idle for {mins:g} min: stopped to give its memory back (starts again on the next request)")
-        stop(eid)
+        await asyncio.to_thread(stop, eid)
         out.append(eid)
     return out
 

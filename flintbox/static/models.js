@@ -102,7 +102,7 @@ window.ModelSettings = (() => {
   function own(r) {
     const { p, m } = r;
     if (!m) return line(r, "", `<div class="faint">${M.error ? esc(M.error) : "Loading…"}</div>`);
-    const li = line(r, m.running ? "done" : "", `<div class="faint">${m.running ? "running" : "starts on first use"}${onCpu(m) ? ' <span class="badge warn" title="The card had no room when the model started. The settings of this model say what holds it.">on the CPU: the graphics card was full</span>' : ""} · ${m.quant ? esc(m.quant) + " · " : ""}${m.size_gb != null ? m.size_gb + " GB" : '<span class="badge err">missing file</span>'}${m.loras?.length ? ` · ${m.loras.length} LoRA` : ""} · ${(m.ctx || 0).toLocaleString()} token context</div>`);
+    const li = line(r, m.running ? "done" : "", `<div class="faint">${m.running ? (m.ours ? "running" : '<span title="Settings that are changed here count from its next start.">running in another Flintbox program</span>') : "starts on first use"}${onCpu(m) ? ' <span class="badge warn" title="The card had no room when the model started. The settings of this model say what holds it.">on the CPU: the graphics card was full</span>' : ""} · ${m.quant ? esc(m.quant) + " · " : ""}${m.size_gb != null ? m.size_gb + " GB" : '<span class="badge err">missing file</span>'}${m.loras?.length ? ` · ${m.loras.length} LoRA` : ""} · ${(m.ctx || 0).toLocaleString()} token context</div>`);
     const ctl = el("div", "row mctl");
     if (p) ctl.append(useButton(r));
     else ctl.append(button("Add to the picker", "btn sm", b => change(b, () => api(`/api/engine/models/${m.id}`, { method: "PATCH", body: { listed: true } }))));

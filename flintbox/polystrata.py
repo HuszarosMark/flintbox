@@ -769,7 +769,7 @@ async def _move_models(t: tasks.Task, old: Path, new: Path, h: Path):
     entries = _entries()
     for was, now in moved:
         if m := entries.get(os.path.normcase(was)):
-            engine.stop(m["id"])
+            await asyncio.to_thread(engine.stop, m["id"])
             engine.upsert({"id": m["id"], "strata": now, "gguf": read_config(Path(now))["gguf"]})
     try:
         await asyncio.to_thread(shutil.rmtree, old)

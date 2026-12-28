@@ -1,7 +1,10 @@
 """Starting, stopping, planning and downloading models: regressions."""
 from __future__ import annotations
+import asyncio
 import http.server
+import json
 import threading
+import time
 import pytest
 from flintbox import config, engine
 from flintbox import memplan as mp
@@ -35,6 +38,15 @@ def server():
         s.server_close()
 
 
+def reply(h, code, body, kind="application/json"):
+    data = body if isinstance(body, bytes) else json.dumps(body).encode()
+    h.send_response(code)
+    h.send_header("Content-Type", kind)
+    h.send_header("Content-Length", str(len(data)))
+    h.end_headers()
+    h.wfile.write(data)
+
+
 def test_an_empty_ram_setting_means_the_default(fake, run):  # noqa: F811
     _, m = fake
     cfg = config.load()
@@ -50,3 +62,159 @@ def test_an_empty_ram_setting_means_the_default(fake, run):  # noqa: F811
     finally:
         cfg["engine"].pop("ram_keep_gib")
         config.save(cfg)
+
+
+def test_a_model_that_is_still_loading_is_not_stopped_for_another_one(fake, run, monkeypatch):  # noqa: F811
+    state, a = fake
+    b = engine.upsert({"name": "Second", "gguf": a["gguf"], "ctx": 4096})
+    start = engine._start
+    first = {}
+
+    def slow(m, plan):
+        p = start(m, plan)
+        if m["id"] == a["id"]:
+            state["healthy"].discard(m["port"])  # loading
+            first["p"] = p
+        return p
+    monkeypatch.setattr(engine, "_start", slow)
+
+    async def go():
+        ta = asyncio.create_task(engine.ensure(a["id"]))
+        while "p" not in first:
+            await asyncio.sleep(0)
+        state["free"] = 800
+        await engine.ensure(b["id"])
+        killed = first["p"].terminated
+        state["healthy"].add(a["port"])
+        await asyncio.gather(ta, return_exceptions=True)
+        return killed
+    assert run(go()) is False, "starting B killed A while a request was waiting for A to load"
+
+
+def test_a_server_too_busy_to_answer_counts_as_busy(server, monkeypatch):
+    def slow(h):  # llama-server answers /slots between two batches of the prompt
+        time.sleep(3)
+        try:
+            reply(h, 200, [{"id": 0, "is_processing": True}])
+        except OSError:
+            pass
+    monkeypatch.setattr(engine, "get", lambda eid: {"id": eid, "port": server(slow), "key": "k"})
+    assert asyncio.run(engine._busy("x")) is True
+
+
+def test_stop_while_loading_stays_stopped(moe_mtp, run, monkeypatch):  # noqa: F811
+    state, m, _ = moe_mtp
+    start = engine._start
+
+    def slow(m, plan):
+        p = start(m, plan)
+        state["healthy"].discard(m["port"])
+        return p
+    monkeypatch.setattr(engine, "_start", slow)
+
+    async def go():
+        t = asyncio.create_task(engine.ensure(m["id"], timeout=1))
+        while m["id"] not in engine.PROCS:
+            await asyncio.sleep(0)
+        engine.stop(m["id"])  # the Stop button
+        await asyncio.wait({t}, timeout=1.5)
+        t.cancel()
+        await asyncio.gather(t, return_exceptions=True)
+    run(go())
+    assert len(state["starts"]) == 1 and m["id"] not in engine.NO_MTP, \
+        f"started {len(state['starts'])} times; drafting switched off: {m['id'] in engine.NO_MTP}"
+
+
+def test_a_slow_start_never_leaves_two_servers(fake, run, monkeypatch, tmp_path):  # noqa: F811
+    state, m = fake
+    (tmp_path / f"engine-{m['id']}.log").write_text("$ old start\nCUDA error: out of memory\n\n$ this start\nloading\n")
+    procs, start = [], engine._start
+
+    def slow(m, plan):
+        p = start(m, plan)
+        state["healthy"].discard(m["port"])
+        procs.append(p)
+        return p
+    monkeypatch.setattr(engine, "_start", slow)
+    with pytest.raises(RuntimeError):
+        run(engine.ensure(m["id"], timeout=0.2))
+    assert sum(p.poll() is None for p in procs) <= 1, f"{len(procs)} servers run, only the last one is known"
+
+
+def test_a_model_another_program_is_loading_is_waited_for(fake, run, monkeypatch, server):  # noqa: F811
+    state, m = fake
+    calls = {"n": 0}
+
+    def loading(h):
+        if h.path == "/health":
+            calls["n"] += 1
+            return reply(h, 503 if calls["n"] < 4 else 200, {"error": {"message": "Loading model"}})
+        reply(h, 200, [] if h.path == "/slots" else {"data": [{"id": m["alias"]}]})
+    port = server(loading)
+    cfg = config.load()
+    next(e for e in cfg["engines"] if e["id"] == m["id"])["port"] = port
+    config.save(cfg)
+    monkeypatch.setattr(engine, "_healthy", REAL_HEALTHY)
+    run(engine.ensure(m["id"], timeout=10))
+    assert state["starts"] == [], "a second llama-server was started on the port that is in use"
+
+
+def test_a_stranger_on_the_port_is_not_taken_for_the_model(fake, run, monkeypatch, server):  # noqa: F811
+    state, m = fake
+
+    def stranger(h):  # another Windows account's Flintbox: healthy, with another key
+        reply(h, *((200, {"status": "ok"}) if h.path == "/health" else (401, {"error": "Invalid API Key"})))
+    port = server(stranger)
+    cfg = config.load()
+    next(e for e in cfg["engines"] if e["id"] == m["id"])["port"] = port
+    config.save(cfg)
+    monkeypatch.setattr(engine, "_healthy", REAL_HEALTHY)
+    try:
+        r = run(engine.ensure(m["id"], timeout=2))
+    except RuntimeError:
+        return  # saying so is fine
+    assert engine.get(m["id"])["port"] != port, f"reported as running: {r}"
+
+
+def test_the_llama_server_search_never_shows_a_half_result(monkeypatch, tmp_path):
+    (tmp_path / f"llama-server{engine.EXE}").write_bytes(b"")
+    monkeypatch.setattr(engine, "_candidate_dirs", lambda: [(tmp_path, "setting")])
+    monkeypatch.setattr(engine, "_devices", lambda *_a: ["CUDA0: Fake"])
+    monkeypatch.setattr(engine, "_flags", lambda *_a: ["--cache-ram", "--fit"])
+    monkeypatch.setattr(engine, "_found", {})
+    seen, others = [], []
+
+    def version(*_a, **_k):  # meanwhile another thread asks
+        others.append(threading.Thread(target=lambda: seen.append(dict(engine.find()))))
+        others[-1].start()
+        time.sleep(0.1)
+        return type("R", (), {"stdout": "version: 1", "stderr": ""})()
+    monkeypatch.setattr(engine.subprocess, "run", version)
+    engine.find()
+    for t in others:
+        t.join(5)
+    assert seen
+    assert all("flags" in f for f in seen), "a start in this moment is planned as if llama-server knew no switch"
+
+
+def test_a_model_on_the_cpu_is_not_stopped_for_graphics_memory(fake, run):  # noqa: F811
+    state, m = fake
+    other = engine.upsert({"name": "On the CPU", "gguf": m["gguf"], "ctx": 4096})
+    engine.PROCS[other["id"]] = FakeProc()
+    engine.PLANS[other["id"]] = {"mode": "cpu", "gpu": {"total_mib": 0}, "moe_cache_mib": 0}
+    run(engine.ensure(m["id"]))
+    assert other["id"] in engine.PROCS, "it was stopped, although that frees no graphics memory"
+
+
+def test_stop_says_when_the_model_runs_in_another_program(fake, monkeypatch):  # noqa: F811
+    from fastapi.testclient import TestClient
+
+    from flintbox import auth
+    from flintbox.server import app
+    _, m = fake
+
+    async def healthy(port, timeout=2):
+        return True  # started by Flintbox Serve, for example
+    monkeypatch.setattr(engine, "_healthy", healthy)
+    r = TestClient(app, base_url="http://127.0.0.1", headers=auth.headers()).post(f"/api/engine/models/{m['id']}/stop")
+    assert not (r.status_code == 200 and r.json() == {"ok": True}), "reported as stopped, but it still runs"
