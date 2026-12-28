@@ -432,6 +432,7 @@
   input.addEventListener("keydown", e => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); submit(); } });
 
   function toast(t) { tell("toast", { text: t }); }
+  window.addEventListener("unhandledrejection", e => toast(e.reason?.message || String(e.reason)));  // nothing fails without a word
 
   // ------------------------------------------------ messages from the extension
   window.addEventListener("message", async e => {

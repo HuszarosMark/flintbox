@@ -232,6 +232,13 @@ test("vscode internal messages are not shown as the users", async () => {
   await p.openSession("a");
   assert.equal(p.log.querySelectorAll(".msg.user").length, 1);
 });
+// A chat that cannot be created says why.
+test("vscode a refused new chat gives a message", async () => {
+  const p = panel((m, u) => m === "POST" && u === "/api/sessions" ? new Error("The conversations are damaged") : undefined);
+  p.S.sid = ""; p.input.value = "hello";
+  let error = null; await p.submit().catch(e => { error = e; }); await settle();
+  assert.ok(p.told.some(m => m.type === "toast" && /damaged/.test(m.text)), `nothing is shown (only an error in the hidden console: ${error?.message})`);
+});
 // The README describes what "Always in this chat" really does.
 test("vscode readme describes always as it is", () => {
   assert.doesNotMatch(read("vscode/README.md"), /stops asking for commands in this chat/);
