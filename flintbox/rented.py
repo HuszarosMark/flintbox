@@ -410,12 +410,18 @@ def reattach():
     return n
 
 
+def unsettled() -> list:
+    """Runs on rented machines that were stopped here, while their machine does not know it yet."""
+    return [j for j in list(train.JOBS_LIVE.values()) if j.task and not j.task.done() and j.status == "stopped"
+            and j.cfg.get("attempt") and j.cfg.get("stop_sent") != j.cfg["attempt"]]
+
+
 async def close():
     """Flintbox ends: let go of the work on rented machines (it goes on there), one after the other. Python can hang when
     everything is cancelled at once while an ssh is just being started."""
     for job in list(train.JOBS_LIVE.values()):
         if job.task and not job.task.done() and (job.cfg.get("machine") or job.cfg.get("on_machine")):
-            if job.status == "stopped" and job.cfg.get("attempt") and job.cfg.get("stop_sent") != job.cfg["attempt"]:
+            if job in unsettled():
                 with contextlib.suppress(asyncio.TimeoutError, RuntimeError, OSError):  # else the next start does it
                     await asyncio.wait_for(_pass_on_stop(job, 3), 4)
             job.task.cancel()

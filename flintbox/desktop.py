@@ -368,8 +368,10 @@ def main(app: str | None = None):
 
         port = _free_port(int(os.environ.get("FLINTBOX_PORT", spec["port"])))
         url = f"http://127.0.0.1:{port}"
-        server = uvicorn.Server(uvicorn.Config(srv.app, host="127.0.0.1", port=port, log_level="warning", log_config=None))
-        threading.Thread(target=server.run, daemon=True, name="flintbox-server").start()
+        server = uvicorn.Server(uvicorn.Config(srv.app, host="127.0.0.1", port=port, log_level="warning", log_config=None,
+                                               timeout_graceful_shutdown=1))
+        serving = threading.Thread(target=server.run, daemon=True, name="flintbox-server")
+        serving.start()
 
     splash = SPLASH.replace(">Flintbox<", f">{spec['name']}<")
     window = webview.create_window(spec["name"], html=splash, width=1320, height=860, min_size=(900, 600),
@@ -409,8 +411,11 @@ def main(app: str | None = None):
                      icon=_icon(app))
     finally:
         if server:
+            from . import rented, train
             server.should_exit = True
-            time.sleep(0.3)
+            # a training stopped a moment ago must end on its rented machine too, or it goes on and is paid for; one inside
+            # WSL does not end with this program
+            serving.join(12 if rented.unsettled() or train.in_wsl() else 0.3)
         os._exit(0)
 
 

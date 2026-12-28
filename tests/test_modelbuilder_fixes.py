@@ -9,11 +9,13 @@ import shutil
 import struct
 import subprocess
 import sys
+import textwrap
 import time
 from pathlib import Path
 import pytest
 from flintbox import builder, config, engine, evals, insight, probe, train, trainenv
 PY = sys.executable
+ROOT = Path(train.__file__).resolve().parents[1]
 
 
 @pytest.fixture(autouse=True)
@@ -519,3 +521,34 @@ def test_an_exported_unfinished_build_is_still_marked_as_unfinished(run, monkeyp
     m = train.my_models()[0]
     assert [f["kind"] for f in m["files"]] == ["gguf", "model"]
     assert m["error"] or m["export_error"] or m["status"] != "done", "nothing tells that this is a half-trained model"
+
+
+@pytest.mark.parametrize("stopped", [True, False])
+def test_closing_the_window_delivers_the_stop(tmp_path, stopped):
+    """Closing the window of the installed Model Builder gives rented.close() the seconds it needs to pass a Stop on; without one it
+    does not wait."""
+    mark = tmp_path / "delivered"
+    code = textwrap.dedent(f"""
+        import asyncio, sys, time, types
+        class Any:
+            def __getattr__(self, n): return lambda *a, **k: None
+        w = types.ModuleType("webview")
+        w.settings, w.FileDialog = {{}}, Any()
+        w.create_window = lambda *a, **k: Any()
+        w.start = lambda boot, **k: boot()          # the window is open until the page is loaded, then the user closes it
+        sys.modules["webview"] = w
+        from flintbox import desktop, rented, train
+        async def close():
+            await asyncio.sleep(1)                   # one ssh connection
+            open({str(mark)!r}, "w").close()
+        rented.close = close
+        if {stopped}:
+            train.JOBS_LIVE["r"] = types.SimpleNamespace(kind="train", proc=None, task=asyncio.Future(loop=asyncio.new_event_loop()), status="stopped", cfg={{"attempt": "r-1"}})
+        sys.argv = ["x"]
+        desktop.main("modelbuilder")""")
+    home = tmp_path / "home"
+    r = subprocess.run([sys.executable, "-c", code], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, cwd=ROOT, timeout=60,
+                       env={**os.environ, "FLINTBOX_HOME": str(home), "FLINTBOX_PORT": "8230", "CUDA_VISIBLE_DEVICES": ""})
+    log = "".join(f.read_text(errors="replace")[-600:] for f in home.rglob("*.log"))
+    assert r.returncode == 0 and "Traceback" not in log + r.stdout, r.stdout + log
+    assert mark.exists() == stopped, "the program was gone before the rented machine could be told"
