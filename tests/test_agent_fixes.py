@@ -141,6 +141,19 @@ def test_a_command_that_reads_a_credential_file_asks(make, args):
     assert a._decide(REGISTRY["run_command"], args, ctx)[0] == "ask"
 
 
+def test_a_single_task_object_starts_one_subagent(make, run):
+    """{"goal", "role"} instead of a list is one task (or an error), not one subagent for each field name."""
+    a, ctx, _ = make()
+    started = []
+
+    async def subagents(tasks, _ctx):
+        started.extend(t["goal"] for t in tasks)
+        return ["report"] * len(tasks)
+    a.run_subagents = subagents
+    run(a.exec_tool(call("delegate_task", tasks={"goal": "Find the bug", "role": "explorer"}), ctx))
+    assert started in ([], ["Find the bug"])
+
+
 def test_an_answer_about_the_think_tag_is_shown(cfg, monkeypatch, run):
     """A <think> in the middle of an answer, after separate reasoning, is text."""
     model(monkeypatch, lambda b, n: sse({"reasoning_content": "Easy."}, {"content": "The <think> tag opens a thought."}))

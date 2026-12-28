@@ -18,6 +18,8 @@ from . import ToolContext, ToolError, tool
 async def delegate_task(ctx: ToolContext, tasks: list):
     if isinstance(tasks, str):
         tasks = json.loads(tasks)
+    if isinstance(tasks, dict):  # one task without the list around it
+        tasks = [tasks]
     if ctx.depth >= 1:
         raise ToolError("Subagents cannot delegate further. Do the work yourself.")
     if not tasks or len(tasks) > 6:
