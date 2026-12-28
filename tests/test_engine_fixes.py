@@ -66,3 +66,12 @@ def test_the_first_message_never_goes_to_a_stranger(fake, run, monkeypatch, serv
         run(model.complete([{"role": "user", "content": "my secret"}]))
     assert engine.get(m["id"])["port"] != port  # the stranger was recognised
     assert not any("my secret" in x for x in got), "the stranger got the conversation (and the model's key)"
+
+
+def test_a_model_on_the_cpu_is_loaded_once(fake, run):  # noqa: F811
+    """When other programs fill the card, the model goes to the CPU: it takes no graphics memory, so nothing is tried again."""
+    state, m = fake
+    state["free"] = 100
+    r = run(engine.ensure(m["id"]))
+    modes = [(s["plan"] or {}).get("mode", "fit") for s in state["starts"]]
+    assert r["running"] and modes == ["cpu"], f"the model was loaded {len(modes)} times: {modes}"

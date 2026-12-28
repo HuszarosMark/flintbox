@@ -700,7 +700,7 @@ async def ensure(eid: str, timeout: float = 240) -> dict:
                     extra += 1024
                     continue
                 raise
-            if plan and plan.get("gpu"):
+            if plan and plan.get("gpu") and plan["mode"] != "cpu":  # on the CPU it takes none of the card
                 await asyncio.sleep(1.0)
                 cards = await asyncio.to_thread(memplan.gpus, 0)
                 if cards and cards[0]["free_mib"] < MIN_FREE_MIB and kind != "fit":
