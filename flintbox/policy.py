@@ -144,7 +144,7 @@ def provider_allowed(base_url: str, engine: bool = False) -> bool:
 def _below(url: str, allowed: str) -> bool:
     """Is `url` on the allowed server and below its path? Compared part by part: as text, http://127.0.0.1.evil.example would
     begin with http://127.0.0.1."""
-    from urllib.parse import urlsplit
+    from urllib.parse import unquote, urlsplit
     try:
         u, a = urlsplit(url.strip()), urlsplit(allowed.strip())
         ports = u.port, a.port
@@ -155,6 +155,8 @@ def _below(url: str, allowed: str) -> bool:
     if ports[1] is not None and (ports[0] or {"https": 443}.get(u.scheme.lower(), 80)) != ports[1]:
         return False
     path = a.path.lower().rstrip("/")
+    if path and any(unquote(x) in (".", "..") for x in u.path.split("/")):  # /teamA/../teamB is teamB
+        return False
     return u.path.lower() == path or u.path.lower().startswith(path + "/") or not path
 
 

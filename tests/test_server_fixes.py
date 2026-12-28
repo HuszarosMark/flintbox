@@ -150,6 +150,14 @@ def test_a_connection_cannot_call_itself_an_engine(client, org, monkeypatch, run
     assert "evil.example" not in sent, "the text went to a server that the policy does not allow"
 
 
+def test_an_allowed_path_cannot_be_left_with_dots(org):
+    """allowed_providers with a path: .../teamA/../teamB is teamB, which is not allowed."""
+    org({"allowed_providers": ["https://gw.example/teamA"]})
+    url = "https://gw.example/teamA/../teamB/v1"
+    assert httpx.URL(url).path == "/teamB/v1"  # where the request goes
+    assert not policy.provider_allowed(url)
+
+
 def test_an_incomplete_settings_object_does_not_delete_the_rest(client):
     """PUT /api/config with a part of the settings changes that part or is refused; the connections stay."""
     client.put("/api/config", json={"theme": "light"})
