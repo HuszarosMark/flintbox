@@ -6,7 +6,8 @@ import httpx
 import pytest
 from flintbox import cmdcheck, config, guard, llm, store
 from flintbox.agent import Agent
-from flintbox.tools import REGISTRY, ToolContext
+from flintbox.tools import REGISTRY, ToolContext, load_builtin
+load_builtin()
 
 
 @pytest.fixture
@@ -65,3 +66,9 @@ def test_commands_keep_their_path(cfg, monkeypatch):
 def test_common_spellings_of_risky_commands_ask(workspace, command):
     """What the documentation names as risky, or a file that runs by itself, asks in every usual spelling."""
     assert cmdcheck.check(command, workspace)[0] is False
+
+
+@pytest.mark.parametrize("command", ["Get-ChildItem | Format-Table", "Get-Date -Format yyyy", "python main.py --format json", "git log --format=%H"])
+def test_formatting_output_is_no_change_to_disks(workspace, command):
+    """These commands only print something."""
+    assert cmdcheck.check(command, workspace) == (True, "")

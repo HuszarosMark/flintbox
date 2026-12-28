@@ -14,7 +14,7 @@ from pathlib import Path
 _OPT = r"(?:\s+-\S+(?:\s+[^-\s]\S*)?)*"  # options between a program and its command: git -C sub push
 _RISKY = [
     (r"\b(remove-item|ri|rm|rmdir|rd|del|erase)\b[^|;&\n]*(-r(?:ec?|ecu\w*)?\b|-rf\b|-fr\b|/s\b)", "deletes recursively"),
-    (r"\bformat(-volume)?\b|\bdiskpart\b|\bclear-disk\b|\binitialize-disk\b|\bbcdedit\b|\bcipher\b\s+/w", "changes disks"),
+    (r"\bformat-volume\b|(?:^|[|;&(\n]\s*|/c\s+)format(?:\.com)?\s+[a-z]:|\bdiskpart\b|\bclear-disk\b|\binitialize-disk\b|\bbcdedit\b|\bcipher\b\s+/w", "changes disks"),
     (r"\b(shutdown|restart-computer|stop-computer|logoff)\b", "shuts down or restarts"),
     (r"\breg(\.exe)?\s+(add|delete|import|load)\b|\b(set|new|remove)-itemproperty\b|\bhk(lm|cu|cr|u)\b[:\\]", "changes the registry"),
     (r"\bset-executionpolicy\b|\bsetx\b|\[environment\]::setenvironmentvariable", "changes system or user settings"),
