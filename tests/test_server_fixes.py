@@ -6,11 +6,13 @@ import json
 import os
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 import pytest
 from starlette.testclient import TestClient
 from flintbox import audit, auth, config, engine, server
+from live import Program
 ROOT = Path(__file__).resolve().parents[1]
 CONN = {"id": "a", "name": "A", "base_url": "http://127.0.0.1:9/v1", "api_key": "", "models": ["m1", "m2"], "context_length": 8192}
 
@@ -28,6 +30,36 @@ def client():
     # an error in a route is an answer 500 here, as it is for a page
     yield TestClient(server.app, base_url="http://127.0.0.1", headers=auth.headers(), raise_server_exceptions=False)
     settings()
+
+
+@pytest.fixture
+def program(tmp_path):
+    started = []
+
+    def start(**kw):
+        started.append(Program(tmp_path / "home", **kw))
+        return started[-1]
+    yield start
+    for p in started:
+        p.kill()
+
+
+def test_a_page_and_a_background_job_save_settings_at_once(client):
+    """A job in a thread of the same program (a finished download) and a page that saves keep each other's changes."""
+    def job():
+        for i in range(25):
+            engine.upsert({"id": f"e{i}", "name": f"Model {i}", "gguf": "x.gguf"})
+    t = threading.Thread(target=job)
+    t.start()
+    for i in range(25):
+        cfg = client.get("/api/config").json()
+        cfg["secrets"][f"KEY_{i}"] = "value"
+        assert client.put("/api/config", json=cfg).status_code == 200
+    t.join()
+    now = config.load()
+    lost = [f"e{i}" for i in range(25) if f"e{i}" not in {e["id"] for e in now.get("engines") or []}]
+    lost += [f"KEY_{i}" for i in range(25) if f"KEY_{i}" not in now["secrets"]]
+    assert not lost, f"{len(lost)} of 50 saved changes are gone"
 WRITER = r'''
 import sys, time
 from pathlib import Path

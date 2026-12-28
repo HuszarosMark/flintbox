@@ -146,6 +146,9 @@ class Settings(dict):
     """The settings, and in `base` how they were on the disk when they were read: save() writes only what differs from it."""
     base: dict | None = None
 
+    def __deepcopy__(self, memo):  # a copy is a state of its own, for example one to go back to: saved as it is
+        return Settings(copy.deepcopy(dict(self), memo))
+
 
 _mtime: tuple = ()
 
@@ -329,7 +332,8 @@ def save(cfg: dict) -> None:
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     with _lock, _alone():
         base = getattr(cfg, "base", None) or getattr(_config, "base", None)
-        if base is not None and _disk_mtime() != _mtime:
+        # the file is newer than what this program read, or this copy is older than what another thread wrote
+        if base is not None and (_disk_mtime() != _mtime or base is not getattr(_config, "base", None)):
             try:
                 now = _merge(DEFAULT_CONFIG, unprotect(json.loads(CONFIG_PATH.read_text(encoding="utf-8-sig"))))
             except (OSError, ValueError):

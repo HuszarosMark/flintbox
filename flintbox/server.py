@@ -354,7 +354,8 @@ async def get_config():
 async def put_config(cfg: dict = Body(...)):
     import copy as _copy
     old = _copy.deepcopy(config.load())
-    new = config.from_page(cfg, old)
+    new = config.Settings(config.from_page(cfg, old))
+    new.base = _copy.deepcopy(dict(old))  # what another thread saves meanwhile stays
     from . import audit, policy
     if policy.token_forced():
         new.setdefault("security", {})["require_token"] = True
