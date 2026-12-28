@@ -172,6 +172,14 @@ class Program:
         self.start()
 
     def start(self):
+        for left in (2, 1, 0):
+            try:
+                return self._start()
+            except AssertionError as e:  # another test took the port between free_port() and the program's start
+                if not left or not re.search(r"10048|10013|address already in use|bind on address", str(e), re.I):
+                    raise
+
+    def _start(self):
         self.port = free_port()
         self.log = self.home / f"{self.app}-{self.port}.out"
         env = {**os.environ, "FLINTBOX_HOME": str(self.home), "FLINTBOX_API_TOKEN": self.token,

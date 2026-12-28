@@ -60,7 +60,7 @@ You send:
 You receive, among others: `turn_start`, `assistant_start`, `text` and `thinking` (the answer and the reasoning as they
 are written, in `delta`), `assistant_end`, `tool_call`, `tool_result`,
 `approval` (the agent waits for you: `tool`, `args`, `reason`, `guard`), `clarify`, `files_changed`, `usage`, `error` and
-`turn_end`. `turn` gives the number of the request, for `rewind`. On connecting, the server says whether the agent works:
+`turn_end`. `turn` gives the number of the request, with which it can be undone later. On connecting, the server says whether the agent works:
 `replay` holds the events of the running turn so far, `idle` means that nothing runs. Approvals follow the conversation's permission mode and the [guard](security.md#prompt-injection-guard),
 exactly as in the window: a script gets no more rights than a person at the keyboard.
 

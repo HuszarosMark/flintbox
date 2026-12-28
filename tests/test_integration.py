@@ -30,17 +30,20 @@ def shared(tmp_path_factory, model):
 
 
 def test_every_program_starts_and_shows_its_page(tmp_path):
-    programs = {}
+    programs, failed = {}, []
 
     def start(app):
-        programs[app] = Program(tmp_path / app, app)
+        try:
+            programs[app] = Program(tmp_path / app, app)
+        except Exception as e:  # noqa: BLE001 - told by the test, not lost in the thread
+            failed.append(f"{app}: {e}")
     threads = [threading.Thread(target=start, args=(app,)) for app in ("rag", "dataprep", "modelbuilder", "serve")]
     for t in threads:
         t.start()
     for t in threads:
         t.join()
     try:
-        assert len(programs) == 4
+        assert not failed and len(programs) == 4
         for p in programs.values():
             page = p.http.get("/")
             assert page.status_code == 200 and "<html" in page.text
