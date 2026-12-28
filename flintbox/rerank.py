@@ -53,7 +53,9 @@ def status() -> dict:
 def start_download() -> tasks.Task:
     async def run(t: tasks.Task):
         from . import hub
-        await hub.fetch(t, [(MODEL["repo"], MODEL, path())])
+        path().parent.mkdir(parents=True, exist_ok=True)
+        async with hub.only_here(t, path().parent / ".rerank.lock", "Waiting for the download in another Flintbox program"):
+            await hub.fetch(t, [(MODEL["repo"], MODEL, path())])
         _s["off_until"] = 0.0
         return {"name": "Result ranking for knowledge bases"}
     return tasks.running("download", "rerank") or tasks.start("download", "Result ranking for knowledge bases", run, ref="rerank")

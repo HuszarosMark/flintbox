@@ -10,7 +10,7 @@ import textwrap
 import time
 from pathlib import Path
 import pytest
-from flintbox import config, engine, hub, llm, polystrata, rented, rerank, train
+from flintbox import config, engine, hub, llm, polystrata, rented, rerank, tasks, train
 from flintbox import memplan as mp
 from test_engine_lifecycle import REAL_BUSY, REAL_HEALTHY, REAL_START, reply, server  # noqa: F401
 from test_engine_memory import FakeProc, fake  # noqa: F401
@@ -361,3 +361,30 @@ def test_two_models_of_one_repository(run, monkeypatch, tmp_path):
         return says
     says = run(go())
     assert not any("another Flintbox program" in x for x in says), says
+
+
+def test_two_programs_fetch_the_ranking_model(monkeypatch, tmp_path):
+    """Two programs that fetch the same file at once must not mix it up: both end with the right file."""
+    import hashlib
+    data = os.urandom(3 << 20)
+    monkeypatch.setattr(rerank, "MODEL", {"repo": "a/b", "path": "r.gguf", "lfs": {"size": len(data), "oid": hashlib.sha256(data).hexdigest()}})
+    monkeypatch.setattr(rerank, "FOLDER", tmp_path)
+
+    async def get(_c, _url, part, size, t, report, headers=None):  # hub._get: appends what comes, from where the file ends
+        have = part.stat().st_size if part.exists() else 0
+        with open(part, "ab" if have else "wb") as fh:
+            for i in range(have, size, 1 << 18):
+                fh.write(data[i:i + (1 << 18)])
+                fh.flush()
+                await asyncio.sleep(0.03)
+    monkeypatch.setattr(hub, "_get", get)
+
+    async def go():
+        a = rerank.start_download()
+        await asyncio.sleep(0.12)
+        tasks.TASKS.pop(a.id)  # the other program does not see this one's list
+        b = rerank.start_download()
+        await asyncio.wait([a._task, b._task])
+        return a, b
+    a, b = asyncio.run(go())
+    assert (a.status, b.status) == ("done", "done") and rerank.path().read_bytes() == data, [a.error, b.error]
