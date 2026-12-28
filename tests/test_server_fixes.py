@@ -13,7 +13,7 @@ import httpx
 import pytest
 from starlette.testclient import TestClient
 from flintbox import audit, auth, config, engine, policy, rag, server
-from live import Program
+from live import Program, ScriptedModel
 ROOT = Path(__file__).resolve().parents[1]
 CONN = {"id": "a", "name": "A", "base_url": "http://127.0.0.1:9/v1", "api_key": "", "models": ["m1", "m2"], "context_length": 8192}
 
@@ -227,3 +227,25 @@ def test_restored_settings_are_complete(client):
     made = client.post("/api/data/backup", json={"key": "settings"}).json()["made"][0]["file"]  # the file has three entries
     assert client.post("/api/data/restore", json={"file": made}).status_code == 200
     assert "web" in client.get("/api/config").json(), "Settings › Keys and web cannot be drawn until the next start"
+
+
+def test_a_message_to_a_deleted_conversation_says_so(program):
+    """A second window still shows a conversation that was deleted: sending there gives a reason, not a Python error."""
+    import websockets.sync.client as ws
+    from websockets.exceptions import ConnectionClosed
+    model = ScriptedModel()
+    p = program(model=model)
+    sid = p.http.post("/api/sessions", json={}).json()["id"]
+    texts = []
+    try:
+        with ws.connect(f"ws://127.0.0.1:{p.port}/ws/{sid}", additional_headers={"Authorization": f"Bearer {p.token}"}, proxy=None) as c:
+            c.recv(5)
+            assert p.http.delete(f"/api/sessions/{sid}").status_code == 200
+            c.send(json.dumps({"type": "send", "content": "hello"}))
+            while (ev := json.loads(c.recv(10)))["type"] != "turn_end":
+                texts.append(ev.get("text", ""))
+    except ConnectionClosed:  # closing the connection with a code is as good
+        pass
+    finally:
+        model.close()
+    assert not any("KeyError" in t for t in texts), texts

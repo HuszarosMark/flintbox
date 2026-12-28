@@ -827,6 +827,10 @@ async def ws_endpoint(ws: WebSocket, sid: str):
                 if r.running:
                     await ws.send_json({"type": "error", "text": "A turn is already running"})
                     continue
+                if not store.get_session(sid):
+                    await ws.send_json({"type": "error", "text": "This conversation was deleted in another window. Start a new one."})
+                    await ws.send_json({"type": "turn_end"})
+                    continue
                 content = msg.get("content", "")
                 if msg.get("images"):
                     content = [{"type": "text", "text": content}] + [
