@@ -234,3 +234,40 @@ def test_the_ranking_model_survives_the_idle_check_while_it_loads(run, monkeypat
     except RuntimeError as e:
         ok = str(e)
     assert ok is True, f"stopped while loading: {ok}"
+
+
+def test_two_programs_start_a_model_at_the_same_moment(fake, run, monkeypatch, server):  # noqa: F811
+    """When another Flintbox program starts the same model while this one still plans, this one waits for it and uses it."""
+    state, m = fake
+    began = {}
+    plan, own = engine.make_plan, engine._healthy
+
+    def other(h):  # the other program's llama-server: loads for a second, then answers
+        ready = time.time() - began["t"] > 1
+        reply(h, *((200, {"status": "ok"}) if h.path == "/health" and ready else (503, {"error": "Loading model"}) if not ready else
+                   (200, [] if h.path == "/slots" else {"data": [{"id": m["alias"]}]})))
+
+    def planned(*a, **k):
+        if not began:
+            began["t"] = time.time()
+            server(other, m["port"])
+        return plan(*a, **k)
+
+    def start(mm, p):  # the port is taken: llama-server ends at once
+        state["starts"].append(mm["id"])
+        engine.PROCS[mm["id"]], engine.PLANS[mm["id"]] = FakeProc(alive=False), p or {}
+        return engine.PROCS[mm["id"]]
+
+    async def healthy(p, timeout=2):
+        return await REAL_HEALTHY(p, timeout)
+    monkeypatch.setattr(engine, "make_plan", planned)
+    monkeypatch.setattr(engine, "_start", start)
+    monkeypatch.setattr(engine, "_healthy", healthy)
+    monkeypatch.setattr(engine.asyncio, "sleep", REAL_SLEEP)
+    assert own
+    err = ""
+    try:
+        r = run(engine.ensure(m["id"], timeout=8))
+    except RuntimeError as e:
+        r, err = {}, str(e).splitlines()[0]
+    assert r.get("running"), f"an error, although the model answers a second later: {err}"

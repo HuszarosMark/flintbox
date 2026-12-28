@@ -644,6 +644,14 @@ async def _loading(port: int) -> bool:
         return False
 
 
+async def _others(m: dict, timeout: float) -> bool:
+    """Does another Flintbox program run this model on its port, now or in a moment?"""
+    end = time.time() + timeout
+    while time.time() < end and await _loading(m["port"]):
+        await asyncio.sleep(0.5)
+    return await _healthy(m["port"]) and not await _stranger(m)
+
+
 def _new_port(m: dict) -> dict:
     cfg = config.load()
     e = next(e for e in cfg["engines"] if e["id"] == m["id"])
@@ -729,6 +737,10 @@ async def ensure(eid: str, timeout: float = 240) -> dict:
                 last_err = str(e)
                 if PROCS.get(eid) is not p:  # stopped, changed or deleted by the user meanwhile
                     raise RuntimeError("The model was stopped while it was loading") from None
+                if p.poll() is not None and await _others(m, timeout):  # another Flintbox program was faster: its model is as good
+                    PROCS.pop(eid, None)
+                    PLANS.pop(eid, None)
+                    return {"running": True, "port": m["port"], "started": False, "plan": None}
                 oom = OOM_RE.search(_this_start(eid))
                 if plan and plan.get("mtp") and p.poll() is not None and not oom:
                     _note(eid, "llama-server could not draft with this model's prediction layer: starting without it")
