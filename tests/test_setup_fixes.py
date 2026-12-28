@@ -1,10 +1,29 @@
 """Approval cards, connectors and the server of VS Code: regressions."""
 # ruff: noqa: F811
 import pytest
-from flintbox import store
+from fastapi.testclient import TestClient
+from flintbox import auth, config, store
 from flintbox.agent import Agent
+from flintbox.server import app
 from flintbox.tools import REGISTRY, ToolContext, load_builtin
 load_builtin()
+
+
+def test_one_wrong_connector_entry_does_not_break_the_connector_list():
+    """What the page saves for `{"command": "uvx", "args": [...]}` (the name left out) must not break all connectors."""
+    before = config.load()["mcpServers"]
+    c = TestClient(app, base_url="http://127.0.0.1", headers=auth.headers(), raise_server_exceptions=False)
+    cfg = c.get("/api/config").json()
+    cfg["mcpServers"] = {"good": {"type": "http", "url": "http://127.0.0.1:9/mcp", "enabled": False},
+                         "command": "uvx", "args": ["mcp-server-time"]}  # as extensions.js builds it
+    try:
+        c.put("/api/config", json=cfg)
+        r = c.get("/api/mcp")
+        assert r.status_code == 200, f"/api/mcp: {r.status_code} {r.text}"
+    finally:
+        now = config.load()
+        now["mcpServers"] = before
+        config.save(now)
 
 
 @pytest.mark.parametrize("command", ["Remove-Item -Recurse -Force C:/somewhere-else", "git push --force"])

@@ -185,6 +185,13 @@ def _alone(name: str = "config.lock"):
                     msvcrt.locking(fh.fileno(), msvcrt.LK_UNLCK, 1)
 
 
+def _connectors(cfg: dict) -> dict:
+    """Without entries that are no connector, e.g. "command": "uvx" from a pasted server without its name: one of them would stop all."""
+    servers = cfg.get("mcpServers")
+    cfg["mcpServers"] = {k: v for k, v in servers.items() if isinstance(v, dict)} if isinstance(servers, dict) else {}
+    return cfg
+
+
 def load() -> dict:
     """Cached config; re-read when another Flintbox program (Flintbox RAG / Flintbox LoRA) changed the file."""
     global _config, _mtime
@@ -197,7 +204,7 @@ def load() -> dict:
             if not first_run:
                 stamp = _disk_mtime()  # before reading: a write in between is seen the next time
                 user = _read_user()
-                _config = Settings(_merge(DEFAULT_CONFIG, user))
+                _config = Settings(_connectors(_merge(DEFAULT_CONFIG, user)))
                 _config.base = copy.deepcopy(dict(_config))
                 old = user.get("rag") or {}
                 if old.get("k") == 5 and "rerank" not in old:  # the default before 0.18, when excerpts were twice as long
@@ -435,7 +442,7 @@ def from_page(new: dict, now: dict) -> dict:
         new = copy.deepcopy(merge3(base, new, masked(now)))
     elif "plugins" in now or "plugins" in new:  # not known any more: at least these change only through their own endpoints
         new["plugins"] = copy.deepcopy(now.get("plugins") or {})
-    return unmask(new, now)
+    return _connectors(unmask(new, now)) if "mcpServers" in new else unmask(new, now)
 
 
 def masked(cfg: dict) -> dict:

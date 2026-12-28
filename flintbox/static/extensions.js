@@ -190,6 +190,9 @@ window.Ext = (() => {
     $("#madd").onclick = async () => {
       let j; try { j = JSON.parse($("#mjson").value); } catch (e) { return toast("Invalid JSON: " + e.message); }
       if (j.mcpServers) j = j.mcpServers;
+      if (j && (j.command || j.url)) return toast('This server has no name. Put it in: {"my-server": { … }}', 8000);
+      if (!j || typeof j !== "object" || Array.isArray(j) || !Object.keys(j).length || Object.values(j).some(v => !v || typeof v !== "object" || Array.isArray(v) || !(v.command || v.url)))
+        return toast("Every server needs a name and a command or an address, as in the example", 8000);
       for (const [k, v] of Object.entries(j)) { v.type = v.type || (v.command ? "stdio" : "http"); v.enabled = true; S.cfg.mcpServers[k] = v; }
       await saveCfg(); $("#mjson").value = ""; setTimeout(drawMcp, 2500);
     };
