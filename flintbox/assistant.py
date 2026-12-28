@@ -462,8 +462,17 @@ DESIGN = {
 KINDS = {"dataprep": DATAPREP, "adapt": ADAPT, "design": DESIGN}
 
 
+WEB = {"web_search", "web_fetch", "view_image", "check_site"}
+
+
+def _tools(kind: str) -> dict:
+    from . import policy
+    web = policy.web_allowed()
+    return {n: t for n, t in {**COMMON, **KINDS[kind]}.items() if web or n not in WEB}
+
+
 def schemas(kind: str) -> list[dict]:
-    tools = {**COMMON, **KINDS[kind]}
+    tools = _tools(kind)
     return [{"type": "function", "function": {"name": n, "description": d,
                                               "parameters": {"type": "object", "properties": p, "required": r}}}
             for n, (_f, d, p, r) in tools.items()]
@@ -520,7 +529,7 @@ async def _loop(run: dict, llm=None):
     if llm is None:
         cfg = load()
         llm = LLM(get_provider(cfg, cfg["active"]["provider"]), cfg["active"]["model"], timeout=600)
-    tools = {**COMMON, **KINDS[kind]}
+    tools = _tools(kind)
     msgs = [{"role": "system", "content": SYSTEMS[kind] + COMMON_RULES + _context(kind, run["state"])}] + _messages(run["history"])
     seen: set[str] = set()
     for step in range(MAX_STEPS):

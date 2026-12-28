@@ -7,6 +7,7 @@ import json
 import platform
 import re
 import time
+import zlib
 import uuid
 from collections.abc import Callable
 from datetime import datetime
@@ -257,28 +258,27 @@ class Agent:
         """Sessions of the Flintbox RAG program: knowledge + web research only."""
         return self.meta().get("app") == "rag"
 
+    def refused(self, t: Tool) -> str:
+        """Why this agent does not have the tool, "" when it does. Leaving it out of the list is not enough: models call
+        tools they were not offered, by a name from the history or from a text they read."""
+        if not self.web_on() and t.name in WEB_TOOLS:
+            return "web access is switched off for this conversation"
+        if self.research() and t.name not in RESEARCH_TOOLS:
+            return "conversations of Flintbox RAG only have the knowledge bases and the web"
+        if self.depth > 0:
+            if t.name in SUBAGENT_DENY:
+                return "subagents do not have it"
+            if self.role == "explorer" and t.risk not in READ_RISKS and t.name not in ("skill_view", "tool_search"):
+                return "an explorer only reads"
+            if self.role == "verifier" and t.risk not in READ_RISKS | {"exec"} and t.name != "tool_search":
+                return "a verifier changes nothing"
+        return ""
+
     def active_tools(self) -> list[Tool]:
-        if self.research():
-            allowed = RESEARCH_TOOLS if self.web_on() else RESEARCH_TOOLS - WEB_TOOLS
-            return [t for t in self.all_tools().values() if t.name in allowed]
-        deferred = self.deferred_names()
-        mode = self.setting("permission_mode")
-        web = self.web_on()
-        out = []
-        for t in self.all_tools().values():
-            if t.name in deferred or (not web and t.name in WEB_TOOLS):
-                continue
-            if self.depth > 0:
-                if t.name in SUBAGENT_DENY:
-                    continue
-                if self.role == "explorer" and t.risk not in READ_RISKS and t.name not in ("skill_view", "tool_search"):
-                    continue
-                if self.role == "verifier" and t.risk not in READ_RISKS | {"exec"} and t.name != "tool_search":
-                    continue
-            if mode == "plan" and t.risk in ("write", "exec", "mcp") and self.depth == 0:
-                continue
-            out.append(t)
-        return out
+        deferred = set() if self.research() else self.deferred_names()
+        plan = self.depth == 0 and not self.research() and self.setting("permission_mode") == "plan"
+        return [t for t in self.all_tools().values()
+                if t.name not in deferred and not self.refused(t) and not (plan and t.risk in ("write", "exec", "mcp"))]
 
     async def tool_search(self, query: str) -> str:
         tools = self.all_tools()
@@ -431,6 +431,9 @@ class Agent:
             umsg["rag"] = rag.format_hits(hits, int(rc.get("max_chars", 9000)))
             umsg["rag_hits"] = [{"title": h["title"], "path": h["path"], "part": h["part"],
                                  "collection": h["collection"]} for h in hits]
+            keep = getattr(self, "_guard", None)
+            self._inspect(REGISTRY["knowledge_search"], {}, umsg["rag"])  # as if the model had searched itself
+            self._guard = keep
         await self.emit({"type": "rag", "hits": umsg.get("rag_hits", [])})
 
     def _knowledge(self, items: list) -> str:
@@ -442,7 +445,8 @@ class Agent:
             if p.is_file():
                 txt = p.read_text(encoding="utf-8", errors="replace")
                 if len(txt) <= budget:
-                    out.append(f"## {p}\n{txt}")
+                    txt, found = guard.clean(txt)
+                    out.append(f"## {p}\n" + guard.wrap(p.name, txt, found + guard.scan(txt), nid=f"{zlib.crc32(str(p).encode()):08x}"))
                     budget -= len(txt)
                 else:
                     out.append(f"## {p}\n(large file, {len(txt)} chars — read_file it when relevant)")
@@ -836,6 +840,8 @@ class Agent:
         if t is None:
             hint = " It is deferred: call tool_search first." if name in self.deferred_names() else ""
             return f"Error: unknown tool '{name}'.{hint}", True
+        if why := self.refused(t):
+            return f"Error: the tool '{name}' is not available here: {why}. Work without it, or tell the user.", True
         try:
             args = json.loads(raw) if isinstance(raw, str) else raw
             if not isinstance(args, dict):
@@ -857,8 +863,8 @@ class Agent:
             self._images = list(getattr(res, "images", []))
             out = _truncate(str(res), int(self.cfg.get("tool_output_limit", 12000)))
             return self._inspect(t, args, out), False
-        except ToolError as e:
-            return f"Error: {e}", True
+        except ToolError as e:  # an MCP server's or website's error text is outside text like any other answer
+            return self._inspect(t, args, _truncate(f"Error: {e}", int(self.cfg.get("tool_output_limit", 12000)))), True
         except TypeError as e:
             return f"Error: bad arguments for {name}: {e}", True
         except asyncio.CancelledError:
