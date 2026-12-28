@@ -68,7 +68,7 @@ window.Serve = (() => {
     const d = V.d; if (!$("#svStats")) return;
     const run = d.live.filter(x => x.state === "running").length, wait = d.live.length - run, p = V.perf || {}, GB = 2 ** 30;
     const t = V.today || {};
-    $("#svStats").innerHTML = [[run, "answering", wait ? `${wait} waiting` : ""], [num(t.requests), "requests today", t.errors ? `${t.errors} failed` : ""], [short((t.prompt || 0) + (t.completion || 0)), "tokens today", ""],
+    $("#svStats").innerHTML = [[run, "answering", wait ? `${wait} waiting` : ""], [num(t.requests), "requests today", [t.errors && `${t.errors} failed`, t.cancelled && `${t.cancelled} cancelled`].filter(Boolean).join(", ")], [short((t.prompt || 0) + (t.completion || 0)), "tokens today", ""],
       ...(p.gpu ? [[`${(p.gpu.used / GB).toFixed(1)}<small> / ${(p.gpu.total / GB).toFixed(0)} GB</small>`, "graphics memory", p.gpu.load != null ? `${p.gpu.load}% load` : ""]] : []),
       ...(p.ram ? [[`${(p.ram.used / GB).toFixed(0)}<small> / ${(p.ram.total / GB).toFixed(0)} GB</small>`, "RAM", p.cpu?.load != null ? `CPU ${Math.round(p.cpu.load)}%` : ""]] : [])]
       .map(([v, l, x]) => `<div class="sv-stat"><b>${v}</b><span>${l}${x ? ` · ${x}` : ""}</span></div>`).join("");
@@ -226,13 +226,13 @@ window.Serve = (() => {
   async function usage() {
     const c = box("usage"), u = V.usage = await api(`/api/serve/usage?days=${V.days}`).catch(e => { toast(e.message); return null; });
     if (!u || V.view !== "usage") return;
-    const t = u.total, cols = r => [num(r.requests), r.errors ? num(r.errors) : "–", short(r.prompt), short(r.completion), secs(r.wait_ms), secs(r.first_ms), r.speed ? r.speed.toFixed(1) : "–"];
-    const H = [">Requests", ">Failed", ">Tokens read", ">Written", ">Waited", ">First token", ">Tokens/s"];
+    const t = u.total, cols = r => [num(r.requests), r.errors ? num(r.errors) : "–", r.cancelled ? num(r.cancelled) : "–", short(r.prompt), short(r.completion), secs(r.wait_ms), secs(r.first_ms), r.speed ? r.speed.toFixed(1) : "–"];
+    const H = [">Requests", ">Failed", ">Cancelled", ">Tokens read", ">Written", ">Waited", ">First token", ">Tokens/s"];
     c.innerHTML = `<div class="sv-head"><h1>Usage</h1><select class="inp" id="svDays" style="width:auto;margin-left:auto" aria-label="Period">${[[1, "Today"], [7, "7 days"], [30, "30 days"], [90, "90 days"]].map(([n, l]) => `<option value="${n}" ${n === V.days ? "selected" : ""}>${l}</option>`).join("")}</select><a class="btn" style="margin-left:0;color:inherit;text-decoration:none" href="/api/serve/usage.csv?days=${V.days}" download>Export CSV</a></div>
       <p class="lead">Numbers only: what was asked and answered is never stored.</p>
       <div class="sv-stats">${[[num(t.requests), "requests"], [short(t.prompt), "tokens read"], [short(t.completion), "tokens written"], [secs(t.first_ms), "until the first token"], [t.speed ? t.speed.toFixed(1) : "–", "tokens per second"]].map(([v, l]) => `<div class="sv-stat"><b>${v}</b><span>${l}</span></div>`).join("")}</div>
       ${t.requests ? `${V.days > 1 ? `<h2>Tokens per day</h2>${bars(u.days, Math.max(420, c.clientWidth - 56))}` : ""}<h2>By key</h2>${table(["Key", ...H], u.keys.map(r => [esc(r.name), ...cols(r)]))}<h2>By model</h2>${table(["Model", ...H], u.models.map(r => [`<span class="m">${esc(r.name)}</span>`, ...cols(r)]))}
-      <h2>Last requests</h2>${table(["Time", "Key", "Model", ">Read", ">Written", ">Time taken", "Result"], u.last.slice(0, 25).map(r => [new Date(r.ts * 1000).toLocaleString(), `${esc(r.key_name)} <span class="faint">${esc(r.ip)}</span>`, `<span class="m">${esc(r.model)}</span>`, num(r.prompt), num(r.completion), secs(r.total_ms), r.status < 400 ? "" : `<span class="badge err">${r.status === 499 ? "cancelled" : r.status}</span>`]))}` : '<div class="muted">No requests in this period.</div>'}
+      <h2>Last requests</h2>${table(["Time", "Key", "Model", ">Read", ">Written", ">Time taken", "Result"], u.last.slice(0, 25).map(r => [new Date(r.ts * 1000).toLocaleString(), `${esc(r.key_name)} <span class="faint">${esc(r.ip)}</span>`, `<span class="m">${esc(r.model)}</span>`, num(r.prompt), num(r.completion), secs(r.total_ms), r.status < 400 ? "" : `<span class="badge${r.status === 499 ? "" : " err"}">${r.status === 499 ? "cancelled" : r.status}</span>`]))}` : '<div class="muted">No requests in this period.</div>'}
       <div class="row" style="margin-top:20px"><span class="muted">Keep the figures for</span><input class="inp sm" type="number" id="svKeep" min="1" max="3650" value="${V.d.serve.log_days}" style="width:80px"><span class="muted">days</span></div>`;
     $("#svDays").onchange = e => { V.days = +e.target.value; usage(); };
     $("#svKeep").onchange = async e => { if (await put({ log_days: e.target.value })) toast("Saved"); };

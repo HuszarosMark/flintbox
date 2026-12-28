@@ -572,3 +572,14 @@ def test_the_status_says_what_runs_a_model_and_whether_it_is_offered():
     finally:
         serve._programs.clear()
         config.save(cfg)
+
+
+def test_a_client_that_leaves_is_not_a_failed_request():
+    """Somebody who presses Stop must not make the server look broken; real errors stay errors."""
+    for status in (200, 499, 499, 502):
+        serve.record(ts=time.time(), key="k", key_name="Anna", ip="127.0.0.1", model="m1", kind="chat", status=status, prompt=1, completion=1,
+                     wait_ms=0, first_ms=1, total_ms=5)
+    u = serve.usage(1)
+    for r in (u["total"], u["days"][-1], u["keys"][0], u["models"][0]):
+        assert (r["requests"], r["errors"], r["cancelled"]) == (4, 1, 2)
+    assert 'flintbox_errors_total{model="m1",key="Anna"} 1' in serve.metrics()

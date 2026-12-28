@@ -581,7 +581,9 @@ def tokens_today(kid: str) -> int:
     return int(r["n"])
 
 
-_SUMS = ("COUNT(*) requests, SUM(CASE WHEN status >= 400 THEN 1 ELSE 0 END) errors, COALESCE(SUM(prompt),0) prompt, "
+# 499: the client closed the connection before the answer was complete. That is nobody's fault, so it is counted apart.
+_SUMS = ("COUNT(*) requests, SUM(CASE WHEN status >= 400 AND status <> 499 THEN 1 ELSE 0 END) errors, "
+         "SUM(CASE WHEN status = 499 THEN 1 ELSE 0 END) cancelled, COALESCE(SUM(prompt),0) prompt, "
          "COALESCE(SUM(completion),0) completion, AVG(CASE WHEN status < 400 THEN wait_ms END) wait_ms, "
          "AVG(CASE WHEN status < 400 THEN first_ms END) first_ms, "
          "SUM(CASE WHEN status < 400 AND first_ms IS NOT NULL AND completion > 1 AND total_ms > first_ms THEN completion END) * 1000.0 / "
@@ -597,7 +599,7 @@ def usage(days: int = 7) -> dict:
     by_day = {r["day"]: r for r in q("strftime('%Y-%m-%d', ts, 'unixepoch', 'localtime') day", "day")}
     names = [time.strftime("%Y-%m-%d", time.localtime(midnight(i) + 43200)) for i in range(min(days, 90) - 1, -1, -1)]
     return {"total": dict(db().execute(f"SELECT {_SUMS} FROM usage WHERE ts>=?", (since,)).fetchone()),
-            "days": [by_day.get(d) or {"day": d, "requests": 0, "prompt": 0, "completion": 0, "errors": 0} for d in names],
+            "days": [by_day.get(d) or {"day": d, "requests": 0, "prompt": 0, "completion": 0, "errors": 0, "cancelled": 0} for d in names],
             "keys": q("key, MAX(key_name) name, MAX(ts) last", "key"), "models": q("model name", "model"),
             "last": [dict(r) for r in db().execute("SELECT * FROM usage ORDER BY ts DESC LIMIT 50")]}
 
@@ -621,7 +623,7 @@ def prune():
         db().execute("DELETE FROM usage WHERE ts<?", old)
 
 
-_COUNTS = "COUNT(*) n, SUM(CASE WHEN status>=400 THEN 1 ELSE 0 END) e, COALESCE(SUM(prompt),0) p, COALESCE(SUM(completion),0) c"
+_COUNTS = "COUNT(*) n, SUM(CASE WHEN status>=400 AND status<>499 THEN 1 ELSE 0 END) e, COALESCE(SUM(prompt),0) p, COALESCE(SUM(completion),0) c"
 
 
 def metrics() -> str:
@@ -632,7 +634,7 @@ def metrics() -> str:
                             SELECT COALESCE(model,''), COALESCE(key_name,''), {_COUNTS} FROM usage GROUP BY 1, 2)
                             GROUP BY model, key_name""").fetchall()
     out = []
-    for name, col, text in (("requests", "n", "Requests"), ("errors", "e", "Requests that failed"),
+    for name, col, text in (("requests", "n", "Requests"), ("errors", "e", "Requests that failed, without those the client cancelled"),
                             ("prompt_tokens", "p", "Tokens read"), ("completion_tokens", "c", "Tokens written")):
         out += [f"# HELP flintbox_{name}_total {text}", f"# TYPE flintbox_{name}_total counter"]
         out += [f'flintbox_{name}_total{{model="{esc(r["model"])}",key="{esc(r["key_name"])}"}} {r[col]}' for r in rows]

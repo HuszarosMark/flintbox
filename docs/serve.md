@@ -106,7 +106,7 @@ The installer stops the server for an update and starts it again.
 
 ## Usage and monitoring
 
-*Usage* shows requests, tokens, waiting time, time to the first token and speed per key and model. The server stores
+*Usage* shows requests, failed ones, cancelled ones (the other computer closed the connection before the answer was complete), tokens, waiting time, time to the first token and speed per key and model. The server stores
 numbers only (`~/.flintbox/serve/usage.db`), never questions or answers. Each row has the time, key, address, model, status
 and token counts, which can be personal data in a company: *Keep the figures for* deletes older ones (90 days). *Export
 CSV* gives the rows for a spreadsheet.
