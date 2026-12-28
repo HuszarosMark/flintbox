@@ -114,6 +114,15 @@ def test_a_mandatory_audit_log_that_cannot_be_written_is_reported(org, client, t
     assert client.get("/api/security").json() != before or [r for r in caplog.records if r.levelname in ("WARNING", "ERROR")]
 
 
+def test_an_empty_token_file_is_replaced(monkeypatch, tmp_path):
+    f = tmp_path / ".api-token"
+    f.write_text("")
+    monkeypatch.setattr(auth, "TOKEN_PATH", f)
+    monkeypatch.setattr(auth, "_cache", {})
+    given = auth.token()
+    assert auth.valid(given), "the token just handed out is refused"
+
+
 def test_a_public_name_that_leads_to_this_computer_is_not_opened_silently(mk, run, monkeypatch):  # noqa: F811
     real = socket.getaddrinfo
     monkeypatch.setattr(socket, "getaddrinfo", lambda h, *a, **k: [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("127.0.0.1", 0))]
@@ -159,6 +168,15 @@ def test_a_second_attachment_with_the_same_name_keeps_the_first(client, workspac
     paths = [client.post(f"/api/upload/{sid}", json={"name": "report.txt", "data": base64.b64encode(t).decode()}).json()["path"]
              for t in (b"first", b"second")]
     assert Path(paths[0]).read_bytes() == b"first"
+
+
+@pytest.mark.skipif(os.name != "nt", reason="DPAPI")
+def test_keys_in_connection_headers_are_protected_too(client, keep_config):
+    cfg = json.loads(json.dumps(config.load()))
+    cfg["providers"].append({"id": "az", "name": "Azure", "base_url": "https://az.example/v1", "api_key": "", "models": [],
+                             "headers": {"api-key": "SYNTHETIC-HEADER-KEY-0001"}})
+    config.save(cfg)
+    assert "SYNTHETIC-HEADER-KEY-0001" not in config.CONFIG_PATH.read_text(encoding="utf-8")
 
 
 def test_a_pinned_search_engine_is_the_only_one_asked(run, ctx, monkeypatch, keep_config):

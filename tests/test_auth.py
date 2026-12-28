@@ -32,7 +32,7 @@ def test_a_wrong_token_is_refused(anon):
 def test_every_way_of_presenting_the_token_works(anon, how):
     t = auth.token()
     kw = {"header": {"headers": {"X-Flintbox-Token": t}}, "bearer": {"headers": {"Authorization": f"Bearer {t}"}},
-          "cookie": {"headers": {"Cookie": f"{auth.COOKIE}={t}"}}, "query": {}}[how]
+          "cookie": {"headers": {"Cookie": "=".join(auth.cookie(str(anon.base_url).rstrip("/")))}}, "query": {}}[how]
     url = "/api/config" + (f"?token={t}" if how == "query" else "")
     assert anon.get(url, **kw).status_code == 200
 
@@ -128,3 +128,10 @@ def test_a_key_from_another_account_becomes_empty_not_garbage():
 
 def test_the_agent_never_sees_the_extension_token():
     assert "FLINTBOX_API_TOKEN" not in os.environ
+
+
+def test_the_cookie_is_not_the_token_and_only_good_at_its_port(anon):
+    name, value = auth.cookie("127.0.0.1:7860")
+    assert auth.token() not in value
+    ask = lambda host: anon.get("/api/config", headers={"Cookie": f"{name}={value}", "Host": host}).status_code  # noqa: E731
+    assert ask("127.0.0.1:7860") == 200 and ask("127.0.0.1:7870") == 401

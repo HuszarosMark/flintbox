@@ -242,6 +242,22 @@ def _dpapi(data: bytes, encrypt: bool) -> bytes:
         ctypes.windll.kernel32.LocalFree(out.pbData)
 
 
+_KEY_NAME = re.compile(r"key|token|auth|secret|passw|cookie|credential|\bpat\b", re.I)
+
+
+def _hidden_values(cfg: dict):
+    """(place, container, name) of keys in the headers of connections and in the headers and variables of MCP servers. A
+    reference like ${NAME} is no key."""
+    boxes = [(("headers", p.get("id")), p.get("headers")) for p in cfg.get("providers") or []]
+    for n, s in (cfg.get("mcpServers") or {}).items():
+        if isinstance(s, dict):
+            boxes += [((f, n), s.get(f)) for f in ("headers", "env")]
+    for where, box in boxes:
+        for k, v in (box or {}).items() if isinstance(box, dict) else ():
+            if isinstance(v, str) and v and "${" not in v and (_KEY_NAME.search(k) or v.startswith(PROTECTED) or v == MASK):
+                yield where, box, k
+
+
 def _secret_fields(cfg: dict):
     """(container, key) of every value that is a key or token."""
     for p in cfg.get("providers") or []:
@@ -253,6 +269,8 @@ def _secret_fields(cfg: dict):
         yield e, "key"
     if isinstance(cfg.get("share"), dict):
         yield cfg["share"], "key"
+    for _where, box, k in _hidden_values(cfg):
+        yield box, k
 
 
 def protect(cfg: dict) -> dict:
@@ -430,6 +448,8 @@ def masked(cfg: dict) -> dict:
             e["key"] = MASK
     if (c.get("share") or {}).get("key"):
         c["share"]["key"] = MASK
+    for _where, box, k in list(_hidden_values(c)):
+        box[k] = MASK
     c.pop("serve", None)  # its own pages show it, without the hashes of the keys
     return c
 
@@ -439,6 +459,10 @@ def unmask(new: dict, old: dict) -> dict:
     for p in new.get("providers", []):
         if p.get("api_key") == MASK:
             p["api_key"] = oldp.get(p["id"], {}).get("api_key", "")
+    stored = {(where, k): box[k] for where, box, k in _hidden_values(old)}
+    for where, box, k in list(_hidden_values(new)):
+        if box[k] == MASK:
+            box[k] = stored.get((where, k), "")
     for k, v in list(new.get("secrets", {}).items()):
         if v == MASK:
             new["secrets"][k] = old.get("secrets", {}).get(k, "")

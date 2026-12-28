@@ -12,7 +12,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 import httpx
-from fastapi import Body, FastAPI, HTTPException, Query, Response, WebSocket, WebSocketDisconnect
+from fastapi import Body, FastAPI, HTTPException, Query, Request, Response, WebSocket, WebSocketDisconnect
 from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
@@ -206,6 +206,13 @@ def _host_ok(host: str | None) -> bool:
     return h.strip("[]").lower() in _LOCAL_HOSTS
 
 
+async def _refuse(receive, send, code: int):
+    """Close a WebSocket so that the page learns why. A close before the accept reaches a browser as a plain failure (1006)."""
+    await receive()
+    await send({"type": "websocket.accept"})
+    await send({"type": "websocket.close", "code": code})
+
+
 class _LocalOnly:
     """Refuse requests addressed to another host name, and state-changing requests or WebSockets from a foreign
     web page (Origin). Reads from a foreign page are already unreadable to it (no CORS header)."""
@@ -224,7 +231,7 @@ class _LocalOnly:
                 bad = bad or not _origin_ok(hdr.get("origin"), hdr.get("host"))
             if bad:
                 if scope["type"] == "websocket":
-                    await send({"type": "websocket.close", "code": 4403})
+                    await _refuse(receive, send, 4403)
                     return
                 await send({"type": "http.response.start", "status": 403,
                             "headers": [(b"content-type", b"text/plain")]})
@@ -235,7 +242,7 @@ class _LocalOnly:
             if (scope.get("method") != "OPTIONS" and not auth.open_path(path) and auth.required()
                     and not auth.valid(auth.presented(hdr, scope.get("query_string", b"").decode("latin-1")))):
                 if scope["type"] == "websocket":
-                    await send({"type": "websocket.close", "code": 4401})
+                    await _refuse(receive, send, 4401)
                     return
                 await send({"type": "http.response.start", "status": 401,
                             "headers": [(b"content-type", b"application/json")]})
@@ -274,7 +281,7 @@ async def no_stale_ui(request, call_next):
 
 
 @app.get("/auth")
-async def auth_login(token: str = "", next: str = "/"):
+async def auth_login(request: Request, token: str = "", next: str = "/"):
     """The desktop window opens this once with the token from the token file; the cookie it sets is HttpOnly (page
     scripts never see it) and SameSite=Strict (other sites cannot send it)."""
     from fastapi.responses import RedirectResponse
@@ -282,7 +289,7 @@ async def auth_login(token: str = "", next: str = "/"):
         raise HTTPException(401, "Wrong or missing token")
     dest = next if next.startswith("/") and not next.startswith("//") else "/"
     r = RedirectResponse(dest, status_code=303)
-    r.set_cookie(auth.COOKIE, token, httponly=True, samesite="strict", path="/")
+    r.set_cookie(*auth.cookie(request.headers.get("host")), httponly=True, samesite="strict", path="/")
     return r
 
 
@@ -1022,7 +1029,9 @@ async def connect_test(body: dict = Body(...)):
     key = body.get("api_key", "")
     if key == config.MASK and body.get("id"):  # editing an existing connection: use the stored key
         key = next((p.get("api_key", "") for p in config.load()["providers"] if p["id"] == body["id"]), "")
-    return await connect.test(body.get("base_url", ""), key, body.get("model", ""), body.get("headers") or None,
+    stored = next((p.get("headers") or {} for p in config.load()["providers"] if p["id"] == body.get("id")), {})
+    heads = {k: stored.get(k, "") if v == config.MASK else v for k, v in (body.get("headers") or {}).items()}
+    return await connect.test(body.get("base_url", ""), key, body.get("model", ""), heads or None,
                               chat=body.get("chat", True), cert=body.get("cert") or "")
 
 

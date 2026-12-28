@@ -5,7 +5,7 @@ computer can reach. The token closes that door: it is a random secret in ~/.flin
 user's account can read), and every API call and WebSocket must present it.
 
 - The desktop window opens /auth?token=… once; the server answers with an HttpOnly, SameSite=Strict cookie, so the
-  page's own requests carry it and the page's scripts never see it.
+  page's own requests carry it and the page's scripts never see it. It holds a value made from the token, for this port only.
 - The VS Code extension reads the file and sends the token in a header (REST) or the query (WebSocket).
 - The page itself (/, /static/…) is served without it: it holds no data.
 """
@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import hmac
 import os
+import re
 import secrets
 from pathlib import Path
 
@@ -67,13 +68,17 @@ def token(create: bool = True) -> str:
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     t = secrets.token_urlsafe(32)
     tmp = TOKEN_PATH.with_name(f".api-token.{os.getpid()}.tmp")
-    tmp.write_text(t, encoding="utf-8")
+    with open(tmp, "w", encoding="utf-8") as fh:
+        fh.write(t)
+        fh.flush()
+        os.fsync(fh.fileno())
     _restrict(tmp)
     try:
         if TOKEN_PATH.exists():  # another Flintbox program made one meanwhile: use that
-            tmp.unlink(missing_ok=True)
-            return token(create=False) or t
-        tmp.replace(TOKEN_PATH)
+            if made := token(create=False):
+                tmp.unlink(missing_ok=True)
+                return made
+        tmp.replace(TOKEN_PATH)  # also in place of an empty or cut one, which would lock every program out
     except OSError:
         tmp.unlink(missing_ok=True)
         return token(create=False) or t
@@ -84,6 +89,17 @@ def token(create: bool = True) -> str:
 def valid(given: str | None) -> bool:
     t = token()
     return bool(given) and bool(t) and hmac.compare_digest(given.encode(), t.encode())
+
+
+def _port(host: str | None) -> str:
+    return m[1] if (m := re.search(r":(\d+)$", host or "")) else ""
+
+
+def cookie(host: str | None) -> tuple[str, str]:
+    """(name, value) of the page's cookie. The browser sends cookies to every server on 127.0.0.1, whatever its port, so
+    this one holds not the token but a value that only the server at this port accepts."""
+    port = _port(host)
+    return f"{COOKIE}_{port}" if port else COOKIE, hmac.new(token().encode(), f"cookie:{port}".encode(), "sha256").hexdigest()
 
 
 def required() -> bool:
@@ -102,10 +118,12 @@ def presented(headers: dict, query: str) -> str:
     a = headers.get("authorization", "")
     if a.lower().startswith("bearer "):
         return a[7:].strip()
-    for part in (headers.get("cookie") or "").split(";"):
-        k, _, v = part.strip().partition("=")
-        if k == COOKIE:
-            return v
+    if headers.get("cookie"):
+        name, value = cookie(headers.get("host"))
+        for part in headers["cookie"].split(";"):
+            k, _, v = part.strip().partition("=")
+            if k == name and hmac.compare_digest(v.encode(), value.encode()):
+                return token()
     from urllib.parse import parse_qs
     q = parse_qs(query or "")
     return (q.get("token") or [""])[0]

@@ -16,7 +16,7 @@ on:
     tags: ["v*"]
 
 permissions:
-  contents: write   # draft release on a tag
+  contents: read    # the build runs many tools that are not ours: none of them may write to the repository
   actions: read     # SignPath reads the job and downloads the artifact to sign
 
 concurrency:
@@ -27,6 +27,8 @@ jobs:
   build:
     runs-on: windows-latest
     timeout-minutes: 240
+    outputs:
+      version: ${{ steps.v.outputs.version }}
     env:
       GH_TOKEN: ${{ github.token }}   # vendor.ps1 reads the published SHA-256 digests with gh
       UV_PYTHON: "3.12"
@@ -147,12 +149,28 @@ jobs:
             build/installer/SHA256SUMS.txt
           if-no-files-found: error
 
+  # the only job that may write, and it runs nothing but gh
+  draft:
+    needs: build
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      V: ${{ needs.build.outputs.version }}
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          name: flintbox-release
+          path: files
+
       - name: Draft GitHub release
-        if: github.ref_type == 'tag'
-        shell: pwsh
         run: |
-          $v = "${{ steps.v.outputs.version }}"
-          $files = "build/installer/Flintbox-Setup-$v.exe", "build/installer/flintbox-$v.vsix", "build/installer/SHA256SUMS.txt"
-          gh release view $env:GITHUB_REF_NAME 2>$null
-          if ($LASTEXITCODE -eq 0) { gh release upload $env:GITHUB_REF_NAME @files --clobber }
-          else { gh release create $env:GITHUB_REF_NAME @files --draft --title "Flintbox $v" --notes "See CHANGELOG.md." }
+          cd files && sha256sum -c SHA256SUMS.txt
+          case "$(gh release view "$GITHUB_REF_NAME" --json isDraft -q .isDraft 2>/dev/null)" in
+            true)  gh release upload "$GITHUB_REF_NAME" ./* --clobber ;;
+            false) echo "$GITHUB_REF_NAME is published already: its files stay as they are"; exit 1 ;;
+            *)     gh release create "$GITHUB_REF_NAME" ./* --draft --title "Flintbox $V" --notes "See CHANGELOG.md." ;;
+          esac

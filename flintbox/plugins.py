@@ -293,9 +293,18 @@ def _fetch_source(src, mp: Path | None, dest: Path):
         args = ["clone", "--depth", "1", "--filter=blob:none"]
         if kind == "git-subdir":
             args.append("--sparse")
-        if src.get("ref") and not re.fullmatch(r"[0-9a-f]{40}", src["ref"]):
+        commit = src.get("commit") or src.get("sha") or (src.get("ref") if re.fullmatch(r"[0-9a-f]{40}", src.get("ref") or "") else "")
+        if commit and not re.fullmatch(r"[0-9a-f]{40}", commit):
+            raise RuntimeError(f"unsupported commit: {commit!r}")
+        if src.get("ref") and not commit:
             args += ["--branch", src["ref"]]
-        _git(*args, "--", url, str(t))
+        _git(*args, *(["--no-checkout"] if commit else []), "--", url, str(t))
+        if commit:  # exactly this state, for example the one that was reviewed, never what came later
+            try:
+                _git("fetch", "--depth", "1", "origin", commit, cwd=t)
+            except RuntimeError:  # a server that does not give single commits
+                _git("fetch", "--unshallow", "origin", cwd=t)
+            _git("checkout", "--detach", commit, cwd=t)
         if kind == "git-subdir":
             _rel(t, src["path"])
             _git("sparse-checkout", "set", "--", src["path"], cwd=t)

@@ -24,7 +24,7 @@ def context(cert: str = "") -> ssl.SSLContext:
 def verify(provider: dict | None = None, url: str = ""):
     """For httpx' `verify`. Plain http needs no certificates, and loading them takes a tenth of a second."""
     p = provider or {}
-    return context(p.get("cert") or "") if (url or p.get("base_url") or "").startswith("https://") else False
+    return context(p.get("cert") or "") if urlparse((url or p.get("base_url") or "").strip()).scheme != "http" else False
 
 
 def untrusted(error: BaseException | str) -> bool:

@@ -1,6 +1,7 @@
 """Flintbox Serve, plugins and MCP servers: regressions."""
 import asyncio
 import copy
+import subprocess
 from types import SimpleNamespace as NS
 import httpx
 import pytest
@@ -94,3 +95,24 @@ class SlowServer:
         if self in SlowServer.alive:
             SlowServer.alive.remove(self)
         self.status = "stopped"
+
+
+def test_the_reviewed_state_of_a_plugin_is_installed(tmp_path, monkeypatch):
+    src = tmp_path / "source"
+    src.mkdir()
+
+    def git(*a):
+        return subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.com", *a], cwd=src, check=True,
+                              capture_output=True, text=True).stdout.strip()
+    git("init", "-b", "main")
+    git("config", "uploadpack.allowAnySHA1InWant", "true")
+    git("config", "uploadpack.allowFilter", "true")
+    (src / "a.txt").write_text("reviewed")
+    git("add", "-A")
+    git("commit", "-m", "1")
+    commit = git("rev-parse", "HEAD")
+    (src / "a.txt").write_text("changed later")
+    git("commit", "-am", "2")
+    monkeypatch.setattr(plugins, "_url", lambda u: src.as_uri())
+    plugins._fetch_source({"source": "git", "url": "https://example.com/x", "commit": commit}, None, tmp_path / "dest")
+    assert (tmp_path / "dest" / "a.txt").read_text() == "reviewed"

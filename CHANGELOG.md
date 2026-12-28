@@ -8,6 +8,11 @@ under the minor version they belong to, and they are included in the next publis
 - **Security, for organizations:** `allowed_providers` compares the server name as a whole, so `http://127.0.0.1` no longer lets `http://127.0.0.1.example.com`
   through; `hub_downloads: false` also stops trainings from downloading models; the policy file cannot be moved by an environment variable; long entries no longer
   break the chain of the audit log; and when the folder of a mandatory log cannot be written, Flintbox says so and delivers the entries later.
+- **Security: keys in the custom headers of a connection and in the settings of MCP servers** are now encrypted, hidden in the page and kept from being sent out,
+  like all other keys.
+- **Security:** plugins of the Claude directory are installed in the state that was reviewed, not in the newest one; the browser cookie of the page no longer holds
+  the access token; an address written as `HTTPS://` keeps its certificate check; an empty token file no longer locks every program out; and the page says
+  when its access was refused instead of trying again without end.
 
 ## 0.24.8 – 2026-12-28
 

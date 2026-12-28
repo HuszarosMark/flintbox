@@ -227,6 +227,8 @@ def known_secrets(cfg: dict) -> list[str]:
     vals += list((cfg.get("secrets") or {}).values())
     vals += [e.get("key") or "" for e in cfg.get("engines") or []]
     vals.append((cfg.get("share") or {}).get("key") or "")
+    from .config import _hidden_values
+    vals += [box[k] for _where, box, k in _hidden_values(cfg)]
     for k, v in os.environ.items():
         if re.search(r"(?:TOKEN|SECRET|PASSWORD|API_?KEY)$", k, re.I) and v:
             vals.append(v)
