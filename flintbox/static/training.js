@@ -284,7 +284,7 @@ window.Train = (() => {
     if (rented()) return;  // the notes below are about this computer's GPU
     if (gb && vram() && T.be?.backend !== "wsl" && gb > vram() * 0.8) box.insertAdjacentHTML("beforeend", `<div class="note" style="margin-top:8px">This run needs ~${gb} GB of the ${vram()} GB. Near the limit, Windows silently moves part of the GPU memory into shared system memory and the training gets many times slower (measured on an RTX 3060 6 GB with Qwen3-4B QLoRA: 35.8 s per step on Windows, 1.0 s in WSL). Train in WSL (Training environment, above), or turn off “CUDA – Sysmem Fallback Policy” in the NVIDIA Control Panel.</div>`);
     const u = await api("/api/builder/gpu").catch(() => ({ users: [] }));
-    if (u.users?.length && $("#tGpu")) $("#tGpu").innerHTML = `<div class="note" style="margin-top:8px">These programs are using the GPU now: ${u.users.map(x => `${esc(x.name)} (PID ${x.pid}${x.memory && x.memory !== "N/A" ? ", " + esc(x.memory) : ""})`).join(", ")}. The training shares the GPU memory with them – close them for the most room.</div>`;
+    if (u.users?.length && $("#tGpu")) $("#tGpu").innerHTML = `<div class="note" style="margin-top:8px">In use on the GPU now: ${u.users.map(x => x.own ? esc(x.name) : `${esc(x.name)} (PID ${x.pid}${x.memory && x.memory !== "N/A" ? ", " + esc(x.memory) : ""})`).join(", ")}. The training shares the GPU memory with them – close them for the most room.</div>`;
   }
   async function start(e) {
     e.target.disabled = true;

@@ -552,3 +552,52 @@ def test_closing_the_window_delivers_the_stop(tmp_path, stopped):
     log = "".join(f.read_text(errors="replace")[-600:] for f in home.rglob("*.log"))
     assert r.returncode == 0 and "Traceback" not in log + r.stdout, r.stdout + log
     assert mark.exists() == stopped, "the program was gone before the rented machine could be told"
+
+
+def a_build(monkeypatch, tmp_path, worker: str) -> dict:
+    """A design whose build runs `worker` instead of the training."""
+    (tmp_path / "prep").mkdir()
+    monkeypatch.setattr("flintbox.dataprep.inspect", lambda *a, **k: {"dir": str(tmp_path / "prep"), "docs": 1, "tokens_est": 1})
+
+    async def free():
+        return []
+    monkeypatch.setattr(builder, "free_gpu", free)
+    (tmp_path / "worker.py").write_text(worker, encoding="utf-8")
+    monkeypatch.setattr(builder, "SCRIPT", tmp_path / "worker.py")
+    d = builder.default_design()
+    d["data"]["folder"], d["device"] = str(tmp_path / "prep"), "cpu"
+    return d
+
+
+def test_a_build_does_not_start_beside_a_running_training_without_a_word(run, monkeypatch, tmp_path):
+    """While an own training computes on the graphics card, "Build" says so first (as it did until 0.24.17)."""
+    design = a_build(monkeypatch, tmp_path, "import time; time.sleep(20)")
+    real = subprocess.run
+
+    async def go():
+        job = train.Job("train", {"name": "my training", "base_model": "b"})
+        train.JOBS_LIVE[job.id] = job
+        job.go(job.run_cmds([[PY, "-c", "import os,time;print('pid',os.getpid(),flush=True);time.sleep(20)"]]))
+        started = None
+        try:
+            assert await until(lambda: job.log.exists() and "\npid " in job.log.read_text())
+            pid = job.log.read_text().split("\npid ")[1].split()[0]
+
+            def smi(cmd, *a, **k):
+                if cmd[0] == "nvidia-smi":
+                    line = f"|    0   N/A  N/A    {pid:>8}      C   ...python.exe                    N/A      |\n"
+                    return subprocess.CompletedProcess(cmd, 0, line, "")
+                return real(cmd, *a, **k)
+            monkeypatch.setattr(subprocess, "run", smi)
+            try:
+                started = await builder.start_build(design)
+            except RuntimeError as e:
+                return str(e)
+            return ""
+        finally:
+            monkeypatch.setattr(subprocess, "run", real)
+            for j in filter(None, (started, job)):
+                j.stop()
+                await j.task
+    said = run(go())
+    assert "my training" in said, "the build started beside the training, and nothing was said"

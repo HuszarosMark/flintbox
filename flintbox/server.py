@@ -1920,13 +1920,13 @@ async def builder_advise(body: dict = Body(...)):
 
 @app.get("/api/builder/gpu")
 async def builder_gpu():
-    return {"users": await asyncio.to_thread(builder.gpu_users)}
+    return {"users": await asyncio.to_thread(builder.busy_with)}
 
 
 @app.post("/api/builder/gpu/free")
 async def builder_gpu_free():
     done = await builder.free_gpu()
-    return {"done": done, "users": await asyncio.to_thread(builder.gpu_users)}
+    return {"done": done, "users": await asyncio.to_thread(builder.busy_with)}
 
 
 @app.post("/api/builder/gpu/stop")
@@ -1936,7 +1936,7 @@ async def builder_gpu_stop(body: dict = Body(...)):
     except Exception as e:  # noqa: BLE001
         raise HTTPException(400, str(e))
     await asyncio.sleep(1.5)
-    return {"users": await asyncio.to_thread(builder.gpu_users)}
+    return {"users": await asyncio.to_thread(builder.busy_with)}
 
 
 @app.post("/api/builder/build")

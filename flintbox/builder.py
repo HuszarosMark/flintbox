@@ -339,6 +339,17 @@ def gpu_users() -> list[dict]:
     return users
 
 
+def own_work() -> list[dict]:
+    """Flintbox's own trainings, builds and test runs on this computer. They are named, but not offered to be ended like a foreign program."""
+    kinds = {"train": "the training", "build": "the build", "eval": "the test run"}
+    return [{"pid": j.proc.pid if j.proc else 0, "name": f"{kinds[j.kind]} “{j.cfg.get('name') or j.id}”", "memory": "", "own": True}
+            for j in list(train.JOBS_LIVE.values()) if j.kind in kinds and j.status == "running" and not j.cfg.get("machine")]
+
+
+def busy_with() -> list[dict]:
+    return own_work() + gpu_users()
+
+
 async def free_gpu() -> list[str]:
     """Stop what Flintbox itself runs on the GPU: its llama.cpp engines and the models Ollama has loaded."""
     from . import engine
@@ -474,6 +485,8 @@ async def _start_build(design: dict, force: bool) -> train.Job:
     prep = dataprep.inspect(data["folder"], "pretrain") if data["folder"] else None
     if not prep and not data.get("sft_dataset"):
         raise RuntimeError("Choose the training data: a folder prepared in Flintbox Data Prep")
+    if not force and own_work():  # before anything is stopped for it: a test run uses Flintbox's engine
+        raise GpuBusy(await asyncio.to_thread(busy_with))
     await free_gpu()
     users = await asyncio.to_thread(gpu_users)
     if users and not force:
@@ -525,7 +538,7 @@ async def _start_build(design: dict, force: bool) -> train.Job:
 
 class GpuBusy(RuntimeError):
     def __init__(self, users: list[dict]):
-        super().__init__("Other programs are using the GPU: " + ", ".join(f"{u['name']} (PID {u['pid']})" for u in users))
+        super().__init__("The GPU is in use: " + ", ".join(u["name"] if u.get("own") else f"{u['name']} (PID {u['pid']})" for u in users))
         self.users = users
 
 
