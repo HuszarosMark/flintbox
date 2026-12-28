@@ -253,3 +253,18 @@ def test_one_malformed_connector_does_not_stop_the_others(manager, run):
         await manager.shutdown()
         assert isinstance(names, dict) and names.get("good") == "connected", names
     run(go())
+
+
+def test_tools_with_long_names_are_all_there(run):
+    """Two tools whose names differ only at the end are two tools for the model."""
+    async def go():
+        s = mcp_manager.Server("design-automation-suite:design-server", {"type": "stdio", "command": "x"})
+        tool = lambda n: NS(name=n, description=n, annotations=None, input_schema={"type": "object"})  # noqa: E731
+
+        async def listed(*a, **kw):
+            return NS(tools=[tool("export_current_document_as_pdf"), tool("export_current_document_as_step")])
+        s.session = NS(list_tools=listed)
+        await s.refresh_tools()
+        names = [t.name for t in s.tools]
+        assert len(set(names)) == 2, names
+    run(go())

@@ -273,7 +273,9 @@ class Server:
         for t in await self._all_tools():
             ann = getattr(t, "annotations", None)
             ro = bool(ann and (getattr(ann, "read_only_hint", None) or getattr(ann, "readOnlyHint", None)))
-            fq = f"mcp__{_safe(self.name)}__{_safe(t.name)}"[:64]
+            fq = f"mcp__{_safe(self.name)}__{_safe(t.name)}"
+            if len(fq) > 64:  # cut, but still a name of its own
+                fq = fq[:55] + "_" + hashlib.sha256(fq.encode()).hexdigest()[:8]
             schema = dict(_attr(t, "input_schema", "inputSchema") or {"type": "object", "properties": {}})
             schema.setdefault("type", "object")
             schema.setdefault("properties", {})
