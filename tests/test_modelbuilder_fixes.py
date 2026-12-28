@@ -287,3 +287,12 @@ def test_a_build_that_cannot_start_leaves_no_ghost(run, monkeypatch, tmp_path):
     with pytest.raises(Exception):
         run(builder.start_build(d))
     assert [j["status"] for j in train.list_jobs()] == []
+
+
+@pytest.mark.parametrize("key", ["batch", "seq_len", "grad_accum"])
+def test_a_build_with_an_empty_number_is_refused(key):
+    """An emptied field arrives as 0. The build is refused at once, like on Adapt a model, not after hours of preparation."""
+    d = builder.default_design()
+    d["train"][key] = 0
+    with pytest.raises(RuntimeError):
+        builder.validate(d)

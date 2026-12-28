@@ -360,6 +360,15 @@ def validate(design: dict) -> dict:
         for k in ("hidden", "inter", "heads", "kv", "head_dim", "vocab", "lin_k", "lin_v", "lin_dim"):
             if k in t:
                 d[k] = t[k]
+    tr = design.get("train") or {}
+    for k, what in (("batch", "Batch size"), ("seq_len", "Sequence length"), ("grad_accum", "Gradient accumulation")):
+        if k in tr:
+            try:
+                ok = int(tr[k] or 0) >= 1
+            except (TypeError, ValueError):
+                ok = False
+            if not ok:
+                raise RuntimeError(f"{what} must be a number of at least 1")
     old = design.get("data") or {}
     # the sources and cleaning settings of designs saved before Flintbox Data Prep are dropped: the folder replaces them
     data = {k: old.get(k) for k in ("folder", "sft_dataset", "teacher_answers", "teacher_docs")}
