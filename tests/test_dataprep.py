@@ -1,7 +1,10 @@
 """dataprep: Flintbox Data Prep – the spec, the checks on what the model writes, and whole preparations with a fake model
 (no GPU, no network: local text files only)."""
 import json
+import os
 import re
+import sys
+import types
 
 import pytest
 
@@ -289,3 +292,21 @@ def test_a_text_folder_without_any_text_is_not_finished(run, tmp_path):
     with pytest.raises(RuntimeError, match="No text was left"):
         run(dataprep.prepare(_spec(empty, out, "continued", quality={"llm": "off"}), out, _job()))
     assert dataprep.read_manifest(out)["complete"] is False
+
+
+def test_a_vocabulary_too_large_for_the_text_is_explained(tmp_path, monkeypatch):
+    """Building a model from too little text says what to change, not only where SentencePiece gave up."""
+    src = builder.SCRIPT.read_text(encoding="utf-8")
+    fn = src[src.index("def scratch_tokenizer"):src.index("# ------------------------------------------------------------------ teacher")]
+
+    class Trainer:
+        @staticmethod
+        def train(**_):
+            raise RuntimeError("INTERNAL: trainer_interface.cc(744) [(trainer_spec_.vocab_size()) == (model_proto->pieces_size())] "
+                               "Vocabulary size too high (4096). Please set it to a value <= 530.")
+    monkeypatch.setitem(sys.modules, "sentencepiece", types.SimpleNamespace(SentencePieceTrainer=Trainer))
+    monkeypatch.setitem(sys.modules, "transformers", types.SimpleNamespace(AutoTokenizer=None))
+    ns = {"WORK": tmp_path, "D": {"vocab": 4096}, "os": os, "re": re, "json": json, "CHATML": ""}
+    exec(fn, ns)  # noqa: S102 – only this function; the script itself needs torch
+    with pytest.raises(SystemExit, match="4,096: at most 530 is possible"):
+        ns["scratch_tokenizer"](["The pump was checked again. " * 60])

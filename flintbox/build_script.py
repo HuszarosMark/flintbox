@@ -18,6 +18,7 @@ import json
 import math
 import os
 import random
+import re
 import sys
 import time
 from pathlib import Path
@@ -197,13 +198,20 @@ def scratch_tokenizer(sample_docs):
     if n < 1000:
         raise SystemExit("Not enough text to train a tokenizer – add more training data")
     prefix = str(WORK / "spm")
-    spm.SentencePieceTrainer.train(input=str(sample), model_prefix=prefix, vocab_size=int(D["vocab"]), model_type="bpe",
-                                   byte_fallback=True, character_coverage=0.9995, split_digits=True,
-                                   user_defined_symbols=["<|im_start|>", "<|im_end|>"], unk_id=0, bos_id=1, eos_id=2,
-                                   pad_id=3, input_sentence_size=2_000_000, shuffle_input_sentence=True,
-                                   num_threads=max(1, (os.cpu_count() or 2) - 1), minloglevel=2,
-                                   normalization_rule_name="identity", remove_extra_whitespaces=False,
-                                   allow_whitespace_only_pieces=True)
+    try:
+        spm.SentencePieceTrainer.train(input=str(sample), model_prefix=prefix, vocab_size=int(D["vocab"]), model_type="bpe",
+                                       byte_fallback=True, character_coverage=0.9995, split_digits=True,
+                                       user_defined_symbols=["<|im_start|>", "<|im_end|>"], unk_id=0, bos_id=1, eos_id=2,
+                                       pad_id=3, input_sentence_size=2_000_000, shuffle_input_sentence=True,
+                                       num_threads=max(1, (os.cpu_count() or 2) - 1), minloglevel=2,
+                                       normalization_rule_name="identity", remove_extra_whitespaces=False,
+                                       allow_whitespace_only_pieces=True)
+    except RuntimeError as e:
+        most = re.search(r"Vocabulary size too high.*?<= (\d+)", str(e), re.S)
+        if not most:
+            raise
+        raise SystemExit(f"The training text has too few different words for a vocabulary of {int(D['vocab']):,}: at most {int(most[1]):,} is possible. "
+                         "Set a smaller vocabulary under the sizes of the model, or add more varied text in Flintbox Data Prep.") from None
     # a Llama (SentencePiece) tokenizer: llama.cpp's converter reads tokenizer.model directly, Ollama runs it natively
     td = WORK / "tokenizer"
     td.mkdir(exist_ok=True)
