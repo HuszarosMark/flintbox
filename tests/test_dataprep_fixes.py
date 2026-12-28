@@ -5,7 +5,7 @@ import contextlib
 import json
 from pathlib import Path
 import pytest
-from flintbox import dataprep, rag, train
+from flintbox import dataprep, rag, textclean, train
 
 
 class LLM:
@@ -108,3 +108,26 @@ def test_an_example_answer_that_is_not_json_is_asked_again_next_time(tmp_path):
     except RuntimeError as e:
         pytest.fail(f"preparing again with a working model: {e}")
     assert m["counts"]["chat_train"] + m["counts"]["chat_eval"] == 3
+
+
+def test_a_half_written_cache_file_is_not_used_as_the_answer(tmp_path, monkeypatch):
+    """When the disk fills up while an answer is cached, the next run must not use the cut-off file as cleaned text."""
+    s = spec(tmp_path)
+    real = Path.write_text
+
+    def full(self, data, *a, **k):
+        if self.parent.name == "llm":
+            real(self, data[:len(data) // 3], *a, **k)
+            raise OSError(28, "No space left on device")
+        return real(self, data, *a, **k)
+    monkeypatch.setattr(Path, "write_text", full)
+    with pytest.raises(OSError):
+        go(s, LLM(body))
+    monkeypatch.setattr(Path, "write_text", real)
+    try:
+        go(s, LLM(body))
+    except RuntimeError as e:
+        pytest.fail(f"after the disk was freed the cut-off cache files were used as the answers: {e}")
+    got = {r["path"]: r["text"] for r in lines(tmp_path / "out/text/local.jsonl")}
+    short = [Path(p).name for p, t in got.items() if t != textclean.clean(doc(int(Path(p).stem[1:])))[0]]
+    assert len(got) == 3 and not short, f"documents cut or missing after the disk was freed: {short or 3 - len(got)}"

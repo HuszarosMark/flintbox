@@ -29,6 +29,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
+import os
 import re
 import time
 import uuid
@@ -551,6 +552,16 @@ class _Model:
         key = hashlib.sha1("\n".join((kind, self.model, *parts)).encode()).hexdigest()
         return self.cache / f"{kind}-{key}.txt"
 
+    @staticmethod
+    def _keep(f: Path, text: str):
+        """In one step: a file that a full disk or a crash cut off would be taken for the model's answer later."""
+        tmp = f.with_suffix(".tmp")
+        try:
+            tmp.write_text(text, encoding="utf-8")
+            os.replace(tmp, f)
+        finally:
+            tmp.unlink(missing_ok=True)
+
     async def _ask(self, system: str, user: str, temperature: float, max_tokens: int) -> str:
         async with self.sem:
             if self.job.status != "running":
@@ -609,7 +620,7 @@ class _Model:
             if len(out) > 1.25 * len(text) + 200 or out.lower().startswith(("here is", "itt van", "here's", "sure", "certainly")):
                 self.stats["fallback"] += 1
                 return text
-            f.write_text(out, encoding="utf-8")
+            self._keep(f, out)
         if out.strip().upper().rstrip(".") == "NONE":
             self.stats["none"] += 1
             return None
@@ -647,7 +658,7 @@ class _Model:
         if not got and not nothing(out):  # no answer in the asked form: not kept, so the next run asks again
             self.stats["errors"] += 1
             return []
-        f.write_text(out, encoding="utf-8")
+        self._keep(f, out)
         return got
 
     async def judge(self, source: str, question: str, candidate: str) -> str:
@@ -667,7 +678,7 @@ class _Model:
                 _log(self.job, f"model error (judging a pair): {str(e)[:200]}")
                 self.stats["errors"] += 1
                 return "equal"
-            f.write_text(out, encoding="utf-8")
+            self._keep(f, out)
         m = re.search(r'"verdict"\s*:\s*"(\w+)"', out) or re.search(r"\b(worse|equal)\b", out.lower())
         return "worse" if m and m.group(1).lower() == "worse" else "equal"
 
@@ -685,7 +696,7 @@ class _Model:
             self.stats["errors"] += 1
             return ""
         if out:
-            f.write_text(out, encoding="utf-8")
+            self._keep(f, out)
         return out
 
 
