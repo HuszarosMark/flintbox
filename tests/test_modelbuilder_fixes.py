@@ -6,6 +6,7 @@ import json
 import os
 import shutil
 import struct
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -54,6 +55,15 @@ def old_job(jid: str, kind="train", status="done", started=1.0, adapter=True, **
     (d / "job.json").write_text(json.dumps({"id": jid, "kind": kind, "status": status, "started": started, "ended": started,
                                             "cfg": {"name": jid, "base_model": "org/base", **cfg}}), encoding="utf-8")
     return d
+
+
+async def until(cond, secs=8.0):
+    end = time.time() + secs
+    while time.time() < end:
+        if cond():
+            return True
+        await asyncio.sleep(0.02)
+    return False
 
 
 def gguf(path: Path, tensors: dict[str, list[int]]):
@@ -296,3 +306,29 @@ def test_a_build_with_an_empty_number_is_refused(key):
     d["train"][key] = 0
     with pytest.raises(RuntimeError):
         builder.validate(d)
+
+
+def test_the_own_training_is_not_a_foreign_program(run, monkeypatch):
+    """The page offers "Stop it" for other programs on the GPU. Flintbox's own training must not be one of them."""
+    real = subprocess.run
+
+    async def go():
+        job = train.Job("train", {"name": "x", "base_model": "b"})
+        train.JOBS_LIVE[job.id] = job
+        job.go(job.run_cmds([[PY, "-c", "import os,time;print('pid',os.getpid(),flush=True);time.sleep(20)"]]))
+        try:
+            assert await until(lambda: job.log.exists() and "\npid " in job.log.read_text())
+            pid = job.log.read_text().split("\npid ")[1].split()[0]  # the python that computes, as nvidia-smi shows it
+
+            def smi(cmd, *a, **k):
+                if cmd[0] == "nvidia-smi":
+                    line = f"|    0   N/A  N/A    {pid:>8}      C   ...python.exe                    N/A      |\n"
+                    return subprocess.CompletedProcess(cmd, 0, line, "")
+                return real(cmd, *a, **k)
+            monkeypatch.setattr(subprocess, "run", smi)
+            return await asyncio.to_thread(builder.gpu_users)
+        finally:
+            monkeypatch.setattr(subprocess, "run", real)
+            job.stop()
+            await job.task
+    assert run(go()) == []

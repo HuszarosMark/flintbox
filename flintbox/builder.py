@@ -14,6 +14,7 @@ the hardware check and the GGUF export. The training text comes from a folder ma
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import os
 import re
@@ -275,6 +276,41 @@ def _proc_name(pid: int) -> str:
         return ""
 
 
+def _parents() -> dict[int, int]:
+    """Every process and the one that started it."""
+    out: dict[int, int] = {}
+    try:
+        if not IS_WIN:
+            for p in Path("/proc").iterdir():
+                if p.name.isdigit():
+                    with contextlib.suppress(OSError, ValueError, IndexError):
+                        out[int(p.name)] = int((p / "stat").read_text().rsplit(")", 1)[1].split()[1])
+            return out
+        import ctypes
+        from ctypes import wintypes
+
+        class Entry(ctypes.Structure):
+            _fields_ = [("dwSize", wintypes.DWORD), ("cntUsage", wintypes.DWORD), ("th32ProcessID", wintypes.DWORD),
+                        ("th32DefaultHeapID", ctypes.c_size_t), ("th32ModuleID", wintypes.DWORD), ("cntThreads", wintypes.DWORD),
+                        ("th32ParentProcessID", wintypes.DWORD), ("pcPriClassBase", ctypes.c_long), ("dwFlags", wintypes.DWORD),
+                        ("szExeFile", wintypes.WCHAR * 260)]
+        k = ctypes.WinDLL("kernel32", use_last_error=True)
+        k.CreateToolhelp32Snapshot.restype = wintypes.HANDLE
+        for fn in (k.Process32FirstW, k.Process32NextW):
+            fn.argtypes = [wintypes.HANDLE, ctypes.POINTER(Entry)]
+        k.CloseHandle.argtypes = [wintypes.HANDLE]
+        snap = k.CreateToolhelp32Snapshot(2, 0)
+        e = Entry(dwSize=ctypes.sizeof(Entry))
+        more = k.Process32FirstW(snap, ctypes.byref(e))
+        while more:
+            out[e.th32ProcessID] = e.th32ParentProcessID
+            more = k.Process32NextW(snap, ctypes.byref(e))
+        k.CloseHandle(snap)
+    except (OSError, AttributeError):
+        pass
+    return out
+
+
 def gpu_users() -> list[dict]:
     """Programs computing on the GPU (CUDA), e.g. a local LLM server. Graphics-only users (the desktop) are ignored."""
     try:
@@ -282,13 +318,21 @@ def gpu_users() -> list[dict]:
     except Exception:  # noqa: BLE001
         return []
     mine = {j.proc.pid for j in train.JOBS_LIVE.values() if j.proc and j.proc.returncode is None}
+    parents = _parents() if mine else {}  # the python of a virtual environment only starts another one, which computes
+
+    def ours(pid: int) -> bool:
+        for _ in range(8):
+            if pid in mine:
+                return True
+            pid = parents.get(pid, 0)
+        return False
     users = []
     for line in out.splitlines():
         m = re.match(r"^\|\s+\d+\s+\S+\s+\S+\s+(\d+)\s+(C|C\+G|G)\s+(.+?)\s+(\S+)\s*\|$", line)
         if not m or m.group(2) != "C":
             continue
         pid = int(m.group(1))
-        if pid in mine:
+        if ours(pid):
             continue
         name = _proc_name(pid) or m.group(3).split("\\")[-1]
         users.append({"pid": pid, "name": name, "memory": m.group(4)})
