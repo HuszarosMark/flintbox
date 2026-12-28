@@ -189,6 +189,14 @@ test("instructions being typed stay when the agent writes its notes", async () =
   assert.equal(p.byId("cInstr").value, "what the user is typing");
 });
 
+test("a file that cannot be attached gives a message", async () => {
+  const p = page((m, u) => u === "/api/sessions/a" ? session("a") : u.startsWith("/api/upload/") ? new Error("x.bin: cannot be read") : undefined);
+  await p.openSession("a");
+  const quiet = () => {}; process.on("unhandledRejection", quiet);
+  try { await p.attachFile({ name: "x.bin", type: "" }); await settle(); } finally { process.off("unhandledRejection", quiet); }
+  assert.match(p.document.body.children.map(e => e.innerHTML).join(), /cannot be read/);
+});
+
 test("a request that was just sent can be rewound", async () => {
   const p = page((m, u) => u === "/api/sessions/a" ? session("a") : undefined);
   await p.openSession("a");
@@ -213,6 +221,14 @@ test("an answer that ended while the connection was down is loaded", async () =>
   Socket.all.at(-1).onmessage({ data: JSON.stringify({ type: "idle" }) }); await settle();
   assert.equal(p.S.running, false);
   assert.equal(p.thread.querySelectorAll(".msg-ai").length, 1);
+});
+
+test("a numbered list keeps its numbers when its items are separated", () => {
+  const window = {}; vm.runInNewContext(read("flintbox/static/md.js"), { window, document: { addEventListener() {} } });
+  for (const text of ["1. one\n\n2. two\n\n3. three", "1. one\n```\ncode\n```\n2. two"]) {
+    const out = window.MD.render(text);
+    assert.ok((out.match(/<ol/g) || []).length === 1 || /<ol start="2"/.test(out), `every item is number 1: ${out}`);
+  }
 });
 
 test("VS Code: a message is not thrown away while the connection is down", async () => {

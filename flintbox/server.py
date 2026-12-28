@@ -741,9 +741,13 @@ async def personas():
     return out
 
 
+def _persona_id(pid: str) -> str:
+    return "".join(c for c in pid.lower() if c.isalnum() or c in "-_") or "persona"
+
+
 @app.put("/api/personas/{pid}")
 async def put_persona(pid: str, body: dict = Body(...)):
-    safe = "".join(c for c in pid.lower() if c.isalnum() or c in "-_") or "persona"
+    safe = _persona_id(pid)
     (PERSONAS_DIR / f"{safe}.md").write_text(
         f"---\nname: {body.get('name', safe)}\ndescription: {body.get('description', '')}\n---\n{body.get('body', '')}\n",
         encoding="utf-8")
@@ -752,7 +756,12 @@ async def put_persona(pid: str, body: dict = Body(...)):
 
 @app.delete("/api/personas/{pid}")
 async def del_persona(pid: str):
-    (PERSONAS_DIR / f"{pid}.md").unlink(missing_ok=True)
+    f = PERSONAS_DIR / f"{pid}.md"  # one that was put into the folder by hand may have any name
+    if not f.exists():
+        f = PERSONAS_DIR / f"{_persona_id(pid)}.md"
+    if not f.exists():
+        raise HTTPException(404, "This persona does not exist any more.")
+    f.unlink()
     return {"ok": True}
 
 

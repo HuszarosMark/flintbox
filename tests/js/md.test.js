@@ -22,6 +22,20 @@ test("the desktop and VS Code copies are the same file", () => {
     fs.readFileSync(path.join(ROOT, "vscode/media/md.js"), "utf8"));
 });
 
+test("addresses keep their underscores and parentheses", () => {
+  const href = s => MD.render(s).match(/href="([^"]*)"/)[1];
+  assert.equal(href("see https://docs.python.org/3/datamodel.html#object.__init__ and more"), "https://docs.python.org/3/datamodel.html#object.__init__");
+  assert.equal(href("[w](https://en.wikipedia.org/wiki/Tree_(graph_theory))"), "https://en.wikipedia.org/wiki/Tree_(graph_theory)");
+  assert.equal(href("(https://example.com/a)"), "https://example.com/a");
+  assert.match(MD.render("[**bold** text](https://example.com/a__b__c)"), /href="https:\/\/example.com\/a__b__c"[^>]*><strong>bold<\/strong> text<\/a>/);
+  assert.match(MD.render('[x](https://e.com/"onmouseover="y)'), /href="https:\/\/e.com\/&quot;onmouseover=&quot;y"/);
+});
+
+test("long lines and escaped bars in tables", () => {
+  assert.equal(MD.render("-----"), "<hr>");
+  assert.match(MD.render("| a | b |\n|---|---|\n| x \\| y | z |"), /<td>x \| y<\/td><td>z<\/td>/);
+});
+
 test("HTML in the text is escaped, never rendered", () => {
   const out = MD.render('<script>alert(1)</script> and <img src=x onerror="y">');
   assert.ok(!out.includes("<script>") && !out.includes("<img"));

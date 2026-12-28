@@ -9,7 +9,9 @@ Set-Location (Split-Path $PSScriptRoot)
 $version = (Select-String -Path pyproject.toml -Pattern '^version = "(.+)"').Matches[0].Groups[1].Value
 if ($Stage -ne "package") {
     uv sync --quiet
+    if ($LASTEXITCODE) { throw "uv sync failed" }
     uv run python packaging/make_icon.py | Out-Null
+    if ($LASTEXITCODE) { throw "make_icon.py failed" }
     uv run pyinstaller packaging/flintbox.spec --noconfirm --distpath build/dist --workpath build/work
     if ($LASTEXITCODE) { throw "PyInstaller failed" }
     & "$PSScriptRoot\vendor.ps1"   # uv, MinGit, Node.js, ripgrep, llama.cpp, converters -> build\dist\Flintbox\tools
@@ -22,6 +24,7 @@ if ($Stage -ne "exes") {
     & $iscc "/DAppVersion=$version" packaging\flintbox.iss
     if ($LASTEXITCODE) { throw "Inno Setup failed" }
     uv run python packaging/vsix.py | Out-Null   # VS Code extension -> build\installer\flintbox-<version>.vsix
+    if ($LASTEXITCODE) { throw "vsix.py failed" }
     Write-Host "Installer: build\installer\Flintbox-Setup-$version.exe"
     Write-Host "VS Code extension: build\installer\flintbox-$version.vsix"
 }

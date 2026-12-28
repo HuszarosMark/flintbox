@@ -2,17 +2,20 @@
 (function () {
   const esc = s => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
   function inline(s) {
-    const codes = [];
+    const codes = [], tags = [];
+    const put = h => { tags.push(h); return `\u0001${tags.length - 1}\u0001`; };  // finished: __ and * in an address are no emphasis
+    const link = u => put(`<a href="${u}" target="_blank" rel="noopener">`);
     s = s.replace(/`([^`\n]+)`/g, (_, c) => { codes.push(c); return `\u0000${codes.length - 1}\u0000`; });
     s = esc(s);
     // Remote images are shown as links, never loaded by themselves: a model steered by a web page or file could
     // otherwise send data away in an image address just by answering.
-    s = s.replace(/!\[([^\]]*)\]\((https?:[^)\s]+)\)/g, (_, alt, u) => `<a href="${u}" target="_blank" rel="noopener">[image: ${alt || u.replace(/^https?:\/\/([^/]+).*/, "$1")}]</a>`);
-    s = s.replace(/\[([^\]]+)\]\(((?:https?:|file:|\/)[^)\s]*)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>');
-    s = s.replace(/(^|[\s(])(https?:\/\/[^\s<)]+)/g, '$1<a href="$2" target="_blank" rel="noopener">$2</a>');
+    s = s.replace(/!\[([^\]]*)\]\((https?:(?:[^()\s]|\([^()\s]*\))+)\)/g, (_, alt, u) => `${link(u)}[image: ${alt || u.replace(/^https?:\/\/([^/]+).*/, "$1")}]</a>`);
+    s = s.replace(/\[([^\]]+)\]\(((?:https?:|file:|\/)(?:[^()\s]|\([^()\s]*\))*)\)/g, (_, t, u) => `${link(u)}${t}</a>`);
+    s = s.replace(/(^|[\s(])(https?:\/\/(?:[^\s<()\u0001]|\([^\s<()\u0001]*\))+)/g, (_, a, u) => `${a}${link(u)}${put(u)}</a>`);
     s = s.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>").replace(/__([^_]+)__/g, "<strong>$1</strong>");
     s = s.replace(/(^|[^*\w])\*([^*\n]+)\*(?!\*)/g, "$1<em>$2</em>");
     s = s.replace(/~~([^~]+)~~/g, "<del>$1</del>");
+    s = s.replace(/\u0001(\d+)\u0001/g, (_, i) => tags[+i] ?? "");
     return s.replace(/\u0000(\d+)\u0000/g, (_, i) => `<code>${esc(codes[+i])}</code>`);
   }
   function render(src) {
@@ -31,14 +34,14 @@
       if (/^\s*$/.test(l)) { i++; continue; }
       const h = l.match(/^(#{1,6})\s+(.*)/);
       if (h) { out.push(`<h${h[1].length}>${inline(h[2])}</h${h[1].length}>`); i++; continue; }
-      if (/^\s*([-*_])\s*\1\s*\1[\s\1]*$/.test(l)) { out.push("<hr>"); i++; continue; }
+      if (/^\s*([-*_])(?:\s*\1){2,}\s*$/.test(l)) { out.push("<hr>"); i++; continue; }
       if (/^\s*>/.test(l)) {
         const buf = [];
         while (i < lines.length && /^\s*>/.test(lines[i])) buf.push(lines[i++].replace(/^\s*>\s?/, ""));
         out.push(`<blockquote>${render(buf.join("\n"))}</blockquote>`); continue;
       }
       if (/^\s*\|.*\|\s*$/.test(l) && i + 1 < lines.length && /^\s*\|?\s*:?-{2,}/.test(lines[i + 1])) {
-        const row = r => r.trim().replace(/^\||\|$/g, "").split("|").map(c => c.trim());
+        const row = r => r.trim().replace(/^\||(?<!\\)\|$/g, "").split(/(?<!\\)\|/).map(c => c.trim().replace(/\\\|/g, "|"));
         const hd = row(l); i += 2; const rows = [];
         while (i < lines.length && /^\s*\|/.test(lines[i])) rows.push(row(lines[i++]));
         out.push(`<table><tr>${hd.map(c => `<th>${inline(c)}</th>`).join("")}</tr>${rows.map(r => `<tr>${r.map(c => `<td>${inline(c)}</td>`).join("")}</tr>`).join("")}</table>`);
@@ -53,8 +56,8 @@
           else if (/^\s{2,}\S/.test(lines[i]) && items.length) { items[items.length - 1] += "\n" + lines[i].trim(); i++; }
           else break;
         }
-        const tag = ordered ? "ol" : "ul";
-        out.push(`<${tag}>${items.map(t => `<li>${inline(t).replace(/\n/g, "<br>")}</li>`).join("")}</${tag}>`);
+        const tag = ordered ? "ol" : "ul", first = parseInt(li[2]);  // items with text or an empty line between them are lists of their own
+        out.push(`<${tag}${ordered && first !== 1 ? ` start="${first}"` : ""}>${items.map(t => `<li>${inline(t).replace(/\n/g, "<br>")}</li>`).join("")}</${tag}>`);
         continue;
       }
       const buf = [];

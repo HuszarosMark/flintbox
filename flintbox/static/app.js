@@ -463,9 +463,12 @@ async function attachFile(f) {
   if (!S.sid) await newSession();
   const r = new FileReader();
   r.onload = async () => {
-    const res = await api(`/api/upload/${S.sid}`, { method: "POST", body: { name: f.name, data: r.result } });
-    input.value += (input.value ? "\n" : "") + `[Attached file: ${res.path}]`; autosize();
+    try {
+      const res = await api(`/api/upload/${S.sid}`, { method: "POST", body: { name: f.name, data: r.result } });
+      input.value += (input.value ? "\n" : "") + `[Attached file: ${res.path}]`; autosize();
+    } catch (e) { toast(`${f.name} was not attached: ${e.message}`, 8000); }
   };
+  r.onerror = () => toast(`${f.name} cannot be read. A folder cannot be attached: give the agent its path.`, 8000);
   r.readAsDataURL(f);
 }
 function renderThumbs() {
@@ -479,7 +482,7 @@ async function submit() {
   try { await sendInput(); } finally { sending = false; }
 }
 async function sendInput() {
-  if (S.opening) await S.opening;
+  await creating; await S.opening;  // a new or another conversation is on its way: the message is for that one
   if (S.running) { send({ type: "stop" }); return; }
   if (!input.value.trim() && !S.images.length) return;
   if (!S.sid) await newSession();
@@ -617,6 +620,7 @@ async function renderRight() {
   }
   if (S.rtab === "memory") {
     const m = await api("/api/memory");
+    if (S.rtab !== "memory") return;  // another tab was chosen meanwhile
     p.innerHTML = `<div><label>About you (USER.md) – visible in every conversation</label><textarea class="inp" id="mUser" rows="7">${esc(m.user)}</textarea></div>
       <div><label>The agent's notes (MEMORY.md)</label><textarea class="inp" id="mMem" rows="9">${esc(m.memory)}</textarea></div>
       <div class="faint">Entries are separated by §. The agent adds to it itself with the memory tool.</div>
@@ -628,6 +632,7 @@ async function renderRight() {
   if (S.rtab === "context") {
     if (!S.session) { p.append(el("div", "muted", "Start or open a conversation.")); return; }
     const meta = S.session.meta, personas = await api("/api/personas");
+    if (S.rtab !== "context") return;
     p.innerHTML = `<div><label>Persona</label><select class="inp" id="cPersona"><option value="">None</option>${personas.map(x => `<option value="${esc(x.id)}" ${meta.persona === x.id ? "selected" : ""}>${esc(x.name)}</option>`).join("")}</select></div>
       <div><label>Instructions for this conversation</label><textarea class="inp" id="cInstr" rows="6" placeholder="e.g. Answer in English. The project is Python 3.12 + FastAPI. Do not add dependencies.">${esc(meta.instructions)}</textarea></div>
       <div><label>Knowledge bases (RAG)</label><div id="cColl" class="mpick" style="max-height:160px"></div>
@@ -709,17 +714,30 @@ const SET = {
     const ps = await api("/api/personas");
     c.innerHTML = `<h2>Personas</h2><p class="lead">Behaviours you can pick per conversation (right panel, Context tab).</p><div id="pl"></div><button class="btn" id="padd">New persona</button>`;
     const box = $("#pl");
-    const row = p => {
+    const clean = s => s.toLowerCase().replace(/[^\p{L}\p{N}_-]/gu, "") || "persona";  // as the server makes the file name
+    const used = new Set(ps.map(p => p.id));
+    const row = (p, fresh) => {
+      let id = fresh ? null : p.id;  // under which it is saved
       const b = el("div", "box", `<div class="grid2"><div class="field"><label>ID</label><input class="inp" data-k="id" value="${esc(p.id)}"></div><div class="field"><label>Name</label><input class="inp" data-k="name" value="${esc(p.name)}"></div></div>
         <div class="field"><label>Description</label><input class="inp" data-k="description" value="${esc(p.description)}"></div><div class="field"><label>Instructions</label><textarea class="inp" data-k="body" rows="4">${esc(p.body)}</textarea></div>
         <div class="btns"><button class="btn pri sm" data-a="s">Save</button><button class="btn ghost sm danger" data-a="d">Delete</button></div>`);
       const v = k => b.querySelector(`[data-k="${k}"]`).value;
-      b.querySelector('[data-a="s"]').onclick = async () => { await api(`/api/personas/${encodeURIComponent(v("id"))}`, { method: "PUT", body: { name: v("name"), description: v("description"), body: v("body") } }); toast("Persona saved"); };
-      b.querySelector('[data-a="d"]').onclick = async () => { await api(`/api/personas/${encodeURIComponent(p.id)}`, { method: "DELETE" }); b.remove(); };
+      b.querySelector('[data-a="s"]').onclick = async () => {
+        const want = clean(v("id"));
+        if (want !== id && used.has(want)) return toast(`There is a persona with the ID “${want}” already`);
+        const r = await api(`/api/personas/${encodeURIComponent(want)}`, { method: "PUT", body: { name: v("name"), description: v("description"), body: v("body") } });
+        if (id && id !== r.id) { await api(`/api/personas/${encodeURIComponent(id)}`, { method: "DELETE" }); used.delete(id); }  // renamed
+        used.add(id = r.id); b.querySelector('[data-k="id"]').value = id; toast("Persona saved");
+      };
+      b.querySelector('[data-a="d"]').onclick = async () => { if (id) { await api(`/api/personas/${encodeURIComponent(id)}`, { method: "DELETE" }); used.delete(id); } b.remove(); };
       box.append(b);
     };
-    ps.forEach(row);
-    $("#padd").onclick = () => row({ id: "new-persona", name: "New persona", description: "", body: "" });
+    ps.forEach(p => row(p));
+    $("#padd").onclick = () => {
+      const ids = new Set([...used, ...[...box.querySelectorAll('[data-k="id"]')].map(i => i.value)]);
+      let n = 1; while (ids.has(n === 1 ? "new-persona" : `new-persona-${n}`)) n++;
+      row({ id: n === 1 ? "new-persona" : `new-persona-${n}`, name: "New persona", description: "", body: "" }, true);
+    };
   },
   async soul(c) {
     const m = await api("/api/memory");
@@ -738,7 +756,8 @@ const SET = {
       <p class="faint">auto: Tavily, Brave, SearXNG, then key-less meta search.</p><button class="btn pri" id="saveSec">Save</button>`;
     const draw = () => { const b = $("#sec"); b.innerHTML = ""; for (const [k, v] of Object.entries(cfg.secrets)) b.append(el("div", "field", `<label class="mono">${esc(k)}${k === "GITHUB_TOKEN" ? ' <span class="faint">– for the GitHub MCP</span>' : ""}</label><input class="inp" type="password" data-k="${esc(k)}" value="${esc(v)}">`)); };
     draw();
-    $("#addSec").onclick = () => { const n = $("#newSecName").value.trim().toUpperCase(); if (n) { cfg.secrets[n] = ""; draw(); } };
+    $("#addSec").onclick = () => { const n = $("#newSecName").value.trim().toUpperCase(); if (!n) return; const typed = [...c.querySelectorAll("#sec input")].map(i => [i.dataset.k, i.value]);
+      cfg.secrets[n] ??= ""; draw(); for (const i of c.querySelectorAll("#sec input")) i.value = Object.fromEntries(typed)[i.dataset.k] ?? i.value; };
     const had = { ...cfg.secrets };
     $("#saveSec").onclick = () => {  // S.cfg may be a newer copy than the one this page was drawn from: change only what was typed
       const now = S.cfg; now.secrets = { ...now.secrets };
@@ -856,6 +875,9 @@ async function renderRagBar() {
 // another Flintbox program may have changed the shared config (connections, keys) meanwhile
 window.addEventListener("focus", async () => { try { S.cfg = await api("/api/config"); renderModels(); renderGuard(); } catch { } });
 
+// An action that failed says so, also where nothing else reports it.
+window.addEventListener("unhandledrejection", e => { if (e.reason?.message && e.reason.name !== "AbortError") toast(e.reason.message, 8000); });
+
 (async function boot() {
   setupApp(await api("/api/app").catch(() => null));
   hydrateIcons(); setTheme(document.documentElement.dataset.theme); setRunning(false);
@@ -871,4 +893,6 @@ window.addEventListener("focus", async () => { try { S.cfg = await api("/api/con
   if (last && S.sessions.find(s => s.id === last)) await openSession(last); else showEmpty();
   renderRight();
   input.focus();
+  // a conversation left while it works ends unseen: its dot in the list must go out
+  setInterval(() => { if (!document.hidden && !$("#search").value && S.sessions.some(s => s.running && s.id !== S.sid)) loadSessions().catch(() => {}); }, 5000);
 })();

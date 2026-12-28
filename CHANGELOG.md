@@ -19,6 +19,11 @@ under the minor version they belong to, and they are included in the next publis
   answer that ended while there was no connection is loaded.
 - A new request has its rewind button at once, deleting the conversation that is answering no longer blocks the Send
   button, and the automatic title does not replace one you typed.
+- Numbered lists in answers keep their numbers when there is text or an empty line between the items, and links with
+  `__` or parentheses in the address work.
+- An action that fails says so, for example a file that cannot be attached.
+- Personas can be renamed and deleted, and several new ones no longer replace each other. Keys that were typed but not
+  saved stay when another one is added.
 
 ## 0.24.12 – 2026-12-28
 

@@ -97,6 +97,7 @@ Set-Content -Path "$conv\VERSION" -Value $V.llama
 # training environment setup (run by the installer)
 Copy-Item "packaging\setup-train-env.ps1" $tools
 uv run python -c "import json; from flintbox import train; print(json.dumps(train.install_spec(), indent=1))" | Set-Content -Encoding UTF8 "$tools\train-env.json"
+if ($LASTEXITCODE) { throw "train-env.json could not be written" }
 
 $mb = [math]::Round(((Get-ChildItem $tools -Recurse -File | Measure-Object Length -Sum).Sum / 1MB), 0)
 Write-Host "Bundled tools: $mb MB unpacked"
