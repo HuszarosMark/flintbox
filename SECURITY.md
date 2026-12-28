@@ -10,6 +10,9 @@ Use GitHub's private vulnerability reporting on this repository (*Security › R
 open a public issue for a security problem. Include the Flintbox version, what an attacker controls (a web page, a file
 in the working folder, a plugin marketplace, a model's output…) and the steps to reproduce.
 
+**Supported versions:** the newest release. Security corrections are not made for older ones; see
+[VERSIONING.md](VERSIONING.md#what-is-supported).
+
 ## What Flintbox protects against
 
 The full description, the settings and a checklist for company use are in [docs/security.md](docs/security.md).

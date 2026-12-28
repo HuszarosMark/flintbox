@@ -25,4 +25,4 @@ with screenshots and worked examples. The guides below are the reference: how ea
 | [Troubleshooting](troubleshooting.md) | Symptoms, causes and fixes |
 | [Release builds](signing.md) | The release workflow on GitHub Actions and the prepared code signing |
 
-Release history: [CHANGELOG.md](../CHANGELOG.md). Working on Flintbox itself: [CONTRIBUTING.md](../CONTRIBUTING.md).
+Release history: [CHANGELOG.md](../CHANGELOG.md). What the version numbers mean: [VERSIONING.md](../VERSIONING.md). Working on Flintbox itself: [CONTRIBUTING.md](../CONTRIBUTING.md).

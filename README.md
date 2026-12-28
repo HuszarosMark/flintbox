@@ -193,6 +193,7 @@ settings. You choose whether it may change files only in the open folder or anyw
 | [Configuration](docs/configuration.md) | `config.json` reference, environment variables, files on disk |
 | [Troubleshooting](docs/troubleshooting.md) | Known failure modes and their fixes |
 | [Changelog](CHANGELOG.md) | Release history |
+| [Versioning policy](VERSIONING.md) | What a version number promises, updates and going back, supported versions, how releases are made |
 | [Contributing](CONTRIBUTING.md) | Development setup, tests, code style, releases |
 
 ## Building from source
@@ -278,9 +279,10 @@ packaging/          PyInstaller spec, Inno Setup script, vendor.ps1 (bundled too
 
 ## Versioning
 
-Flintbox follows `MAJOR.MINOR.PATCH`. Minor versions add capabilities. Patch versions only fix defects, and their changes
-are folded into the next release's notes. Every release ships one installer that contains all five programs. See
-[CHANGELOG.md](CHANGELOG.md).
+Flintbox follows [Semantic Versioning](https://semver.org). **1.0.0 is the first stable version.** PATCH versions (1.0.1) only correct
+faults, MINOR versions (1.1.0) add functions, and only a MAJOR version (2.0.0) may break something you rely on. Every release ships one
+installer that contains all five programs. The [versioning policy](VERSIONING.md) says what is covered, what is supported and how
+releases are made; the [changelog](CHANGELOG.md) says what changed.
 
 ## Privacy
 

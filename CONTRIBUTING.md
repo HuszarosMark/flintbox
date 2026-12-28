@@ -87,6 +87,8 @@ Update the guide when you change behaviour. Update the manual when the change is
 
 ## Releases
 
+[VERSIONING.md](VERSIONING.md) says which change gets which number and what must hold before a release.
+
 Maintainers release by pushing a `v<version>` tag that matches `version` in `pyproject.toml` and
 `vscode/package.json`. The steps:
 
