@@ -1493,7 +1493,7 @@ async def evals_set(name: str):
 @app.put("/api/evals/sets/{name}")
 async def evals_set_save(name: str, body: dict = Body(...)):
     try:
-        return evals.save_set(name, body.get("items", []), body.get("source", "manual"))
+        return evals.save_set(name, body.get("items", []), body.get("source", "manual"), new=bool(body.get("new")))
     except Exception as e:
         raise HTTPException(400, str(e))
 

@@ -8,6 +8,8 @@ under the minor version they belong to, and they are included in the next publis
 - **Fixed in Model Builder:** *Stop* works while a run is still being prepared; a run whose program was closed no longer says *Still working* for ever; a trained
   adapter stays in *My models* when merging or exporting was stopped or failed; an export that cannot start ends with a message; and a build that crashed says
   that its model is not the finished one.
+- **Fixed in *Evaluation*:** the scores of the judge model were thrown away; a second test set with the same name replaced the first one and lost the examples
+  taken out of the dataset; connection errors were scored as answers; and a run is judged and shown with the questions it answered, also when the test set was edited later.
 
 ## 0.24.9 – 2026-12-28
 

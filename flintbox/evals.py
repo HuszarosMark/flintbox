@@ -67,9 +67,17 @@ def _clean_item(it: dict) -> dict | None:
             "keywords": [k for k in kws if k]}
 
 
-def save_set(name: str, items: list[dict], source: str = "") -> dict:
+def free_name(name: str):
+    """Creating a test set never replaces one: its examples may exist nowhere else, when they were taken out of a dataset."""
+    if (SETS / f"{_safe(name)}.json").exists():
+        raise RuntimeError(f"There is a test set called “{_safe(name)}” already. Give this one another name.")
+
+
+def save_set(name: str, items: list[dict], source: str = "", new: bool = False) -> dict:
     _dirs()
     name = _safe(name)
+    if new:
+        free_name(name)
     clean = [c for c in (_clean_item(i) for i in items) if c]
     if not clean:
         raise RuntimeError("The test set is empty")
@@ -94,6 +102,7 @@ def set_from_folder(name: str, folder: str, n: int = 50, part: str = "eval", see
     """Up to n questions of a Data Prep folder (0 = all). part="eval" takes the examples the folder keeps apart, which
     no training sees; part="all" also takes the training part, for a folder no tested model was trained on."""
     from . import dataprep
+    free_name(name)
     root = Path(folder).expanduser()
     files = dataprep.inspect(str(root)).get("files") or {}
     items, seen = [], set()
@@ -127,6 +136,7 @@ def set_from_folder(name: str, folder: str, n: int = 50, part: str = "eval", see
 def set_from_dataset(name: str, dataset: str, n: int = 20, holdout: bool = True, seed: int = 7) -> dict:
     """Take n examples of a training dataset as a test set: the last assistant answer becomes the reference.
     holdout=True removes them from the dataset, so the trained model is tested on examples it has never seen."""
+    free_name(name)
     f = DATASETS / f"{_safe(dataset)}.jsonl"
     if not f.exists():
         raise RuntimeError("No such dataset")
@@ -141,8 +151,10 @@ def set_from_dataset(name: str, dataset: str, n: int = 20, holdout: bool = True,
     items = [it for it in (_qa_item(recs[i]["messages"]) for i in pick) if it]
     d = save_set(name, items, source=f"dataset: {dataset}" + (" (held out from training)" if holdout else ""))
     if holdout:
-        keep = [r for i, r in enumerate(recs) if i not in set(pick)]
-        f.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in keep), encoding="utf-8")
+        out = set(pick)
+        tmp = f.with_name(f.name + ".tmp")
+        tmp.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for i, r in enumerate(recs) if i not in out), encoding="utf-8")
+        tmp.replace(f)
     return {**d, "removed": len(pick) if holdout else 0}
 
 
@@ -197,9 +209,14 @@ def score_run(run: dict, items: list[dict]):
     for res in run["results"]:
         it = items[res["item"]]
         ref, kws = it.get("reference", ""), it.get("keywords", [])
-        base_txt = (res["outputs"].get(base_id) or {}).get("text") if base_id else None
+        base = (res["outputs"].get(base_id) or {}) if base_id else {}
+        base_txt = None if base.get("error") else base.get("text")
         for vid, o in res["outputs"].items():
-            sc = {}
+            if o.get("error"):  # the model did not answer: nothing to score
+                o["scores"] = {}
+                continue
+            judged = (o.get("scores") or {}).get("judge")
+            sc = {} if judged is None else {"judge": judged}
             if ref:
                 sc["f1"] = round(token_f1(o["text"], ref), 4)
                 sc["rouge_l"] = round(rouge_l(o["text"], ref), 4)
@@ -212,8 +229,11 @@ def score_run(run: dict, items: list[dict]):
             o["scores"] = sc
     agg = {}
     for vid in vids:
-        outs = [r["outputs"][vid] for r in run["results"] if vid in r["outputs"]]
+        every = [r["outputs"][vid] for r in run["results"] if vid in r["outputs"]]
+        outs = [o for o in every if not o.get("error")]
         a: dict = {"n": len(outs)}
+        if len(every) > len(outs):
+            a["failed"] = len(every) - len(outs)
         for k in ("f1", "rouge_l", "keywords", "change", "judge"):
             vals = [o["scores"][k] for o in outs if k in o.get("scores", {})]
             if vals:
@@ -234,7 +254,7 @@ def score_run(run: dict, items: list[dict]):
             w = l = t = 0
             for r in run["results"]:
                 o, b = r["outputs"].get(vid), r["outputs"].get(base_id)
-                if not o or not b:
+                if not o or not b or o.get("error") or b.get("error"):
                     continue
                 key = "judge" if "judge" in o["scores"] and "judge" in b["scores"] else \
                       "f1" if "f1" in o["scores"] else None
@@ -252,34 +272,53 @@ JUDGE_SYSTEM = ("You are a strict, impartial evaluator. Several answers (A, B, C
                 "judge correctness against it. Return only JSON, e.g. {\"A\": 7, \"B\": 4}.")
 
 
+def run_items(run: dict) -> list[dict]:
+    """The questions the run answered. The set may have been edited since then; older runs do not have their own copy."""
+    items = run.get("items")
+    if items is None:
+        items = get_set(run["set"])["items"]
+        if len(items) != len(run["results"]):
+            raise RuntimeError("The test set was changed after this run, so its answers cannot be matched to the questions any more. Run it again.")
+    return items
+
+
 async def judge(run_id: str):
     """Score every answer with the active model (answers are shuffled and anonymised per item)."""
     from .llm import LLM
     run = get_run(run_id)
-    items = get_set(run["set"])["items"]
+    items = run_items(run)
+    asked = failed = 0
+    last = ""
     cfg = config.load()
     llm = LLM(config.get_provider(cfg), cfg["active"]["model"], timeout=300)
     rng = random.Random(run_id)
     for res in run["results"]:
         it = items[res["item"]]
-        vids = list(res["outputs"])
+        vids = [v for v, o in res["outputs"].items() if not o.get("error")]
+        if not vids:
+            continue
         rng.shuffle(vids)
         letters = {vid: chr(65 + i) for i, vid in enumerate(vids)}
         q = "\n".join(f"{m['role']}: {m.get('content') or ''}" for m in it["messages"])[-4000:]
         ans = "\n\n".join(f"### {letters[v]}\n{res['outputs'][v]['text'][:2500]}" for v in vids)
         ref = f"\n\nReference answer:\n{it['reference'][:2500]}" if it.get("reference") else ""
+        asked += 1
         try:
-            txt = await llm.simple(JUDGE_SYSTEM, f"Question / conversation:\n{q}{ref}\n\nAnswers:\n{ans}", max_tokens=300)
+            txt = await llm.simple(JUDGE_SYSTEM, f"Question / conversation:\n{q}{ref}\n\nAnswers:\n{ans}", max_tokens=300, think=False)
             m = re.search(r"\{[^{}]*\}", txt)
             got = json.loads(m.group(0)) if m else {}
-        except Exception:  # noqa: BLE001
-            got = {}
+        except Exception as e:  # noqa: BLE001
+            got, last = {}, str(e)
+        if not any(isinstance(got.get(x), (int, float)) for x in letters.values()):
+            failed += 1
         for v in vids:
             s = got.get(letters[v])
             if isinstance(s, (int, float)):
                 res["outputs"][v].setdefault("scores", {})["judge"] = round(max(0, min(10, float(s))) / 10, 3)
+    if asked and failed == asked:
+        raise RuntimeError(f"The judge model gave no score{': ' + last if last else ' in the form it was asked for. Try another model'}")
     score_run(run, items)
-    run["judged"] = time.time()
+    run["judged"], run["judge_failed"] = time.time(), failed
     _save_run(run)
     return run["summary"]
 
@@ -331,6 +370,10 @@ def _job_cfg(jid: str) -> dict:
     return json.loads((JOBS / jid / "job.json").read_text(encoding="utf-8"))["cfg"]
 
 
+def _output(e: dict) -> dict:
+    return {k: e.get(k) for k in ("text", "secs", "tokens", "ref_nll")} | ({"error": e["error"]} if e.get("error") else {})
+
+
 def start_run(set_name: str, variants: list[dict], max_new_tokens: int = 256, use_judge: bool = False) -> dict:
     """variants: {"kind": "base", "base_model"} | {"kind": "adapter", "job"} | {"kind": "endpoint", "provider", "model"}"""
     _dirs()
@@ -372,7 +415,7 @@ def start_run(set_name: str, variants: list[dict], max_new_tokens: int = 256, us
 
     job = Job("eval", {"name": f"Test: {ts['name']}", "set": ts["name"]}, root=RUNS)
     run = {"id": job.id, "set": ts["name"], "variants": vs, "max_new_tokens": max_new_tokens, "status": "running",
-           "started": time.time(), "results": [{"item": i, "outputs": {}} for i in range(len(items))],
+           "started": time.time(), "items": items, "results": [{"item": i, "outputs": {}} for i in range(len(items))],
            "judge": use_judge}
     _save_run(run)
     JOBS_LIVE[job.id] = job
@@ -386,8 +429,7 @@ def start_run(set_name: str, variants: list[dict], max_new_tokens: int = 256, us
                 except json.JSONDecodeError:
                     continue
                 if e.get("event") == "result":
-                    run["results"][e["item"]]["outputs"][e["variant"]] = {
-                        k: e.get(k) for k in ("text", "secs", "tokens", "ref_nll")}
+                    run["results"][e["item"]]["outputs"][e["variant"]] = _output(e)
 
     async def go():
         try:
@@ -408,30 +450,39 @@ def start_run(set_name: str, variants: list[dict], max_new_tokens: int = 256, us
                     for i, it in enumerate(items):
                         if job.status != "running":
                             break
-                        t0 = time.time()
+                        t0, err = time.time(), ""
                         try:
                             r = await llm.complete(it["messages"], temperature=0, max_tokens=max_new_tokens)
                             txt = r["content"]
                         except Exception as e:  # noqa: BLE001
-                            txt = f"[error: {e}]"
-                        line = {"event": "result", "item": i, "variant": v["id"], "text": txt,
+                            txt, err = "", str(e)[:500] or type(e).__name__
+                        line = {"event": "result", "item": i, "variant": v["id"], "text": txt, "error": err,
                                 "secs": round(time.time() - t0, 2), "tokens": None, "ref_nll": None}
                         with open(job.dir / "results.jsonl", "a", encoding="utf-8") as fh:
                             fh.write(json.dumps(line, ensure_ascii=False) + "\n")
             collect()
             score_run(run, items)
+            dead = [v["label"] for v in vs if run["summary"][v["id"]].get("failed") and not run["summary"][v["id"]]["n"]]
+            _save_run(run)
+            if dead and job.status == "running":
+                why = next(o["error"] for r in run["results"] for o in r["outputs"].values() if o.get("error"))
+                raise RuntimeError(f"{', '.join(dead)} did not answer a single question: {why}")
+            if use_judge and job.status == "running":  # part of the run: the page keeps asking until it is done
+                job.phase("judging")
+                await judge(run["id"])
+                run.update(get_run(run["id"]))
+                run.pop("log", None)
             if job.status == "running":
                 job.status = "done"
             run["status"] = job.status
             _save_run(run)
-            if use_judge and job.status == "done":
-                await judge(run["id"])
         except Exception as e:  # noqa: BLE001
             job.status = "failed"
             with open(job.log, "a", encoding="utf-8") as fh:
                 fh.write(f"\n[error] {e}\n")
-            run["status"] = "failed"
-            collect()
+            run["status"], run["error"] = "failed", str(e)
+            if not run.get("summary"):
+                collect()
             _save_run(run)
         finally:
             job.ended = time.time()
@@ -452,7 +503,7 @@ def live_partial(rid: str) -> dict:
             except json.JSONDecodeError:
                 continue
             if e.get("event") == "result":
-                run["results"][e["item"]]["outputs"][e["variant"]] = {k: e.get(k) for k in ("text", "secs", "tokens", "ref_nll")}
+                run["results"][e["item"]]["outputs"][e["variant"]] = _output(e)
             elif e.get("event") == "phase":
                 run["phase"] = e.get("phase")
     return run

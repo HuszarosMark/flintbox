@@ -65,7 +65,7 @@ def test_folder_set_takes_only_what_training_never_saw(folder):
     assert [(i["messages"][-1]["content"], i["reference"]) for i in s["items"]] == [("Q1?", "A1"), ("Q2?", "A2")]
     assert s["items"][0]["messages"][0]["role"] == "system"
     assert "held out" in evals.get_set("p")["source"]
-    assert len(evals.set_from_folder("p", d, part="all")["items"]) == 3
+    assert len(evals.set_from_folder("p2", d, part="all")["items"]) == 3
 
 
 def test_folder_set_limits_the_number_and_stays_the_same(folder):

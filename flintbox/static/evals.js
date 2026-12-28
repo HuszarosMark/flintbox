@@ -114,9 +114,15 @@ window.Evals = (() => {
     $("#evAdd").onclick = () => { E.set.items.push({ messages: [{ role: "user", content: "" }], reference: "", keywords: [] }); drawItems(); };
     $("#evSave").onclick = async () => { try { E.set = await api(`/api/evals/sets/${encodeURIComponent(E.set.name)}`, { method: "PUT", body: { items: E.set.items, source: E.set.source } }); toast("Saved"); loadSets(); } catch (e) { toast(e.message, 5000); } };
   }
+  // a test set is never replaced by a new one
+  function freeName(name) {
+    const taken = new Set(E.sets.map(s => s.name)); let n = name;
+    for (let i = 2; taken.has(n); i++) n = `${name}-${i}`;
+    return n;
+  }
   function newSet() {
     const { body, close } = modal(`<h2>New test set</h2>
-      <div class="field"><label>Name</label><input class="inp" id="nsName" value="test-${new Date().toISOString().slice(0, 10)}"></div>
+      <div class="field"><label>Name</label><input class="inp" id="nsName" value="${esc(freeName(`test-${new Date().toISOString().slice(0, 10)}`))}"></div>
       <div class="tabs" style="margin-bottom:12px"><button class="on" data-m="folder">From a Data Prep folder</button><button data-m="ds">From a dataset</button><button data-m="man">Manually</button></div>
       <div data-tab="folder"><div class="field"><label for="nsFolder">Data Prep folder</label><div class="row" style="gap:6px"><select class="inp grow" id="nsFolder"></select><button class="btn sm" id="nsPick">${icon("folder", 13)} Choose folder</button></div>
           <div class="faint" id="nsInfo" style="margin-top:4px"></div></div>
@@ -162,7 +168,7 @@ window.Evals = (() => {
           E.set = r;
         } else {
           const items = body.querySelector("#nsText").value.split("\n").map(l => l.trim()).filter(Boolean).map(l => { const [q, ref] = l.split(/\t| \|\| /); return { prompt: q, reference: ref || "" }; });
-          E.set = await api(`/api/evals/sets/${encodeURIComponent(name)}`, { method: "PUT", body: { items, source: "manual" } });
+          E.set = await api(`/api/evals/sets/${encodeURIComponent(name)}`, { method: "PUT", body: { items, source: "manual", new: true } });
         }
         close(); loadSets();
       } catch (e) { toast(e.message, 5000); }
@@ -215,6 +221,7 @@ window.Evals = (() => {
       ${cols.length ? `<table class="evtab"><thead><tr><th>Model</th>${cols.map(([k, l, , t]) => `<th title="${esc(t)}">${l}</th>`).join("")}<th title="Compared with the base model: better / worse / tie">vs. base</th></tr></thead><tbody>
         ${run.variants.map(v => { const s = S2[v.id] || {}; return `<tr><td><b>${esc(v.label)}</b> <span class="faint">${{ base: "base", adapter: "LoRA", endpoint: "connection" }[v.kind]}</span></td>${cols.map(([k, , f]) => `<td class="${best[k] != null && s[k] === best[k] ? "best" : ""}">${f(s[k])}${k !== "words" && k !== "secs" && k !== "ref_ppl" && s[k] != null ? `<div class="bar"><i style="width:${Math.round(s[k] * 100)}%"></i></div>` : ""}</td>`).join("")}<td>${s.vs_base ? `<span class="ok">${s.vs_base.win}</span> / <span class="err">${s.vs_base.loss}</span> / ${s.vs_base.tie}` : "–"}</td></tr>`; }).join("")}
       </tbody></table>` : `<div class="faint" style="margin:10px 0">${run.status === "running" ? "Scores appear at the end of the run." : "No scores (no reference answers – turn on the judge)."}</div>`}
+      ${run.error ? `<div class="errbox" style="margin:8px 0">${esc(run.error)}</div>` : ""}${run.variants.filter(v => S2[v.id]?.failed).map(v => `<div class="note" style="margin:8px 0">${esc(v.label)}: ${S2[v.id].failed} questions were not answered; they are not in the averages.</div>`).join("")}${run.judge_failed ? `<div class="note" style="margin:8px 0">The judge gave no score for ${run.judge_failed} questions.</div>` : ""}
       ${run.log && run.status !== "done" ? `<details ${run.status === "failed" ? "open" : ""}><summary class="faint">Log</summary><div class="logbox">${esc(run.log)}</div></details>` : ""}
       ${others.length && base ? `<div class="row" style="gap:6px;margin:14px 0 4px"><span class="faint">Difference from the base model:</span>${others.map(v => `<button class="chip ${E.cmp === v.id ? "on" : ""}" data-v="${esc(v.id)}">${esc(v.label)}</button>`).join("")}<span class="faint" style="margin-left:8px"><span class="dadd">new</span> <span class="ddel">dropped</span></span></div>` : ""}
       <div id="erItems"></div></div>`;
@@ -226,16 +233,17 @@ window.Evals = (() => {
     if (!quiet) box.scrollIntoView({ behavior: "smooth", block: "nearest" });
   }
   function drawRunItems(run, base) {
-    const box = $("#erItems"); const items = E.set?.name === run.set ? E.set.items : [];
+    const box = $("#erItems"); const items = run.items || (E.set?.name === run.set && E.set.items.length === run.results.length ? E.set.items : []);
     box.innerHTML = run.results.map(r => {
       const it = items[r.item] || { messages: [], reference: "" };
       const q = [...it.messages].reverse().find(m => m.role === "user")?.content || "";
       const cells = run.variants.map(v => {
         const o = r.outputs[v.id];
         if (!o) return `<div class="evans pending"><div class="faint">${esc(v.label)}</div><span class="faint">…</span></div>`;
+        if (o.error) return `<div class="evans"><b style="font-size:12.5px">${esc(v.label)}</b><div class="faint">No answer: ${esc(o.error)}</div></div>`;
         const sc = o.scores || {};
         const tags = [sc.judge != null ? `judge ${pct(sc.judge)}` : "", sc.f1 != null ? `match ${pct(sc.f1)}` : "", sc.keywords != null ? `keywords ${pct(sc.keywords)}` : "", o.ref_nll != null ? `nll ${o.ref_nll.toFixed(2)}` : "", sc.change != null ? `change ${pct(sc.change)}` : ""].filter(Boolean).join(" · ");
-        const showDiff = base && v.id === E.cmp && r.outputs[base.id];
+        const showDiff = base && v.id === E.cmp && r.outputs[base.id] && !r.outputs[base.id].error;
         return `<div class="evans ${v.id === E.cmp ? "cmp" : ""}"><div class="row"><b style="font-size:12.5px">${esc(v.label)}</b><span class="spacer"></span><span class="faint" style="font-size:11.5px">${tags}</span></div>
           <div class="txt">${showDiff ? wordDiff(r.outputs[base.id].text, o.text) : esc(o.text)}</div></div>`;
       }).join("");

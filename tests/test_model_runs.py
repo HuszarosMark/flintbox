@@ -117,6 +117,13 @@ def test_a_build_that_crashed_is_not_reported_as_done(jobs, tmp_path, monkeypatc
     assert job.status != "done" or job.cfg.get("error") or job.cfg.get("export_error"), "the crash is not shown anywhere"
 
 
+def write_run(items, variants, outputs, rid="r1", set_name="s"):
+    evals._dirs()
+    (evals.RUNS / rid).mkdir()
+    evals._save_run({"id": rid, "set": set_name, "variants": variants, "status": "done", "started": 1.0,
+                     "results": [{"item": i, "outputs": o} for i, o in enumerate(outputs)]})
+
+
 @pytest.fixture
 def model(monkeypatch):
     """A stand-in for the connected model: set reply (judge) or complete (answers)."""
@@ -135,3 +142,58 @@ def model(monkeypatch):
     monkeypatch.setattr(llm, "LLM", Fake)
     monkeypatch.setattr(config, "get_provider", lambda *a, **k: {"id": "p", "name": "p"})
     return box
+VS = [{"id": "base", "kind": "base", "label": "Base"}, {"id": "a", "kind": "adapter", "label": "A"}]
+
+
+def test_judge_scores_are_kept(jobs, model, run):
+    evals.save_set("s", [{"prompt": "q", "reference": "yes"}])
+    write_run(None, VS, [{"base": {"text": "no"}, "a": {"text": "yes"}}])
+    summary = run(evals.judge("r1"))
+    assert summary["a"].get("judge") == 0.8
+    assert evals.get_run("r1")["results"][0]["outputs"]["a"]["scores"].get("judge") == 0.8
+
+
+def test_judging_uses_the_questions_the_run_answered(jobs, model, run):
+    evals.save_set("s", [{"prompt": "q1", "reference": "red"}, {"prompt": "q2", "reference": "blue"}])
+
+    async def answer():
+        model["complete"] = lambda: {"content": "red"}
+        r = evals.start_run("s", [{"kind": "endpoint", "provider": "p", "model": "m"}])
+        await train.JOBS_LIVE[r["id"]].task
+        return r["id"]
+    rid = run(answer())
+    before = evals.get_run(rid)["results"][0]["outputs"]["ep-0"]["scores"]["f1"]
+    evals.save_set("s", [{"prompt": "q0", "reference": "green"}, {"prompt": "q1", "reference": "red"}])  # question added on top
+    run(evals.judge(rid))
+    after = evals.get_run(rid)["results"][0]["outputs"]["ep-0"]["scores"]["f1"]
+    assert (before, after) == (1.0, 1.0), "an old answer is scored against another question's reference"
+
+
+def test_a_model_that_never_answered_gets_no_score(jobs, model, run):
+    evals.save_set("s", [{"prompt": "q", "reference": "error handling"}])
+
+    def boom():
+        raise RuntimeError("connection refused")
+    model["complete"] = boom
+
+    async def go():
+        r = evals.start_run("s", [{"kind": "endpoint", "provider": "p", "model": "m"}])
+        await train.JOBS_LIVE[r["id"]].task
+        return r["id"]
+    r = evals.get_run(run(go()))
+    assert r["status"] == "failed" or "f1" not in r["summary"]["ep-0"], "the error message was scored as an answer"
+
+
+def test_a_second_test_set_of_the_same_name_does_not_lose_the_held_out_examples(jobs):
+    rows = [{"messages": [{"role": "user", "content": f"q{i}"}, {"role": "assistant", "content": f"a{i}"}]} for i in range(40)]
+    f = evals.DATASETS / "d.jsonl"
+    f.write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
+    evals.set_from_dataset("test-2026-12-27", "d", n=10)
+    try:
+        evals.set_from_dataset("test-2026-12-27", "d", n=10)
+    except RuntimeError:
+        pass  # refusing is fine
+    kept = {json.loads(ln)["messages"][0]["content"] for ln in f.read_text(encoding="utf-8").splitlines()}
+    for s in evals.SETS.glob("*.json"):
+        kept |= {i["messages"][-1]["content"] for i in json.loads(s.read_text(encoding="utf-8"))["items"]}
+    assert len(kept) == 40, f"{40 - len(kept)} examples are neither in the dataset nor in a test set"
