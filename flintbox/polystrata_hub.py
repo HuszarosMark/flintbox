@@ -223,7 +223,11 @@ async def search(q: str, limit: int = 12) -> dict:
 
         async def look(m: dict) -> dict:
             async with gate:
-                vs = variants(await hub._tree(c, m["id"]))
+                try:
+                    vs = variants(await hub._tree(c, m["id"]))
+                except httpx.HTTPError as e:
+                    return {"id": m["id"], "downloads": m.get("downloads", 0), "variants": [], "family": "",
+                            "why": f"Hugging Face does not give its file list ({type(e).__name__})"}
                 got = await check(m["id"], vs) if vs else {"family": "", "why": "no quantized GGUF model in it"}
                 if got["family"] == "qwen4":
                     vs = [v for v in vs if v["gb"] > QWEN4_MIN_GB]

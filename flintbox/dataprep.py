@@ -869,7 +869,11 @@ async def prepare(spec: dict, out: Path, job, llm=None) -> dict:
         p = json.loads((out / "hf_progress.json").read_text(encoding="utf-8"))
         for k, v in (p.get("dropped") or {}).items():
             drop(k, v)
-        man["sources"]["hf"] = {"docs": p["docs"], "chars": p["chars"], "by": p.get("by"), "datasets": src["hf_list"]}
+        for k, v in (p.get("failed") or {}).items():
+            _log(job, f"{k} could not be used: {v}")
+        if p.get("failed") and not p["docs"]:
+            raise RuntimeError("No text came from Hugging Face. " + " ".join(f"{k}: {v}" for k, v in p["failed"].items()))
+        man["sources"]["hf"] = {"docs": p["docs"], "chars": p["chars"], "by": p.get("by"), "failed": p.get("failed") or {}, "datasets": src["hf_list"]}
         man["files"]["text"].append("text/hf.jsonl")
         if f_ != "text" and not docs:  # only Hugging Face text: write the examples from (a sample of) it
             with (out / "text" / "hf.jsonl").open(encoding="utf-8") as fh:

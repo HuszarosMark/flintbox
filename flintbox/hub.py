@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import ctypes
 import hashlib
 import json
@@ -156,15 +157,15 @@ async def system() -> dict:
 _tree_cache: dict[str, tuple[float, list]] = {}
 
 
-async def _tree(c: httpx.AsyncClient, repo: str) -> list[dict]:
+async def _tree(c: httpx.AsyncClient, repo: str, fresh: bool = False) -> list[dict]:
+    """Every file of a repository. httpx.HTTPError when the list, or a part of it, does not come: only a complete one is kept."""
     hit = _tree_cache.get(repo)
-    if hit and time.time() - hit[0] < 3600:
+    if hit and time.time() - hit[0] < 3600 and not fresh:
         return hit[1]
     files, url = [], f"{HF}/api/models/{repo}/tree/main?recursive=true&expand=false"
     for _ in range(8):
         r = await c.get(url, headers=_headers())
-        if r.status_code >= 400:
-            break
+        r.raise_for_status()
         files += [f for f in r.json() if f.get("type") == "file"]
         nxt = re.search(r'<([^>]+)>;\s*rel="next"', r.headers.get("link", ""))
         if not nxt:
@@ -187,7 +188,7 @@ def gguf_quants(files: list[dict]) -> list[dict]:
         if any(x in p.lower() for x in ("dflash", "eagle")) or \
                 any(part.lower() in ("mtp", "draft", "drafts") for part in Path(p).parts[:-1]):
             continue
-        if size < 50e6 or any(x in low for x in ("mmproj", "imatrix", "draft")) or re.search(r"(^|[-_.])mtp([-_.]|$)", low):
+        if any(x in low for x in ("mmproj", "imatrix", "draft")) or re.search(r"(^|[-_.])mtp([-_.]|$)", low):
             continue
         stem = re.sub(r"-\d{5}-of-\d{5}(?=\.gguf$)", "", p)
         v = variants.setdefault(stem, {"name": Path(stem).name, "files": [], "size": 0,
@@ -196,7 +197,7 @@ def gguf_quants(files: list[dict]) -> list[dict]:
         v["size"] += size
     groups: dict[str, dict] = {}
     for v in variants.values():
-        if v["quant"] == "?":
+        if v["quant"] == "?" or v["size"] < 50e6:  # of all its parts: the first one may hold the header only
             continue
         v["files"].sort()
         groups.setdefault(v["quant"], {"quant": v["quant"], "variants": []})["variants"].append(v)
@@ -307,7 +308,11 @@ async def model_info(repo: str) -> dict:
                                                          "cardData", "gated", "lastModified", "createdAt", "gguf")])
         r.raise_for_status()
         m = r.json()
-        files = await _tree(c, repo)
+        try:
+            files = await _tree(c, repo)
+        except httpx.HTTPError as e:  # the page still shows what is known
+            log.warning("no file list of %s: %s", repo, e)
+            files = []
         readme = ""
         rr = await c.get(f"{HF}/{repo}/raw/main/README.md", headers=_headers())
         if rr.status_code == 200:
@@ -361,7 +366,11 @@ async def gguf_versions(repo: str, limit: int = 4) -> list[dict]:
                 ids = await tagged("quantized", base["id"])
         out = []
         for i in ids:
-            q = gguf_quants(await _tree(c, i))
+            try:
+                q = gguf_quants(await _tree(c, i))
+            except httpx.HTTPError as e:
+                log.warning("no file list of %s: %s", i, e)
+                continue
             if q:
                 out.append({"id": i, "quants": q})
             if len(out) >= limit:
@@ -504,6 +513,34 @@ async def fetch(t: tasks.Task, files: list[tuple[str, dict, Path]]):
             tmp.replace(out)
 
 
+@contextlib.asynccontextmanager
+async def only_here(t: tasks.Task, lock: Path, waiting: str):
+    """The same work in the other Flintbox programs waits. Windows frees the lock when a program ends."""
+    with open(lock, "a+b") as fh:
+        while True:
+            try:
+                lock_file(fh, True)
+                break
+            except OSError:
+                t.progress(0, 0, waiting)
+                await asyncio.sleep(1)
+        try:
+            yield
+        finally:
+            with contextlib.suppress(OSError):
+                lock_file(fh, False)
+
+
+def lock_file(fh, on: bool):
+    if os.name == "nt":
+        import msvcrt
+        fh.seek(0)
+        msvcrt.locking(fh.fileno(), msvcrt.LK_NBLCK if on else msvcrt.LK_UNLCK, 1)
+    else:
+        import fcntl
+        fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB if on else fcntl.LOCK_UN)
+
+
 def _sha256(path: Path, t: tasks.Task) -> str:
     h = hashlib.sha256()
     with open(path, "rb") as fh:
@@ -533,12 +570,19 @@ def start_file_download(repo: str, files: list[str], to_engine: bool = False) ->
 
     async def run(t: tasks.Task):
         t.unit = "B"
-        async with httpx.AsyncClient(timeout=httpx.Timeout(60, read=300), follow_redirects=True) as c:
+        dest.mkdir(parents=True, exist_ok=True)
+        # another Flintbox program may be downloading this very file: two writers would mix it up
+        async with only_here(t, dest / ".download.lock", "Waiting for a download in another Flintbox program"), \
+                httpx.AsyncClient(timeout=httpx.Timeout(60, read=300), follow_redirects=True) as c:
+            try:
+                published = {f["path"]: (f.get("lfs") or {}).get("oid") for f in await _tree(c, repo, fresh=True)}
+            except (httpx.HTTPError, ValueError) as e:
+                log.warning("%s: no checksums, only the sizes are compared (%s)", repo, e)
+                published = {}
             sizes = {}
             for f in files:
                 sizes[f] = await _size(c, f"{HF}/{repo}/resolve/main/{f}", t)
             t.progress(0, sum(sizes.values()))
-            dest.mkdir(parents=True, exist_ok=True)
             have_b = sum(p.stat().st_size for f in files for p in (dest / f, dest / (f + ".part")) if p.exists())
             free, need = shutil.disk_usage(dest).free, sum(sizes.values()) - have_b
             if need > 0 and free < need + 1e9:
@@ -552,8 +596,17 @@ def start_file_download(repo: str, files: list[str], to_engine: bool = False) ->
                 if out.exists() and out.stat().st_size == sizes[f]:
                     done += sizes[f]
                     continue
-                await _get(c, f"{HF}/{repo}/resolve/main/{f}", part, sizes[f], t,
-                           lambda n, before=done, name=Path(f).name: t.progress(before + n, detail=name))
+                for again in (True, False):
+                    begun = part.exists()  # it may come from an older version of the file
+                    await _get(c, f"{HF}/{repo}/resolve/main/{f}", part, sizes[f], t,
+                               lambda n, before=done, name=Path(f).name: t.progress(before + n, detail=name))
+                    t.progress(detail=f"Checking {Path(f).name}")
+                    if not published.get(f) or await asyncio.to_thread(_sha256, part, t) == published[f]:
+                        break
+                    part.unlink(missing_ok=True)
+                    if not (begun and again):
+                        raise RuntimeError(f"{Path(f).name} arrived damaged and was deleted. Start the download again.")
+                    log.warning("%s: what was there belongs to another version of the file, from the beginning", f)
                 done += part.stat().st_size
                 part.replace(out)
         res = {"path": str(dest / files[0]), "dir": str(dest)}

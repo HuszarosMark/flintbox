@@ -33,10 +33,16 @@ def hf_stream(d: dict):
     kw = {"split": d.get("split") or "train", "streaming": True}
     ds = load_dataset(d["name"], d["config"], **kw) if d.get("config") else load_dataset(d["name"], **kw)
     field = d.get("field") or "text"
+    seen = found = 0
     for row in ds:
         t = row.get(field)
         if isinstance(t, str):
+            found += 1
             yield t
+        seen += 1
+        if not found and seen >= 100:  # it would go on to the end of the dataset, for days
+            has = [k for k, v in row.items() if isinstance(v, str)]
+            raise ValueError(f"no text in the column {field!r}. Its text columns are: {', '.join(has) or 'none'}")
 
 
 def hf_mix(datasets: list[dict], budget_chars: int | None = None, quality: dict | None = None, stats: dict | None = None,
@@ -66,6 +72,7 @@ def hf_mix(datasets: list[dict], budget_chars: int | None = None, quality: dict 
             continue
         except Exception as e:  # noqa: BLE001 – a broken dataset should not end the others
             print(f"{s['key']}: {e}", flush=True)
+            st.setdefault("failed", {})[s["key"]] = str(e)[:300]
             live.remove(s)
             continue
         if rules:

@@ -37,7 +37,7 @@ from pathlib import Path
 
 import httpx
 
-from . import config, memplan, polystrata_hub, tasks
+from . import config, hub, memplan, polystrata_hub, tasks
 from .config import DATA_DIR
 from .polystrata_catalog import COMMIT, CONTENT, TAG
 from .polystrata_catalog import MODELS as BUILT_IN
@@ -760,6 +760,8 @@ async def _setup(t: tasks.Task, prog: Path, h: Path, family: str, model: str, ct
 async def _move_models(t: tasks.Task, old: Path, new: Path, h: Path):
     """Set the old version's models up in the new one and point their entries there; then the old version can go."""
     from . import engine
+    if (old / ".flintbox-moved").exists():
+        return await asyncio.to_thread(_delete_version, old)
     named = {os.path.normcase(v): k for k, v in ready(old).items()}
     moved = []
     for c in filter(None, map(read_config, _configs(old / "terminal"))):
@@ -771,9 +773,18 @@ async def _move_models(t: tasks.Task, old: Path, new: Path, h: Path):
         if m := entries.get(os.path.normcase(was)):
             await asyncio.to_thread(engine.stop, m["id"])
             engine.upsert({"id": m["id"], "strata": now, "gguf": read_config(Path(now))["gguf"]})
+    (old / ".flintbox-moved").write_text(new.name, "utf-8")
+    await asyncio.to_thread(_delete_version, old)
+
+
+def _delete_version(old: Path):
+    """Its marks go last, so that the next installation tries again when another program still runs one of its models."""
     try:
-        await asyncio.to_thread(shutil.rmtree, old)
-    except OSError as e:  # another Flintbox program still runs one of its models: the next update removes it
+        for p in old.iterdir():
+            if not p.name.startswith(".flintbox-"):
+                shutil.rmtree(p) if p.is_dir() else p.unlink()
+        shutil.rmtree(old)
+    except OSError as e:
         log.warning("the old PolyStrata stays for now: %s", e)
 
 
@@ -817,32 +828,8 @@ def tuned(family: str, size: dict, ctx: int) -> str:
     return TUNED.get(family, "") if fit["fit"] != "gpu" else ""
 
 
-@contextlib.asynccontextmanager
-async def _only_here(t: tasks.Task, lock: Path):
-    """Installations of the other Flintbox programs wait for each other too. Windows frees the lock when a program ends."""
-    with open(lock, "a+b") as fh:
-        while True:
-            try:
-                _lock_file(fh, True)
-                break
-            except OSError:
-                t.progress(0, 0, "Waiting for an installation in another Flintbox program")
-                await asyncio.sleep(1)
-        try:
-            yield
-        finally:
-            with contextlib.suppress(OSError):
-                _lock_file(fh, False)
-
-
-def _lock_file(fh, on: bool):
-    if os.name == "nt":
-        import msvcrt
-        fh.seek(0)
-        msvcrt.locking(fh.fileno(), msvcrt.LK_NBLCK if on else msvcrt.LK_UNLCK, 1)
-    else:
-        import fcntl
-        fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB if on else fcntl.LOCK_UN)
+def _only_here(t: tasks.Task, lock: Path):
+    return hub.only_here(t, lock, "Waiting for an installation in another Flintbox program")
 
 
 def start_install(family: str = "", model: str = "", ctx: int = 32768, vision: bool = False, where: str = "",
@@ -878,9 +865,9 @@ def start_install(family: str = "", model: str = "", ctx: int = 32768, vision: b
                 t.progress(0, 0, "Reading the model's header")
                 files, v = await polystrata_hub.find(repo, name)
                 theirs = await polystrata_hub.examine(repo, v)
-            old = program(h) if installed(h) else None
             prog = await _get_program(t, h, await newest())
-            if old and old != prog:
+            # also a version that an earlier, failed update left behind
+            for old in sorted((p for p in h.glob("PolyStrata-*") if p != prog and (p / ".flintbox-ready").exists()), key=lambda p: _key(p.name)):
                 await _move_models(t, old, prog, h)
             if mine:
                 conf = await _setup(t, prog, h, "", "", mine["ctx"], mine["vision"], mine["gguf"])

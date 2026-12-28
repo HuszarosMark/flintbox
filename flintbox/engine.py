@@ -25,6 +25,7 @@ stop, eviction and key, but PolyStrata places the model in memory itself.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import logging
 import os
 import re
@@ -507,7 +508,12 @@ async def _healthy(port: int, timeout: float = 2) -> bool:
 
 def _log_tail(eid: str, n: int = 2500) -> str:
     p = LOGS / f"engine-{eid}.log"
-    return p.read_bytes()[-n:].decode("utf-8", "replace") if p.exists() else ""
+    try:
+        with open(p, "rb") as fh:
+            fh.seek(max(0, fh.seek(0, os.SEEK_END) - n))
+            return fh.read().decode("utf-8", "replace")
+    except FileNotFoundError:
+        return ""
 
 
 def touch(eid: str):
@@ -516,7 +522,11 @@ def touch(eid: str):
 
 def _start(m: dict, plan: dict | None):
     LOGS.mkdir(parents=True, exist_ok=True)
-    fh = open(LOGS / f"engine-{m['id']}.log", "ab")
+    path = LOGS / f"engine-{m['id']}.log"
+    if path.exists() and path.stat().st_size > 5 << 20:  # the one before is kept
+        with contextlib.suppress(OSError):
+            path.replace(path.with_suffix(".old.log"))
+    fh = open(path, "ab")
     cwd = None
     if is_poly(m):
         from . import polystrata

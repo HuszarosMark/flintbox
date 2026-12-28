@@ -137,6 +137,11 @@ def start_install() -> tasks.Task:
         raise ValueError("llama.cpp is being downloaded already.")
 
     async def run(t: tasks.Task):
+        engine.BIN_DIR.mkdir(parents=True, exist_ok=True)
+        async with hub.only_here(t, engine.BIN_DIR / "download.lock", "Waiting for the download in another Flintbox program"):
+            return await load(t)
+
+    async def load(t: tasks.Task):
         t.unit = "B"
         rel = await newest()
         kind, files = choose(rel["tag"], rel["assets"], await asyncio.to_thread(driver_cuda)) if rel["tag"] else ("", [])

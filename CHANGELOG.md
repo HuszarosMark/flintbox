@@ -17,6 +17,13 @@ under the minor version they belong to, and they are included in the next publis
 - Your own skills come first in what the agent sees, and the names of all others are listed. Skills and plugin files saved
   by PowerShell are read, `$10` in a slash command is the tenth word, and importing from VS Code and Cursor accepts files
   with comments and says when one cannot be read.
+- Downloaded models are compared with the checksum Hugging Face publishes. When the beginning of a file belongs to an older
+  version of it, the download starts again instead of making a mixed file. Two Flintbox programs no longer write into the
+  same download, and models whose first part is small are downloaded completely.
+- A file list that Hugging Face refused once is asked for again and not remembered as empty.
+- A PolyStrata update that failed halfway is finished with the next installation.
+- Data Prep: a Hugging Face dataset without the named text column ends with a message that lists its columns. Engine logs
+  start anew above 5 MB.
 
 ## 0.24.14 – 2026-12-28
 

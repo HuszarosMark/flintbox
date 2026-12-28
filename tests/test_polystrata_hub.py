@@ -376,7 +376,7 @@ def test_every_compatible_model_gets_estimates_and_a_suggested_size(run, listing
 def test_two_programs_do_not_install_at_once(run, tmp_path):
     import subprocess
     import sys
-    code = ("import sys,time; from flintbox import polystrata as p; f=open(sys.argv[1],'a+b'); p._lock_file(f,True); "
+    code = ("import sys,time; from flintbox import hub as p; f=open(sys.argv[1],'a+b'); p.lock_file(f,True); "
             "print('has it',flush=True); time.sleep(1.5)")
     p = subprocess.Popen([sys.executable, "-c", code, str(tmp_path / "installing.lock")], stdout=subprocess.PIPE, text=True)
     assert p.stdout.readline().strip() == "has it"

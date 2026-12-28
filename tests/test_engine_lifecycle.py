@@ -9,8 +9,9 @@ import sys
 import threading
 import time
 from pathlib import Path
+import httpx
 import pytest
-from flintbox import config, connect, engine, hub, llm
+from flintbox import config, connect, engine, hub, llm, polystrata
 from flintbox import memplan as mp
 from tests.test_engine_memory import FakeProc, fake, moe_mtp  # noqa: F401
 from tests.test_memplan import META, write_gguf
@@ -313,6 +314,49 @@ def test_new_openai_models_can_be_connected(server):
     assert r["ok"], r.get("error")
 
 
+def test_a_download_is_compared_with_the_published_checksum(hf, monkeypatch):  # noqa: F811
+    from tests.test_quick_download import DATA, REPO
+    name = "Tiny-1B-Q4_K_M.gguf"
+    hf[f"/api/models/{REPO}/tree/main"] = [{"type": "file", "path": name, "size": len(DATA), "lfs": {
+        "oid": __import__("hashlib").sha256(DATA).hexdigest(), "size": len(DATA)}}]
+    dest = hub.MODELS_DIR / REPO.replace("/", "__")
+    dest.mkdir(parents=True)
+    # the first half came yesterday, from the version of the file before the author replaced it
+    (dest / (name + ".part")).write_bytes(b"OLD!" * 500)
+    real = hub.httpx.AsyncClient
+
+    def ranged(req):
+        if "/resolve/" not in req.url.path:
+            return httpx.Response(200, json=hf.get(req.url.path, []))
+        at = int(req.headers.get("range", "bytes=0-")[6:-1])
+        return httpx.Response(206 if at else 200, content=b"" if req.method == "HEAD" else DATA[at:], headers={"x-linked-size": str(len(DATA))})
+    from tests.test_quick_download import _REAL
+    monkeypatch.setattr(hub.httpx, "AsyncClient", lambda **kw: _REAL(transport=httpx.MockTransport(ranged), **kw))
+    assert real
+    t = download([name])
+    assert t.status == "failed" or (dest / name).read_bytes() == DATA, "a mixed file is reported as done"
+
+
+def test_the_small_first_part_of_a_split_model_is_downloaded():
+    files = [{"path": f"Q4_K_M/Big-Q4_K_M-0000{i}-of-00003.gguf", "size": s} for i, s in ((1, 6_000_000), (2, 49e9), (3, 30e9))]
+    got = hub.gguf_quants(files)[0]["files"]
+    assert len(got) == 3, got
+
+
+def test_a_failed_file_list_is_not_remembered(monkeypatch):
+    answers = [httpx.Response(429), httpx.Response(200, json=[{"type": "file", "path": "a.gguf", "size": 1}])]
+
+    async def go():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(lambda r: answers.pop(0))) as c:
+            hub._tree_cache.clear()
+            try:
+                await hub._tree(c, "a/b")
+            except httpx.HTTPError:
+                pass
+            return await hub._tree(c, "a/b") if answers else []
+    assert len(asyncio.run(go())) == 1, "for an hour the repository looks empty"
+
+
 @pytest.mark.parametrize("host", ["0.0.0.0", "0.0.0.0:11434"])
 def test_ollamas_own_listen_address_is_understood(host, tmp_path):
     out = subprocess.run([sys.executable, "-c", "from flintbox import hub; print(hub.OLLAMA)"], capture_output=True, text=True,
@@ -326,6 +370,39 @@ def test_host_and_port_are_enough(server, body, kind):
         reply(h, *((200, {"data": [{"id": "m"}]}) if h.path == "/v1/models" else (200, body, kind)))
     r = asyncio.run(connect.test(f"127.0.0.1:{server(app)}", chat=False))
     assert r["base_url"].endswith("/v1") and r["models"] == ["m"], r
+
+
+def test_a_dataset_without_the_named_column_ends_with_an_error(monkeypatch, capsys):
+    import types
+
+    from flintbox import hf_export
+    read = {"n": 0}
+
+    def rows():
+        while read["n"] < 100_000:  # a real one has hundreds of millions
+            read["n"] += 1
+            yield {"content": "The text is in another column than the design says, which is easy to get wrong."}
+    monkeypatch.setitem(sys.modules, "datasets", types.SimpleNamespace(load_dataset=lambda *a, **k: rows()))
+    try:
+        list(hf_export.hf_mix([{"name": "a/b", "field": "text"}], 1000))
+    except Exception:  # noqa: BLE001 - saying so is right
+        pass
+    assert read["n"] < 100_000, f"the whole dataset was streamed without a word: {capsys.readouterr().out!r}"
+
+
+def test_an_update_that_failed_is_finished_the_next_time(poly, run):  # noqa: F811
+    eid = install().result["engine"]
+    old = polystrata.program()
+    good = source_zip({"new.txt": "x"})
+    poly.update(NEWER, data=source_zip({"terminal/setup.py": "raise SystemExit(3)"}))
+    polystrata._release["t"] = 0
+    assert install("", "").status == "failed"
+    from tests.test_polystrata import SETUP
+    new = polystrata.program().parent / "PolyStrata-0.2.21-poly.1"
+    (new / "terminal" / "setup.py").write_text(SETUP)  # what went wrong (network, disk space) is over
+    assert good and install("", "").status == "done"
+    shown = [m["config"] for m in run(polystrata.info())["models"]]
+    assert engine.get(eid)["strata"] in shown and not old.exists(), f"shown {shown}, the entry uses {engine.get(eid)['strata']}"
 
 
 @pytest.fixture

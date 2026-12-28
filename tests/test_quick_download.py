@@ -160,6 +160,8 @@ def shaky(hf, monkeypatch):
     def handler(req):
         if req.method == "HEAD":
             return httpx.Response(200, headers={"x-linked-size": str(len(DATA))})
+        if "/api/" in req.url.path:  # the list with the checksums
+            return httpx.Response(200, json=[])
         start = int((req.headers.get("range") or "bytes=0-")[6:-1])
         asked.append(start)
         n = plan.pop(0) if plan else None
