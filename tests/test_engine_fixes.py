@@ -17,7 +17,7 @@ from flintbox import memplan as mp
 from test_engine_lifecycle import REAL_BUSY, REAL_HEALTHY, REAL_START, reply, server  # noqa: F401
 from test_engine_memory import FakeProc, fake  # noqa: F401
 from test_polystrata import NEWER, install, poly, source_zip  # noqa: F401
-from test_rented import cfg, crash, metrics, pod, until  # noqa: F401
+from test_rented import cfg, crash, metrics, pod, text, until  # noqa: F401
 from fake_machine import add
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -447,3 +447,37 @@ def test_only_the_server_of_a_program_that_is_gone_is_ended():
         p.kill()
         f.unlink(missing_ok=True)
     assert not engine.end_left("left") and not engine.end_left("never")
+
+
+def test_no_false_alarm_about_a_finished_training(run, pod, monkeypatch):
+    """A run whose work on the machine is over (stopped while the GGUF was exported here) must not be reported as going on there."""
+    from flintbox import trainenv
+    monkeypatch.setattr(trainenv, "ready", lambda: True)
+    exporting = asyncio.Event()
+
+    async def export(job):
+        exporting.set()
+        while job.status == "running":
+            await asyncio.sleep(0.05)
+    monkeypatch.setattr(train, "export_gguf", export)
+
+    async def go():
+        from flintbox import adapt
+        job = adapt.start(cfg(add()))
+        (train.job_out(job.id, job.cfg) / "merged").mkdir(parents=True, exist_ok=True)
+        await asyncio.wait_for(exporting.wait(), 40)
+        assert pod.stops(), text(job)  # the machine is off
+        train.stop_job(job.id)
+        await asyncio.wait_for(job.task, 10)
+        train.JOBS_LIVE.clear()
+        real = rented._pass_on_stop
+        monkeypatch.setattr(rented, "_pass_on_stop", lambda j, patience=0: real(j, 0.1))  # 60 s
+        pod.broken = 99
+        before = len(text(job))
+        rented.reattach()  # the next start of Flintbox
+        if job.id in train.JOBS_LIVE:
+            await asyncio.wait({train.JOBS_LIVE[job.id].task}, timeout=20)
+        pod.broken = 0
+        return text(job)[before:]
+    said = run(go())
+    assert "goes on there" not in said, said

@@ -264,6 +264,8 @@ async def _train(job, resume: bool, only_attach: bool):
                 await _begin_attempt(link, job, info["root"], run, out, resume)
             job.cfg.setdefault("remote_at", {})
             st = await _follow(link, job, job.cfg["attempt"], job.id, out=out, at=job.cfg["remote_at"], checkpoint=copies)
+            job.cfg["stop_sent"] = job.cfg["attempt"]  # its work there is over: a Stop from now on concerns this computer only
+            job.save()
             await copies.finish()
             if st["state"] == "done":
                 show = _Progress(job, "bringing the results home")
