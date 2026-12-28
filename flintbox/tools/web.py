@@ -91,6 +91,7 @@ async def _bing(q: str, n: int):
 async def _searx(base: str, q: str, n: int):
     async with httpx.AsyncClient(timeout=20) as c:
         r = await c.get(base.rstrip("/") + "/search", params={"q": q, "format": "json"})
+    r.raise_for_status()
     return [{"title": x.get("title"), "url": x.get("url"), "snippet": x.get("content", "")}
             for x in r.json().get("results", [])[:n]]
 
@@ -99,6 +100,7 @@ async def _brave(key: str, q: str, n: int):
     async with httpx.AsyncClient(timeout=20) as c:
         r = await c.get("https://api.search.brave.com/res/v1/web/search", params={"q": q, "count": n},
                         headers={"X-Subscription-Token": key, "Accept": "application/json"})
+    r.raise_for_status()
     return [{"title": x["title"], "url": x["url"], "snippet": _clean(x.get("description", ""))}
             for x in r.json().get("web", {}).get("results", [])[:n]]
 
@@ -106,6 +108,7 @@ async def _brave(key: str, q: str, n: int):
 async def _tavily(key: str, q: str, n: int):
     async with httpx.AsyncClient(timeout=30) as c:
         r = await c.post("https://api.tavily.com/search", json={"api_key": key, "query": q, "max_results": n})
+    r.raise_for_status()
     return [{"title": x["title"], "url": x["url"], "snippet": x.get("content", "")[:400]}
             for x in r.json().get("results", [])]
 
@@ -128,7 +131,10 @@ async def web_search(ctx: ToolContext, query: str, max_results: int = 8):
     if eng in ("auto", "duckduckgo"):
         engines.append(lambda: _ddgs(query, n))
         engines.append(lambda: _ddg(query, n))
-    engines.append(lambda: _bing(query, n))  # last-resort keyless fallback
+    if eng in ("auto", "duckduckgo"):  # last-resort keyless fallback; never for an engine the user has chosen
+        engines.append(lambda: _bing(query, n))
+    if not engines:
+        raise ToolError(f"The chosen search engine ({eng}) is not set up: its key or address is missing in Settings › Keys and web.")
     errors = []
     for e in engines:
         try:
@@ -136,14 +142,14 @@ async def web_search(ctx: ToolContext, query: str, max_results: int = 8):
             if res:
                 return "\n\n".join(f"{i}. {r['title']}\n   {r['url']}\n   {r['snippet']}" for i, r in enumerate(res, 1))
         except Exception as ex:  # try next engine
-            errors.append(str(ex))
+            errors.append(str(ex).split("\n")[0].replace(str(sec.get("TAVILY_API_KEY") or "\0"), "…"))
     raise ToolError("No results" + (f" (errors: {'; '.join(errors)})" if errors else ""))
 
 
 class _Text(HTMLParser):
-    SKIP = {"script", "style", "noscript", "svg", "nav", "footer", "header", "form", "iframe"}
+    SKIP = {"script", "style", "noscript", "svg", "nav", "footer", "header", "select", "button", "textarea", "iframe"}
     BLOCK = {"p", "div", "section", "article", "br", "li", "tr", "h1", "h2", "h3", "h4", "h5", "h6", "pre", "table",
-             "blockquote"}
+             "blockquote", "form", "dt", "dd"}
 
     def __init__(self, base):
         super().__init__(convert_charrefs=True)
@@ -155,6 +161,8 @@ class _Text(HTMLParser):
             self.skip += 1
         elif tag == "title":
             self._in_title = True
+        elif tag in ("td", "th"):  # one row, one line: | KX-40 | 12500 |
+            self.out.append(" | ")
         elif tag in self.BLOCK:
             self.out.append("\n")
             if tag.startswith("h") and len(tag) == 2:
@@ -172,6 +180,8 @@ class _Text(HTMLParser):
             self.skip -= 1
         elif tag == "title":
             self._in_title = False
+        elif tag == "tr" and not self.skip:
+            self.out.append(" |")
         elif tag == "a" and self.href and not self.skip:
             if self.href.startswith("http"):
                 self.out.append(f" <{self.href}>")
@@ -202,11 +212,35 @@ async def _local(host: str) -> bool:
     return any(private_host(x[4][0]) for x in found)
 
 
-async def _get(url: str) -> httpx.Response:
+MAX_BYTES = 20 << 20
+_TEXTUAL = re.compile(r"text|html|xml|json|javascript|yaml|csv|^$", re.I)
+
+
+async def _read(c: httpx.AsyncClient, url, kinds: re.Pattern, most: int) -> httpx.Response:
+    """One answer, at most `most` bytes of it; the body only when its type is wanted: a link may lead to a disk image or a
+    stream without an end."""
+    async with asyncio.timeout(90), c.stream("GET", url) as r:
+        body, size = [], 0
+        if r.has_redirect_location or kinds.search(r.headers.get("content-type", "")):
+            async for part in r.aiter_bytes():
+                body.append(part)
+                size += len(part)
+                if size >= most:
+                    break
+        h = [(k, v) for k, v in r.headers.multi_items() if k.lower() not in ("content-encoding", "transfer-encoding", "content-length")]
+        return httpx.Response(r.status_code, headers=h, content=b"".join(body), request=r.request)
+
+
+async def _get(url: str, kinds: re.Pattern = _TEXTUAL, most: int = MAX_BYTES, named: str = "") -> httpx.Response:
     """Fetch, following redirects, but never from the internet into the local network: a page could otherwise make the
-    agent talk to the router or to a program on this computer."""
+    agent talk to the router or to a program on this computer. `named`: what the user wrote; a name that only turns out to be
+    in the local network is opened when it is in there."""
     async with httpx.AsyncClient(timeout=30, headers={"User-Agent": UA}, follow_redirects=False) as c:
-        r = await c.get(url)
+        host = httpx.URL(url).host
+        if not private_host(host) and host.lower() not in named.lower() and await _local(host):
+            raise ToolError(f"{host} looks like a site on the internet but leads to this computer or the local network. Not opened. If "
+                            "the user wants it, they have to write the address themselves.")
+        r = await _read(c, url, kinds, most)
         for _ in range(10):
             if not r.has_redirect_location:
                 return r
@@ -215,7 +249,7 @@ async def _get(url: str) -> httpx.Response:
                 raise ToolError(f"{here} redirects to {there.scheme}:, which is not a web page")
             if there.host != here.host and await _local(there.host) and not await _local(here.host):
                 raise ToolError(f"{here.host} redirects to {there.host} in your local network. Not followed.")
-            r = await c.get(there)
+            r = await _read(c, there, kinds, most)
     raise ToolError(f"Too many redirects for {url}")
 
 
@@ -226,18 +260,24 @@ async def _get(url: str) -> httpx.Response:
 async def web_fetch(ctx: ToolContext, url: str, offset: int = 0, max_chars: int = 8000):
     if not url.startswith(("http://", "https://")):
         url = "https://" + url
-    r = await _get(url)
+    said = ctx.agent._seen_text()[1] if ctx is not None and hasattr(ctx.agent, "_seen_text") else ""
+    try:
+        r = await _get(url, named=said)
+    except TimeoutError:
+        raise ToolError(f"{url} did not answer in time") from None
     ct = r.headers.get("content-type", "")
     if r.status_code >= 400:
         raise ToolError(f"HTTP {r.status_code} for {url}")
     if "html" in ct:
-        p = _Text(str(r.url))
-        p.feed(r.text)
-        body, title = p.text(), p.title.strip()
+        def read():
+            p = _Text(str(r.url))
+            p.feed(r.text)
+            return p.text(), p.title.strip()
+        body, title = await asyncio.to_thread(read)
     elif "json" in ct or "text" in ct or "xml" in ct:
         body, title = r.text, ""
     else:
-        return f"[{ct or 'binary'} content, {len(r.content)} bytes — not text]"
+        return f"[{ct or 'binary'} content — not text]"
     offset = max(0, int(offset or 0))
     max_chars = max(500, min(int(max_chars or 8000), 30000))
     chunk = body[offset: offset + max_chars]

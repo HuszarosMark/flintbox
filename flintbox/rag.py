@@ -637,14 +637,23 @@ async def crawl(start: str, depth: int = -1, max_pages: int = WEB_MAX, should_st
     busy, gone = trouble.setdefault("busy", set()), trouble.setdefault("gone", set())
     from urllib.parse import urlsplit
     from urllib.robotparser import RobotFileParser
-    from .tools.web import UA
+    from .tools.web import UA, _local
     start = _norm_url(start)
     scope = _scope(start)
     p = urlsplit(start)
     site = f"{p.scheme}://{p.netloc}/"
     limits = httpx.Limits(max_connections=WEB_CONC)
+    home = await _local(p.hostname or "")  # a site in the user's own network may be crawled; a site on the internet must not lead there
+    known: dict[str, bool] = {}
+
+    async def stay(request: httpx.Request):
+        h = request.url.host
+        if h not in known:
+            known[h] = home or h == p.hostname or not await _local(h)
+        if not known[h]:
+            raise httpx.RequestError(f"{h} is in the local network", request=request)
     async with httpx.AsyncClient(timeout=40, headers={"User-Agent": UA, "Accept-Language": "hu,en;q=0.8"},
-                                 follow_redirects=True, limits=limits) as c:
+                                 follow_redirects=True, limits=limits, event_hooks={"request": [stay]}) as c:
         robots_txt = ""
         try:
             r = await c.get(site + "robots.txt")

@@ -9,6 +9,10 @@ under the minor version they belong to, and they are included in the next publis
   in a conversation, read-only subagents and the page assistants of Data Prep and Model Builder. Only tools that are offered run now.
 - **Security:** in *Auto-edit*, a command that writes to a quoted path with a space or to a path from the root of the drive (`\Users\Public`) asks when
   that is outside the working folder; and incognito conversations refuse every setting that makes a model server write prompts to its log.
+- **Security: the web tools no longer reach into the local network by a detour.** A public name that leads to this computer or the router is opened only
+  when you wrote the address yourself, and the page assistants and the website crawler do not follow redirects there.
+- A search engine you have chosen is the only one that is asked; before, the question went to Bing when it did not answer. Pages whose text is inside
+  a form are readable, cells of HTML tables no longer run together, and a link to a huge file is not loaded into memory.
 
 ## 0.24.7 – 2026-12-28
 

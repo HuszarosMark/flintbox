@@ -25,7 +25,6 @@ import time
 import uuid
 from urllib.parse import urlsplit
 
-import httpx
 
 MAX_STEPS = 16
 RUNS: dict[str, dict] = {}
@@ -122,10 +121,19 @@ async def t_web_fetch(run, url: str, offset: int = 0):
     return await web_fetch(None, _public(url), offset, 6000)
 
 
+async def _open(url: str, *a):
+    """Redirects are followed, but never into the local network."""
+    from .tools import ToolError
+    from .tools.web import _get
+    try:
+        return await _get(url, *a)
+    except ToolError as e:
+        raise RuntimeError(str(e)) from None
+
+
 async def t_view_image(run, url: str):
     url = _public(url)
-    async with httpx.AsyncClient(timeout=30, follow_redirects=True, headers={"User-Agent": "Mozilla/5.0 Flintbox"}) as c:
-        r = await c.get(url)
+    r = await _open(url, re.compile("^image/", re.I), IMG_MAX + 1)
     ct = r.headers.get("content-type", "").split(";")[0].strip()
     if r.status_code >= 400 or not ct.startswith("image/"):
         raise RuntimeError(f"Not an image (HTTP {r.status_code}, {ct or 'unknown type'})")
@@ -140,19 +148,17 @@ async def t_check_site(run, url: str):
     from urllib.robotparser import RobotFileParser
 
     from . import rag, textclean
-    from .tools.web import UA
     url = _public(url)
     p = urlsplit(url)
     out = {"url": url}
-    async with httpx.AsyncClient(timeout=30, follow_redirects=True, headers={"User-Agent": UA}) as c:
-        try:
-            rb = await c.get(f"{p.scheme}://{p.netloc}/robots.txt")
-            rp = RobotFileParser()
-            rp.parse(rb.text.splitlines() if rb.status_code == 200 else [])
-            out["robots_allows"] = rp.can_fetch("*", url)
-        except Exception:  # noqa: BLE001
-            out["robots_allows"] = "unknown"
-        r = await c.get(url)
+    try:
+        rb = await _open(f"{p.scheme}://{p.netloc}/robots.txt")
+        rp = RobotFileParser()
+        rp.parse(rb.text.splitlines() if rb.status_code == 200 else [])
+        out["robots_allows"] = rp.can_fetch("*", url)
+    except Exception:  # noqa: BLE001
+        out["robots_allows"] = "unknown"
+    r = await _open(url)
     out["http_status"] = r.status_code
     if r.status_code >= 400:
         out["verdict"] = "the site refuses automated downloads" if r.status_code in (401, 403, 429) else "not reachable"

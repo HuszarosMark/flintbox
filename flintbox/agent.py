@@ -432,7 +432,7 @@ class Agent:
             umsg["rag_hits"] = [{"title": h["title"], "path": h["path"], "part": h["part"],
                                  "collection": h["collection"]} for h in hits]
             keep = getattr(self, "_guard", None)
-            self._inspect(REGISTRY["knowledge_search"], {}, umsg["rag"])  # as if the model had searched itself
+            self._inspect(Tool("knowledge_search", "", {}, None, "read"), {}, umsg["rag"])  # as if the model had searched itself
             self._guard = keep
         await self.emit({"type": "rag", "hits": umsg.get("rag_hits", [])})
 

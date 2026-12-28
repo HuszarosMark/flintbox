@@ -237,3 +237,9 @@ def test_one_damaged_attachment_does_not_end_the_crawl(web, run):
     site["/a"] = _html("alpha")
     run(_index(c))
     assert _names(c) == ["alpha", "start"]
+
+
+def test_cells_of_an_html_table_are_not_joined(tmp_path):
+    f = tmp_path / "a.html"
+    f.write_text("<table><tr><th>Part</th><th>Price</th></tr><tr><td>KX-40</td><td>12500</td></tr></table>", encoding="utf-8")
+    assert "KX-4012500" not in rag.extract_text(f)

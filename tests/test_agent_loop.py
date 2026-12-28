@@ -1,6 +1,8 @@
 """The agent's loop, its tools and its context: regressions."""
 import asyncio
+import ipaddress
 import json
+import httpx
 import pytest
 from flintbox import assistant, config, dataprep, llm, policy, rag, store
 from flintbox.agent import Agent
@@ -184,3 +186,23 @@ def test_page_assistants_have_no_web_tools_when_the_policy_forbids_the_web(monke
     m = Model([])
     ask(m)
     assert not {"web_search", "web_fetch", "view_image", "check_site"} & set(m.asked[0]["tools"])
+
+
+def test_page_assistant_does_not_follow_a_redirect_into_the_local_network(monkeypatch, run):
+    """redirects of view_image and check_site"""
+    got = []
+
+    def handler(request):
+        got.append(request.url.host)
+        if request.url.host == "public.example":
+            return httpx.Response(302, headers={"location": "http://192.168.1.1/admin"})
+        return httpx.Response(200, headers={"content-type": "image/png"}, content=b"private")
+    real = httpx.AsyncClient
+    monkeypatch.setattr(httpx, "AsyncClient", lambda **kw: real(transport=httpx.MockTransport(handler), **kw))
+    monkeypatch.setattr(assistant.socket, "getaddrinfo", lambda *a, **k: [(0, 0, 0, "", ("93.184.216.34", 0))])
+    assert ipaddress.ip_address("192.168.1.1").is_private
+    try:
+        run(assistant.t_view_image({"_images": []}, "http://public.example/a.png"))
+    except RuntimeError:
+        pass
+    assert "192.168.1.1" not in got

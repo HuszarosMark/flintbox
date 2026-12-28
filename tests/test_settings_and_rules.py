@@ -1,16 +1,19 @@
 """Settings, organization rules, keys and web access: regressions."""
 import json
 import os
+import socket
 import subprocess
 import sys
 import time
 from pathlib import Path
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 from test_agent_guard import mk, org, permit, read_web  # noqa: E402, F401 - fixtures
 from flintbox import auth, config, server, store  # noqa: E402
 from flintbox.agent import Agent  # noqa: E402
 from flintbox.cmdcheck import check  # noqa: E402
+from flintbox.tools import ToolError, web  # noqa: E402
 
 
 @pytest.fixture
@@ -24,6 +27,12 @@ def keep_config():
     yield
     config._config = None
     config.save(json.loads(raw))
+
+
+def mock_web(monkeypatch, answer):
+    real = httpx.AsyncClient
+    monkeypatch.setattr(web.httpx, "AsyncClient",
+                        lambda **kw: real(**{**kw, "transport": httpx.MockTransport(answer)}))
 
 
 def test_saving_an_older_page_copy_keeps_settings_changed_meanwhile(client, keep_config):
@@ -57,6 +66,37 @@ def test_settings_saved_by_an_editor_with_a_byte_order_mark_are_kept(keep_config
     assert config.load()["max_iterations"] == 77
 
 
+def test_a_public_name_that_leads_to_this_computer_is_not_opened_silently(mk, run, monkeypatch):  # noqa: F811
+    real = socket.getaddrinfo
+    monkeypatch.setattr(socket, "getaddrinfo", lambda h, *a, **k: [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("127.0.0.1", 0))]
+                        if h == "rebind.example" else real(h, *a, **k))
+    reached = []
+
+    def answer(req):
+        reached.append(str(req.url))
+        return httpx.Response(200, text="router page", headers={"content-type": "text/plain"})
+    mock_web(monkeypatch, answer)
+    a, ctx, asked = mk("auto_edit")
+    store.add_message(a.session_id, {"role": "user", "content": "read https://site.example/page"}, 1)
+    read_web(a)
+    store.add_message(a.session_id, {"role": "tool", "name": "web_fetch", "tool_call_id": "1",
+                                     "content": "see http://rebind.example:8080/admin"}, 1)
+    permit(run, a, ctx, "web_fetch", url="http://rebind.example:8080/admin")
+    if not asked:
+        try:
+            run(web.web_fetch(ctx, "http://rebind.example:8080/admin"))
+        except ToolError:
+            pass
+    assert asked or not reached
+
+
+def test_a_page_whose_text_is_inside_a_form_is_readable(run, monkeypatch, ctx):
+    """ASP.NET Web Forms wrap every page in one form"""
+    html = '<html><title>T</title><body><form id="form1"><h1>Prices</h1><p>The offer costs 100 euros.</p></form></body></html>'
+    mock_web(monkeypatch, lambda r: httpx.Response(200, html=html))
+    assert "100 euros" in run(web.web_fetch(ctx, "https://site.example/default.aspx"))
+
+
 @pytest.mark.parametrize("make", [
     lambda ws: f'Set-Content "{ws} archive\\notes.txt" hello',
     lambda ws: "Set-Content \\Users\\Public\\notes.txt hello"])
@@ -71,6 +111,37 @@ def test_a_second_attachment_with_the_same_name_keeps_the_first(client, workspac
     paths = [client.post(f"/api/upload/{sid}", json={"name": "report.txt", "data": base64.b64encode(t).decode()}).json()["path"]
              for t in (b"first", b"second")]
     assert Path(paths[0]).read_bytes() == b"first"
+
+
+def test_a_pinned_search_engine_is_the_only_one_asked(run, ctx, monkeypatch, keep_config):
+    cfg = config.load()
+    cfg["web"] = {"engine": "searxng", "searxng_url": "http://127.0.0.1:9"}
+    config.save(cfg)
+    hosts = []
+
+    def answer(req):
+        hosts.append(req.url.host)
+        return httpx.Response(200, json={"results": []})
+    mock_web(monkeypatch, answer)
+    with pytest.raises(ToolError):
+        run(web.web_search(ctx, "confidential project name"))
+    assert set(hosts) == {"127.0.0.1"}
+
+
+def test_web_fetch_does_not_load_endless_answers_into_memory(run, ctx, monkeypatch):
+    sent = []
+
+    class Big(httpx.AsyncByteStream):
+        async def __aiter__(self):
+            for _ in range(128):
+                sent.append(1)
+                yield b"x" * (1 << 20)
+    mock_web(monkeypatch, lambda r: httpx.Response(200, stream=Big(), headers={"content-type": "application/octet-stream"}))
+    try:
+        run(web.web_fetch(ctx, "https://site.example/disk.iso"))
+    except ToolError:
+        pass
+    assert len(sent) < 128, f"{len(sent)} MB read for a file that is not text"
 
 
 def test_a_conversation_whose_model_connection_is_gone_does_not_use_another_one(run, workspace, keep_config):
