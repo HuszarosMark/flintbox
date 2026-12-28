@@ -271,3 +271,23 @@ def test_two_programs_start_a_model_at_the_same_moment(fake, run, monkeypatch, s
     except RuntimeError as e:
         r, err = {}, str(e).splitlines()[0]
     assert r.get("running"), f"an error, although the model answers a second later: {err}"
+
+
+@pytest.mark.parametrize("what", ["settings", "delete"])
+def test_changing_a_model_that_runs_in_another_program(fake, monkeypatch, what):  # noqa: F811
+    """Like Stop, Delete and new settings must not claim success while another program goes on running the model as it was."""
+    from fastapi.testclient import TestClient
+
+    from flintbox import auth
+    from flintbox.server import app
+    _, m = fake
+
+    async def healthy(port, timeout=2):
+        return True  # started by Flintbox Serve
+    monkeypatch.setattr(engine, "_healthy", healthy)
+    c = TestClient(app, base_url="http://127.0.0.1", headers=auth.headers())
+    u = f"/api/engine/models/{m['id']}"
+    r = c.delete(u) if what == "delete" else c.patch(u, json={"ctx": 65536})
+    assert r.status_code == 409 or "another" in r.text, \
+        f"{r.status_code} {r.text[:60]}: " + ("it is gone from the list, but still holds the graphics memory" if what == "delete"
+                                              else "the connection now promises 65536 tokens, the running server has 16384")

@@ -1399,10 +1399,20 @@ async def engine_add(body: dict = Body(...)):
         raise HTTPException(400, str(e))
 
 
+async def _not_elsewhere(eid: str):
+    """Only the program that started a model can end it: a change would look done, and the model would go on as it was."""
+    m = engine.get(eid)
+    p = engine.PROCS.get(eid)
+    if m and not (p and p.poll() is None) and await engine._healthy(m["port"]) and not await engine._stranger(m):
+        raise HTTPException(409, "This model was started by another Flintbox program. Stop it there, or close that program.")
+
+
 @app.patch("/api/engine/models/{eid}")
 async def engine_update(eid: str, body: dict = Body(...)):
     if not engine.get(eid):
         raise HTTPException(404, "Unknown engine model")
+    if set(body) != {"listed"}:
+        await _not_elsewhere(eid)
     was = eid in engine.PROCS and set(body) != {"listed"}
     if set(body) != {"listed"}:  # only in or out of the model picker: a running model goes on
         await asyncio.to_thread(engine.stop, eid)
@@ -1415,6 +1425,7 @@ async def engine_update(eid: str, body: dict = Body(...)):
 
 @app.delete("/api/engine/models/{eid}")
 async def engine_delete(eid: str):
+    await _not_elsewhere(eid)
     await asyncio.to_thread(engine.remove, eid)
     return {"ok": True}
 
