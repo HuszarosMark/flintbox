@@ -108,6 +108,37 @@ def test_vectors_of_the_old_model_do_not_stay_after_a_change_while_indexing(kb, 
     assert not old, f"{len(old)} chunks keep vectors of the old model"
 
 
+def test_removing_a_folder_keeps_a_folder_with_a_longer_name(kb, run, tmp_path):
+    cid, src = kb
+    other = tmp_path / "docs-2025"
+    other.mkdir()
+    (other / "valves.md").write_text(LONG.format("butterfly valves") * 3, encoding="utf-8")
+    rag.set_sources(cid, add=[str(other)])
+    run(_index(cid))
+    rag.set_sources(cid, remove=[str(src)])
+    assert _names(cid) == ["valves.md"]
+
+
+def test_uploads_with_the_same_name_are_both_kept(kb, run):
+    cid, _ = kb
+    rag.save_upload(cid, "report.txt", (LONG.format("the spring audit") * 2).encode())
+    rag.save_upload(cid, "report.txt", (LONG.format("zeppelins in autumn") * 2).encode())
+    run(_index(cid))
+    assert run(rag.search("spring audit", [cid], k=1)), "the first upload was overwritten by the second"
+
+
+def test_an_embedding_server_that_is_down_fails_the_update(kb, run, monkeypatch):
+    """the watcher repeats only failed tasks"""
+    cid, src = kb
+    rag.update_collection(cid, embed_provider="p", embed_model="m")
+
+    async def embed(*a, **kw):
+        raise httpx.ConnectError("All connection attempts failed")
+    monkeypatch.setattr(rag, "embed", embed)
+    t = run(_index(cid, paths={str(src / "pumps.md")}))
+    assert t.status == "failed", f"status {t.status}, result {t.result}"
+
+
 def test_a_document_that_cannot_be_stored_is_tried_again(kb, run):
     cid, src = kb
     nb = src / "note.ipynb"

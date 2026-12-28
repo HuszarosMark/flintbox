@@ -9,6 +9,7 @@ import asyncio
 import contextlib
 import json
 import logging
+import os
 import math
 import re
 import sqlite3
@@ -132,8 +133,17 @@ def list_collections() -> list[dict]:
         d["watching"] = watch_state(d["id"]) if d["watch"] else None
         t = tasks.running("index", d["id"])
         d["task"] = t.info() if t else None
+        d["last"] = None if t else _last_run(d["id"])
         out.append(d)
     return out
+
+
+def _last_run(cid: str) -> dict | None:
+    """What went wrong in the last run of this program, for the page; None when nothing did."""
+    t = max((t for t in tasks.TASKS.values() if t.kind == "index" and t.ref == cid and t.ended), key=lambda t: t.ended, default=None)
+    if not t or not (t.error or t.result.get("errors")):
+        return None
+    return {"error": t.error, "errors": t.result.get("errors") or [], "more": t.result.get("more_errors", 0)}
 
 
 def get_collection(cid: str) -> dict | None:
@@ -191,6 +201,13 @@ def set_sources(cid: str, add: list[str] = (), remove: list[str] = (), web: dict
         return _set_sources(cid, add, remove, web)
 
 
+def _covers(source: str, path: str) -> bool:
+    """Does this source bring the document at `path`?"""
+    if source.startswith(("http://", "https://")):
+        return path == source or path.startswith(("http://", "https://")) and _in_scope(path, _scope(source))
+    return _under(path, str(Path(source).expanduser()))
+
+
 def _set_sources(cid: str, add, remove, web) -> dict:
     c = get_collection(cid)
     if not c:
@@ -207,15 +224,14 @@ def _set_sources(cid: str, add, remove, web) -> dict:
             wopts[s] = {"depth": int((web or {}).get("depth", -1)), "max": int((web or {}).get("max", WEB_MAX))}
     db().execute("UPDATE collections SET sources=?, web=? WHERE id=?",
                  (json.dumps(src, ensure_ascii=False), json.dumps(wopts, ensure_ascii=False), cid))
-    if remove:  # drop docs that came from removed sources
-        for r in remove:
-            pats = [r.rstrip("\\/") + "%"]
-            if r.startswith(("http://", "https://")):
-                pats.append(_scope(r)[2] + "%")
-            for pat in pats:
-                db().execute("DELETE FROM chunks WHERE doc IN (SELECT id FROM docs WHERE coll=? AND (path=? OR path LIKE ?))",
-                             (cid, r, pat))
-                db().execute("DELETE FROM docs WHERE coll=? AND (path=? OR path LIKE ?)", (cid, r, pat))
+    if remove:  # drop docs that came from removed sources, unless another source has them too
+        for d in db().execute("SELECT id, path FROM docs WHERE coll=?", (cid,)).fetchall():
+            if any(_covers(r, d["path"]) for r in remove) and not any(_covers(s, d["path"]) for s in src):
+                db().execute("DELETE FROM chunks WHERE doc=?", (d["id"],))
+                db().execute("DELETE FROM docs WHERE id=?", (d["id"],))
+        for r in remove:  # Flintbox's own copy of an uploaded file
+            if _under(r, str(RAG_DIR / "files" / cid)) and r != str(RAG_DIR / "files" / cid):
+                Path(r).unlink(missing_ok=True)
         _changed(cid)
     return get_collection(cid)
 
@@ -223,7 +239,10 @@ def _set_sources(cid: str, add, remove, web) -> dict:
 def save_upload(cid: str, name: str, data: bytes) -> str:
     d = RAG_DIR / "files" / cid
     d.mkdir(parents=True, exist_ok=True)
-    p = d / Path(name).name
+    p, i = d / Path(name).name, 1
+    while p.exists() and p.read_bytes() != data:  # another document of the same name: both stay
+        i += 1
+        p = d / f"{Path(name).stem} ({i}){Path(name).suffix}"
     p.write_bytes(data)
     set_sources(cid, add=[str(p)])
     return str(p)
@@ -377,7 +396,11 @@ def _prefix(model: str, kind: str) -> str:
 
 
 class EmbedError(RuntimeError):
-    """The embedding model does not answer as it should."""
+    """The embedding model does not answer as it should. down: it cannot be reached, so no other document will work either."""
+
+    def __init__(self, text: str, down: bool = False):
+        super().__init__(text)
+        self.down = down
 
 
 async def embed(provider_id: str, model: str, texts: list[str], kind: str = "doc") -> list[list[float]]:
@@ -395,7 +418,7 @@ async def embed(provider_id: str, model: str, texts: list[str], kind: str = "doc
         r = await c.post(p["base_url"].rstrip("/") + "/embeddings", headers=headers,
                          json={"model": model, "input": texts})
         if r.status_code >= 400:
-            raise RuntimeError(f"Embedding error ({r.status_code}): {r.text[:300]}")
+            raise EmbedError(f"Embedding error ({r.status_code}): {r.text[:300]}")
         data = sorted(r.json()["data"], key=lambda d: d.get("index", 0))
         return [d["embedding"] for d in data]
 
@@ -405,7 +428,7 @@ def _wanted(f: Path, root: Path | None = None) -> bool:
     """A file the indexer takes: a known text/document type, not too big, not an Office lock or temp file."""
     if f.name.startswith(("~$", ".~lock")) or f.suffix.lower() not in TEXT_EXT:
         return False
-    if root is not None and root != f and any(part in SKIP_DIRS for part in f.relative_to(root).parts[:-1]):
+    if root is not None and root != f and any(part.lower() in SKIP_DIRS for part in f.relative_to(root).parts[:-1]):
         return False
     try:
         return f.is_file() and f.stat().st_size <= (MAX_PDF if f.suffix.lower() == ".pdf" else MAX_FILE)
@@ -446,11 +469,11 @@ def _iter_files(src: str):
     if p.is_file():
         yield p
     elif p.is_dir():
-        for f in p.rglob("*"):
-            if any(part in SKIP_DIRS for part in f.relative_to(p).parts[:-1]):
-                continue
-            if _wanted(f, p):
-                yield f
+        for folder, dirs, files in os.walk(p):
+            dirs[:] = sorted(d for d in dirs if d.lower() not in SKIP_DIRS)
+            for f in sorted(files):
+                if _wanted(Path(folder, f)):
+                    yield Path(folder, f)
 
 
 # ------------------------------------------------------------------ web: whole-site crawl
@@ -777,7 +800,7 @@ def _changed_files(coll: dict, paths: set[str]) -> tuple[list[Path], set[str]]:
         if f.is_dir():
             files.update((str(x), x) for x in _iter_files(p))
             r = Path(root)
-            if r != f and any(part in SKIP_DIRS for part in f.relative_to(r).parts):
+            if r != f and any(part.lower() in SKIP_DIRS for part in f.relative_to(r).parts):
                 files = {k: v for k, v in files.items() if not _under(k, p)}
         elif _wanted(f, Path(root) if Path(root).is_dir() else None):
             files[str(f)] = f
@@ -843,14 +866,25 @@ def start_index(cid: str, full: bool = False, paths: set[str] | None = None) -> 
                 vecs = []
                 for b in range(0, len(chunks), 32):
                     task.check()
-                    vecs += await embed(emb[0], emb[1], [f"{title}\n{c}" for c in chunks[b:b + 32]])
+                    try:
+                        vecs += await embed(emb[0], emb[1], [f"{title}\n{c}" for c in chunks[b:b + 32]])
+                    except httpx.TransportError as e:
+                        raise EmbedError(f"The embedding model {emb[1]} cannot be reached: {e or type(e).__name__}", down=True) from None
             await asyncio.to_thread(_store_doc, cid, path, title, mtime, fsize, chunks, vecs, h, state)
             stats["chunks"] += len(chunks)
 
-        def failed(name: str, e: Exception):
+        broken = 0
+        retry: list[str] = []  # files another program has open now
+
+        def failed(name: str, e: Exception, path: str = ""):
+            nonlocal broken
             errors.append(f"{name}: {str(e)[:200]}")
-            if emb and "Embedding" in str(e) and len(errors) > 2:
-                raise RuntimeError(errors[-1])
+            if isinstance(e, EmbedError):
+                broken += 1
+                if e.down or broken > 2:
+                    raise RuntimeError(str(e)) from None
+            elif path and isinstance(e, OSError):
+                retry.append(path)
 
         task.progress(0, len(files))
         for i, f in enumerate(files):
@@ -869,7 +903,7 @@ def start_index(cid: str, full: bool = False, paths: set[str] | None = None) -> 
             except (asyncio.CancelledError, Superseded):
                 raise
             except Exception as e:  # noqa: BLE001
-                failed(f.name, e)
+                failed(f.name, e, path)
 
         base = len(files)
         for w in webs:
@@ -922,7 +956,8 @@ def start_index(cid: str, full: bool = False, paths: set[str] | None = None) -> 
                 db().execute("UPDATE collections SET format=? WHERE id=?", (FORMAT, cid))
         task.progress(base + stats["pages"], base + stats["pages"], detail="Done")
         return {"files": len(files), "pages": stats["pages"], "unchanged_pages": stats["unchanged"],
-                "chunks": stats["chunks"], "removed": len(gone_all), "errors": errors[:20]}
+                "chunks": stats["chunks"], "removed": len(gone_all), "errors": errors[:20],
+                "more_errors": max(0, len(errors) - 20), "retry": retry}
 
     title = f"Updating: {coll['name']}" if paths is not None else f"Indexing: {coll['name']}"
 

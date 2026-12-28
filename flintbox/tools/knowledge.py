@@ -26,6 +26,8 @@ async def knowledge_search(ctx: ToolContext, query: str, collection: str = "", k
     else:
         meta = ctx.agent.root.meta() if hasattr(ctx.agent, "root") else {}
         ids = meta.get("collections") or None
+        if ids is None and meta.get("app") == "rag":
+            return "No knowledge base is selected for this conversation. The user can choose one above the input box."
     hits = await rag.search(query, ids, k=max(1, min(int(k or 6), 15)))
     if not hits:
         return "No matching excerpts. Try different keywords, or collection='*' to search everything."

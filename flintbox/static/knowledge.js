@@ -114,12 +114,27 @@ window.KB = (() => {
     box.append(list);
   }
 
+  // the parts of the details that change by themselves
+  function live(d, c) {
+    const put = (k, html) => { const e = d.querySelector(`[data-live="${k}"]`); if (e && e.dataset.was !== html) { e.dataset.was = html; e.innerHTML = html; } };
+    put("last", c.indexed ? "last: " + ago(c.indexed) : "not indexed yet");
+    put("watch", watchInfo(c)); put("prog", prog(c.task)); put("errors", problems(c.last));
+    put("docs", `<h4>Documents (${c.docs.length})</h4><div class="doclist">${c.docs.slice(0, 400).map(x => `<div title="${esc(x.path)}"><span>${esc(x.title)}</span><span class="faint">${x.n_chunks} chunks</span></div>`).join("") || '<span class="faint">–</span>'}</div>`);
+  }
+  function problems(l) {
+    if (!l) return "";
+    const n = l.errors.length + l.more;
+    return `<div class="${l.error ? "errbox" : "note"}" style="margin-top:8px">${l.error ? `The last run failed: ${esc(l.error)}` : `<details><summary>${n === 1 ? "One thing" : `${n} things`} could not be read in the last run</summary>${l.errors.map(e => `<div>${esc(e)}</div>`).join("")}${l.more ? `<div>… and ${l.more} more</div>` : ""}</details>`}</div>`;
+  }
+
   async function detail(id, quiet) {
     const d = $("#kbDetail"); d.style.display = "";
     const c = await api(`/api/rag/collections/${id}`).catch(() => null);
     if (!c) { d.style.display = "none"; return; }
-    if (quiet && d.dataset.id === id && d.contains(document.activeElement)) return;  // don't clobber typing
-    d.dataset.id = id;
+    const drawnFrom = JSON.stringify([id, c.name, c.description, c.embed_provider, c.embed_model, c.sources, c.web, c.watch, !!c.n_chunks, c.outdated && !c.task]);
+    if (quiet && d.dataset.from === drawnFrom) return live(d, c);  // what is typed, open or found below stays
+    if (quiet && d.dataset.id === id && d.contains(document.activeElement) && /INPUT|SELECT/.test(document.activeElement.tagName)) return live(d, c);
+    d.dataset.id = id; d.dataset.from = drawnFrom;
     const emb = c.embed_model ? `${c.embed_provider}::${c.embed_model}` : "";
     d.innerHTML = `<div class="row"><h3 class="grow">${esc(c.name)}</h3>${c.n_chunks ? `<button class="btn sm" id="kGraph">${icon("graph", 14)} Graph</button>` : ""}<button class="ibtn" id="kDel" title="Delete">${icon("trash", 15)}</button></div>
       <div class="field"><label>Description (the model sees it too)</label><input class="inp" id="kDesc" value="${esc(c.description || "")}" placeholder="e.g. Company policies, 2025"></div>
@@ -132,12 +147,13 @@ window.KB = (() => {
           <div class="faint" style="font-size:12px;margin-bottom:8px">Crawls every page below the address (same site, under that path – e.g. /docs/…) using the links and the site's sitemap.xml, including PDF/DOCX attachments. Respects robots.txt. A refresh only re-processes pages that changed.</div>
           <div class="btns"><button class="btn sm pri" id="kWgo">Crawl and index</button><button class="btn sm ghost" id="kWx">Cancel</button></div></div>
         <div class="btns"><button class="btn sm" id="kIdx">${icon("refresh", 14)} Refresh</button><button class="btn sm ghost" id="kFull">Full re-index</button>
-          <span class="faint">${c.indexed ? "last: " + ago(c.indexed) : "not indexed yet"}</span></div>
+          <span class="faint" data-live="last"></span></div><div data-live="errors"></div>
         ${c.outdated && !c.task ? `<div class="note" style="margin-top:8px">This version of Flintbox reads documents better: headings and page numbers, tables with their column names, scanned PDFs. <a href="#" id="kNew">Rebuild this knowledge base</a> once to use it.</div>` : ""}<div style="margin-top:8px"><label class="switch" title="Flintbox notices when files in the folders, drives or files above change and re-indexes only those – new files are added, deleted ones removed. Websites are not watched; refresh them by hand."><input type="checkbox" id="kWatch" ${c.watch ? "checked" : ""}><span class="tr"></span>Watch for changes and update automatically</label>
-          <div class="faint" style="font-size:12px;margin-top:3px">${watchInfo(c)}</div></div>${prog(c.task)}</div>
+          <div class="faint" style="font-size:12px;margin-top:3px" data-live="watch"></div></div><div data-live="prog"></div></div>
       <div class="sec"><h4>Ask this knowledge base <span class="faint" style="font-weight:400">· ${esc(S.cfg?.active?.model || S.cfg?.active?.provider || "no model")}</span></h4><div class="row" style="gap:6px"><input class="inp" id="kQ" placeholder="Ask something about the documents…"><button class="btn sm pri" id="kAsk" title="Opens a chat: the model reasons, searches this knowledge base (and the web) and answers with sources">Ask in chat</button><button class="btn sm" id="kGo" title="Only the relevant excerpts, without a model">Search</button></div><div id="kAns"></div><div id="kRes"></div></div>
       <div class="sec"><div class="faint">In the Flintbox agent chat you can attach this knowledge base to a conversation on the <b>Context</b> tab of the right panel. <a href="#" id="kOpenFlintbox">Open Flintbox</a></div></div>
-      <div class="sec"><h4>Documents (${c.docs.length})</h4><div class="doclist">${c.docs.slice(0, 400).map(x => `<div title="${esc(x.path)}"><span>${esc(x.title)}</span><span class="faint">${x.n_chunks} chunks</span></div>`).join("") || '<span class="faint">–</span>'}</div></div>`;
+      <div class="sec" data-live="docs"></div>`;
+    live(d, c);
     d.querySelector("#kGraph")?.addEventListener("click", () => window.Graph.open(id));
     const src = d.querySelector("#kSrc");
     if (!c.sources.length) src.innerHTML = '<span class="faint">No sources.</span>';
@@ -170,12 +186,19 @@ window.KB = (() => {
     drop.ondragleave = () => drop.classList.remove("on");
     drop.ondrop = async e => {
       e.preventDefault(); drop.classList.remove("on");
-      const files = [...e.dataTransfer.files]; if (!files.length) return;
+      const folders = [...e.dataTransfer.items || []].map(i => i.webkitGetAsEntry?.()).filter(x => x?.isDirectory).map(x => x.name);
+      const files = [...e.dataTransfer.files].filter(f => !folders.includes(f.name)), bad = [];
+      if (folders.length) toast(`Folders cannot be dropped here. Use "folder" to add ${folders.join(", ")}; then changes in it are found too.`, 9000);
+      if (!files.length) return;
       for (const f of files) {
-        const data = await new Promise(res => { const r = new FileReader(); r.onload = () => res(r.result); r.readAsDataURL(f); });
-        await api(`/api/rag/collections/${id}/upload`, { method: "POST", body: { name: f.name, data } });
+        try {
+          const data = await new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = () => rej(r.error); r.readAsDataURL(f); });
+          await api(`/api/rag/collections/${id}/upload`, { method: "POST", body: { name: f.name, data } });
+        } catch (er) { bad.push(`${f.name}: ${er?.message || "cannot be read"}`); }
       }
-      await api(`/api/rag/collections/${id}/index`, { method: "POST" }); toast(`${files.length} files uploaded – indexing starts`); load();
+      if (bad.length) toast(bad.join("\n"), 9000);
+      if (bad.length < files.length) { await api(`/api/rag/collections/${id}/index`, { method: "POST" }); toast(`${files.length - bad.length} files uploaded – indexing starts`); }
+      load();
     };
     d.querySelector("#kIdx").onclick = async () => { await api(`/api/rag/collections/${id}/index`, { method: "POST" }); load(); };
     d.querySelector("#kNew")?.addEventListener("click", e => { e.preventDefault(); d.querySelector("#kFull").click(); });

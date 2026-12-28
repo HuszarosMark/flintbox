@@ -120,9 +120,15 @@ async def _drain(cid: str):
                     w["error"] = f"update failed, retrying: {t.error}"[:300]
                 _write_state()
                 await asyncio.sleep(RETRY_AFTER)
-            elif w:
-                w["error"], w["last"] = "", time.time()
-                _write_state()
+            else:
+                if w:
+                    w["error"], w["last"] = "", time.time()
+                    _write_state()
+                if again := set(t.result.get("retry") or ()):  # open in another program: a little later
+                    if w:
+                        w["error"] = f"{len(again)} files are in use by another program, trying again"
+                    _pending.setdefault(cid, set()).update(again)
+                    await asyncio.sleep(RETRY_AFTER)
     finally:
         _drainers.pop(cid, None)
 

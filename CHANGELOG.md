@@ -19,6 +19,10 @@ under the minor version they belong to, and they are included in the next publis
   a busy site is asked once more, and the run says what could not be read.
 - An unplugged drive no longer stops the watching of the other folders of a knowledge base, and an invalid web address is refused instead of
   making the page unusable.
+- **Fixed: indexing that failed looked like a success.** When the embedding model cannot be reached the run stops and says so, the knowledge
+  base page shows what could not be read, and a watched file that another program has open is tried again.
+- **Fixed: removing a folder also removed documents of other folders** whose name starts the same way. Two uploads with the same file name are both
+  kept, dropped folders are explained instead of ignored, and the details stay as they are while a run goes on.
 
 ## 0.24.6 – 2026-12-28
 
