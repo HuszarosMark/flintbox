@@ -199,6 +199,8 @@ def _set_sources(cid: str, add, remove, web) -> dict:
     wopts = {k: v for k, v in (c.get("web") or {}).items() if k not in set(remove)}
     for s in add:
         s = s.strip()
+        if s.startswith(("http://", "https://")):
+            s = check_url(s)
         if s and s not in src:
             src.append(s)
         if s.startswith(("http://", "https://")):
@@ -454,6 +456,7 @@ def _iter_files(src: str):
 # ------------------------------------------------------------------ web: whole-site crawl
 WEB_MAX = 3000          # default page cap per URL source
 WEB_CONC = 6            # parallel requests per site
+WEB_PAUSE = 2.0         # s before pages of a busy site are asked for once more
 SKIP_EXT = re.compile(r"\.(png|jpe?g|gif|webp|avif|svg|ico|bmp|tiff?|mp[34]|m4a|wav|ogg|flac|webm|avi|mov|mkv|wmv|zip|rar|7z|"
                       r"tar|gz|tgz|bz2|xz|exe|msi|dmg|iso|apk|bin|css|js|mjs|map|woff2?|ttf|eot|otf|rss|atom|ics|vcf)$", re.I)
 DOC_EXT = {".pdf", ".docx", ".pptx", ".xlsx", ".odt", ".txt", ".md", ".csv"}
@@ -468,6 +471,23 @@ def _norm_url(u: str) -> str:
     port = f":{p.port}" if p.port and not ((p.scheme == "http" and p.port == 80) or (p.scheme == "https" and p.port == 443)) else ""
     q = urlencode([(k, v) for k, v in parse_qsl(p.query, keep_blank_values=True) if not _TRACK.match(k)])
     return urlunsplit((p.scheme.lower(), host + port, p.path or "/", q, ""))
+
+
+def _link(u: str) -> str:
+    """_norm_url for an address from a page: '' when it is none (http://host:port/, a broken IPv6 address)."""
+    try:
+        return _norm_url(u)
+    except ValueError:
+        return ""
+
+
+def check_url(u: str) -> str:
+    """An address the user typed; ValueError with a text for them when it cannot be one."""
+    u = u.strip()
+    from urllib.parse import urlsplit
+    if re.search(r"\s", u) or not _link(u) or not re.fullmatch(r"[^\s/?#@]*[^\s/?#@.]", urlsplit(u).hostname or ""):
+        raise ValueError(f"This is not a web address: {u}")
+    return u
 
 
 def _scope(url: str) -> tuple[str, str, str]:
@@ -523,9 +543,13 @@ class _Links:
         except Exception:  # noqa: BLE001 – broken HTML: keep what we got
             pass
         self.meta = meta
+        def join(h: str) -> str:
+            try:
+                return urljoin(meta["base"], h.strip())
+            except ValueError:
+                return ""
         self.links = [] if meta["nofollow"] else [
-            urljoin(meta["base"], h.strip()) for h in out
-            if not h.strip().lower().startswith(("javascript:", "mailto:", "tel:", "data:", "#"))]
+            u for h in out if not h.strip().lower().startswith(("javascript:", "mailto:", "tel:", "data:", "#")) and (u := join(h))]
 
 
 def _html_text(html: str, url: str) -> tuple[str, str]:
@@ -580,11 +604,14 @@ async def _sitemap_urls(c: httpx.AsyncClient, root: str, robots_txt: str, limit:
 
 
 async def crawl(start: str, depth: int = -1, max_pages: int = WEB_MAX, should_stop=None, on_progress=None,
-                stats: dict | None = None):
+                stats: dict | None = None, trouble: dict | None = None):
     """Breadth-first crawl of every page below `start` (same host, same path prefix), seeded by the site's sitemaps.
     Yields (url, title, text). depth: -1 = unlimited, 0 = only the start page. `stats` counts the pages that could not
-    be downloaded, by reason ("HTTP 403", "robots.txt", "error")."""
+    be downloaded, by reason ("HTTP 403", "robots.txt", "error"). `trouble` collects addresses: "busy" (no answer now: too
+    many requests, a server error, a timeout, a damaged document) and "gone" (404, 410)."""
     st = stats if stats is not None else {}
+    trouble = trouble if trouble is not None else {}
+    busy, gone = trouble.setdefault("busy", set()), trouble.setdefault("gone", set())
     from urllib.parse import urlsplit
     from urllib.robotparser import RobotFileParser
     from .tools.web import UA
@@ -607,13 +634,14 @@ async def crawl(start: str, depth: int = -1, max_pages: int = WEB_MAX, should_st
         queue: list[tuple[str, int]] = [(start, 0)]
         seen = {start}
         if depth != 0:
-            for u in await _sitemap_urls(c, site, robots_txt, max_pages):
-                u = _norm_url(u)
-                if u not in seen and _in_scope(u, scope):
+            for u in map(_link, await _sitemap_urls(c, site, robots_txt, max_pages)):
+                if u and u not in seen and _in_scope(u, scope):
                     seen.add(u)
                     queue.append((u, 1))
         sem = asyncio.Semaphore(WEB_CONC)
         done, hashes = 0, set()
+        depths: dict[str, int] = {}
+        why_of: dict[str, str] = {}
 
         async def fetch(u: str):
             async with sem:
@@ -623,7 +651,15 @@ async def crawl(start: str, depth: int = -1, max_pages: int = WEB_MAX, should_st
                     return u, None, str(e)[:160]
                 return u, r, None
 
-        while queue and done < max_pages:
+        retried = False
+        while (queue or (busy and not retried)) and done < max_pages:
+            if not queue:  # the site was busy: once more, after a pause
+                retried = True
+                await asyncio.sleep(WEB_PAUSE)
+                queue, again = [(u, depths[u]) for u in sorted(busy)], set(busy)
+                busy.clear()
+                for u in again:
+                    st[why_of[u]] -= 1
             if should_stop and should_stop():
                 return
             batch, queue = queue[:WEB_CONC * 2], queue[WEB_CONC * 2:]
@@ -638,6 +674,11 @@ async def crawl(start: str, depth: int = -1, max_pages: int = WEB_MAX, should_st
                 if err or r is None or r.status_code >= 400:
                     why = "error" if err or r is None else f"HTTP {r.status_code}"
                     st[why] = st.get(why, 0) + 1
+                    if r is None or r.status_code in (408, 425, 429) or r.status_code >= 500:
+                        busy.add(u)
+                        depths[u], why_of[u] = d, why
+                    elif r.status_code in (404, 410):
+                        gone.add(u)
                     continue
                 final = _norm_url(str(r.url))
                 if final != u and (final in seen or not _in_scope(final, scope)):
@@ -649,9 +690,8 @@ async def crawl(start: str, depth: int = -1, max_pages: int = WEB_MAX, should_st
                     html = r.text
                     lk = _Links(html, final)
                     if depth < 0 or d < depth:
-                        for nu in lk.links:
-                            nu = _norm_url(nu)
-                            if nu not in seen and _in_scope(nu, scope):
+                        for nu in map(_link, lk.links):
+                            if nu and nu not in seen and _in_scope(nu, scope):
                                 seen.add(nu)
                                 queue.append((nu, d + 1))
                     if lk.meta["noindex"]:
@@ -660,7 +700,13 @@ async def crawl(start: str, depth: int = -1, max_pages: int = WEB_MAX, should_st
                 elif "pdf" in ct or ext in DOC_EXT or ct.startswith("text/"):
                     if len(r.content) > MAX_FILE:
                         continue
-                    text = await asyncio.to_thread(_doc_text, r.content, final, ct)
+                    try:
+                        text = await asyncio.to_thread(_doc_text, r.content, final, ct)
+                    except Exception:  # noqa: BLE001 – damaged or protected with a password
+                        st["unreadable document"] = st.get("unreadable document", 0) + 1
+                        busy.add(final)
+                        depths[final], why_of[final] = d, "unreadable document"
+                        continue
                     title = Path(urlsplit(final).path).name or final
                 else:
                     continue
@@ -828,10 +874,10 @@ def start_index(cid: str, full: bool = False, paths: set[str] | None = None) -> 
         base = len(files)
         for w in webs:
             opts = (coll.get("web") or {}).get(w) or {}
-            crawled_any = False
+            crawled_any, whole, trouble, st = False, False, {}, {}
             try:
                 async for url, title, text in crawl(w, int(opts.get("depth", -1)), int(opts.get("max", WEB_MAX)),
-                                                    should_stop=lambda: task.cancelled,
+                                                    should_stop=lambda: task.cancelled, stats=st, trouble=trouble,
                                                     on_progress=lambda n, tot, u: task.progress(base + n, base + tot, detail=u)):
                     task.check()
                     crawled_any = True
@@ -847,15 +893,19 @@ def start_index(cid: str, full: bool = False, paths: set[str] | None = None) -> 
                         raise
                     except Exception as e:  # noqa: BLE001
                         failed(url, e)
+                whole = not trouble["busy"]
             except (asyncio.CancelledError, Superseded):
                 raise
             except Exception as e:  # noqa: BLE001
                 failed(w, e)
-            if not crawled_any:  # site unreachable this time: keep what we had from it instead of deleting it
-                pre = _scope(w)[2]
-                seen.update(p for p in known if p == w or p.startswith(pre))
+            if not crawled_any or not whole:
+                # not everything could be read this time: only what the site says is gone is taken out, the rest stays
+                scope = _scope(w)
+                seen.update(p for p in known if (p == w or _in_scope(p, scope)) and p not in trouble.get("gone", ()))
                 if not errors or not errors[-1].startswith(w):
-                    errors.append(f"{w}: could not read a single page")
+                    why = ", ".join(f"{n} × {k}" for k, n in st.items() if n > 0 and k not in ("robots.txt", "HTTP 404", "HTTP 410"))
+                    errors.append(f"{w}: " + ("could not read a single page" if not crawled_any else "some pages could not be read")
+                                  + (f" ({why})" if why else "") + "; what was indexed before stays")
         if paths is not None:
             gone_all = gone_paths & set(known)
         else:

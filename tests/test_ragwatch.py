@@ -116,3 +116,9 @@ def test_only_one_process_watches(data_home):
     r = subprocess.run([sys.executable, "-c", code, str(data_home)], capture_output=True, text=True,
                        cwd=str(Path(__file__).resolve().parent.parent))
     assert r.stdout.strip() == "False", r.stderr
+
+
+def test_a_missing_drive_does_not_stop_the_other_folders(tmp_path):
+    there = tmp_path / "there"
+    there.mkdir()
+    assert ragwatch._live([str(there), str(tmp_path / "unplugged")]) == [str(there)]

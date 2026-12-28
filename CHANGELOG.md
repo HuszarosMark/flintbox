@@ -14,6 +14,11 @@ under the minor version they belong to, and they are included in the next publis
 - **Fixed: knowledge bases could break while they were indexed.** When another Flintbox program was busy, one failed write left the knowledge
   bases unusable until a restart; a document that could not be stored lost its text for good; a source added during a run was never indexed;
   and changing the search mode during a run mixed old and new vectors. Damaged documents are found and read again by themselves.
+- **Fixed: refreshing a website could delete pages from the knowledge base.** One broken link, one damaged attachment or a busy server ended the
+  crawl, and everything not reached counted as removed. Pages are now taken out only when the site was read completely or says they are gone;
+  a busy site is asked once more, and the run says what could not be read.
+- An unplugged drive no longer stops the watching of the other folders of a knowledge base, and an invalid web address is refused instead of
+  making the page unusable.
 
 ## 0.24.6 – 2026-12-28
 

@@ -359,3 +359,13 @@ def test_an_older_knowledge_base_asks_for_one_rebuild(kb, run):
     run(_index(cid, full=True))
     c = rag.get_collection(cid)
     assert not c["outdated"] and c["chunk_chars"] == rag.CHUNK
+
+
+@pytest.mark.parametrize("address, ok", [("https://example.com/docs/", True), ("http://localhost:8080", True), ("https://my site.com", False),
+                                         ("https://", False), ("http://host:port/", False)])
+def test_only_web_addresses_are_accepted_as_websites(address, ok):
+    if ok:
+        assert rag.check_url(f" {address} ") == address
+    else:
+        with pytest.raises(ValueError):
+            rag.check_url(address)

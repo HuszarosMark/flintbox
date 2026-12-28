@@ -4,9 +4,11 @@ import json
 import os
 import sqlite3
 import time
+import httpx
 import pytest
 from flintbox import rag
 LONG = "This sentence is long enough to make a chunk on its own and talks about {}. "
+REAL_CLIENT = httpx.AsyncClient
 
 
 async def _index(cid, **kw):
@@ -30,6 +32,36 @@ def kb(tmp_path):
     if rag.db().in_transaction:
         rag.db().rollback()
     rag.delete_collection(c["id"])
+
+
+@pytest.fixture
+def site(monkeypatch):
+    """A synthetic website: path -> (status, content type, body). Nothing goes to the network."""
+    pages, asked = {}, []
+
+    def answer(req):
+        asked.append(str(req.url))
+        status, ct, body = pages.get(req.url.path, (404, "text/plain", ""))
+        return httpx.Response(status, headers={"content-type": ct}, content=body if isinstance(body, bytes) else body.encode())
+    monkeypatch.setattr(rag.httpx, "AsyncClient",
+                        lambda **kw: REAL_CLIENT(**{k: v for k, v in kw.items() if k != "limits"}, transport=httpx.MockTransport(answer)))
+    pages["_asked"] = asked
+    return pages
+
+
+def _html(text, *links):
+    return 200, "text/html; charset=utf-8", f"<html><title>{text}</title><body><p>{LONG.format(text)}</p>" + \
+        "".join(f'<a href="{x}">next</a>' for x in links) + "</body></html>"
+
+
+@pytest.fixture
+def web(site, tmp_path):
+    c = rag.create_collection(f"W {tmp_path.name}")["id"]
+    rag.set_sources(c, add=["http://site.test/"])
+    yield c, site
+    if rag.db().in_transaction:
+        rag.db().rollback()
+    rag.delete_collection(c)
 
 
 def test_a_source_added_while_indexing_is_indexed(kb, run, tmp_path):
@@ -128,3 +160,33 @@ def test_a_deleted_collection_does_not_come_back(run, tmp_path):
         assert again["n_docs"] == 0, "a new knowledge base starts with the documents of the deleted one"
     finally:
         rag.delete_collection(c)
+
+
+def test_pages_stay_when_the_site_answers_busy(web, run):
+    c, site = web
+    site["/"] = _html("start", "/a", "/b")
+    site["/a"], site["/b"] = _html("alpha"), _html("beta")
+    run(_index(c))
+    assert _names(c) == ["alpha", "beta", "start"]
+    site["/a"] = site["/b"] = (429, "text/plain", "Too many requests")
+    run(_index(c))
+    assert _names(c) == ["alpha", "beta", "start"]
+
+
+def test_one_bad_link_does_not_end_the_crawl(web, run):
+    """(address)"""
+    c, site = web
+    site["/"] = _html("start", "http://site.test:port/x", "/a")
+    site["/a"] = _html("alpha")
+    run(_index(c))
+    assert _names(c) == ["alpha", "start"]
+
+
+def test_one_damaged_attachment_does_not_end_the_crawl(web, run):
+    """(attachment)"""
+    c, site = web
+    site["/"] = _html("start", "/broken.docx", "/a")
+    site["/broken.docx"] = (200, "application/octet-stream", b"not a zip file")
+    site["/a"] = _html("alpha")
+    run(_index(c))
+    assert _names(c) == ["alpha", "start"]

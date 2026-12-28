@@ -171,6 +171,11 @@ def _stop(cid: str):
         w["task"].cancel()
 
 
+def _live(roots: list[str]) -> list[str]:
+    """The sources that are there now; an unplugged drive must not stop the watching of the others."""
+    return [r for r in roots if Path(r).exists()]
+
+
 async def _sync():
     wanted: dict[str, list[str]] = {}
     for c in await asyncio.to_thread(rag.list_collections):
@@ -179,7 +184,7 @@ async def _sync():
             wanted[c["id"]] = sorted(s for s in rag.local_sources(c) if not rag._under(s, str(rag.RAG_DIR)))
     for cid in list(_watchers):
         w = _watchers[cid]
-        if wanted.get(cid) != w["roots"] or w["task"].done():
+        if wanted.get(cid) != w["roots"] or w["task"].done() or _live(w["roots"]) != w.get("live", w["roots"]):
             _stop(cid)
     for cid, roots in wanted.items():
         if cid in _watchers:
@@ -188,14 +193,17 @@ async def _sync():
             _watchers[cid] = {"roots": roots, "task": asyncio.create_task(asyncio.sleep(0)), "stop": asyncio.Event(),
                               "state": "idle", "error": "no folder or file sources (web pages are not watched)"}
             continue
-        if not all(Path(r).exists() for r in roots):
-            _watchers[cid] = {"roots": roots, "task": asyncio.create_task(asyncio.sleep(0)), "stop": asyncio.Event(),
+        live = _live(roots)
+        if not live:
+            _watchers[cid] = {"roots": roots, "live": live, "task": asyncio.create_task(asyncio.sleep(0)), "stop": asyncio.Event(),
                               "state": "waiting", "error": "a source is not available"}
             # recreated on the next sync; task done → restarted once the roots exist
             continue
         stop = asyncio.Event()
-        _watchers[cid] = {"roots": roots, "stop": stop, "state": "starting", "error": ""}
-        _watchers[cid]["task"] = asyncio.create_task(_watch(cid, roots, stop))
+        missing = [r for r in roots if r not in live]
+        _watchers[cid] = {"roots": roots, "live": live, "stop": stop, "state": "starting",
+                          "error": f"not available: {', '.join(missing)}" if missing else ""}
+        _watchers[cid]["task"] = asyncio.create_task(_watch(cid, live, stop))
         # catch up with whatever changed while nothing was watching (Flintbox closed, drive unplugged, just switched
         # on): one normal incremental index, which skips unchanged files by their modification time
         if not tasks.running("index", cid):

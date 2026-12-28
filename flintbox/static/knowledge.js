@@ -12,6 +12,13 @@ window.KB = (() => {
   }
   const hasEmb = () => S.cfg.providers.some(p => (p.models || []).some(m => EMB_RE.test(m)));
 
+  // "example.com/docs" -> "https://example.com/docs"; "" when it cannot be an address
+  function webAddress(s) {
+    s = s.trim(); if (!s || /\s/.test(s)) return "";
+    if (!/^https?:\/\//i.test(s)) s = "https://" + s;
+    try { return new URL(s).hostname ? s : ""; } catch { return ""; }
+  }
+
   async function render() {
     const r = root();
     if (!r.dataset.init) {
@@ -137,7 +144,8 @@ window.KB = (() => {
     const webInfo = s => {
       if (!/^https?:\/\//.test(s)) return "";
       const o = (c.web || {})[s] || { depth: -1, max: 3000 };
-      const u = new URL(s), pre = u.origin + (/\.[^/]*$/.test(u.pathname) ? u.pathname.replace(/[^/]*$/, "") : u.pathname.replace(/\/?$/, "/"));
+      let u; try { u = new URL(s); } catch { return ' <span class="badge err">not a web address</span>'; }
+      const pre = u.origin + (/\.[^/]*$/.test(u.pathname) ? u.pathname.replace(/[^/]*$/, "") : u.pathname.replace(/\/?$/, "/"));
       const n = c.docs.filter(x => x.path === s || x.path.replace("://www.", "://").startsWith(pre.replace("://www.", "://"))).length;
       return ` <span class="badge">${o.depth < 0 ? "whole site" : o.depth === 0 ? "1 page" : o.depth + " levels"} · ${n} pages${o.depth !== 0 ? ` (max ${o.max})` : ""}</span>`;
     };
@@ -152,9 +160,8 @@ window.KB = (() => {
     d.querySelector("#kUrl").onclick = e => { e.preventDefault(); d.querySelector("#kWeb").style.display = ""; d.querySelector("#kWu").focus(); };
     d.querySelector("#kWx").onclick = () => d.querySelector("#kWeb").style.display = "none";
     d.querySelector("#kWgo").onclick = async () => {
-      let u = d.querySelector("#kWu").value.trim(); if (!u) return;
-      if (!/^https?:\/\//i.test(u)) u = "https://" + u;
-      try { new URL(u); } catch { return toast("Invalid address"); }
+      if (!d.querySelector("#kWu").value.trim()) return;
+      const u = webAddress(d.querySelector("#kWu").value); if (!u) return toast("This is not a web address");
       await api(`/api/rag/collections/${id}/sources`, { method: "POST", body: { add: [u], web: { depth: +d.querySelector("#kWd").value, max: Math.max(1, +d.querySelector("#kWm").value || 3000) } } });
       toast("Crawling the website"); load();
     };
@@ -224,9 +231,15 @@ window.KB = (() => {
     const draw = () => { const b = body.querySelector("#nSrc"); b.innerHTML = srcs.length ? "" : '<span class="faint">You can add them later too.</span>'; srcs.forEach(s => b.append(el("div", "kitem", `<span title="${esc(s)}">${esc(s)}</span>`))); };
     body.querySelector("#nFolder").onclick = async () => { const r = await api("/api/pick-folder", { method: "POST", body: {} }); if (r.path) { srcs.push(r.path); draw(); } };
     body.querySelector("#nFiles").onclick = async () => { const r = await api("/api/pick-files", { method: "POST", body: {} }); srcs.push(...(r.paths || [])); draw(); };
-    body.querySelector("#nUrlAdd").onclick = () => { let u = body.querySelector("#nUrl").value.trim(); if (!u) return; if (!/^https?:\/\//i.test(u)) u = "https://" + u; srcs.push(u); body.querySelector("#nUrl").value = ""; draw(); };
+    const addUrl = () => {  // true when nothing is left to add
+      const f = body.querySelector("#nUrl"), u = webAddress(f.value); if (!f.value.trim()) return true;
+      if (!u) { toast("This is not a web address"); return false; }
+      srcs.push(u); f.value = ""; draw(); return true;
+    };
+    body.querySelector("#nUrlAdd").onclick = addUrl;
     body.querySelector("#nGo").onclick = async () => {
       const name = body.querySelector("#nName").value.trim(); if (!name) return toast("Give it a name");
+      if (!addUrl()) return;  // an address that was typed but not added
       const [p, m] = body.querySelector("#nEmb").value ? body.querySelector("#nEmb").value.split("::") : ["", ""];
       const c = await api("/api/rag/collections", { method: "POST", body: { name, description: body.querySelector("#nDesc").value, embed_provider: p, embed_model: m, sources: srcs } });
       close(); K.sel = c.id; load();
