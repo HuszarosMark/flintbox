@@ -363,3 +363,15 @@ def test_a_name_of_your_own_stays_in_the_list_when_another_program_is_closed(srv
         assert (await call("POST", "/v1/chat/completions", json={"model": "company-chat", "messages": []})).status_code == 200
         assert await names() == ["company-chat"], "it answers, but the list of models is empty"
     run(go())
+
+
+def test_a_mistyped_port_of_one_connection_does_not_stop_the_server(srv, run):
+    """A connection with an impossible address is left out; the other models stay available."""
+    c = config.load()
+    c["providers"].append({"id": "typo", "name": "Typo", "base_url": "http://127.0.0.1:80800/v1", "models": ["x"]})
+    config.save(c)
+
+    async def go():
+        r = await call("GET", "/v1/models")
+        assert r.status_code == 200, f"HTTP {r.status_code} for everybody"
+    run(go())

@@ -111,9 +111,13 @@ def is_local(p: dict) -> bool:
 
 
 def _is_self(p: dict, port: int) -> bool:
-    """A connection to this very server would answer itself in a circle."""
+    """A connection to this very server would answer itself in a circle. One whose address cannot be read is left out too."""
     u = urlparse(p.get("base_url") or "")
-    return u.port == port and (u.hostname or "") in {*LOOPBACK, *addresses()}
+    try:
+        mine = u.port == port
+    except ValueError:  # no address at all, e.g. port 80800
+        return True
+    return mine and (u.hostname or "") in {*LOOPBACK, *addresses()}
 
 
 def shared_providers(cfg: dict | None = None) -> list[dict]:
