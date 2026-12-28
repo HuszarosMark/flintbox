@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import contextlib
 import html
 import json
 import os
@@ -33,6 +34,24 @@ class SignInError(Exception):
 
 
 # ---------------------------------------------------------------- the file
+@contextlib.contextmanager
+def _file_lock(seconds: float = 5):
+    """One Flintbox program at a time changes the file. A hanging one must not block the others for ever."""
+    from . import datafiles
+    PATH.parent.mkdir(parents=True, exist_ok=True)
+    with open(PATH.with_suffix(".lock"), "a+b") as fh:
+        end = time.monotonic() + seconds
+        while True:
+            try:
+                datafiles._flock(fh, True)
+                break
+            except OSError:
+                if time.monotonic() >= end:
+                    break
+                time.sleep(0.02)
+        yield  # closing the file frees it
+
+
 def _read() -> dict:
     try:
         d = json.loads(PATH.read_text(encoding="utf-8"))
@@ -74,14 +93,14 @@ def load(name: str, url: str) -> dict:
 
 
 def store(name: str, url: str, data: dict) -> None:
-    with _lock:
+    with _lock, _file_lock():
         d = _read()
         d[name] = {"url": url, "data": _pack(data)}
         _write(d)
 
 
 def forget(name: str) -> bool:
-    with _lock:
+    with _lock, _file_lock():
         d = _read()
         if name not in d:
             return False
@@ -179,6 +198,7 @@ class SignIn(OAuthClientProvider):
     """`listener` is set only while the user signs in. Without it a missing or expired sign-in ends the connection."""
 
     def __init__(self, name: str, url: str, listener: Listener | None = None, on_page=None):
+        self._seen = 0.0  # the state of the file that was looked at last
         self.needed = False  # the server refused: the user has to sign in
         self.failed: SignInError | None = None  # why the sign-in ended: the library may wrap it on its way out
         self.listener, self.on_page = listener, on_page
@@ -196,6 +216,64 @@ class SignIn(OAuthClientProvider):
         self.context.token_expiry_time = data.get("expires_at")
         if data.get("metadata"):
             self.context.oauth_metadata = OAuthMetadata.model_validate(data["metadata"])
+
+    async def _read_again(self):
+        """Another Flintbox program may have renewed this sign-in; many services accept a refresh token only once."""
+        try:
+            now = PATH.stat().st_mtime_ns
+        except OSError:
+            return
+        if now != self._seen:
+            self._seen, st = now, self.context.storage
+            data = await asyncio.to_thread(load, st.name, st.url)
+            if data.get("tokens") and data["tokens"] != st.data.get("tokens"):
+                st.data = data
+                await self._initialize()
+
+    async def _renewal(self):
+        """The lock for a renewal, when one is needed: the others wait and then use the new sign-in."""
+        if not self._initialized:
+            await self._initialize()
+        await self._read_again()
+        c, fh = self.context, None
+        if c.is_token_valid() or not c.can_refresh_token():
+            return None
+        from . import datafiles
+        end = time.monotonic() + 20
+        fh = open(PATH.with_suffix(".renew"), "a+b")  # noqa: SIM115 - held until the new sign-in is stored
+        try:
+            while time.monotonic() < end:
+                try:
+                    datafiles._flock(fh, True)
+                    break
+                except OSError:
+                    await asyncio.sleep(0.1)
+            await self._read_again()
+        except BaseException:
+            fh.close()
+            raise
+        if c.is_token_valid():
+            fh.close()
+            return None
+        return fh
+
+    async def async_auth_flow(self, request):
+        lock = await self._renewal() if not self.listener else None
+        flow = super().async_auth_flow(request)
+        try:
+            out = await flow.__anext__()
+            while True:
+                if lock and out is request:  # renewed; the request itself may take long
+                    lock.close()
+                    lock = None
+                response = yield out
+                out = await flow.asend(response)
+        except StopAsyncIteration:
+            return
+        finally:
+            if lock:
+                lock.close()
+            await flow.aclose()
 
     async def _open_page(self, url: str):
         if not self.listener:

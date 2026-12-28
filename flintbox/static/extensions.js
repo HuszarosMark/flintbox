@@ -252,8 +252,8 @@ window.Ext = (() => {
       }
       li.append(ctl); box.append(li);
     }
-    clearTimeout(E.mcpTimer);  // look again while the user is in the browser
-    if (list.some(s => s.status === "signing_in")) E.mcpTimer = setTimeout(drawMcp, 2000);
+    clearTimeout(E.mcpTimer);  // look again while the user is in the browser or a package is downloaded
+    if (list.some(s => ["signing_in", "connecting"].includes(s.status))) E.mcpTimer = setTimeout(drawMcp, 2000);
   }
 
   // ---------------- installed ----------------

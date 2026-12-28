@@ -3,6 +3,15 @@
 Versions follow `MAJOR.MINOR.PATCH`. Patch builds are usually not published separately: their changes are then listed
 under the minor version they belong to, and they are included in the next published release.
 
+## Unreleased
+
+- Connectors: two changes at once no longer start a program twice, a damaged plugin no longer stops all the others, long
+  tool lists are read completely and again when the server changes them, and a program that hangs no longer holds up every
+  message.
+- Two Flintbox programs, for example the window and the VS Code server, share a sign-in to a connector without making it
+  invalid for each other.
+- Uninstalling or updating a plugin first ends its programs, so that its files can really be replaced.
+
 ## 0.24.14 – 2026-12-28
 
 - Deleting a conversation that is still answering leaves nothing of it in the database, and what was left by earlier

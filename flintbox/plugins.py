@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import copy
 import json
+import logging
 import re
 import shutil
 import subprocess
@@ -17,6 +18,7 @@ import httpx
 from . import config, logos, mcpb
 from .config import DATA_DIR, SKILLS_DIR
 
+log = logging.getLogger("flintbox.plugins")
 PLUGINS_DIR = DATA_DIR / "plugins"
 MARKET_DIR = DATA_DIR / "marketplaces"
 CLAUDE_PLUGINS = Path.home() / ".claude" / "plugins"
@@ -148,7 +150,9 @@ def check(root: Path) -> tuple[dict, list[str]]:
             problems.append(f".claude-plugin/plugin.json is not valid JSON: {e}")
     if (root / ".mcp.json").exists():
         try:
-            json.loads(_read(root / ".mcp.json"))
+            raw = json.loads(_read(root / ".mcp.json"))
+            if not isinstance(raw, dict) or not isinstance(raw.get("mcpServers", {}), dict):
+                problems.append(".mcp.json: \"mcpServers\" must be an object with one entry per server")
         except json.JSONDecodeError as e:
             problems.append(f".mcp.json is not valid JSON: {e}")
     for name, spec in plugin_mcp_specs(root).items():
@@ -330,19 +334,34 @@ def install(plugin_id: str) -> dict:
             shutil.copytree(_rel(mp, s), dest / "skills" / _name(Path(s).name), ignore=shutil.ignore_patterns(".git"))
     else:
         _fetch_source(item["source"], mp, dest)
+    contents = _contents(dest)  # a plugin that cannot be read is not switched on
     cfg = config.load()
     cfg.setdefault("plugins", {})[item["name"]] = {"id": plugin_id, "enabled": True, "path": str(dest),
                                                    "installed": time.time(), "description": item["description"]}
     config.save(cfg)
-    return {"name": item["name"], "contents": _contents(dest)}
+    return {"name": item["name"], "contents": contents}
 
 
-def uninstall(name: str):
+def switch_off(name: str) -> dict | None:
+    """Take a plugin out of the settings; its files stay until its programs have ended (remove_files)."""
     cfg = config.load()
     info = cfg.get("plugins", {}).pop(name, None)
     config.save(cfg)
+    return info
+
+
+def remove_files(info: dict | None):
     if info and Path(info["path"]).is_relative_to(PLUGINS_DIR):
-        shutil.rmtree(info["path"], ignore_errors=True)
+        for wait in (0.2, 0.5, 1, 2, 0):  # Windows frees the files of a program a moment after its end
+            shutil.rmtree(info["path"], ignore_errors=True)
+            if not Path(info["path"]).exists():
+                return
+            time.sleep(wait)
+        log.warning("%s could not be deleted completely: a program still uses it", info["path"])
+
+
+def uninstall(name: str):
+    remove_files(switch_off(name))
 
 
 def set_enabled(name: str, enabled: bool):
@@ -369,10 +388,14 @@ def plugin_mcp_specs(root: Path) -> dict:
             raw = json.loads(_read(f))
         except json.JSONDecodeError:
             raw = {}
+        raw = raw if isinstance(raw, dict) else {}
+        if "mcpServers" in raw and not isinstance(raw["mcpServers"], dict):
+            raw = {}
     pj = root / ".claude-plugin" / "plugin.json"
     if pj.exists():
         try:
-            mcp = json.loads(_read(pj)).get("mcpServers")
+            meta = json.loads(_read(pj))
+            mcp = meta.get("mcpServers") if isinstance(meta, dict) else None
             if isinstance(mcp, dict):
                 raw = {**raw, "mcpServers": {**raw.get("mcpServers", {}), **mcp}}
         except json.JSONDecodeError:
@@ -391,7 +414,12 @@ def plugin_mcp_specs(root: Path) -> dict:
 def plugin_mcp_servers() -> dict:
     out = {}
     for n, r in enabled_roots():
-        for sname, spec in plugin_mcp_specs(r).items():
+        try:
+            specs = plugin_mcp_specs(r)
+        except Exception as e:  # noqa: BLE001 - one bad plugin must not stop the connectors of the others
+            log.warning("plugin %s: its MCP servers cannot be read: %s", n, e)
+            continue
+        for sname, spec in specs.items():
             spec.update(enabled=True, description=f"From plugin {n}", plugin=n)
             out[f"{n}:{sname}"] = spec
     return out

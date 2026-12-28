@@ -1,17 +1,20 @@
 """Flintbox Serve, plugins and MCP servers: regressions."""
 import asyncio
+import contextlib
 import copy
 import json
 import re
 import subprocess
 import sys
+import threading
 import time
+import urllib.parse
 from pathlib import Path
 from types import SimpleNamespace as NS
 import httpx
 import pytest
 from fastapi.testclient import TestClient
-from flintbox import apps, auth, config, desktop, plugins, serve, share
+from flintbox import apps, auth, config, desktop, mcp_auth, mcp_manager, plugins, serve, share
 REPO_TESTS = Path(config.__file__).resolve().parent.parent / "tests"
 KEY = "fb-shared-key-0123456789"
 
@@ -292,6 +295,180 @@ class SlowServer:
         if self in SlowServer.alive:
             SlowServer.alive.remove(self)
         self.status = "stopped"
+
+
+def test_two_changes_at_once_leave_no_server_that_nobody_can_stop(run, monkeypatch):
+    monkeypatch.setattr(mcp_manager, "Server", SlowServer)
+    SlowServer.alive = []
+
+    def cfg(arg):
+        c = config.load()
+        c["mcpServers"] = {"x": {"type": "stdio", "command": "x", "args": [arg], "enabled": True}}
+        config.save(c)
+
+    async def go():
+        m = mcp_manager.MCPManager()
+        cfg("old")
+        await m.sync()
+        cfg("new")
+        await asyncio.gather(m.sync(), m.sync(), return_exceptions=True)
+        assert len(SlowServer.alive) == 1, f"{len(SlowServer.alive)} processes for one connector"
+        await m.shutdown()
+        assert not SlowServer.alive
+    run(go())
+
+
+def test_a_plugin_with_an_empty_server_list_does_not_stop_the_other_connectors(run, monkeypatch, tmp_path):
+    monkeypatch.setattr(mcp_manager, "Server", SlowServer)
+    SlowServer.alive = []
+    (tmp_path / ".mcp.json").write_text('{"mcpServers": null}', encoding="utf-8")
+    c = config.load()
+    c["plugins"] = {"bad": {"id": "m/bad", "enabled": True, "path": str(tmp_path)}}
+    c["mcpServers"] = {"x": {"type": "stdio", "command": "x", "enabled": True}}
+    config.save(c)
+
+    async def go():
+        with contextlib.suppress(AttributeError):
+            await mcp_manager.MCPManager().sync()
+    run(go())
+    assert [s.name for s in SlowServer.alive] == ["x"]
+
+
+def test_every_page_of_a_servers_tool_list_is_read(run):
+    class Session:
+        async def list_tools(self, cursor=None, *, params=None, **kw):
+            at = getattr(params, "cursor", None) or cursor
+            t = NS(name="two" if at else "one", description="d", input_schema={"type": "object"}, annotations=None)
+            nxt = None if at else "page2"
+            return NS(tools=[t], next_cursor=nxt, nextCursor=nxt)
+
+    async def go():
+        s = mcp_manager.Server("x", {"type": "stdio", "command": "x"})
+        s.session = Session()
+        await s.refresh_tools()
+        assert [t.name for t in s.tools] == ["mcp__x__one", "mcp__x__two"]
+    run(go())
+
+
+def test_tools_that_a_server_adds_later_appear(run):
+    names = ["one"]
+
+    class Session:
+        async def list_tools(self, **kw):
+            return NS(tools=[NS(name=n, description="d", input_schema={"type": "object"}, annotations=None) for n in names], next_cursor=None)
+
+    async def go():
+        from mcp import types
+        s = mcp_manager.Server("x", {"type": "stdio", "command": "x"})
+        s.session, s.status = Session(), "connected"
+        await s.refresh_tools()
+        names.append("two")
+        for _ in range(3):
+            await s._message(types.ToolListChangedNotification(method="notifications/tools/list_changed"))
+        await asyncio.wait_for(s._reading, 5)
+        assert [t.name for t in s.tools] == ["mcp__x__one", "mcp__x__two"]
+    run(go())
+
+
+def test_uninstalling_a_plugin_ends_its_programs_before_its_files_go(run, monkeypatch, tmp_path):
+    from flintbox import server
+    monkeypatch.setattr(mcp_manager, "Server", SlowServer)
+    monkeypatch.setattr(plugins, "PLUGINS_DIR", tmp_path)
+    SlowServer.alive = []
+    root = tmp_path / "demo"
+    root.mkdir()
+    (root / ".mcp.json").write_text('{"mcpServers": {"s": {"command": "x"}}}', encoding="utf-8")
+    c = config.load()
+    c["plugins"], c["mcpServers"] = {"demo": {"id": "m/demo", "enabled": True, "path": str(root)}}, {}
+    config.save(c)
+
+    async def go():
+        m = mcp_manager.MCPManager()
+        monkeypatch.setattr(server, "MANAGER", m)
+        await m.sync()
+        assert [s.name for s in SlowServer.alive] == ["demo:s"]
+        real = plugins.remove_files
+        monkeypatch.setattr(plugins, "remove_files", lambda info: (left.extend(SlowServer.alive), real(info)))
+        left = []
+        await server.plugin_uninstall({"name": "demo"})
+        assert not left and not root.exists() and not plugins.installed_plugins()
+    run(go())
+
+
+def test_a_hanging_program_does_not_hold_up_every_message(run):
+    """its port is open and nothing answers (Fusion with an open dialog)."""
+    async def go():
+        async def hang(r, w):
+            await r.read()
+            w.close()
+        srv = await asyncio.start_server(hang, "127.0.0.1", 0)
+        m = mcp_manager.MCPManager()
+        s = m.servers["cad"] = mcp_manager.Server("cad", {"type": "http", "url": f"http://127.0.0.1:{srv.sockets[0].getsockname()[1]}/mcp"})
+        s.status = "error"
+        t = time.monotonic()
+        try:
+            await asyncio.wait_for(m.revive(), 6)
+            late = False
+        except asyncio.TimeoutError:
+            late = True
+        took = time.monotonic() - t
+        await m.shutdown()
+        srv.close()
+        assert not late, f"the message still waits after {took:.0f} s"
+    run(go())
+
+
+def test_a_sign_in_renewed_by_another_flintbox_process_is_used(run, monkeypatch):
+    """the window and the VS Code server have the same sign-in; the service accepts every refresh token once."""
+    monkeypatch.syspath_prepend(str(REPO_TESTS))
+    from test_mcp_auth import Service, finished, spec, tool
+
+    class Rotating(Service):
+        current = "r0"
+
+        async def app(self, scope, receive, send):
+            if scope.get("path") != "/token":
+                return await super().app(scope, receive, send)
+            f = {k: v[0] for k, v in urllib.parse.parse_qs((await receive()).get("body", b"").decode()).items()}
+            ok = f["grant_type"] == "authorization_code" or f.get("refresh_token") == self.current
+            if ok:
+                self.n += 1
+                self.current, self.valid = f"r{self.n}", {f"t{self.n}"}
+            out = {"access_token": f"t{self.n}", "token_type": "Bearer", "expires_in": 3600, "refresh_token": self.current} if ok else {"error": "invalid_grant"}
+            await send({"type": "http.response.start", "status": 200 if ok else 400, "headers": [(b"content-type", b"application/json")]})
+            await send({"type": "http.response.body", "body": json.dumps(out).encode()})
+
+    def visit(url):
+        import urllib.request
+        threading.Thread(target=lambda: urllib.request.urlopen(url, timeout=10).read(), daemon=True).start()
+        return True
+    monkeypatch.setattr(mcp_auth.webbrowser, "open", visit)
+    mcp_auth.PATH.unlink(missing_ok=True)
+    with Rotating(refresh=True) as svc:
+        async def go():
+            m = mcp_manager.MCPManager()
+            one = m.servers["svc"] = mcp_manager.Server("svc", spec(svc))
+            await m.sign_in("svc")
+            await finished(one)
+            assert one.status == "connected", one.error
+            two = mcp_manager.Server("svc", spec(svc))  # the other process: reads the same file at its start
+            await two.start()
+            assert two.status == "connected", two.error
+            try:
+                for s in (one, two):
+                    s._auth.context.token_expiry_time = time.time() - 5  # an hour later
+                    try:
+                        said = await asyncio.wait_for(tool(s, "list_pods").fn(None), 20)
+                    except mcp_manager.ToolError as e:
+                        said = str(e)
+                    assert said == "no pods"
+            finally:
+                await two.stop()
+                await m.shutdown()
+        try:
+            run(go())
+        finally:
+            mcp_auth.PATH.unlink(missing_ok=True)
 
 
 def test_the_reviewed_state_of_a_plugin_is_installed(tmp_path, monkeypatch):

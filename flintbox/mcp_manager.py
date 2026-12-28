@@ -7,6 +7,7 @@ import logging
 import os
 import re
 import shutil
+import time
 from contextlib import AsyncExitStack
 from urllib.parse import urlsplit
 
@@ -101,6 +102,7 @@ class Server:
         self.sign_in_url = ""  # the page that is open in the browser while the user signs in
         self._auth: mcp_auth.SignIn | None = None
         self._refused = False  # the server answered 401
+        self._reading: asyncio.Task | None = None
 
     async def start(self, timeout=45, listener: mcp_auth.Listener | None = None):
         missing = config.missing_vars(self.spec)
@@ -180,7 +182,7 @@ class Server:
                     await stack.enter_async_context(client)
                     streams = await stack.enter_async_context(streamable_http_client(spec["url"], http_client=client))
                 read, write = streams[0], streams[1]
-                session = await stack.enter_async_context(ClientSession(read, write))
+                session = await stack.enter_async_context(ClientSession(read, write, message_handler=self._message))
                 init = await session.initialize()
                 self.instructions = getattr(init, "instructions", "") or ""
                 self.session = session
@@ -207,10 +209,37 @@ class Server:
                 self.status = "stopped"
             self._ready.set()
 
+    async def _message(self, m):
+        """The server says that its tools changed. Asked for outside this call, which the answer has to pass through."""
+        if type(getattr(m, "root", m)).__name__ == "ToolListChangedNotification" and self.status == "connected" and not self._reading:
+            async def again():
+                try:
+                    await asyncio.sleep(0.5)  # often several in a row
+                    self._reading = None
+                    await self.refresh_tools()
+                except Exception as e:  # noqa: BLE001
+                    log.warning("MCP %s: the changed tools could not be read: %s", self.name, e)
+            self._reading = asyncio.create_task(again())
+
+    async def _all_tools(self) -> list:
+        """Every page of the list."""
+        from mcp import types
+        res, out, seen = await self.session.list_tools(), [], set()
+        for _ in range(100):
+            out += res.tools
+            cursor = _attr(res, "next_cursor", "nextCursor")
+            if not cursor or cursor in seen:
+                break
+            seen.add(cursor)
+            try:
+                res = await self.session.list_tools(params=types.PaginatedRequestParams(cursor=cursor))
+            except TypeError:  # MCP SDK 1.x
+                res = await self.session.list_tools(cursor)
+        return out
+
     async def refresh_tools(self):
-        res = await self.session.list_tools()
         tools = []
-        for t in res.tools:
+        for t in await self._all_tools():
             ann = getattr(t, "annotations", None)
             ro = bool(ann and (getattr(ann, "read_only_hint", None) or getattr(ann, "readOnlyHint", None)))
             fq = f"mcp__{_safe(self.name)}__{_safe(t.name)}"[:64]
@@ -310,8 +339,23 @@ class MCPManager:
     def __init__(self):
         self.servers: dict[str, Server] = {}
         self._logins: dict[str, asyncio.Task] = {}
+        self._changing = asyncio.Lock()  # one change of the list at a time; starting is outside of it
+        self._revivals: dict[str, asyncio.Task] = {}
+        self._pause: dict[str, tuple[float, float]] = {}  # name -> (not before, how long next time)
 
     async def sync(self):
+        async with self._changing:
+            starts = await self._apply()
+        if starts:
+            await asyncio.gather(*(s.start() for s in starts), return_exceptions=True)
+
+    async def release(self, *names: str):
+        """Stop these servers: a running program keeps its files locked. A name ending in ":" means all of that plugin."""
+        async with self._changing:
+            for n in [n for n in self.servers if n in names or any(x.endswith(":") and n.startswith(x) for x in names)]:
+                await self.servers.pop(n).stop()
+
+    async def _apply(self) -> list[Server]:
         cfg = config.load()
         from .plugins import plugin_mcp_servers
         from . import policy
@@ -329,13 +373,13 @@ class MCPManager:
                           command=spec.get("command", ""), url=spec.get("url", ""))
                 s = Server(name, spec)
                 self.servers[name] = s
-                starts.append(s.start())
-        if starts:
-            await asyncio.gather(*starts, return_exceptions=True)
+                starts.append(s)
+        return starts
 
     async def restart(self, name: str):
         s = self.servers.get(name)
         if s:
+            self._pause.pop(name, None)
             await s.stop()
             await s.start()
 
@@ -370,13 +414,32 @@ class MCPManager:
         """Before a request: connect programs that were started, or started again, since the last attempt."""
         again = [s for s in self.servers.values() if s.status in ("error", "stopped") and
                  (s.was_connected or urlsplit(s.spec.get("url") or "").hostname in ("127.0.0.1", "localhost", "::1"))]
-        if again:
-            await asyncio.gather(*(s.reconnect() for s in again), return_exceptions=True)
+        new = []
+        for s in again:
+            if s.name not in self._revivals and time.monotonic() >= self._pause.get(s.name, (0, 0))[0]:
+                t = self._revivals[s.name] = asyncio.create_task(self._revive(s))
+                t.add_done_callback(lambda _, n=s.name: self._revivals.pop(n, None))
+                new.append(t)
+        if new:  # one that hangs goes on in the background; its tools are there for a later message
+            await asyncio.wait(new, timeout=2)
+
+    async def _revive(self, s: Server):
+        t = time.monotonic()
+        try:
+            await s.reconnect()
+        except Exception as e:  # noqa: BLE001
+            log.warning("MCP %s: %s", s.name, e)
+        if s.status == "connected":
+            self._pause.pop(s.name, None)
+        elif time.monotonic() - t > 2:  # a refused connection costs nothing and is tried with every message
+            wait = min(600, self._pause.get(s.name, (0, 15))[1] * 2)
+            self._pause[s.name] = (time.monotonic() + wait, wait)
 
     async def shutdown(self):
-        for t in self._logins.values():
+        work = [*self._logins.values(), *self._revivals.values()]
+        for t in work:
             t.cancel()
-        await asyncio.gather(*self._logins.values(), return_exceptions=True)
+        await asyncio.gather(*work, return_exceptions=True)
         await asyncio.gather(*(s.stop() for s in self.servers.values()), return_exceptions=True)
 
     def tools(self) -> list[Tool]:

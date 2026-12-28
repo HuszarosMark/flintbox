@@ -835,6 +835,7 @@ async def plugin_install(body: dict = Body(...)):
         if body.get("skill"):
             name = await asyncio.to_thread(plugins.install_skill, body["skill"])
             return {"name": name}
+        await MANAGER.release(str(body["id"]).split("/", 1)[-1] + ":")  # an older version that runs keeps its files locked
         res = await asyncio.to_thread(plugins.install, body["id"])
     except Exception as e:
         raise HTTPException(400, str(e))
@@ -849,7 +850,13 @@ async def plugin_uninstall(body: dict = Body(...)):
         from .config import SKILLS_DIR
         _sh.rmtree(SKILLS_DIR / Path(body["skill"]).name, ignore_errors=True)
     else:
-        await asyncio.to_thread(plugins.uninstall, body["name"])
+        from . import mcp_auth
+        servers = [n for n in plugins.plugin_mcp_servers() if n.startswith(body["name"] + ":")]
+        info = plugins.switch_off(body["name"])
+        await MANAGER.release(body["name"] + ":")
+        await asyncio.to_thread(plugins.remove_files, info)
+        for n in servers:
+            await asyncio.to_thread(mcp_auth.forget, n)
         asyncio.create_task(MANAGER.sync())
     return {"ok": True}
 
@@ -908,8 +915,7 @@ async def registry_add(body: dict = Body(...)):
         raise HTTPException(403, "Your organization does not allow this connector")
     try:
         if pkg := plugins.registry_bundle(body):
-            if s := MANAGER.servers.pop(name, None):  # a running program keeps its files locked
-                await s.stop()
+            await MANAGER.release(name)  # a running program keeps its files locked
             try:
                 name, spec, secrets, names = await asyncio.to_thread(plugins.install_bundle, body, pkg)
             except Exception:
