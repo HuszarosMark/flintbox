@@ -19,7 +19,7 @@ body:
     attributes:
       label: Flintbox version
       description: Shown in Settings › About, or in the installer's file name.
-      placeholder: "0.24.19"
+      placeholder: "1.0.0"
     validations:
       required: true
   - type: textarea
