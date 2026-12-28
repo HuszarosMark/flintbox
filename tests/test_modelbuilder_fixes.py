@@ -11,7 +11,7 @@ import sys
 import time
 from pathlib import Path
 import pytest
-from flintbox import builder, config, evals, insight, train, trainenv
+from flintbox import builder, config, evals, insight, probe, train, trainenv
 PY = sys.executable
 
 
@@ -423,3 +423,36 @@ def test_insight_describes_the_file_that_is_there_now(tmp_path):
     assert insight.analyze(str(p))["totals"]["params"] == 16
     gguf(p, {"blk.0.attn_k.weight": [8, 8]})
     assert insight.analyze(str(p))["totals"]["params"] == 64
+
+
+def test_after_a_slow_start_the_inspector_answers_the_right_question(run, monkeypatch, tmp_path):
+    """When the worker starts too slowly for one request, later requests still get their own answers."""
+    monkeypatch.setattr(probe, "SCRIPT", script(tmp_path, (
+        "import json,sys,time\n"
+        "time.sleep(1)\n"
+        "print('@@'+json.dumps({'ready':True}),flush=True)\n"
+        "for l in sys.stdin:\n"
+        "    print('@@'+json.dumps({'ok':True,'result':json.loads(l)}),flush=True)\n")))
+    w = probe.Worker()
+    real = w._read
+    monkeypatch.setattr(w, "_read", lambda t: real(0.2 if t == 120 else 10))  # 120 s for the start, here 0.2 s
+    monkeypatch.setattr(train, "_child_env", lambda: dict(os.environ))
+
+    async def go():
+        got = []
+        try:
+            for i in range(4):
+                try:
+                    got.append((await w.call({"cmd": "weights", "name": i}))["name"] == i)
+                except Exception as e:  # noqa: BLE001
+                    got.append(f"error: {e!r}")
+                    if i == 0:
+                        await asyncio.sleep(1.2)
+        finally:
+            p = w.proc
+            w.stop()
+            if p:
+                await p.wait()
+        return got
+    got = run(go())
+    assert got[2:] == [True, True] or got[1:3] == [True, True], got

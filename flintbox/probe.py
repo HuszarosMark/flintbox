@@ -27,6 +27,7 @@ class Worker:
         self.lock = asyncio.Lock()
         self.opened: dict | None = None  # {"kind", "path", "info"}
         self.last = 0.0
+        self.booting = False  # started, but not ready yet
         self.reaper: asyncio.Task | None = None
         self.back: dict | None = None  # what the page shows; the worker may have been stopped since
 
@@ -45,9 +46,19 @@ class Worker:
                                                          stdout=asyncio.subprocess.PIPE, stderr=log, env=env,
                                                          limit=64 * 2**20, **kw)
         self.opened = None
-        await self._read(120)
+        self.booting = True
+        await self._booted()
         if not self.reaper or self.reaper.done():
             self.reaper = asyncio.create_task(self._reap())
+
+    async def _booted(self):
+        """Wait for its "ready". When that takes too long, the next question waits on: the line must not be taken for an answer."""
+        if self.booting:
+            try:
+                await self._read(120)
+            except asyncio.TimeoutError:
+                raise RuntimeError("The inspector is still starting. Try again in a moment.") from None
+            self.booting = False
 
     async def _read(self, timeout: float) -> dict:
         while True:
@@ -60,8 +71,12 @@ class Worker:
 
     async def call(self, msg: dict, timeout: float = 600) -> dict:
         async with self.lock:
-            if self.proc is None or self.proc.returncode is not None:
-                await self._start()
+            fresh = self.proc is None or self.proc.returncode is not None or self.booting
+            if self.proc is not None and self.proc.returncode is None:
+                await self._booted()
+            if fresh:
+                if self.proc is None or self.proc.returncode is not None:
+                    await self._start()
                 if self.back and msg.get("cmd") != "load":  # it was stopped while idle: open the same model again first
                     self.proc.stdin.write((json.dumps({"cmd": "load", "kind": self.back["kind"], "path": self.back["path"]}, ensure_ascii=False)
                                            + "\n").encode("utf-8"))
@@ -89,7 +104,7 @@ class Worker:
                 self.proc.kill()
             except ProcessLookupError:
                 pass
-        self.proc, self.opened = None, None
+        self.proc, self.opened, self.booting = None, None, False
 
     async def _reap(self):
         while self.proc is not None:
