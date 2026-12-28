@@ -292,6 +292,21 @@ def test_the_page_says_which_drive_is_missing(kb, watcher, tmp_path):
     assert "unplugged" in state["error"], state
 
 
+def test_a_single_file_of_another_type_is_watched(kb, watcher, tmp_path):
+    """A file the user chose is watched like the folders, whatever its type."""
+    cid, _ = kb
+    f = tmp_path / "server.conf"
+    f.write_text(_text("the old port"), encoding="utf-8")
+    rag.set_sources(cid, add=[str(f)])
+
+    def change():
+        f.write_text(_text("zebrafish"), encoding="utf-8")
+        os.utime(f, (time.time() + 30,) * 2)
+    watcher(change, lambda: rag._keyword([cid], "zebrafish", 5), 3)
+    assert "server.conf" in _names(cid)
+    assert rag._keyword([cid], "zebrafish", 5)
+
+
 def test_a_row_of_an_html_table_is_one_line(tmp_path):
     """The usual ways to write a table (a line per cell, paragraphs in the cells) give "| a | b |" rows, as for Word."""
     f = tmp_path / "prices.html"
