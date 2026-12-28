@@ -111,3 +111,29 @@ def test_stop_while_the_start_is_being_planned(fake, run, monkeypatch):  # noqa:
     run(go())
     assert not state["starts"] and m["id"] not in engine.PROCS, "the model the user stopped was loaded all the same"
 REAL_SLEEP = asyncio.sleep
+
+
+def test_a_hanging_server_is_unloaded(server, run, monkeypatch, tmp_path):  # noqa: F811
+    """A model server that accepts connections and never answers gives its memory back after the idle time (at most half an hour later)."""
+    port = server(lambda h: time.sleep(4))
+    m = engine.upsert({"name": "Hangs", "gguf": str(tmp_path / "x.gguf")})
+    c = config.load()
+    next(e for e in c["engines"] if e["id"] == m["id"])["port"] = port
+    config.save(c)
+    p = FakeProc()
+    clock = {"t": time.time()}
+    fake_time = type("T", (), {"time": staticmethod(lambda: clock["t"]), "sleep": time.sleep})
+    monkeypatch.setattr(engine, "time", fake_time)
+    monkeypatch.setattr(engine, "LOGS", tmp_path)
+    monkeypatch.setattr(engine.httpx, "Timeout", lambda *_a, **_k: REAL_TIMEOUT(0.1, connect=0.3))
+    engine.PROCS[m["id"]] = p
+    engine.touch(m["id"])
+    try:
+        for _ in range(24):  # four hours without a request, looked at every ten minutes
+            clock["t"] += 600
+            run(engine.idle_check())
+        assert p.terminated, "after four hours without a request it still holds the graphics memory"
+    finally:
+        engine.PROCS.pop(m["id"], None)
+        engine.remove(m["id"])
+REAL_TIMEOUT = engine.httpx.Timeout

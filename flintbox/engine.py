@@ -582,6 +582,9 @@ async def _evict_for(m: dict, need_mib: int, together: bool = False) -> list[str
     return stopped
 
 
+_hangs: set[str] = set()  # models that did not answer the last question
+
+
 async def _busy(eid: str) -> bool:
     """Is the engine model answering a request right now (llama-server's /slots)?"""
     m = get(eid)
@@ -591,8 +594,11 @@ async def _busy(eid: str) -> bool:
         async with httpx.AsyncClient(timeout=httpx.Timeout(2, connect=0.3), verify=False, trust_env=False) as c:
             r = await c.get(f"http://127.0.0.1:{m['port']}/slots",
                             headers={"Authorization": f"Bearer {m['key']}"} if m.get("key") else {})
+            _hangs.discard(eid)
             return r.status_code == 503 or r.status_code == 200 and any(s.get("is_processing") for s in r.json())
-    except httpx.ReadTimeout:  # it answers between two parts of a long prompt; only after half an hour it counts as hanging
+    except httpx.ReadTimeout:
+        _hangs.add(eid)
+        # it answers between two parts of a long prompt; only after half an hour it counts as hanging
         return time.time() - LAST_USED.get(eid, time.time()) < 1800
     except Exception:  # noqa: BLE001
         return False
@@ -841,7 +847,8 @@ async def idle_check(now: float | None = None) -> list[str]:
         if mins <= 0 or eid in serve.kept() or now - LAST_USED.get(eid, now) < mins * 60:
             continue
         if (_locks.get(eid) and _locks[eid].locked()) or await _busy(eid):
-            touch(eid)
+            if eid not in _hangs:  # no answer is no use: else a hanging server would never count as idle
+                touch(eid)
             continue
         _note(eid, f"idle for {mins:g} min: stopped to give its memory back (starts again on the next request)")
         await asyncio.to_thread(stop, eid)
