@@ -242,6 +242,13 @@ def test_a_single_task_object_starts_one_subagent(make, run):
     assert started in ([], ["Find the bug"])
 
 
+def test_a_plan_of_plain_texts_is_not_kept_broken(make, run):
+    """Steps sent as plain text become steps, or are refused before they are saved and shown."""
+    a, ctx, _ = make()
+    run(a.exec_tool(call("todo_write", todos=["read", "write"]), ctx))
+    assert all(isinstance(t, dict) and t.get("content") for t in a.meta()["todos"]), a.meta()["todos"]
+
+
 def test_code_on_a_web_page_keeps_its_indentation():
     """Python and YAML examples are useless, or wrong, without it."""
     p = web._Text("https://x.example/")

@@ -173,6 +173,9 @@ async def session_search(ctx: ToolContext, query: str, limit: int = 10):
 async def todo_write(ctx: ToolContext, todos: list):
     if isinstance(todos, str):
         todos = json.loads(todos)
+    todos = [{"content": t, "status": "pending"} if isinstance(t, str) else t for t in todos]
+    if any(not isinstance(t, dict) or not t.get("content") for t in todos):
+        raise ToolError("Every step is an object with \"content\" and \"status\" (pending, in_progress or done).")
     if ctx.depth == 0:
         store.update_session(ctx.session_id, meta={"todos": todos})
     await ctx.emit({"type": "todo", "todos": todos})
