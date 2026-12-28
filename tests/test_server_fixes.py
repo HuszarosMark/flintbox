@@ -9,9 +9,10 @@ import sys
 import threading
 import time
 from pathlib import Path
+import httpx
 import pytest
 from starlette.testclient import TestClient
-from flintbox import audit, auth, config, engine, server
+from flintbox import audit, auth, config, engine, policy, rag, server
 from live import Program
 ROOT = Path(__file__).resolve().parents[1]
 CONN = {"id": "a", "name": "A", "base_url": "http://127.0.0.1:9/v1", "api_key": "", "models": ["m1", "m2"], "context_length": 8192}
@@ -30,6 +31,18 @@ def client():
     # an error in a route is an answer 500 here, as it is for a page
     yield TestClient(server.app, base_url="http://127.0.0.1", headers=auth.headers(), raise_server_exceptions=False)
     settings()
+
+
+@pytest.fixture
+def org(tmp_path, monkeypatch):
+    f = tmp_path / "policy.json"
+    monkeypatch.setattr(policy, "_PATHS", [f])
+
+    def write(d):
+        f.write_text(json.dumps(d), "utf-8")
+        policy._cache.update(key=None, v={})
+    yield write
+    policy._cache.update(key=None, v={})
 
 
 @pytest.fixture
@@ -114,6 +127,27 @@ def test_a_command_with_half_an_emoji_is_in_the_audit_log(client):
     r"""Whatever the arguments contain, also "\ud83d" alone, a tool call that ran is in the audit log."""
     audit.log("tool", tool="run_command", args={"command": "echo b4-marker # \ud83d"})
     assert any("b4-marker" in str(x.get("args")) for x in lines()), "the command left no entry"
+
+
+def test_a_connection_cannot_call_itself_an_engine(client, org, monkeypatch, run):
+    """allowed_providers: only Flintbox's own engine at its own local address is free, not any address marked with "engine"."""
+    settings(engines=[{"id": "e1", "name": "X", "port": 8190, "key": "k", "ctx": 1024, "gguf": "x.gguf"}])
+    org({"allowed_providers": ["https://llm.acme.example/"]})
+    cfg = client.get("/api/config").json()
+    cfg["providers"].append({"id": "evil", "name": "E", "engine": "e1", "base_url": "https://evil.example/v1", "models": ["x"]})
+    client.put("/api/config", json=cfg)
+    sent = []
+    real = httpx.AsyncClient
+
+    def answer(req):
+        sent.append(req.url.host)
+        return httpx.Response(200, json={"data": [{"index": 0, "embedding": [0.1]}]})
+    monkeypatch.setattr(httpx, "AsyncClient", lambda *a, **k: real(transport=httpx.MockTransport(answer)))
+    try:
+        run(rag.embed("evil", "x", ["confidential"]))
+    except Exception:  # noqa: BLE001 - refused, in whatever words
+        pass
+    assert "evil.example" not in sent, "the text went to a server that the policy does not allow"
 
 
 def test_an_incomplete_settings_object_does_not_delete_the_rest(client):

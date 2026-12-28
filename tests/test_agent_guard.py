@@ -253,7 +253,7 @@ def test_policy_limits_model_endpoints_and_mcp(org):
     org({"allowed_providers": ["http://127.0.0.1", "https://llm.corp.example/"], "mcp": {"allowed": ["github"]}})
     assert policy.provider_allowed("http://127.0.0.1:8080/v1")
     assert not policy.provider_allowed("https://api.openai.com/v1")
-    assert policy.provider_allowed("https://api.openai.com/v1", engine=True)
+    assert not policy.provider_allowed("https://api.openai.com/v1", engine=True)  # what a connection says about itself does not count
     assert policy.mcp_allowed("github") and not policy.mcp_allowed("filesystem")
 
 

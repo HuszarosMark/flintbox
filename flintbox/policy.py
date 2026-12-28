@@ -122,9 +122,21 @@ def token_forced() -> bool:
     return bool(get().get("require_token"))
 
 
+def _own_engine(url: str) -> bool:
+    """Is this really the address of one of Flintbox's own engine models? What the connection says about itself does not count."""
+    from urllib.parse import urlsplit
+
+    from . import config
+    try:
+        u = urlsplit(url.strip())
+        return u.hostname in ("127.0.0.1", "localhost") and u.port in {int(e.get("port") or 0) for e in config.load().get("engines") or []} - {0}
+    except ValueError:
+        return False
+
+
 def provider_allowed(base_url: str, engine: bool = False) -> bool:
     allowed = get().get("allowed_providers")
-    if allowed is None or engine:
+    if allowed is None or engine and _own_engine(base_url or ""):
         return True
     return any(_below(base_url or "", str(a)) for a in allowed if str(a).strip())
 
