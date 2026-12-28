@@ -1405,7 +1405,8 @@ async def _not_elsewhere(eid: str):
     """Only the program that started a model can end it: a change would look done, and the model would go on as it was."""
     m = engine.get(eid)
     p = engine.PROCS.get(eid)
-    if m and not (p and p.poll() is None) and await engine._healthy(m["port"]) and not await engine._stranger(m):
+    if m and not (p and p.poll() is None) and await engine._healthy(m["port"]) and not await engine._stranger(m) \
+            and not await asyncio.to_thread(engine.end_left, eid):
         raise HTTPException(409, "This model was started by another Flintbox program. Stop it there, or close that program.")
 
 
@@ -1444,7 +1445,7 @@ async def engine_start(eid: str):
 async def engine_stop(eid: str):
     ours, m = eid in engine.PROCS, engine.get(eid)
     await asyncio.to_thread(engine.stop, eid)
-    if m and not ours and await engine._healthy(m["port"]):
+    if m and not ours and await engine._healthy(m["port"]) and not await asyncio.to_thread(engine.end_left, eid):
         raise HTTPException(409, "This model was started by another Flintbox program. Stop it there, or close that program.")
     return {"ok": True}
 

@@ -390,3 +390,60 @@ def test_two_programs_fetch_the_ranking_model(monkeypatch, tmp_path):
         return a, b
     a, b = asyncio.run(go())
     assert (a.status, b.status) == ("done", "done") and rerank.path().read_bytes() == data, [a.error, b.error]
+
+
+def test_a_model_left_by_a_killed_program(tmp_path):
+    """A model server whose Flintbox was killed belongs to no program any more: Delete must work, not point to another program."""
+    from fastapi.testclient import TestClient
+
+    from flintbox import auth
+    from flintbox.server import app
+    m = engine.upsert({"name": "Left", "gguf": str(tmp_path / "x.gguf")})
+    srv = tmp_path / "srv.py"
+    srv.write_text(textwrap.dedent("""
+        import json, sys
+        from http.server import BaseHTTPRequestHandler, HTTPServer
+        class H(BaseHTTPRequestHandler):
+            def log_message(self, *a): pass
+            def do_GET(self):
+                self.send_response(200); self.end_headers(); self.wfile.write(json.dumps({"data": []}).encode())
+        HTTPServer(("127.0.0.1", int(sys.argv[1])), H).serve_forever()"""))
+    code = textwrap.dedent(f"""
+        import asyncio, os, sys
+        from flintbox import engine
+        engine.auto_mem = lambda m: False
+        engine._args = lambda m, plan=None: [sys.executable, {str(srv)!r}, str(m["port"])]
+        engine.env = lambda: dict(os.environ)
+        asyncio.run(engine.ensure({m['id']!r}))
+        print(engine.PROCS[{m['id']!r}].pid, flush=True)
+        os._exit(1)""")
+    Path(m["gguf"]).write_bytes(b"GGUF")
+    r = subprocess.run([sys.executable, "-c", code], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, cwd=ROOT, timeout=60,
+                       env={**os.environ, "FLINTBOX_HOME": str(config.DATA_DIR), "CUDA_VISIBLE_DEVICES": ""})
+    pid = int(r.stdout.split()[-1])
+    try:
+        a = TestClient(app, base_url="http://127.0.0.1", headers=auth.headers()).delete(f"/api/engine/models/{m['id']}")
+        assert a.status_code == 200, f"{a.status_code} {a.text} - but no other Flintbox program runs"
+    finally:
+        subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"] if os.name == "nt" else ["kill", "-9", str(pid)], capture_output=True)
+        engine.remove(m["id"])
+
+
+def test_only_the_server_of_a_program_that_is_gone_is_ended():
+    """Neither the server of a program that still runs is ended, nor another process that has got the number of an ended server."""
+    p = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+    f = engine.USED / "left.json"
+    try:
+        engine._remember("left", p.pid)
+        assert not engine.end_left("left") and p.poll() is None  # this program runs
+        r = json.loads(f.read_text())
+        f.write_text(json.dumps({**r, "by_born": r["by_born"] + 1, "born": r["born"] + 1}))
+        assert not engine.end_left("left") and p.poll() is None  # not the server any more
+        f.write_text(json.dumps({**r, "by_born": 0}))
+        assert not engine.end_left("left") and p.poll() is None  # not known who started it
+        f.write_text(json.dumps({**r, "by_born": r["by_born"] + 1}))
+        assert engine.end_left("left") and p.wait(5) is not None and not f.exists()
+    finally:
+        p.kill()
+        f.unlink(missing_ok=True)
+    assert not engine.end_left("left") and not engine.end_left("never")

@@ -26,11 +26,13 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import json
 import logging
 import os
 import re
 import secrets
 import shutil
+import signal
 import socket
 import subprocess
 import threading
@@ -287,7 +289,8 @@ def remove(eid: str, delete_files: bool = False):
     cfg["engines"] = [x for x in cfg.get("engines", []) if x["id"] != eid]
     _drop_provider(cfg, provider_id(eid))
     config.save(cfg)
-    (USED / f"{eid}.txt").unlink(missing_ok=True)
+    for end in ("txt", "json"):
+        (USED / f"{eid}.{end}").unlink(missing_ok=True)
     if delete_files and m:
         for lp in m.get("loras") or []:
             Path(lp["path"]).unlink(missing_ok=True)
@@ -543,6 +546,62 @@ def last_used(eid: str, default: float = 0) -> float:
     return mine
 
 
+def _born(pid: int) -> int:
+    """When this process began, 0 when it does not run. A number of a process alone says little: it is used again."""
+    if not IS_WIN:
+        try:
+            stat = Path(f"/proc/{pid}/stat").read_text().rpartition(")")[2].split()
+            return 0 if stat[0] == "Z" else int(stat[19])
+        except (OSError, ValueError, IndexError):
+            return 0
+    import ctypes
+    from ctypes import wintypes
+    k = ctypes.WinDLL("kernel32")
+    k.OpenProcess.restype = wintypes.HANDLE
+    h = k.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+    if not h:
+        return 0
+    h, code, t = wintypes.HANDLE(h), wintypes.DWORD(), [wintypes.FILETIME() for _ in range(4)]
+    try:
+        if not k.GetExitCodeProcess(h, ctypes.byref(code)) or code.value != 259 or not k.GetProcessTimes(h, *map(ctypes.byref, t)):  # 259: it runs
+            return 0
+        return t[0].dwHighDateTime << 32 | t[0].dwLowDateTime
+    finally:
+        k.CloseHandle(h)
+
+
+def _remember(eid: str, pid: int):
+    """Which program started this model's server: when it is killed, the server may go on without anybody."""
+    with contextlib.suppress(OSError):
+        USED.mkdir(parents=True, exist_ok=True)
+        (USED / f"{eid}.json").write_text(json.dumps({"by": os.getpid(), "by_born": _born(os.getpid()), "pid": pid, "born": _born(pid)}), encoding="utf-8")
+
+
+def end_left(eid: str) -> bool:
+    """End the model's server when the Flintbox that started it does not run any more. False: there is none, or it has its program."""
+    f = USED / f"{eid}.json"
+    try:
+        r = {k: int(v) for k, v in json.loads(f.read_text(encoding="utf-8")).items()}
+        if not r["by_born"] or not r["born"] or _born(r["by"]) == r["by_born"] or _born(r["pid"]) != r["born"]:
+            return False
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return False
+    log.warning("engine %s: its program is gone, ending its server (process %s)", eid, r["pid"])
+    if IS_WIN:
+        subprocess.run(["taskkill", "/PID", str(r["pid"]), "/T", "/F"], capture_output=True, creationflags=subprocess.CREATE_NO_WINDOW)
+    else:
+        with contextlib.suppress(ProcessLookupError, PermissionError):
+            own = os.getpgid(r["pid"]) == r["pid"]  # PolyStrata is a session of its own, with its engine in it
+            (os.killpg if own else os.kill)(r["pid"], signal.SIGTERM)
+    end = time.monotonic() + 10
+    while _born(r["pid"]) == r["born"]:
+        if time.monotonic() > end:
+            return False
+        time.sleep(0.1)
+    f.unlink(missing_ok=True)
+    return True
+
+
 def _start(m: dict, plan: dict | None):
     LOGS.mkdir(parents=True, exist_ok=True)
     path = LOGS / f"engine-{m['id']}.log"
@@ -574,6 +633,7 @@ def _start(m: dict, plan: dict | None):
     p.poly = is_poly(m)  # how to end it, also when its entry is gone by then
     PROCS[m["id"]] = p
     PLANS[m["id"]] = plan or {}
+    _remember(m["id"], p.pid)
     return p
 
 
