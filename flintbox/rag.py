@@ -649,13 +649,15 @@ async def _sitemap_urls(c: httpx.AsyncClient, root: str, robots_txt: str, limit:
 
 
 async def crawl(start: str, depth: int = -1, max_pages: int = WEB_MAX, should_stop=None, on_progress=None,
-                stats: dict | None = None, trouble: dict | None = None):
+                stats: dict | None = None, trouble: dict | None = None, indexed=()):
     """Breadth-first crawl of every page below `start` (same host, same path prefix), seeded by the site's sitemaps.
     Yields (url, title, text). depth: -1 = unlimited, 0 = only the start page. `stats` counts the pages that could not
     be downloaded, by reason ("HTTP 403", "robots.txt", "error"). `trouble` collects addresses: "busy" (no answer now: too
-    many requests, a server error, a timeout, a damaged document) and "gone" (404, 410)."""
+    many requests, a server error, a timeout), "damaged" (a document that cannot be read) and "gone" (404, 410). `indexed`: pages known
+    from before; when the site stayed busy, those that were not met are asked for one by one, to find out which are gone."""
     st = stats if stats is not None else {}
     trouble = trouble if trouble is not None else {}
+    damaged = trouble.setdefault("damaged", set())
     busy, gone = trouble.setdefault("busy", set()), trouble.setdefault("gone", set())
     from urllib.parse import urlsplit
     from urllib.robotparser import RobotFileParser
@@ -761,8 +763,7 @@ async def crawl(start: str, depth: int = -1, max_pages: int = WEB_MAX, should_st
                         text = await asyncio.to_thread(_doc_text, r.content, final, ct)
                     except Exception:  # noqa: BLE001 – damaged or protected with a password
                         st["unreadable document"] = st.get("unreadable document", 0) + 1
-                        busy.add(final)
-                        depths[final], why_of[final] = d, "unreadable document"
+                        damaged.add(final)
                         continue
                     title = Path(urlsplit(final).path).name or final
                 else:
@@ -778,6 +779,13 @@ async def crawl(start: str, depth: int = -1, max_pages: int = WEB_MAX, should_st
                     on_progress(done, done + len(queue), final)
                 given.add(final)
                 yield final, title, text
+        left = [u for u in indexed if busy and u not in given and u not in busy and u not in gone and u not in damaged][:300]
+        for i in range(0, len(left), WEB_CONC):
+            if should_stop and should_stop():
+                return
+            for u, r, _ in await asyncio.gather(*(fetch(u) for u in left[i:i + WEB_CONC])):
+                if r is not None and r.status_code in (404, 410):
+                    gone.add(u)
 
 
 def _canonical(url: str, meta: dict, scope: tuple[str, str, str]) -> str:
@@ -980,7 +988,7 @@ def start_index(cid: str, full: bool = False, paths: set[str] | None = None, loc
             crawled_any, whole, trouble, st = False, False, {}, {}
             try:
                 async for url, title, text in crawl(w, int(opts.get("depth", -1)), int(opts.get("max", WEB_MAX)),
-                                                    should_stop=lambda: task.cancelled or removed(w), stats=st, trouble=trouble,
+                                                    should_stop=lambda: task.cancelled or removed(w), stats=st, trouble=trouble, indexed=[p for p in known if _in_scope(p, _scope(w))],
                                                     on_progress=lambda n, tot, u: task.progress(base + n, base + tot, detail=u)):
                     task.check()
                     crawled_any = True
@@ -997,6 +1005,7 @@ def start_index(cid: str, full: bool = False, paths: set[str] | None = None, loc
                     except Exception as e:  # noqa: BLE001
                         failed(url, e)
                 whole = not trouble["busy"]
+                seen.update(trouble["damaged"])  # what was read from it before stays
             except (asyncio.CancelledError, Superseded):
                 raise
             except Exception as e:  # noqa: BLE001

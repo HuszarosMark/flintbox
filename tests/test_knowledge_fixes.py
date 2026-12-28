@@ -97,6 +97,22 @@ def test_a_broken_canonical_address_does_not_end_the_crawl(web, run):
     assert _names(cid) == ["alpha", "beta", "delta", "gamma", "start"]
 
 
+def test_one_damaged_attachment_does_not_keep_removed_pages(web, run, monkeypatch):
+    """A page that is gone from the site (404) and no longer linked leaves the index, whatever else is wrong on the site."""
+    monkeypatch.setattr(rag, "WEB_PAUSE", 0.01, raising=False)
+    cid, pages = web
+    pages["/"] = _html("start", "/a", "/b", "/protected.docx")
+    pages["/a"], pages["/b"] = _html("alpha"), _html("beta")
+    pages["/protected.docx"] = 200, "application/octet-stream", b"not a zip file"
+    run(_index(cid))
+    assert _names(cid) == ["alpha", "beta", "start"]
+    pages["/"] = _html("start", "/a", "/protected.docx")
+    del pages["/b"]
+    for _ in range(2):
+        run(_index(cid))
+    assert _names(cid) == ["alpha", "start"]
+
+
 @pytest.fixture
 def watcher(kb, run, monkeypatch):
     """watcher(act, until): the folder watcher at work, with short waits; returns its last state of the knowledge base."""
