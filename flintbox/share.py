@@ -155,21 +155,23 @@ async def provider_models(p: dict) -> list[str] | None:
 
 
 async def routes(fresh: bool = False) -> dict[str, dict]:
-    """{public model name: {"provider", "model", "ctx", "owner"}}. The same name in two connections: the first keeps
-    it, the other gets "@connection" added."""
+    """{public model name: {"provider", "model", "ctx", "owner"}}, the active model first. The same name in two connections:
+    the first in the settings keeps it, the other gets "@connection" added, whichever of them is active."""
     if not fresh and time.monotonic() - _routes["t"] < ROUTES_TTL and _routes["v"]:
         return _routes["v"]
     cfg = config.load()
-    provs = shared_providers(cfg)
+    order = {p["id"]: i for i, p in enumerate(cfg["providers"])}
+    provs = sorted(shared_providers(cfg), key=lambda p: order[p["id"]])
     lists = await asyncio.gather(*(_provider_models(p) for p in provs))
     out: dict[str, dict] = {}
     active = cfg.get("active") or {}
     for p, names in zip(provs, lists):
-        if p["id"] == active.get("provider"):  # the model in use comes first: clients take it as their default
-            names = sorted(names, key=lambda n: n != active.get("model"))
         for n in names:
             out[n if n not in out else f"{n}@{p['id']}"] = {
                 "provider": p["id"], "model": n, "ctx": int(p.get("context_length") or 0), "owner": p.get("name") or p["id"]}
+    # the model in use comes first: clients take it as their default
+    now = (active.get("provider"), active.get("model"))
+    out = dict(sorted(out.items(), key=lambda x: (x[1]["provider"] != now[0], (x[1]["provider"], x[1]["model"]) != now)))
     _routes.update(t=time.monotonic(), v=out)
     return out
 
@@ -179,6 +181,9 @@ async def resolve(name: str) -> tuple[dict, str] | None:
     if name and name not in r:
         r = await routes(fresh=True)
     hit = r.get(name) if name else next(iter(r.values()), None)
+    if not hit and "@" in name:  # the full form also works for the one that has the plain name
+        model, pid = name.rsplit("@", 1)
+        hit = next((h for h in r.values() if (h["model"], h["provider"]) == (model, pid)), None)
     if not hit:
         return None
     p = next((p for p in shared_providers() if p["id"] == hit["provider"]), None)  # still shared?

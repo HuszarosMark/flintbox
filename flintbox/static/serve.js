@@ -163,7 +163,7 @@ window.Serve = (() => {
   }
 
   async function editKey(k) {
-    const m = V.models || (V.models = await api("/api/serve/models").catch(() => ({ offered: [] })));
+    const m = await api("/api/serve/models").then(r => V.models = r, () => V.models || { offered: [] });
     const names = [...new Set([...m.offered.map(o => o.id), ...(k?.models || [])])];
     const end = k?.expires && new Date(k.expires * 1000);  // the day here: summer and winter time differ
     const day = end ? [end.getFullYear(), end.getMonth() + 1, end.getDate()].map(n => String(n).padStart(2, "0")).join("-") : "";

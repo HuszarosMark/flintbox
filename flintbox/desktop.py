@@ -215,8 +215,10 @@ def serve_background():
 
     apps.set_app("serve")
     DATA_DIR.mkdir(parents=True, exist_ok=True)
-    if serve.active_elsewhere():
+    # before anything else: two that start at the same time must not both write where they are
+    if serve.active_elsewhere() or not serve.take_lock(2):
         return
+    (serve.DIR / "serve.json").unlink(missing_ok=True)  # of the server before this one
     _redirect_output(DATA_DIR)
     _hide_child_consoles()
     bundled.setup_path()

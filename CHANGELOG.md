@@ -3,6 +3,15 @@
 Versions follow `MAJOR.MINOR.PATCH`. Patch builds are usually not published separately: their changes are then listed
 under the minor version they belong to, and they are included in the next published release.
 
+## Unreleased
+
+- Flintbox Serve: two background servers started at the same moment no longer overwrite each other's address; the second
+  one ends at once.
+- The name of a shared model stays with its connection when another connection becomes the active one, and
+  `name@connection` always works.
+- Flintbox Serve can make a certificate on a computer with accented letters in its name, its counters for Prometheus no
+  longer go down when old figures are deleted, and the key dialog always shows the present models.
+
 ## 0.24.12 – 2026-12-28
 
 - With several NVIDIA cards llama.cpp now divides a model between them. The memory plan knew the first card only and

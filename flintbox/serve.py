@@ -16,6 +16,7 @@ Config: {"serve": DEFAULTS}; usage: ~/.flintbox/serve/usage.db.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import csv
 import hashlib
 import hmac
@@ -537,7 +538,13 @@ def _baseline(c: sqlite3.Connection):
     c.execute("CREATE INDEX IF NOT EXISTS usage_key ON usage(key, ts)")
 
 
-MIGRATIONS = [_baseline]  # append only: a database remembers how many of them it has
+def _totals(c: sqlite3.Connection):
+    """What was deleted from `usage`, summed up: the counters for a monitoring program must never go down."""
+    c.execute("""CREATE TABLE IF NOT EXISTS totals(model TEXT, key_name TEXT, n INTEGER, e INTEGER, p INTEGER, c INTEGER,
+                 PRIMARY KEY(model, key_name))""")
+
+
+MIGRATIONS = [_baseline, _totals]  # append only: a database remembers how many of them it has
 
 
 def db() -> sqlite3.Connection:
@@ -607,16 +614,23 @@ def usage_csv(days: int) -> str:
 
 
 def prune():
-    db().execute("DELETE FROM usage WHERE ts<?", (midnight(settings()["log_days"]),))
-    db().commit()
+    old = (midnight(settings()["log_days"]),)
+    with db():
+        db().execute(f"""INSERT INTO totals SELECT COALESCE(model,''), COALESCE(key_name,''), {_COUNTS} FROM usage WHERE ts<? GROUP BY 1, 2
+                         ON CONFLICT(model, key_name) DO UPDATE SET n=n+excluded.n, e=e+excluded.e, p=p+excluded.p, c=c+excluded.c""", old)
+        db().execute("DELETE FROM usage WHERE ts<?", old)
+
+
+_COUNTS = "COUNT(*) n, SUM(CASE WHEN status>=400 THEN 1 ELSE 0 END) e, COALESCE(SUM(prompt),0) p, COALESCE(SUM(completion),0) c"
 
 
 def metrics() -> str:
     """Prometheus text format: totals since the usage log began, and what goes on now."""
     def esc(v):
         return str(v).replace("\\", "\\\\").replace('"', '\\"').replace("\n", " ")
-    rows = db().execute("SELECT model, key_name, COUNT(*) n, SUM(CASE WHEN status>=400 THEN 1 ELSE 0 END) e, COALESCE(SUM(prompt),0) p, "
-                        "COALESCE(SUM(completion),0) c FROM usage GROUP BY model, key_name").fetchall()
+    rows = db().execute(f"""SELECT model, key_name, SUM(n) n, SUM(e) e, SUM(p) p, SUM(c) c FROM (SELECT * FROM totals UNION ALL
+                            SELECT COALESCE(model,''), COALESCE(key_name,''), {_COUNTS} FROM usage GROUP BY 1, 2)
+                            GROUP BY model, key_name""").fetchall()
     out = []
     for name, col, text in (("requests", "n", "Requests"), ("errors", "e", "Requests that failed"),
                             ("prompt_tokens", "p", "Tokens read"), ("completion_tokens", "c", "Tokens written")):
@@ -673,7 +687,12 @@ def make_cert() -> dict:
 
     from . import share
     host = socket.gethostname()
-    names = list(dict.fromkeys(n for n in (host, host.lower(), socket.getfqdn(), "localhost") if n and len(n) < 64))
+    names = []
+    for n in (host, host.lower(), socket.getfqdn(), "localhost"):
+        with contextlib.suppress(UnicodeError):  # a name that has no form for the network is left out
+            n = n if n.isascii() else n.encode("idna").decode()
+            if n and len(n) < 64 and n not in names:
+                names.append(n)
     key = ec.generate_private_key(ec.SECP256R1())
     me = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, f"Flintbox Serve on {host}"[:64])])
     now = datetime.datetime.now(datetime.timezone.utc)
@@ -731,8 +750,16 @@ def _try_lock(fh) -> bool:
         return False
 
 
-def take_lock() -> bool:
-    """True when this process is the server. The system frees the lock when the process ends, however it ends."""
+def take_lock(seconds: float = 0) -> bool:
+    """True when this process is the server. The system frees the lock when the process ends, however it ends. `seconds`:
+    how long to try, since another program may be looking at the lock right now."""
+    end = time.monotonic() + seconds
+    while not (got := _take_lock()) and time.monotonic() < end:
+        time.sleep(0.1)
+    return got
+
+
+def _take_lock() -> bool:
     global _lock_fh
     if _lock_fh:
         return True

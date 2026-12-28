@@ -2,13 +2,17 @@
 import asyncio
 import copy
 import json
+import re
 import subprocess
+import sys
 import time
+from pathlib import Path
 from types import SimpleNamespace as NS
 import httpx
 import pytest
 from fastapi.testclient import TestClient
-from flintbox import apps, auth, config, plugins, serve, share
+from flintbox import apps, auth, config, desktop, plugins, serve, share
+REPO_TESTS = Path(config.__file__).resolve().parent.parent / "tests"
 KEY = "fb-shared-key-0123456789"
 
 
@@ -100,6 +104,42 @@ def test_one_person_with_many_requests_does_not_block_a_model_that_answers_one_a
     run(go())
 
 
+def test_a_second_background_server_leaves_the_address_of_the_first(srv, monkeypatch):
+    """both were started before either had the lock; the loser must not replace serve.json."""
+    serve.DIR.mkdir(parents=True)
+    hold = subprocess.Popen([sys.executable, "-c", "import sys; from pathlib import Path; from flintbox import serve; serve.DIR = Path(sys.argv[1]); "
+                             "print(serve.take_lock(), flush=True); sys.stdin.read()", str(serve.DIR)],
+                            stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, cwd=REPO_TESTS.parent)
+    try:
+        assert hold.stdout.readline().strip() == "True"
+        first = {"pid": hold.pid, "port": 11111}
+        (serve.DIR / "serve.json").write_text(json.dumps(first), encoding="utf-8")
+        real, asked = serve.active_elsewhere, []
+
+        def look():  # the first look was before the other process had its lock
+            asked.append(1)
+            return False if len(asked) == 1 else real()
+        monkeypatch.setattr(serve, "active_elsewhere", look)
+        import logging
+
+        import uvicorn
+
+        from flintbox import bundled, serve_api
+        monkeypatch.setattr(uvicorn.Server, "run", lambda self: None)
+        monkeypatch.setattr(apps, "set_app", lambda a: None)
+        monkeypatch.setattr(logging, "basicConfig", lambda **kw: None)
+        monkeypatch.setattr(bundled, "setup_path", lambda: None)
+        monkeypatch.setattr(serve_api, "QUIT", None)
+        for n in ("_redirect_output", "_hide_child_consoles", "_bind_children_to_lifetime"):
+            monkeypatch.setattr(desktop, n, lambda *a: None)
+        monkeypatch.setattr(desktop.os, "_exit", lambda code: None)
+        desktop.serve_background()
+        assert json.loads((serve.DIR / "serve.json").read_text(encoding="utf-8")) == first
+    finally:
+        hold.kill()
+        hold.wait()
+
+
 def test_a_stream_the_client_leaves_still_counts_its_tokens(srv, run):
     async def handle(r):
         async def text():
@@ -163,6 +203,19 @@ def test_the_speed_of_answers_that_are_not_streamed_is_possible(srv):
     assert speed is None or speed < 1000, f"{speed:.0f} tokens/s shown"
 
 
+def test_a_model_name_keeps_its_model_when_another_connection_becomes_active(srv, run):
+    srv.fake()
+    c = config.load()
+    c["providers"][1]["models"] = ["m1"]
+    config.save(c)
+    before = run(share.routes(fresh=True))
+    c = config.load()
+    c["active"] = {"provider": "b", "model": "m1"}  # somebody chooses the other one in the Flintbox window
+    config.save(c)
+    after = run(share.routes(fresh=True))
+    assert {n: r["provider"] for n, r in before.items()} == {n: r["provider"] for n, r in after.items()}
+
+
 def test_local_models_are_reached_without_the_proxy_of_the_system(srv, run, monkeypatch):
     for v in ("NO_PROXY", "no_proxy", "ALL_PROXY", "all_proxy"):
         monkeypatch.delenv(v, raising=False)
@@ -188,6 +241,38 @@ def test_local_models_are_reached_without_the_proxy_of_the_system(srv, run, monk
             proxy.close()
     code = run(go())
     assert (code, seen) == (200, ["model"])
+
+
+@pytest.mark.parametrize("text", ['"\\ud83d"', "NaN"])
+def test_a_request_that_cannot_be_passed_on_gets_an_error_that_says_so(srv, run, text):
+    srv.fake()
+
+    async def go():
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=share.web, client=("192.168.1.20", 5000)), base_url="http://x") as c:
+            return await c.post("/v1/chat/completions", headers={"Authorization": f"Bearer {KEY}"}, content=f'{{"model": "m1", "messages": [], "x": {text}}}')
+    r = run(go())
+    assert r.status_code == 400 and "passed on" in r.json()["error"]["message"]
+
+
+def test_a_certificate_can_be_made_on_a_computer_with_accents_in_its_name(srv, monkeypatch):
+    monkeypatch.setattr(serve.socket, "gethostname", lambda: "GÉP-ÁRON")
+    monkeypatch.setattr(serve.socket, "getfqdn", lambda *a: "GÉP-ÁRON")
+    monkeypatch.setattr(share, "addresses", lambda: ["192.168.1.5"])
+    try:
+        info = serve.make_cert()
+    except ValueError as e:
+        info, why = None, str(e)
+    assert info and "192.168.1.5" in info["names"], why
+
+
+def test_the_prometheus_counters_do_not_go_down_when_old_figures_are_deleted(srv):
+    def total():
+        return int(re.search(r'flintbox_requests_total\{model="m1",key="A"\} (\d+)', serve.metrics())[1])
+    for age in (400, 400, 0):
+        serve.record(ts=time.time() - age * 86400, key="k", key_name="A", model="m1", status=200, prompt=1, completion=1)
+    before = total()
+    serve.prune()
+    assert total() >= before
 
 
 class SlowServer:
