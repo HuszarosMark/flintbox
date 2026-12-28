@@ -444,6 +444,8 @@ def from_page(new: dict, now: dict) -> dict:
     """A page saves its whole copy, maybe an old one: only what it changed counts. Something installed or switched
     elsewhere meanwhile stays as it is."""
     base = _pages.get(new.pop("_rev", None) or "")
+    for k, v in (base or masked(now)).items():  # a script may send only what it changes: nothing else is deleted by that
+        new.setdefault(k, copy.deepcopy(v))
     if base is not None:
         new = copy.deepcopy(merge3(base, new, masked(now)))
     elif "plugins" in now or "plugins" in new:  # not known any more: at least these change only through their own endpoints

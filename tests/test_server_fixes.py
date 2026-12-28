@@ -116,6 +116,13 @@ def test_a_command_with_half_an_emoji_is_in_the_audit_log(client):
     assert any("b4-marker" in str(x.get("args")) for x in lines()), "the command left no entry"
 
 
+def test_an_incomplete_settings_object_does_not_delete_the_rest(client):
+    """PUT /api/config with a part of the settings changes that part or is refused; the connections stay."""
+    client.put("/api/config", json={"theme": "light"})
+    disk = json.loads(config.CONFIG_PATH.read_text("utf-8"))
+    assert [p["id"] for p in disk.get("providers") or []] == ["a"], "every connection is gone from config.json"
+
+
 def test_provider_and_model_stay_a_pair(client):
     """Two pages choose a model: the result is the choice of one of them, never the provider of one and the model of the other."""
     settings(providers=[CONN, {**CONN, "id": "cloud", "models": ["big"]}])
