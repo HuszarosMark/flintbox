@@ -216,3 +216,15 @@ def test_builds_stay_listed_behind_many_data_prep_jobs():
         old_job(f"20260102-0000{i:02d}-bbbb", kind="dataprep", started=100 + i)
     from flintbox import server
     assert [j["id"] for j in asyncio.run(server.builder_jobs())] == ["20260101-000000-aaaa"]
+
+
+def test_a_trained_adapter_stays_selectable_behind_many_other_jobs(run, monkeypatch):
+    """The test bench and Insight offer every trained adapter that My models shows."""
+    async def no_ollama():
+        return {"models": []}
+    monkeypatch.setattr(insight.hub, "ollama_status", no_ollama)
+    old_job("the-adapter", started=1)
+    for i in range(40):
+        old_job(f"p{i}", kind="dataprep", started=100 + i)
+    assert [m["id"] for m in train.my_models()] == ["the-adapter"]
+    assert [j["id"] for j in run(insight.sources())["jobs"]] == ["the-adapter"]

@@ -515,13 +515,12 @@ async def sources() -> dict:
     """Suggestions for the picker: trained adapters, Ollama models, downloaded GGUFs, recent base models."""
     jobs, bases = [], []
     if JOBS.exists():
-        for d in train.newest_first(JOBS)[:40]:
-            try:
-                m = json.loads((d / "job.json").read_text(encoding="utf-8"))
-            except Exception:  # noqa: BLE001
+        for d in train.newest_first(JOBS):
+            m = train.read_meta(d)
+            if not m or m.get("kind") != "train":
                 continue
-            if m.get("kind") != "train":
-                continue
+            if len(jobs) >= 60:
+                break
             b = m["cfg"].get("base_model", "")
             if b and b not in bases:
                 bases.append(b)
