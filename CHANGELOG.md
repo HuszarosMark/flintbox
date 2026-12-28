@@ -3,7 +3,7 @@
 Versions follow `MAJOR.MINOR.PATCH`. Patch builds are usually not published separately: their changes are then listed
 under the minor version they belong to, and they are included in the next published release.
 
-## Unreleased
+## 0.24.14 – 2026-12-28
 
 - Deleting a conversation that is still answering leaves nothing of it in the database, and what was left by earlier
   versions is removed.
