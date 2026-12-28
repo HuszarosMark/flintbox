@@ -137,3 +137,26 @@ test("a mode chosen while a conversation loads counts for that conversation", as
   const opening = p.openSession("b"), choosing = p.byId("modeSel").change("plan"); await settle(); go(); await opening; await choosing; await settle();
   assert.deepEqual([p.calls.filter(c => c.method === "PATCH").map(c => c.body.meta.permission_mode), p.byId("modeSel").value], [["plan"], "plan"]);
 });
+
+// After "New chat" a message goes to the new chat, not to an earlier one that was still loading or open.
+test("vscode new chat wins over a chat that is still loading", async () => {
+  const [wait, go] = later();
+  const p = panel((m, u) => u === "/api/sessions/b" ? wait.then(() => session("b")) : m === "POST" && u === "/api/sessions" ? session("new") : undefined);
+  p.connect();
+  const opening = p.openSession("b"); p.message({ type: "newChat" }); await settle();
+  p.input.value = "for the new chat"; const sending = p.submit(); await settle(); go(); await opening; await sending; await settle();
+  assert.deepEqual([sentTo("new"), sentTo("b")], [["for the new chat"], []]);
+});
+test("vscode a message typed after new chat does not go to the old one", async () => {
+  const [wait, go] = later();
+  const p = panel((m, u) => m === "POST" && u === "/api/sessions" ? wait.then(() => session("new")) : undefined);
+  p.connect(); p.message({ type: "newChat" });
+  p.input.value = "for the new chat"; const sending = p.submit(); await settle(); go(); await sending; await settle();
+  assert.deepEqual([sentTo("a"), sentTo("new")], [[], ["for the new chat"]]);
+});
+test("vscode a message is not sent to the old chat when the chosen one cannot be opened", async () => {
+  const p = panel((m, u) => u === "/api/sessions/b" ? new Error("This chat is gone") : undefined);
+  p.connect(); p.openSession("b").catch(() => {});
+  p.input.value = "for b"; await p.submit(); await settle();
+  assert.deepEqual([sentTo("a"), p.input.value], [[], "for b"]);
+});

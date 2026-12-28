@@ -116,20 +116,24 @@
       ${S.noFolder ? '<div class="hint warn">No folder is open: Flintbox works in your home folder. Open a folder (File › Open Folder) to give it a project.</div>' : ""}</div>`;
   }
 
-  async function newSession() {
+  // S.opening: the chat that is on its way, a new or an earlier one. A message waits for it; the last one chosen counts.
+  function opens(start) {
+    const mine = S.opening = start(() => S.opening === mine).finally(() => { if (S.opening === mine) S.opening = null; });
+    return mine;
+  }
+  const newSession = () => opens(createSession);
+  const openSession = sid => opens(wanted => showSession(sid, wanted));
+  async function createSession(wanted) {
     const [provider, model] = ($("#model").value || "").split("::");
     const s = await api("/api/sessions", { method: "POST", body: {
       workspace: S.workspace, permission_mode: $("#mode").value, file_scope: $("#scope").value, web: $("#web").checked,
       client: "vscode", ...(model ? { model: { provider, model }, model_pinned: true } : {}) } });
+    if (!wanted()) return;  // another chat was chosen meanwhile
     S.sid = s.id; save();
     welcome();
     connect();
   }
 
-  function openSession(sid) {
-    const mine = S.opening = showSession(sid, () => S.opening === mine).finally(() => { if (S.opening === mine) S.opening = null; });
-    return mine;
-  }
   async function showSession(sid, wanted) {
     const s = await api(`/api/sessions/${sid}`);
     if (!wanted()) return;  // yet another one was chosen meanwhile
@@ -191,7 +195,7 @@
       ev.events.forEach(handle);
     };
     ws.onclose = ev => {
-      if (ev.code === 4404) { newSession(); return; }
+      if (ev.code === 4404) { newSession().catch(e => toast(e.message)); return; }
       if (ev.code === 4401 || ev.code === 4403) { setRunning(false); toast("Flintbox refused the connection (access token). Run 'Flintbox: Restart the Flintbox server'."); return; }
       S.lost = S.lost || S.running;  // its end may be missed: "idle" then loads the answer
       setRunning(false);
@@ -407,7 +411,10 @@
     if ((!input.value.trim() && !S.images.length) || S.running) return;
     refreshCfg();
     if (S.gone) { send({}); return; }  // starts it again; the text stays
-    await S.opening?.catch(() => {});  // another chat is on its way: the message is for that one
+    while (S.opening) {  // the message is for the chat that is on its way, and for no other when that one cannot be opened
+      const it = S.opening;
+      try { await it; } catch (e) { if (!S.opening || S.opening === it) throw e; }
+    }
     if (!S.sid) await newSession();
     await S.saving;
     let block = "";
@@ -468,11 +475,11 @@
       $("#web").checked = !!m.settings.webAccess; $("#ctx").checked = !!m.settings.includeEditorContext;
       try { S.cfg = await api("/api/config"); fillModels(); } catch (err) { toast(err.message); }
       S.noFolder = !m.hasFolder;
-      if (S.sid) openSession(S.sid).catch(() => newSession()); else newSession();
+      if (S.sid) openSession(S.sid).catch(() => newSession()).catch(e => toast(e.message)); else newSession().catch(e => toast(e.message));
       return;
     }
     if (!S.url) return;
-    if (m.type === "newChat") newSession();
+    if (m.type === "newChat") newSession().catch(e => toast(e.message));
     if (m.type === "history") showHistory();
     if (m.type === "focusInput") input.focus();
     if (m.type === "insertProblems") insertProblems();
