@@ -411,10 +411,12 @@ def merge3(base, mine, theirs):
         return mine
     if isinstance(mine, dict) and isinstance(theirs, dict):
         b = base if isinstance(base, dict) else {}
-        out = {k: merge3(b.get(k, _GONE), mine.get(k, _GONE), theirs.get(k, _GONE)) for k in [*mine, *(k for k in theirs if k not in mine)]}
+        one = lambda b, m, t: m if m != b else t  # a connection and its model belong together  # noqa: E731
+        out = {k: (one if k in ("active", "subagent") else merge3)(b.get(k, _GONE), mine.get(k, _GONE), theirs.get(k, _GONE)) for k in [*mine, *(k for k in theirs if k not in mine)]}
         return {k: v for k, v in out.items() if v is not _GONE}
     ids = lambda x: isinstance(x, list) and x and all(isinstance(i, dict) and i.get("id") for i in x)  # noqa: E731
-    if ids(mine) and ids(theirs):
+    lists = [x for x in (base, mine, theirs) if x is not _GONE]
+    if all(x == [] or ids(x) for x in lists) and any(map(ids, lists)):  # an empty one too: the last connection was deleted
         by = lambda x: {i["id"]: i for i in x} if ids(x) else {}  # noqa: E731
         return list(merge3(by(base), by(mine), by(theirs)).values())
     return mine

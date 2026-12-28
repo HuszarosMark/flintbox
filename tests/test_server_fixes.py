@@ -10,7 +10,7 @@ import time
 from pathlib import Path
 import pytest
 from starlette.testclient import TestClient
-from flintbox import audit, auth, config, server
+from flintbox import audit, auth, config, engine, server
 ROOT = Path(__file__).resolve().parents[1]
 CONN = {"id": "a", "name": "A", "base_url": "http://127.0.0.1:9/v1", "api_key": "", "models": ["m1", "m2"], "context_length": 8192}
 
@@ -82,3 +82,23 @@ def test_a_command_with_half_an_emoji_is_in_the_audit_log(client):
     r"""Whatever the arguments contain, also "\ud83d" alone, a tool call that ran is in the audit log."""
     audit.log("tool", tool="run_command", args={"command": "echo b4-marker # \ud83d"})
     assert any("b4-marker" in str(x.get("args")) for x in lines()), "the command left no entry"
+
+
+def test_provider_and_model_stay_a_pair(client):
+    """Two pages choose a model: the result is the choice of one of them, never the provider of one and the model of the other."""
+    settings(providers=[CONN, {**CONN, "id": "cloud", "models": ["big"]}])
+    one, two = client.get("/api/config").json(), client.get("/api/config").json()
+    two["active"] = {"provider": "cloud", "model": "big"}
+    client.put("/api/config", json=two)
+    one["active"] = {"provider": "a", "model": "m2"}
+    now = client.put("/api/config", json=one).json()["active"]
+    assert now in ({"provider": "a", "model": "m2"}, {"provider": "cloud", "model": "big"})
+
+
+def test_deleting_the_only_connection_keeps_a_model_added_meanwhile(client):
+    """A download that finished while the page was open stays in the model picker when the page deletes the old connection."""
+    page = client.get("/api/config").json()
+    engine.upsert({"id": "new", "name": "New", "gguf": "x.gguf"})
+    page["providers"] = []
+    client.put("/api/config", json=page)
+    assert [p["id"] for p in config.load()["providers"]] == [engine.provider_id("new")]
