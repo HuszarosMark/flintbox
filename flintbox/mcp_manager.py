@@ -103,8 +103,11 @@ class Server:
         self._auth: mcp_auth.SignIn | None = None
         self._refused = False  # the server answered 401
         self._reading: asyncio.Task | None = None
+        self.retired = False  # switched off, removed or replaced: must not start any more
 
     async def start(self, timeout=45, listener: mcp_auth.Listener | None = None):
+        if self.retired:
+            return
         missing = config.missing_vars(self.spec)
         if missing:
             self.status, self.error = "needs_config", f"Missing secret(s): {', '.join(missing)}"
@@ -362,7 +365,9 @@ class MCPManager:
         """Stop these servers: a running program keeps its files locked. A name ending in ":" means all of that plugin."""
         async with self._changing:
             for n in [n for n in self.servers if n in names or any(x.endswith(":") and n.startswith(x) for x in names)]:
-                await self.servers.pop(n).stop()
+                s = self.servers.pop(n)
+                s.retired = True
+                await s.stop()
 
     async def _apply(self) -> list[Server]:
         cfg = config.load()
@@ -372,8 +377,9 @@ class MCPManager:
         for name in list(self.servers):
             s = self.servers[name]
             if name not in specs or not specs[name].get("enabled", True) or specs[name] != s.spec:
+                s.retired = True
                 await s.stop()
-                del self.servers[name]
+                self.servers.pop(name, None)
         starts = []
         for name, spec in specs.items():
             if spec.get("enabled", True) and name not in self.servers:
@@ -449,6 +455,8 @@ class MCPManager:
         for t in work:
             t.cancel()
         await asyncio.gather(*work, return_exceptions=True)
+        for s in self.servers.values():
+            s.retired = getattr(s, "_task", None) is None  # not started yet
         await asyncio.gather(*(s.stop() for s in self.servers.values()), return_exceptions=True)
 
     def tools(self) -> list[Tool]:

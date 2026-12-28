@@ -1,14 +1,16 @@
 """Flintbox Serve, connectors and plugins: regressions."""
 # ruff: noqa: F811
 import asyncio
+import contextlib
 import copy
+import os
 import sys
 from pathlib import Path
 from types import SimpleNamespace as NS
 import httpx
 import pytest
 from fastapi import HTTPException
-from flintbox import apps, config, mcp_manager, serve, server, share
+from flintbox import apps, config, desktop, mcp_manager, serve, server, share
 FAKE = Path(config.__file__).resolve().parent.parent / "tests" / "fake_mcp_server.py"
 KEY = "fb-shared-key-0123456789"
 
@@ -74,6 +76,49 @@ def srv(monkeypatch, tmp_path):
     yield box
     serve.close_db()
     share._routes.update(t=0.0, v={})
+
+
+def test_a_connector_switched_off_right_after_a_change_does_not_run_on(manager, run, tmp_path):
+    """When a connector is changed and switched off in quick succession, none of its programs may keep running."""
+    pids = tmp_path / "pids"
+    script = tmp_path / "s.py"
+    script.write_text(f"import os, runpy, sys\nopen({str(pids)!r}, 'a').write(f'{{os.getpid()}}\\n')\n"
+                      f"sys.argv = ['x']\nrunpy.run_path({str(FAKE)!r}, run_name='__main__')\n", encoding="utf-8")
+
+    def spec(arg, on=True):
+        return {"x": {"type": "stdio", "command": sys.executable, "args": [str(script), arg], "enabled": on}}
+
+    async def go():
+        setup(mcpServers=spec("one"))
+        await manager.sync()
+        assert manager.servers["x"].status == "connected", manager.servers["x"].error
+        setup(mcpServers=spec("two"))
+        first = asyncio.create_task(manager.sync())  # as PUT /api/config does; it waits for the old program to end
+        await asyncio.sleep(0)
+        setup(mcpServers=spec("two", on=False))
+        second = asyncio.create_task(manager.sync())
+        await asyncio.gather(first, second)
+        await asyncio.sleep(0.5)
+        await manager.shutdown()
+        await asyncio.sleep(0.5)
+        return [int(p) for p in pids.read_text().split()]
+
+    alive = []
+    stop = []
+
+    async def outer():
+        # the loop's end would close the pipes, so look before it
+        nonlocal alive
+        all_pids = await go()
+        alive = [p for p in all_pids if desktop._pid_alive(p)]
+        stop.extend(alive)
+    try:
+        run(outer())
+        assert not alive, f"{len(alive)} program(s) of a connector that is switched off still run, also after the end"
+    finally:
+        for p in stop:
+            with contextlib.suppress(OSError):
+                os.kill(p, 9)
 
 
 def test_one_malformed_connector_does_not_stop_the_others(manager, run):
