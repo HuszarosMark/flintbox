@@ -150,6 +150,12 @@ test("code fenced on one line does not swallow the answer", () => {
   assert.match(out, /npm install/);
   assert.match(out, /<strong>page<\/strong>/);
 });
+// Punctuation and bold marks after an address are not part of it.
+test("what follows an address is not part of the link", () => {
+  assert.match(md("See https://example.com/docs."), /href="https:\/\/example\.com\/docs"/);
+  assert.match(md("Read https://example.com/a, then go on"), /href="https:\/\/example\.com\/a"/);
+  assert.match(md("**Source: https://example.com/a**"), /^<p><strong>.*href="https:\/\/example\.com\/a"/);
+});
 
 // The README describes what "Always in this chat" really does.
 test("vscode readme describes always as it is", () => {

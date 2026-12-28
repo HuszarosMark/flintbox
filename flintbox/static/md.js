@@ -12,7 +12,10 @@
     // otherwise send data away in an image address just by answering.
     s = s.replace(/!\[([^\]]*)\]\((https?:(?:[^()\s]|\([^()\s]*\))+)\)/g, (_, alt, u) => `${link(u)}[image: ${alt || u.replace(/^https?:\/\/([^/]+).*/, "$1")}]</a>`);
     s = s.replace(/\[([^\]]+)\]\(((?:https?:|file:|\/)(?:[^()\s]|\([^()\s]*\))*)\)/g, (_, t, u) => `${link(u)}${t}</a>`);
-    s = s.replace(/(^|[\s(])(https?:\/\/(?:[^\s<()\u0001]|\([^\s<()\u0001]*\))+)/g, (_, a, u) => `${a}${link(u)}${put(u)}</a>`);
+    s = s.replace(/(^|[\s(])(https?:\/\/(?:[^\s<()\u0001]|\([^\s<()\u0001]*\))+)/g, (_, a, u) => {
+      const end = u.match(/(?:&quot;|[.,;:!?*])+$/)?.[0] || "";  // the end of the sentence or of the bold text, not of the address
+      u = u.slice(0, u.length - end.length); return `${a}${link(u)}${put(u)}</a>${end}`;
+    });
     s = s.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>").replace(/__([^_]+)__/g, "<strong>$1</strong>");
     s = s.replace(/(^|[^*\w])\*([^*\n]+)\*(?!\*)/g, "$1<em>$2</em>");
     s = s.replace(/~~([^~]+)~~/g, "<del>$1</del>");
