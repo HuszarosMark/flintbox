@@ -19,6 +19,10 @@ def _text(x):
     return LONG.format(x) * 3
 
 
+def _stored(cid):
+    return "\n".join(r["text"] for r in rag.db().execute("SELECT text FROM chunks WHERE coll=? ORDER BY doc, ord", (cid,)))
+
+
 def _client(monkeypatch, answer):
     monkeypatch.setattr(rag.httpx, "AsyncClient", lambda **kw: REAL_CLIENT(
         **{k: v for k, v in kw.items() if k != "limits"}, transport=httpx.MockTransport(answer)))
@@ -388,3 +392,32 @@ def test_a_deleted_knowledge_base_gives_a_message(run):
             return [(await c.request(m, "/api/rag/collections/gone" + p, json=b)).status_code for m, p, b in (
                 ("GET", "", None), ("POST", "/index", {}), ("PATCH", "", {"description": "x"}), ("POST", "/sources", {"add": ["C:/x"]}))]
     assert run(go()) == [404, 404, 404, 404]
+
+
+def test_a_page_laid_out_with_a_table_is_indexed_completely(kb, run):
+    """Every paragraph of a page whose text stands in a table cell can be found."""
+    cid, src = kb
+    paras = "".join(f"<p>Paragraph about subject{i:02} in one sentence of ordinary length for a page.</p>" for i in range(20))
+    (src / "old-site.html").write_text(f"<table><tr><td>Menu</td><td>{paras}</td></tr></table>", encoding="utf-8")
+    run(_index(cid))
+    text = _stored(cid)
+    assert [i for i in range(20) if f"subject{i:02}" not in text] == []
+
+
+def test_all_column_names_of_a_wide_table_are_kept(tmp_path):
+    """Every column name of a CSV or Excel table with 60 columns can be found."""
+    f = tmp_path / "wide.csv"
+    f.write_text(",".join(f"columnname{i:02}" for i in range(60)) + "\n" +
+                 "".join(",".join(str(i * j) for i in range(60)) + "\n" for j in range(9)))
+    text = "\n".join(rag.chunk_text(doctext.extract(f)[0]))
+    assert [i for i in range(60) if f"columnname{i:02}" not in text] == []
+
+
+def test_every_passage_of_an_html_table_names_the_columns(tmp_path):
+    """A long HTML table is one table, also when the page's source has a line break between its rows."""
+    f = tmp_path / "prices.html"
+    f.write_text("<table>\n<tr>\n<th>Product</th>\n<th>Weight</th>\n</tr>\n" + "".join(
+        f"<tr>\n<td>KX-{i} grinder for the workshop</td>\n<td>{i} kg</td>\n</tr>\n" for i in range(100)) + "</table>")
+    chunks = rag.chunk_text(doctext.extract(f)[0], headings=True)
+    assert len(chunks) > 3
+    assert [c[:60] for c in chunks if "Product | Weight" not in c] == []

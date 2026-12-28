@@ -222,7 +222,7 @@ class _Text(HTMLParser):
     def handle_data(self, data):
         if self._in_title:
             self.title += data
-        elif not self.skip:
+        elif not self.skip and not (self.rows and self.rows[-1] is None and data.isspace()):  # the line breaks between the rows
             self.out.append(data.expandtabs(4).replace(" ", _KEEP) if self.pre else data)  # code keeps its indentation
 
     def text(self):

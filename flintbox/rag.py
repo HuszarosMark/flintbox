@@ -37,7 +37,7 @@ SKIP_DIRS = {".git", "node_modules", ".venv", "venv", "__pycache__", ".idea", ".
 MAX_FILE = 30 * 1024 * 1024
 MAX_PDF = 200 * 1024 * 1024  # scanned documents are big
 CHUNK = 800     # characters: short enough for exact hits and quick re-ranking
-FORMAT = 2      # how documents are read and cut; knowledge bases made with an older one should be rebuilt once
+FORMAT = 3      # how documents are read and cut; knowledge bases made with an older one should be rebuilt once
 
 _lock = threading.RLock()
 _conn: sqlite3.Connection | None = None
@@ -336,6 +336,22 @@ def chunk_text(text: str, size: int = CHUNK, overlap: int = 100, headings: bool 
         cur = ""
 
     fresh = False  # cur holds only the end of the chunk before
+
+    def put(t, kind):
+        """A text, over as many chunks as it needs."""
+        nonlocal cur, start, fresh
+        for piece in _split(t, size, overlap):
+            if cur and len(cur) + len(piece) + 2 > size:
+                tail = cur[-overlap:] if overlap and kind == "text" and not fresh else ""
+                if not fresh:
+                    close()
+                cur = tail[tail.find(" ") + 1:] if " " in tail else tail
+                start, fresh = (place, above), bool(cur)
+            if not cur:
+                start = (place, above)
+            cur = f"{cur}\n\n{piece}" if cur else piece
+            fresh = False
+
     for place, above, kind, t in _blocks(text, headings):
         long = size // 3 if not place.startswith("[sheet") else 20  # rows of two sheets do not belong together
         if cur and (place != here and len(cur) > long or kind == "heading" and len(cur) > size // 3):
@@ -346,11 +362,14 @@ def chunk_text(text: str, size: int = CHUNK, overlap: int = 100, headings: bool 
         if cur and place != here:  # a short page and the next one in one piece: each keeps its number
             cur = f"{cur}\n\n{place}"
         here = place
-        if kind == "table" and len(t) > size:
-            head, *rows = t.split("\n")
-            if rows and re.fullmatch(r"[|\s:\-]+", rows[0]):  # Markdown's line below the column names
-                rows = rows[1:]
-            head = head[:size // 2]
+        head, *rows = t.split("\n") if kind == "table" and len(t) > size else [""]
+        if rows and re.fullmatch(r"[|\s:\-]+", rows[0]):  # Markdown's line below the column names
+            rows = rows[1:]
+        if rows:  # a single row is a text: a page laid out with a table
+            if len(head) > size // 2:  # too long to stand in every chunk: once in full, then its beginning
+                put(head, "text")
+                close()
+                head = head[:size // 2]
             if len(cur) + len(head) > size // 2:
                 if not fresh:
                     close()
@@ -368,17 +387,7 @@ def chunk_text(text: str, size: int = CHUNK, overlap: int = 100, headings: bool 
             close()
             fresh = False
             continue
-        for piece in _split(t, size, overlap):
-            if cur and len(cur) + len(piece) + 2 > size:
-                tail = cur[-overlap:] if overlap and kind == "text" and not fresh else ""
-                if not fresh:
-                    close()
-                cur = tail[tail.find(" ") + 1:] if " " in tail else tail
-                start, fresh = (place, above), bool(cur)
-            if not cur:
-                start = (place, above)
-            cur = f"{cur}\n\n{piece}" if cur else piece
-            fresh = False
+        put(t, kind)
     if not fresh:
         close()
     return chunks
@@ -956,7 +965,7 @@ def start_index(cid: str, full: bool = False, paths: set[str] | None = None, loc
             out = [s for s in coll["sources"] if s not in now]
             return bool(out) and any(_covers(s, path) for s in out) and not any(_covers(s, path) for s in now)
 
-        if full and paths is None and size == 1600 and (coll.get("format") or 1) < FORMAT:  # the old default
+        if full and paths is None and size == 1600 and (coll.get("format") or 1) < 2:  # the old default
             size = CHUNK
             update_collection(cid, chunk_chars=size)
 
