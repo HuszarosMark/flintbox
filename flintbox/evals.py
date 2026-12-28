@@ -325,6 +325,8 @@ async def judge(run_id: str):
 
 # ------------------------------------------------------------------ runs
 def _save_run(run: dict):
+    if run["id"] in _deleted:
+        return
     (RUNS / run["id"] / "run.json").write_text(json.dumps(run, ensure_ascii=False, indent=1), encoding="utf-8")
 
 
@@ -360,10 +362,17 @@ def get_run(rid: str) -> dict:
     return run
 
 
+_deleted: set[str] = set()
+
+
 def delete_run(rid: str):
-    if rid in JOBS_LIVE:
-        JOBS_LIVE[rid].stop()
+    _deleted.add(rid)
+    job = JOBS_LIVE.get(rid)
+    if job:
+        job.stop()
     shutil.rmtree(RUNS / rid, ignore_errors=True)
+    if job and job.task and not job.task.done():  # it still has its files open, and writes its end
+        job.task.add_done_callback(lambda _: shutil.rmtree(RUNS / rid, ignore_errors=True))
 
 
 def _job_cfg(jid: str) -> dict:

@@ -91,6 +91,8 @@ class Job:
         self.save()
 
     def save(self):
+        if not self.dir.exists():  # deleted while it worked
+            return
         (self.dir / "job.json").write_text(json.dumps({"id": self.id, "kind": self.kind, "cfg": self.cfg,
                                                        "status": self.status, "started": self.started,
                                                        "ended": self.ended}, indent=2), encoding="utf-8")

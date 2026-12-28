@@ -107,6 +107,7 @@ def llm(monkeypatch):
     monkeypatch.setattr("flintbox.llm.LLM", FakeLLM)
     monkeypatch.setattr(config, "get_provider", lambda cfg, pid=None: {"id": "p", "name": "P", "base_url": "http://127.0.0.1:9/v1"})
     return FakeLLM
+ITEMS = [{"prompt": f"question {i}", "reference": "Budapest"} for i in range(6)]
 
 
 def test_two_runs_of_one_name_do_not_share_one_ollama_model(run, monkeypatch):
@@ -361,3 +362,19 @@ def test_stop_ends_the_kernel_installation_of_a_build(run, monkeypatch, tmp_path
         await job.task
     run(go())
     assert not marker.exists()
+
+
+def test_a_deleted_test_run_stays_deleted(run, monkeypatch, tmp_path):
+    """Deleting a test run that is still working removes it for good."""
+    monkeypatch.setattr(evals, "SCRIPT", script(tmp_path, "import time; time.sleep(20)"))
+    evals.save_set("s", ITEMS)
+
+    async def go():
+        r = evals.start_run("s", [{"kind": "base", "base_model": "org/base"}])
+        job = train.JOBS_LIVE[r["id"]]
+        assert await until(lambda: job.proc is not None)
+        await asyncio.sleep(0.1)
+        evals.delete_run(r["id"])
+        await asyncio.gather(job.task, return_exceptions=True)
+    run(go())
+    assert [r["id"] for r in evals.list_runs()] == []
