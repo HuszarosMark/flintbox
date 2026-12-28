@@ -197,6 +197,16 @@ test("rewinding keeps the draft in the input box", async () => {
   assert.match(p.input.value, /a long draft/);
 });
 
+// The search results stay while the search box has a text, also when an answer ends.
+test("search results stay when an answer ends", async () => {
+  const p = page((m, u) => u.startsWith("/api/sessions?") ? [session("other")] : u.startsWith("/api/search") ? [{ title: "found", snip: "x", session_id: "f" }] : only("a")(m, u));
+  await p.openSession("a"); p.byId("search").value = "word"; p.byId("search").oninput({ target: p.byId("search") }); await settle(400);
+  const list = () => p.byId("sessions").children.map(e => e.innerHTML).join();
+  assert.match(list(), /found/);
+  p.handle({ type: "turn_end" }); await settle(400);
+  assert.match(list(), /found/);
+});
+
 // ---------------------------------------------------------------- Markdown
 // Points under a numbered step do not take part in the numbering.
 test("points under a numbered step do not change the numbers", () => {

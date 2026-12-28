@@ -72,7 +72,7 @@ function showView(v) {
 document.querySelectorAll("#nav [data-view]").forEach(b => b.onclick = () => showView(b.dataset.view));
 
 // ---------------- sessions ----------------
-async function loadSessions() { S.sessions = (await api(`/api/sessions?limit=${S.most ||= 200}`)).map(s => ({ ...s, title: s.title === "Új beszélgetés" ? "New conversation" : s.title === "New session" ? "New conversation" : s.title })); renderSessions(); }
+async function loadSessions() { S.sessions = (await api(`/api/sessions?limit=${S.most ||= 200}`)).map(s => ({ ...s, title: s.title === "Új beszélgetés" ? "New conversation" : s.title === "New session" ? "New conversation" : s.title })); if (!$("#search").value.trim()) renderSessions(); }
 function renderSessions(results) {
   const box = $("#sessions"); box.innerHTML = "";
   if (results) {
