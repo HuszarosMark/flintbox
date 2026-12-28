@@ -160,3 +160,10 @@ def test_a_settings_file_of_the_wrong_kind_does_not_stop_the_start(client, wrong
     except Exception as e:  # noqa: BLE001
         pytest.fail(f"Flintbox cannot start: {type(e).__name__}: {e}")
     assert client.get("/api/config").status_code == 200, "the page cannot be drawn"
+
+
+def test_restored_settings_are_complete(client):
+    """A backup that lacks newer settings (made by an older version) is completed with the defaults at once."""
+    made = client.post("/api/data/backup", json={"key": "settings"}).json()["made"][0]["file"]  # the file has three entries
+    assert client.post("/api/data/restore", json={"file": made}).status_code == 200
+    assert "web" in client.get("/api/config").json(), "Settings › Keys and web cannot be drawn until the next start"

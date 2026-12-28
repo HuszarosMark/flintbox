@@ -328,7 +328,8 @@ def restore(file: str) -> dict:
                     raise
                 log.warning("restore: %s", e)
         if key == "settings":
-            config.save(config.unprotect(json.loads(src.read_text(encoding="utf-8-sig"))))
+            old = config.unprotect(config._usable(json.loads(src.read_text(encoding="utf-8-sig"))))
+            config.save(config._connectors(config._merge(config.DEFAULT_CONFIG, old)))  # it may lack what newer versions have
             return {"key": key, "undo": undo}
         if path.exists() and not _readable(path):
             _replace_damaged(key, path)
