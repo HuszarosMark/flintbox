@@ -139,3 +139,33 @@ def test_a_half_written_cache_file_is_not_used_as_the_answer(tmp_path, monkeypat
 def test_short_content_sentences_are_not_taken_for_page_furniture(line):
     """Rule cleaning removes menus and buttons, not short real sentences or how-to steps that start with such a word."""
     assert textclean.strip_furniture(line) == line
+
+
+def test_stop_while_the_model_is_checked_ends_the_run_quickly(tmp_path, monkeypatch):
+    """Stop ends the run within a few seconds also while the first 'does the model answer' request waits."""
+    s = spec(tmp_path)
+    llm = LLM(body)
+
+    async def hang(*a, **k):
+        await asyncio.sleep(900)  # a model server that accepted the request but does not answer (busy, loading)
+    llm.complete = hang
+    monkeypatch.setattr(dataprep, "_llm", lambda c=None: llm)
+    monkeypatch.setattr(dataprep, "privacy", lambda s: "")
+
+    async def scenario():
+        j = dataprep.start(s)
+        await asyncio.sleep(0.3)
+        j.stop()
+        await asyncio.sleep(3)
+        busy = dataprep._busy(j)
+        refused = ""
+        try:
+            dataprep.start(s).task.cancel()
+        except RuntimeError as e:
+            refused = str(e)
+        j.task.cancel()
+        await asyncio.gather(j.task, return_exceptions=True)
+        train.JOBS_LIVE.clear()
+        return busy, refused
+    busy, refused = asyncio.run(scenario())
+    assert not busy and not refused, f"3 s after Stop: still busy, a new run is refused: {refused!r}"

@@ -780,7 +780,13 @@ async def prepare(spec: dict, out: Path, job, llm=None) -> dict:
     if needs_model(spec):
         model = _Model(out / "cache" / "llm", job, llm or _llm(spec["model"]), spec["model"]["parallel"])
         job.phase("checking the language model")
-        await check_model(model.llm)
+        check = asyncio.ensure_future(check_model(model.llm))
+        while not (await asyncio.wait({check}, timeout=0.5))[0]:
+            if job.status != "running":  # Stop: a busy server can take minutes
+                check.cancel()
+                await asyncio.gather(check, return_exceptions=True)
+                return man
+        check.result()
         man["model"] = model.model
         _log(job, f"language model: {model.model}, {model.parallel} at a time"
              + (f" – cleaning {'web pages' if q['llm'] == 'web' else 'all text'}" if q["llm"] != "off" else "")
