@@ -209,6 +209,13 @@ test("vscode enter pressed twice sends once", async () => {
   await Promise.all([p.submit(), p.submit()]); await settle();
   assert.equal(Socket.all.flatMap(w => w.sent).filter(x => x.type === "send").length, 1);
 });
+// What is typed while a message is on its way (files are being saved) stays in the box.
+test("vscode text typed while sending is not deleted", async () => {
+  const p = panel(); p.connect(); p.input.value = "first message";
+  const sending = p.submit(); p.input.value = "first message, and one more thing"; await sending; await settle();
+  const sent = Socket.all.flatMap(w => w.sent).map(x => x.content || "").join();
+  assert.ok((sent + p.input.value).includes("one more thing"), "neither sent nor in the input box");
+});
 // The README describes what "Always in this chat" really does.
 test("vscode readme describes always as it is", () => {
   assert.doesNotMatch(read("vscode/README.md"), /stops asking for commands in this chat/);
