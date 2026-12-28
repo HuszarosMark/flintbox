@@ -531,10 +531,11 @@ $("#wsChip").onclick = async () => {
 };
 function renderMode() { $("#modeSel").value = S.session?.meta.permission_mode || S.cfg.permission_mode; }
 $("#modeSel").onchange = async e => {
+  const mode = e.target.value;  // now: opening a conversation draws the menu again with its own mode
   await creating; await S.opening;
   if (!S.sid) await newSession();
-  await api(`/api/sessions/${S.sid}`, { method: "PATCH", body: { meta: { permission_mode: e.target.value } } });
-  S.session.meta.permission_mode = e.target.value;
+  await api(`/api/sessions/${S.sid}`, { method: "PATCH", body: { meta: { permission_mode: mode } } });
+  S.session.meta.permission_mode = mode; renderMode();
 };
 // the guard next to the mode: the same setting as in Settings › Advanced, so it applies to every conversation
 async function renderGuard() {
@@ -556,10 +557,11 @@ $("#guardSel").onchange = async e => {
   } finally { renderGuard(); }
 };
 $("#verifyTgl").onchange = async e => {
+  const on = e.target.checked;
   await creating; await S.opening;
   if (!S.sid) await newSession();
-  await api(`/api/sessions/${S.sid}`, { method: "PATCH", body: { meta: { auto_verify: e.target.checked } } });
-  S.session.meta.auto_verify = e.target.checked;
+  await api(`/api/sessions/${S.sid}`, { method: "PATCH", body: { meta: { auto_verify: on } } });
+  S.session.meta.auto_verify = e.target.checked = on;
 };
 function renderModels() {
   const sel = $("#modelSel"); sel.innerHTML = "";
