@@ -6,7 +6,7 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 from flintbox import assistant, auth, cmdcheck, config, guard, llm, server, store
-from flintbox.agent import Agent
+from flintbox.agent import Agent, _est
 from flintbox.tools import REGISTRY, ToolContext, load_builtin, web
 load_builtin()
 
@@ -133,6 +133,20 @@ def test_a_tool_call_in_text_that_cannot_be_read_is_not_the_answer(make, monkeyp
     a, _, _ = make()
     model(monkeypatch, lambda b, n: sse({"content": text}, finish=finish) if n == 1 else sse({"content": "All done."}))
     assert run(a.run_turn("write the file")) == "All done."
+
+
+def test_the_answer_fits_into_what_the_prompt_leaves(make, cfg, monkeypatch, run):
+    """A server that refuses prompt + max_tokens above its context (vLLM) can be used with a context of 8,192."""
+    cfg["providers"][0]["context_length"] = 8192
+    a, _, _ = make()
+
+    def answer(b, n):
+        used = _est(b["messages"]) + _est(b.get("tools") or [])
+        if used + b["max_tokens"] > 8192:
+            return httpx.Response(400, json={"message": f"maximum context length is 8192 tokens, you requested {used} + {b['max_tokens']}"})
+        return sse({"content": "Hello."})
+    model(monkeypatch, answer)
+    assert run(a.run_turn("hi")) == "Hello."
 
 
 @pytest.mark.skipif(os.name != "nt", reason="Windows locks open files")

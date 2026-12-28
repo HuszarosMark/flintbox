@@ -992,8 +992,10 @@ class Agent:
                 await self.emit({"type": kind, "delta": s})
 
             async def ask(messages):
-                return await llm.complete(messages, schema, float(self.cfg.get("temperature", 0.6)),
-                                          int(self.cfg.get("max_tokens", 4096)), on_delta, self.stop_event)
+                most = int(self.cfg.get("max_tokens", 4096))
+                if not llm.provider.get("engine"):  # vLLM and others refuse a request whose answer might not fit into the context
+                    most = min(most, max(512, llm.context_length - _est(messages) - _est(schema) - 64))
+                return await llm.complete(messages, schema, float(self.cfg.get("temperature", 0.6)), most, on_delta, self.stop_event)
 
             try:
                 try:
