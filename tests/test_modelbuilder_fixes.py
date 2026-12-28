@@ -3,12 +3,14 @@
 from __future__ import annotations
 import asyncio
 import json
+import os
 import shutil
 import struct
 import sys
+import time
 from pathlib import Path
 import pytest
-from flintbox import config, evals, insight, train, trainenv
+from flintbox import builder, config, evals, insight, train, trainenv
 PY = sys.executable
 
 
@@ -126,3 +128,38 @@ def test_stop_on_a_run_that_just_finished_keeps_it_done(run):
         return job
     job = run(go())
     assert json.loads((job.dir / "job.json").read_text())["status"] == "done"
+
+
+@pytest.mark.parametrize("kind", ["train", "build"])
+def test_stop_while_wsl_starts_for_an_export_stops_it(run, monkeypatch, kind):
+    """Stop during the start of WSL (up to a minute) ends the export; it does not go on to convert the model."""
+    old_job("r", kind=kind)
+    if kind == "train":
+        (train.JOBS / "r" / "out" / "merged").mkdir()
+    ran = []
+
+    def python_cmd(args, pidfile="", cfg=None):
+        if not args:
+            time.sleep(0.4)  # the distribution starts
+        else:
+            ran.append(args)
+        return [PY, "-c", "pass"]
+    monkeypatch.setattr(trainenv, "is_wsl", lambda cfg=None: True)
+    monkeypatch.setattr(trainenv, "python_cmd", python_cmd)
+    monkeypatch.setattr(train, "_child_env", lambda: dict(os.environ))
+    started = []
+    real = asyncio.create_subprocess_exec
+
+    async def spawn(*c, **k):
+        started.append(c)
+        return await real(*c, **k)
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", spawn)
+
+    async def go():
+        job = (train.start_export_gguf if kind == "train" else builder.start_export)("r")
+        await asyncio.sleep(0.1)
+        train.stop_job("r")
+        await job.task
+        return job
+    job = run(go())
+    assert job.status == "stopped" and not started, f"status {job.status}, {len(started)} programs were started after Stop"

@@ -522,8 +522,13 @@ async def export_gguf(job: Job):
         job.save()
         return
     from . import trainenv
+    if job.status == "stopped":
+        return
+    job.status = "running"
     if trainenv.is_wsl():
         await asyncio.to_thread(trainenv.python_cmd, [])  # starts the distribution, which can take a minute
+        if job.status == "stopped":
+            return
     conv = converter_dir()
     py = lambda *a: trainenv.python_cmd([str(x) for x in a])  # noqa: E731 – the training backend's python
     base_txt = job.dir / "base_path.txt"
