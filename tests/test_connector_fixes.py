@@ -145,6 +145,24 @@ def test_a_failed_plugin_update_leaves_the_installed_connectors_running(manager,
     run(go())
 
 
+def test_a_connector_starts_when_its_missing_key_is_entered(manager, run):
+    """Saving the key that a connector waits for connects it."""
+    setup(mcpServers={"x": {"type": "stdio", "command": sys.executable, "args": [str(FAKE)], "env": {"K": "${G3_KEY}"}, "enabled": True}})
+
+    async def go():
+        await manager.sync()
+        assert manager.servers["x"].status == "needs_config"
+        page = await server.get_config()
+        page.setdefault("secrets", {})["G3_KEY"] = "synthetic"
+        await server.put_config(page)  # Settings > Keys and web > Save
+        await settle()
+        await manager.revive()  # before the next message
+        got = manager.servers["x"].status, manager.servers["x"].error
+        await manager.shutdown()
+        assert got[0] == "connected", got
+    run(go())
+
+
 def test_one_malformed_connector_does_not_stop_the_others(manager, run):
     """Pasting `{"command": "uvx", "args": []}` without a name under Add manually must not break the connector list."""
     good = {"type": "stdio", "command": sys.executable, "args": [str(FAKE)], "enabled": True}

@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import hashlib
+import json
 import logging
 import os
 import re
@@ -87,9 +89,15 @@ def read_content(content) -> tuple[str, list[str]]:
     return "\n".join(parts), images
 
 
+def _filled(spec: dict) -> str:
+    """What the settings and keys make of this entry, as a fingerprint: another key needs a new start."""
+    return hashlib.sha256(json.dumps(config.expand(spec), sort_keys=True, default=str).encode("utf-8", "replace")).hexdigest()
+
+
 class Server:
     def __init__(self, name: str, spec: dict):
         self.name, self.spec = name, spec
+        self.filled = _filled(spec)  # with the keys as they were
         self.status, self.error = "stopped", ""
         self.session: ClientSession | None = None
         self.tools: list[Tool] = []
@@ -376,7 +384,7 @@ class MCPManager:
         specs = {k: v for k, v in {**cfg.get("mcpServers", {}), **plugin_mcp_servers()}.items() if policy.mcp_allowed(k)}
         for name in list(self.servers):
             s = self.servers[name]
-            if name not in specs or not specs[name].get("enabled", True) or specs[name] != s.spec:
+            if name not in specs or not specs[name].get("enabled", True) or specs[name] != s.spec or _filled(specs[name]) != s.filled:
                 s.retired = True
                 await s.stop()
                 self.servers.pop(name, None)
