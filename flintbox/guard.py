@@ -216,7 +216,7 @@ SECURITY_PROMPT = """# Security
 
 # ------------------------------------------------------------------ 5. secrets
 _SECRET_RE = re.compile(
-    r"(?:sk-(?:proj-|ant-)?[A-Za-z0-9_\-]{20,}|gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{40,}|"
+    r"(?:(?:(?<![A-Za-z0-9])|(?<=%[0-9A-Fa-f]{2}))sk-(?=[A-Za-z_\-]*\d)[A-Za-z0-9_\-]{20,}|gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{40,}|"
     r"hf_[A-Za-z0-9]{30,}|AKIA[0-9A-Z]{16}|ASIA[0-9A-Z]{16}|xox[abprs]-[A-Za-z0-9\-]{10,}|AIza[0-9A-Za-z_\-]{35}|"
     r"glpat-[A-Za-z0-9_\-]{20,}|-----BEGIN [A-Z ]*PRIVATE KEY-----|eyJ[A-Za-z0-9_\-]{10,}\.eyJ[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{10,}|"
     r"tvly-[A-Za-z0-9]{20,}|BSA[A-Za-z0-9_\-]{20,})")
@@ -240,9 +240,13 @@ def known_secrets(cfg: dict) -> list[str]:
 _SECRET_NAME = re.compile(r"(?:TOKEN|SECRET|PASSWORD|PASSWD|PASSPHRASE|API_?KEY|ACCESS_?KEY(?:_ID)?|_KEY|_PAT)$", re.I)
 
 
+_NEEDED = {"PATH", "PATHEXT", "PSMODULEPATH", "SYSTEMROOT", "SYSTEMDRIVE", "WINDIR", "COMSPEC", "TEMP", "TMP", "HOME", "HOMEDRIVE", "HOMEPATH",
+           "USERPROFILE", "APPDATA", "LOCALAPPDATA", "PROGRAMDATA", "PROGRAMFILES", "PROGRAMFILES(X86)", "PROGRAMW6432"}  # no program runs without
+
+
 def command_env(cfg: dict) -> dict[str, str]:
     """The environment for the agent's commands: without the variables that hold keys, except those the user named."""
-    keep = {str(k).upper() for k in (cfg.get("security") or {}).get("command_env") or []}
+    keep = _NEEDED | {str(k).upper() for k in (cfg.get("security") or {}).get("command_env") or []}
     known = known_secrets(cfg)
     return {k: v for k, v in os.environ.items() if k.upper() in keep or not (
         _SECRET_NAME.search(k) or _SECRET_RE.search(v) or re.search(r"://[^/\s:@]*:[^/\s@]+@", v) or any(s in v for s in known))}

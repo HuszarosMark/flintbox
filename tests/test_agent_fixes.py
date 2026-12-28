@@ -1,0 +1,59 @@
+"""The agent, its tools and its answers: regressions."""
+# ruff: noqa: F811
+import json
+import os
+import httpx
+import pytest
+from flintbox import config, guard, llm, store
+from flintbox.agent import Agent
+from flintbox.tools import REGISTRY, ToolContext
+
+
+@pytest.fixture
+def cfg(monkeypatch):
+    c = json.loads(json.dumps(config.load()))
+    monkeypatch.setattr(config, "load", lambda *a, **k: c)
+    c["providers"] = [{"id": "t", "name": "T", "base_url": "http://127.0.0.1:1/v1", "api_key": "", "models": ["m"], "context_length": 32768}]
+    c["active"] = {"provider": "t", "model": "m"}
+    c["mcpServers"] = {}
+    return c
+
+
+@pytest.fixture
+def make(cfg, workspace):
+    """make(**meta) -> (agent, ctx, events)"""
+    def go(private=False, **meta):
+        s = store.create_session(str(workspace), "New conversation", meta={"permission_mode": "yolo", **meta}, private=private)
+        events = []
+
+        async def emit(ev):
+            events.append(ev)
+        a = Agent(s["id"], emit, workspace=str(workspace))
+        return a, ToolContext(s["id"], workspace, 1, emit, a, extra={"changed": set()}), events
+    return go
+
+
+def model(monkeypatch, answer):
+    """A model server; answer(request body, number) -> the text of the stream, or an httpx.Response. Returns the bodies it got."""
+    asked = []
+
+    def handle(request):
+        asked.append(json.loads(request.content))
+        r = answer(asked[-1], len(asked))
+        return r if isinstance(r, httpx.Response) else httpx.Response(200, content=r.encode("utf-8"))
+    real = httpx.AsyncClient
+    monkeypatch.setattr(llm.httpx, "AsyncClient", lambda **k: real(transport=httpx.MockTransport(handle)))
+    return asked
+
+
+@pytest.mark.parametrize("url", ["https://learn.example.com/windows/disk-management-overview-guide", "https://blog.example/task-management-dashboard-tutorial"])
+def test_an_ordinary_web_address_is_no_key(make, url):
+    """A page whose address contains words like disk-… or task-… can be opened."""
+    a, ctx, _ = make()
+    assert a._decide(REGISTRY["web_fetch"], {"url": url}, ctx)[:2] == ("allow", "")
+
+
+def test_commands_keep_their_path(cfg, monkeypatch):
+    """PATH holds no key only because one of its folders is called task-…; without it no program is found."""
+    monkeypatch.setenv("PATH", os.environ["PATH"] + os.pathsep + r"C:\dev\task-management-dashboard-app\node_modules\.bin")
+    assert "PATH" in {k.upper() for k in guard.command_env(cfg)}
