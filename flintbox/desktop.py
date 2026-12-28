@@ -1,6 +1,7 @@
 """Flintbox desktop shell: runs the FastAPI server in-process and shows it in a native window (Edge WebView2)."""
 from __future__ import annotations
 
+import contextlib
 import logging
 import os
 import socket
@@ -172,7 +173,9 @@ def _arg(name: str, default: str = "") -> str:
 
 def headless():
     """`<any Flintbox exe> --headless --port N [--parent-pid P]`: the agent server without a window, for the VS Code
-    extension. No single-instance lock (one server per VS Code window); exits when the parent process is gone."""
+    extension. No single-instance lock (one server per VS Code window); exits when the parent process is gone, or when the
+    installer writes the file headless-stop: it has no window that Setup could close, and its files cannot be replaced while
+    it runs."""
     from . import apps, bundled
     from .config import DATA_DIR
 
@@ -191,20 +194,43 @@ def headless():
     share.AVAILABLE = False  # the Flintbox window shares the models; two programs cannot have the same port
     port = int(_arg("--port", "0")) or _free_port(7895)
     parent = int(_arg("--parent-pid", "0"))
-    server = uvicorn.Server(uvicorn.Config(srv.app, host="127.0.0.1", port=port, log_level="warning", log_config=None))
-    if parent:
-        def watch():
-            while not server.should_exit:
-                if not _pid_alive(parent):
-                    server.should_exit = True
-                    break
-                time.sleep(2)
-        threading.Thread(target=watch, daemon=True, name="flintbox-parent-watch").start()
+    server = uvicorn.Server(uvicorn.Config(srv.app, host="127.0.0.1", port=port, log_level="warning", log_config=None,
+                                           timeout_graceful_shutdown=5))
+    here, stop, born = _headless_mark(DATA_DIR), DATA_DIR / "headless-stop", time.time()
+
+    def watch():
+        while not server.should_exit:
+            if parent and not _pid_alive(parent) or _newer(stop, born):
+                server.should_exit = True
+                break
+            time.sleep(1)
+    threading.Thread(target=watch, daemon=True, name="flintbox-parent-watch").start()
     print(f"FLINTBOX_SERVER_READY http://127.0.0.1:{port}", flush=True)
     try:
         server.run()
     finally:
+        with contextlib.suppress(OSError):
+            here.unlink()
         os._exit(0)
+
+
+def _headless_mark(folder: Path) -> Path:
+    """A file for as long as this server runs: the installer waits until they are gone."""
+    d = folder / "headless"
+    d.mkdir(parents=True, exist_ok=True)
+    for f in d.iterdir():  # of servers that were killed
+        if f.name.isdigit() and not _pid_alive(int(f.name)):
+            with contextlib.suppress(OSError):
+                f.unlink()
+    (d / str(os.getpid())).touch()
+    return d / str(os.getpid())
+
+
+def _newer(f: Path, t: float) -> bool:
+    try:
+        return f.stat().st_mtime > t
+    except OSError:
+        return False
 
 
 def serve_background():

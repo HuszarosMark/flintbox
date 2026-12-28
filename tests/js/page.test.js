@@ -239,6 +239,14 @@ test("VS Code: a message is not thrown away while the connection is down", async
   assert.equal(p.input.value, "a long question");
 });
 
+test("VS Code: a failed self-check is shown as failed", () => {
+  const p = panel();
+  p.handle({ type: "verify_end", passed: false, report: "VERDICT: FAIL" });
+  const line = p.log.children.at(-1).innerHTML;
+  assert.doesNotMatch(line, /: done$/);
+  assert.match(line, /fail|problem/i);
+});
+
 test("VS Code: an edit of several lines in a file with Windows line ends is shown as a diff", async () => {
   const f = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "audit-h-")), "a.txt");
   fs.writeFileSync(f, "one\r\ntwo\r\nthree\r\n");
@@ -246,4 +254,14 @@ test("VS Code: an edit of several lines in a file with Windows line ends is show
   await x.receive({ type: "diff", tool: "edit_file", args: { path: f, old_text: "one\ntwo", new_text: "1\n2" } });
   assert.deepEqual(x.shown, []);
   assert.ok(x.cmds.some(c => c[0] === "vscode.diff"));
+});
+
+test("VS Code: a program that cannot be started is reported at once", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "audit-h-")); fs.writeFileSync(path.join(dir, "Flintbox.exe"), "");
+  const proc = Object.assign(new EventEmitter(), { stdout: new EventEmitter(), stderr: new EventEmitter(), kill() {} });
+  const x = extension({ settings: { installPath: dir }, spawn: () => proc });
+  x.receive({ type: "ready" }); await settle(300);
+  assert.ok(proc.listenerCount("error") > 0, "nobody listens for the start error: it is thrown in the extension host");
+  proc.emit("error", new Error("spawn EACCES")); proc.emit("exit", 1); await settle(1000);
+  assert.ok(x.posts.some(m => m.type === "fatal"));
 });

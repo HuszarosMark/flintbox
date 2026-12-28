@@ -1,5 +1,9 @@
 """Installer and settings of the page: regressions."""
+import re
+from pathlib import Path
+import flintbox
 from flintbox import config, server
+ROOT = Path(flintbox.__file__).parent.parent
 
 
 def page_saves(monkeypatch, run, change):
@@ -33,3 +37,10 @@ def test_daily_backups_switched_off_stay_off(monkeypatch, run):
     async def off():
         await server.data_settings({"daily": False})
     assert page_saves(monkeypatch, run, off)["backups"]["daily"] is False
+
+
+def test_a_program_taken_out_on_reinstall_loses_its_shortcuts():
+    iss = (ROOT / "packaging" / "flintbox.iss").read_text("utf-8-sig")
+    deleted = iss.split("[InstallDelete]")[1].split("[Icons]")[0]
+    for name in re.findall(r'^Name: "\{autoprograms\}\\([^"]+)"', iss, re.M):
+        assert f"{{autoprograms}}\\{name}.lnk" in deleted, f"the Start menu entry of {name} stays and leads nowhere"

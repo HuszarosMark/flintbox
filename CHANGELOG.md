@@ -9,6 +9,10 @@ under the minor version they belong to, and they are included in the next publis
   their way. Files and knowledge bases are cleaned with as many requests at a time as set, not one after the other. A
   language model on a rented machine that does nothing for 45 minutes is given up.
 - A backup can be restored over a damaged database; it always failed with "another Flintbox program is working".
+- VS Code: a server that cannot start is reported at once with the reason, a failed self-check is shown as failed,
+  subagents are shown, and the notice that no folder is open stays.
+- Setup ends the hidden server of the VS Code extension before it replaces files (from the next update on; the panel starts
+  it again with your next message), and programs that are taken out lose their shortcuts and their start with Windows.
 
 ## 0.24.15 – 2026-12-28
 

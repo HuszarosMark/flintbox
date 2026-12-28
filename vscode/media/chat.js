@@ -112,7 +112,8 @@
         run PowerShell${$("#web").checked ? " and search the web" : ""} – as far as the permission mode allows.</div>
       <div class="tags"><span class="tag" style="--c:var(--k-blue)">${esc($("#mode").selectedOptions[0]?.text || "")}</span>
         <span class="tag" style="--c:var(--k-green)">${inFolder ? "This folder only" : "Whole computer"}</span>
-        <span class="tag" style="--c:var(--k-orange)">${$("#web").checked ? "Web on" : "Web off"}</span></div></div>`;
+        <span class="tag" style="--c:var(--k-orange)">${$("#web").checked ? "Web on" : "Web off"}</span></div>
+      ${S.noFolder ? '<div class="hint warn">No folder is open: Flintbox works in your home folder. Open a folder (File › Open Folder) to give it a project.</div>' : ""}</div>`;
   }
 
   async function newSession() {
@@ -341,9 +342,14 @@
       case "idle": if (S.running || S.lost) { S.lost = false; setRunning(false); openSession(S.sid).catch(e => toast(e.message)); } break;
       case "files_changed": filesCard(ev); break;
       case "status": { const s = el("div", "faint status", esc(ev.text)); log.append(s); scroll(); break; }
-      case "subagent_start": log.append(el("div", "faint status", `Subagent: ${esc(ev.goal || ev.role || "")}`)); break;
+      case "subagent": {  // its events come wrapped
+        const e = ev.event || {}, role = ev.role === "verifier" ? "Independent verification" : "Subagent";
+        if (e.type === "subagent_start") log.append(el("div", "faint status", `${role}: ${esc(String(e.goal || ev.role || "").split("\n")[0])}`));
+        else if (e.type === "subagent_end" && ev.role !== "verifier") log.append(el("div", "faint status", "Subagent: finished"));
+        scroll(); break;
+      }
       case "verify_start": log.append(el("div", "faint status", "Verifying the work…")); break;
-      case "verify_end": log.append(el("div", "faint status", `Verification: ${esc(ev.verdict || ev.result || "done")}`)); break;
+      case "verify_end": log.append(el("div", "faint status", ev.passed ? "Verification: passed" : "Verification: found problems, the agent corrects them")); scroll(); break;
       case "usage": $("#usage").textContent = ev.context_length ? `${Math.round(100 * ev.prompt_tokens / ev.context_length)}% context` : ""; break;
       case "speed": if (ev.seconds) { S.speed.tokens += ev.tokens; S.speed.seconds += ev.seconds; $("#speed").textContent = `${(S.speed.tokens / S.speed.seconds).toFixed(1)} tok/s`; } break;
       case "error": log.append(el("div", "bubble errbox", `<div class="head">Error</div><div class="what">${esc(ev.text)}</div>`)); scroll(); break;
@@ -440,7 +446,7 @@
       $("#mode").value = m.settings.permissionMode; $("#scope").value = m.settings.fileAccess;
       $("#web").checked = !!m.settings.webAccess; $("#ctx").checked = !!m.settings.includeEditorContext;
       try { S.cfg = await api("/api/config"); fillModels(); } catch (err) { toast(err.message); }
-      if (!m.hasFolder) log.innerHTML = '<div class="hint warn">No folder is open: Flintbox works in your home folder. Open a folder (File › Open Folder) to give it a project.</div>';
+      S.noFolder = !m.hasFolder;
       if (S.sid) openSession(S.sid).catch(() => newSession()); else newSession();
       return;
     }

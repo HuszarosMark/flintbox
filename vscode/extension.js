@@ -49,9 +49,9 @@ function get(url, token) {
   });
 }
 
-async function waitReady(url, ms, token) {
+async function waitReady(url, ms, token, given = {}) {
   const end = Date.now() + ms;
-  while (Date.now() < end) {
+  while (Date.now() < end && !given.up) {
     try {
       const st = await get(url + "/api/config", token);
       if (st === 200) return true;
@@ -60,6 +60,14 @@ async function waitReady(url, ms, token) {
     await new Promise(r => setTimeout(r, 400));
   }
   return false;
+}
+
+// A command of the user's own runs in a shell: ending only that would leave the server behind.
+function kill(proc) {
+  try {
+    if (proc.shell && process.platform === "win32") cp.spawn("taskkill", ["/pid", String(proc.pid), "/T", "/F"], { windowsHide: true }).on("error", () => proc.kill());
+    else proc.kill();
+  } catch (_) { /* gone */ }
 }
 
 function findExe() {
@@ -101,6 +109,7 @@ async function ensureServer() {
       const cmd = custom.replace(/\{port\}/g, String(port)).replace(/\{pid\}/g, String(process.pid));
       log.appendLine(`$ ${cmd}`);
       proc = cp.spawn(cmd, { shell: true, windowsHide: true, env });
+      proc.shell = true;
     } else {
       const exe = findExe();
       if (!exe) {
@@ -114,15 +123,23 @@ async function ensureServer() {
       log.appendLine(`$ "${exe}" ${args.join(" ")}`);
       proc = cp.spawn(exe, args, { windowsHide: true, cwd: path.dirname(exe), env });
     }
-    proc.stdout && proc.stdout.on("data", d => log.append(d.toString()));
-    proc.stderr && proc.stderr.on("data", d => log.append(d.toString()));
+    let said = "";
+    const hear = d => { said = (said + d).slice(-2000); log.append(d.toString()); };
+    proc.stdout && proc.stdout.on("data", hear);
+    proc.stderr && proc.stderr.on("data", hear);
+    const ended = new Promise(r => {
+      proc.once("error", e => { log.appendLine(`Flintbox server: ${e.message}`); r(`could not be started: ${e.message}`); });
+      proc.once("exit", code => { if (code || !custom) r(`ended while it was starting (code ${code})`); });
+    });
     proc.on("exit", code => {
       log.appendLine(`Flintbox server exited (${code})`);
       if (server && server.proc === proc) { server = null; onServerEnd(); }
     });
-    if (!(await waitReady(url, 60000, token))) {
-      try { proc.kill(); } catch (_) { /* gone */ }
-      throw new Error("The Flintbox server did not start. See: Flintbox: Show the server log");
+    const given = {}, ok = await Promise.race([waitReady(url, 60000, token, given), ended]);
+    if (ok !== true) {
+      given.up = true; kill(proc);
+      const last = said.trim().split(/\r?\n/).slice(-3).join("\n");
+      throw new Error(`The Flintbox server ${ok || "did not answer within a minute"}.${last ? `\n${last}` : ""}\nMore is in its log: Flintbox: Show the server log`);
     }
     server = { url, proc, token };
     log.appendLine(`Flintbox server ready: ${url}`);
@@ -146,7 +163,7 @@ async function pickInstallFolder() {
 }
 
 function stopServer() {
-  if (server && server.proc) { try { server.proc.kill(); } catch (_) { /* gone */ } }
+  if (server && server.proc) kill(server.proc);
   server = null;
 }
 

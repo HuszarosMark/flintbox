@@ -72,6 +72,7 @@ Source: "..\build\dist\Flintbox\Flintbox Serve.exe"; DestDir: "{app}"; Component
 [Registry]
 ; "Start the server when I sign in" (set in the program) goes with the program
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: none; ValueName: "Flintbox Serve"; Flags: uninsdeletevalue
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: none; ValueName: "Flintbox Serve"; Flags: deletevalue; Check: not WizardIsComponentSelected('serve')
 
 [UninstallRun]
 Filename: "{app}\Flintbox Serve.exe"; Parameters: "--stop"; Flags: runhidden skipifdoesntexist; RunOnceId: "StopServe"
@@ -85,6 +86,17 @@ Type: files; Name: "{app}\Flintbox.exe"; Check: not WizardIsComponentSelected('c
 Type: files; Name: "{app}\Flintbox Data Prep.exe"; Check: not WizardIsComponentSelected('dataprep')
 Type: files; Name: "{app}\Flintbox Model Builder.exe"; Check: not WizardIsComponentSelected('modelbuilder')
 Type: files; Name: "{app}\Flintbox Serve.exe"; Check: not WizardIsComponentSelected('serve')
+; and its shortcuts, which would lead nowhere
+Type: files; Name: "{autoprograms}\Flintbox RAG.lnk"; Check: not WizardIsComponentSelected('rag')
+Type: files; Name: "{autodesktop}\Flintbox RAG.lnk"; Check: not WizardIsComponentSelected('rag')
+Type: files; Name: "{autoprograms}\Flintbox.lnk"; Check: not WizardIsComponentSelected('core')
+Type: files; Name: "{autodesktop}\Flintbox.lnk"; Check: not WizardIsComponentSelected('core')
+Type: files; Name: "{autoprograms}\Flintbox Data Prep.lnk"; Check: not WizardIsComponentSelected('dataprep')
+Type: files; Name: "{autodesktop}\Flintbox Data Prep.lnk"; Check: not WizardIsComponentSelected('dataprep')
+Type: files; Name: "{autoprograms}\Flintbox Model Builder.lnk"; Check: not WizardIsComponentSelected('modelbuilder')
+Type: files; Name: "{autodesktop}\Flintbox Model Builder.lnk"; Check: not WizardIsComponentSelected('modelbuilder')
+Type: files; Name: "{autoprograms}\Flintbox Serve.lnk"; Check: not WizardIsComponentSelected('serve')
+Type: files; Name: "{autodesktop}\Flintbox Serve.lnk"; Check: not WizardIsComponentSelected('serve')
 ; Flintbox LoRA and Flintbox LLM Builder (up to 0.15) are now Flintbox Model Builder
 Type: files; Name: "{app}\Flintbox LoRA.exe"
 Type: files; Name: "{app}\Flintbox LLM Builder.exe"
@@ -117,12 +129,42 @@ var
   WslPage: TInputDirWizardPage;
   ServeWasRunning: Boolean;
 
+{ The servers of the VS Code extension have no window either. They end when this file is written; each one has a file of
+  its own as long as it runs. Those of 0.24.15 and older do not know this and are left to Setup's own check. }
+procedure StopHeadless;
+var
+  Home: String;
+  Found: TFindRec;
+  I: Integer;
+begin
+  Home := GetEnv('FLINTBOX_HOME');
+  if Home = '' then
+    Home := ExpandConstant('{%USERPROFILE}\.flintbox');
+  if not DirExists(Home + '\headless') then
+    exit;
+  SaveStringToFile(Home + '\headless-stop', 'Setup', False);
+  for I := 1 to 50 do
+  begin
+    if not FindFirst(Home + '\headless\*', Found) then
+      exit;
+    try
+      while Found.Attributes and FILE_ATTRIBUTE_DIRECTORY <> 0 do
+        if not FindNext(Found) then
+          exit;
+    finally
+      FindClose(Found);
+    end;
+    Sleep(300);
+  end;
+end;
+
 { Flintbox Serve runs without a window, so Setup cannot ask it to close like the others }
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
   Code: Integer;
 begin
   Result := '';
+  StopHeadless;
   if FileExists(ExpandConstant('{app}\Flintbox Serve.exe')) and
      Exec(ExpandConstant('{app}\Flintbox Serve.exe'), '--stop', '', SW_HIDE, ewWaitUntilTerminated, Code) then
   begin
