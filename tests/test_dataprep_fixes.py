@@ -185,3 +185,14 @@ def test_prepare_again_with_the_model_off_keeps_the_finished_folder(tmp_path):
         go(s, dead)
     assert (out / "chat/train.jsonl").exists(), "the chat examples were deleted"
     assert dataprep.read_manifest(out)["complete"], "the folder is no longer finished (Model Builder does not list it)"
+
+
+def test_a_chosen_file_that_is_missing_or_unreadable_is_reported(tmp_path):
+    """A file the user added that cannot be found or read is named in the log or counted as removed."""
+    s = spec(tmp_path)
+    (tmp_path / "picture.bin").write_bytes(bytes(range(256)) * 20)
+    s["sources"]["files"] += [str(tmp_path / "moved.txt"), str(tmp_path / "picture.bin")]
+    m, j = go(s, LLM(body))
+    log = j.log.read_text("utf-8")
+    assert "moved.txt" in log or m["dropped"], f"nothing says that a chosen file was not used: {m['dropped']} / {log!r}"
+    assert "picture.bin" in log or sum(m["dropped"].values()) >= 2

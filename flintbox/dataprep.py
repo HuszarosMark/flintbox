@@ -829,11 +829,19 @@ async def prepare(spec: dict, out: Path, job, llm=None) -> dict:
     # ---- 1. files, folders and knowledge bases
     local = []
     for s in src["files"]:
+        found = False
         for f in rag._iter_files(s):
+            found = True
             try:
                 local.append((f.name, str(f), await asyncio.to_thread(rag.extract_text, f)))
-            except Exception:  # noqa: BLE001
+            except Exception as e:  # noqa: BLE001
                 drop("unreadable file")
+                _log(job, f"{f}: cannot be read ({str(e)[:200]})")
+        if not found:
+            p = Path(s).expanduser()
+            why = "not found" if not p.exists() else "no file in it that can be read" if p.is_dir() else rag._refused(p) or "cannot be read"
+            drop("missing file" if not p.exists() else "unreadable file")
+            _log(job, f"{s}: not used, {why}")
     for cid in src["rag"]:
         local += await asyncio.to_thread(_from_knowledge, cid)
     if local:
