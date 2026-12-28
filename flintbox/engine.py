@@ -287,6 +287,7 @@ def remove(eid: str, delete_files: bool = False):
     cfg["engines"] = [x for x in cfg.get("engines", []) if x["id"] != eid]
     _drop_provider(cfg, provider_id(eid))
     config.save(cfg)
+    (USED / f"{eid}.txt").unlink(missing_ok=True)
     if delete_files and m:
         for lp in m.get("loras") or []:
             Path(lp["path"]).unlink(missing_ok=True)
@@ -445,13 +446,13 @@ def evictable(eid: str) -> list[str]:
     from . import serve
     return sorted((e for e in PROCS if e != eid and PROCS[e].poll() is None and e not in serve.kept() and not _in_use(e)
                    and (PLANS.get(e) or {}).get("mode") != "cpu"),  # on the CPU it holds no graphics memory
-                  key=lambda e: LAST_USED.get(e, 0))
+                  key=last_used)
 
 
 def _in_use(eid: str) -> bool:
     """Somebody waits for this model: it is being started or stopped, or a request was let through a moment ago and is on its way."""
     lock = _locks.get(eid)
-    return bool(lock and lock.locked()) or time.time() - LAST_USED.get(eid, 0) < 3
+    return bool(lock and lock.locked()) or time.time() - last_used(eid) < 3
 
 
 async def _say_full(p: dict, own_mib: int = 0) -> dict:
@@ -524,6 +525,22 @@ def _log_tail(eid: str, n: int = 2500) -> str:
 
 def touch(eid: str):
     LAST_USED[eid] = time.time()
+    with contextlib.suppress(OSError):  # for the program that started the model, when this is another one
+        USED.mkdir(parents=True, exist_ok=True)
+        (USED / f"{eid}.txt").write_text(str(os.getpid()), encoding="utf-8")
+
+
+USED = config.DATA_DIR / "run"
+
+
+def last_used(eid: str, default: float = 0) -> float:
+    """The last request to this model, from whichever Flintbox program."""
+    mine = LAST_USED.get(eid, default)
+    with contextlib.suppress(OSError):
+        f = USED / f"{eid}.txt"
+        if f.read_text(encoding="utf-8") != str(os.getpid()):
+            return max(mine, f.stat().st_mtime)
+    return mine
 
 
 def _start(m: dict, plan: dict | None):
@@ -844,7 +861,7 @@ async def idle_check(now: float | None = None) -> list[str]:
             continue
         m = get(eid) or {}
         mins = float(m.get("idle_min") if m.get("idle_min") not in (None, "") else default)
-        if mins <= 0 or eid in serve.kept() or now - LAST_USED.get(eid, now) < mins * 60:
+        if mins <= 0 or eid in serve.kept() or now - last_used(eid, now) < mins * 60:
             continue
         if (_locks.get(eid) and _locks[eid].locked()) or await _busy(eid):
             if eid not in _hangs:  # no answer is no use: else a hanging server would never count as idle

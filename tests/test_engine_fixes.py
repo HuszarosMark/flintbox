@@ -3,7 +3,12 @@
 from __future__ import annotations
 import asyncio
 import json
+import os
+import subprocess
+import sys
+import textwrap
 import time
+from pathlib import Path
 import pytest
 from flintbox import config, engine, llm, rented, train
 from flintbox import memplan as mp
@@ -12,6 +17,7 @@ from test_engine_memory import FakeProc, fake  # noqa: F401
 from test_polystrata import NEWER, install, poly, source_zip  # noqa: F401
 from test_rented import cfg, crash, metrics, pod, until  # noqa: F401
 from fake_machine import add
+ROOT = Path(__file__).resolve().parents[1]
 
 
 def chat(h):
@@ -137,3 +143,34 @@ def test_a_hanging_server_is_unloaded(server, run, monkeypatch, tmp_path):  # no
         engine.PROCS.pop(m["id"], None)
         engine.remove(m["id"])
 REAL_TIMEOUT = engine.httpx.Timeout
+
+
+def test_a_model_another_program_uses_is_not_idle(server, run, monkeypatch, tmp_path):  # noqa: F811
+    """A model that another Flintbox program used seconds ago is not idle, so the program that started it must not unload it."""
+    def model(h):
+        chat(h)
+        if h.command == "POST":
+            return reply(h, 200, b'data: {"choices":[{"delta":{"content":"hello"}}]}\n\ndata: [DONE]\n\n', "text/event-stream")
+        reply(h, 200, [{"id": 0, "is_processing": False}] if h.path == "/slots" else {"status": "ok", "data": []})
+    m = engine.upsert({"name": "Shared", "gguf": str(tmp_path / "x.gguf")})
+    c = config.load()
+    next(e for e in c["engines"] if e["id"] == m["id"])["port"] = server(model)
+    config.save(c)
+    engine.upsert({"id": m["id"]})
+    monkeypatch.setattr(engine, "LOGS", tmp_path)
+    p = engine.PROCS[m["id"]] = FakeProc()
+    engine.LAST_USED[m["id"]] = time.time() - 21 * 60  # this program's own last request
+    code = textwrap.dedent(f"""
+        import asyncio
+        from flintbox import config, engine, llm
+        p = config.get_provider(config.load(), "flintbox-engine-{m['id']}")
+        print(asyncio.run(llm.LLM(p, "").complete([{{"role": "user", "content": "hi"}}]))["content"])""")
+    r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, cwd=ROOT, timeout=60,
+                       env={**os.environ, "FLINTBOX_HOME": str(config.DATA_DIR), "CUDA_VISIBLE_DEVICES": ""})
+    try:
+        assert "hello" in r.stdout, r.stderr[-500:]
+        run(engine.idle_check())
+        assert not p.terminated, "unloaded a second after the other program's request"
+    finally:
+        engine.PROCS.pop(m["id"], None)
+        engine.remove(m["id"])
