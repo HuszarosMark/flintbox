@@ -378,3 +378,16 @@ def test_a_deleted_test_run_stays_deleted(run, monkeypatch, tmp_path):
         await asyncio.gather(job.task, return_exceptions=True)
     run(go())
     assert [r["id"] for r in evals.list_runs()] == []
+
+
+def test_the_answers_of_an_interrupted_test_are_shown():
+    """Answers a test run had written before the program was closed are shown with the interrupted run."""
+    d = evals.RUNS / "r"
+    d.mkdir(parents=True)
+    items = [evals._clean_item(i) for i in ITEMS]
+    (d / "run.json").write_text(json.dumps({"id": "r", "set": "s", "variants": [{"id": "base", "kind": "base", "label": "Base"}], "status": "running",
+                                            "started": 1.0, "items": items, "results": [{"item": i, "outputs": {}} for i in range(6)]}))
+    (d / "results.jsonl").write_text(json.dumps({"event": "result", "item": 0, "variant": "base", "text": "Budapest"}) + "\n")
+    r = evals.live_partial("r")
+    assert r["status"] == "interrupted"
+    assert r["results"][0]["outputs"].get("base", {}).get("text") == "Budapest"

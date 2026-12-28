@@ -505,7 +505,8 @@ def live_partial(rid: str) -> dict:
     """Run with the results written so far (while it is still running)."""
     run = get_run(rid)
     f = RUNS / rid / "results.jsonl"
-    if run.get("status") == "running" and f.exists():
+    cut_off = run.get("status") == "interrupted"  # Flintbox was closed: what was answered until then is in the file
+    if (run.get("status") == "running" or cut_off) and f.exists():
         for line in f.read_text(encoding="utf-8", errors="replace").splitlines():
             try:
                 e = json.loads(line)
@@ -515,6 +516,11 @@ def live_partial(rid: str) -> dict:
                 run["results"][e["item"]]["outputs"][e["variant"]] = _output(e)
             elif e.get("event") == "phase":
                 run["phase"] = e.get("phase")
+        if cut_off and not run.get("summary"):
+            try:
+                score_run(run, run_items(run))
+            except (RuntimeError, KeyError, IndexError):
+                pass  # the answers alone are worth showing
     return run
 
 
