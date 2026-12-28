@@ -222,6 +222,8 @@ def _xlsx(z: zipfile.ZipFile) -> str:
                     v = "yes" if v == "1" else "no"
                 elif v and not kind and (c.get("s") or "0").isdigit() and (as_ := dates.get(int(c.get("s") or 0))):
                     v = _shown(v, as_)
+                elif kind in ("", "n") and re.fullmatch(r"-?\d+\.\d{8,}(?:[eE][+-]?\d+)?", v):
+                    v = f"{float(v):.15g}"  # 19.989999999999998 in the file is 19.99 in Excel
                 at = _column(c.get("r", ""))
                 cells += [""] * (min(at, 500) - len(cells))
                 cells.append(v)

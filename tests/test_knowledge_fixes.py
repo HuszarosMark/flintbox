@@ -317,3 +317,11 @@ def test_a_row_of_an_html_table_is_one_line(tmp_path):
         f.write_text(f"<table>{body}</table>", encoding="utf-8")
         lines = [" ".join(x.split()) for x in doctext.extract(f)[0].splitlines()]
         assert "| KX-40 | 12500 |" in lines, (way, lines)
+
+
+def test_numbers_of_excel_are_as_shown(tmp_path):
+    """Excel stores 19.99 as 19.989999999999998: the price in the index is the one the user sees."""
+    row = '<row r="{0}"><c r="A{0}" t="inlineStr"><is><t>{1}</t></is></c><c r="B{0}"{3}><v>{2}</v></c></row>'
+    f = _zip(tmp_path / "prices.xlsx", {"xl/worksheets/sheet1.xml": '<worksheet xmlns="http://x"><sheetData>' + row.format(1, "KX-39", "18", "")
+                                        + row.format(2, "KX-40", "19.989999999999998", "") + "</sheetData></worksheet>"})
+    assert "| KX-40 | 19.99 |" in doctext.extract(f)[0].splitlines(), doctext.extract(f)[0]
