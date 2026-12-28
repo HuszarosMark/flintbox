@@ -145,7 +145,13 @@ window.Conn = (() => {
     const req = (extra = {}) => ({ id: p.id, base_url: $c("#cwUrl").value, api_key: $c("#cwKey").value, headers: headers(), cert: p.cert || "", ...extra });
 
     function drawModels(info) {
-      const box = $c("#cwModels");
+      const box = $c("#cwModels"), typed = ["cwCtx", "cwManual"].map(id => [id, $c("#" + id)?.value]).filter(([id, v]) => v != null && v !== first[id]);
+      drawFields(box, info);
+      for (const id of ["cwCtx", "cwManual"]) first[id] = $c("#" + id)?.value;
+      for (const [id, v] of typed) if ($c("#" + id)) $c("#" + id).value = v;  // typed before the server had answered
+    }
+    const first = {};
+    function drawFields(box, info) {
       if (!models.length) { box.innerHTML = `<div class="field" style="margin-top:16px"><label>Model name</label><input class="inp mono" id="cwManual" value="${esc(def)}" placeholder="the server gave no list – type it"></div>` + ctxField(); bindSave(); return; }
       if (!chosen.size) models.slice(0, 12).forEach(m => chosen.add(m));
       if (!def || !chosen.has(def)) def = [...chosen][0] || models[0];
