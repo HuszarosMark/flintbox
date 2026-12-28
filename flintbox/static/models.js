@@ -2,7 +2,7 @@
 // PolyStrata) can be started, stopped and tuned here; servers and cloud services are connections. New ones come from the
 // New model connection window (connect.js).
 window.ModelSettings = (() => {
-  const M = { box: null, engine: null, error: "", llama: null, open: new Set(), memory: false, n: 0 };
+  const M = { box: null, engine: null, error: "", llama: null, open: new Set(), draft: new Map(), memory: false, n: 0 };
   const KV = [["auto", "Automatic (recommended)"], ["f16", "f16: exact, the most memory"], ["q8_0", "q8_0: half the memory, hardly any loss"], ["q4_0", "q4_0: a quarter, less exact"]];
   const LOCAL = /^(localhost|127\.\d+\.\d+\.\d+|\[?::1\]?)$/, NETWORK = /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|169\.254\.)|^[^.]+$|\.(local|lan|home)$/;
 
@@ -135,11 +135,16 @@ window.ModelSettings = (() => {
           + field("Draft model (speculative decoding, GGUF)", `<input class="inp mono" data-k="draft" value="${esc(m.draft || "")}">`)
           + field("Extra flags", `<input class="inp mono" data-k="extra" value="${esc(m.extra || "")}" placeholder="e.g. --temp 0.7">`)}</div>
       <div class="btns"></div><div class="logbox" style="display:none;margin-top:8px"></div>`);
+    const draft = M.draft.get(m.id) || {};  // what was typed stays when the list is drawn again
+    for (const i of b.querySelectorAll("[data-k]")) {
+      if (i.dataset.k in draft) i.value = draft[i.dataset.k];
+      i.addEventListener("input", () => { draft[i.dataset.k] = i.value; M.draft.set(m.id, draft); });
+    }
     const v = k => b.querySelector(`[data-k="${k}"]`).value, bar = b.querySelector(".btns"), log = b.querySelector(".logbox"), plan = b.querySelector('[data-a="plan"]');
     bar.append(button("Save", "btn sm pri", x => {
       const body = poly ? { ctx: +v("ctx"), extra: v("extra").trim() } : { mem: v("mem"), ctx: +v("ctx"), kv: v("kv"), ncmoe: v("mem") === "auto" ? 0 : +v("ncmoe"), draft: v("draft").trim(), extra: v("extra").trim() };
       if (!poly && m.loras?.length) body.loras = m.loras.map((l, i) => i ? l : { ...l, scale: +v("scale") });
-      return change(x, async () => { await api(`/api/engine/models/${m.id}`, { method: "PATCH", body }); toast("Saved"); });
+      return change(x, async () => { await api(`/api/engine/models/${m.id}`, { method: "PATCH", body }); M.draft.delete(m.id); toast("Saved"); });
     }));
     if (!poly) bar.append(button("Show the memory plan", "btn sm ghost", async () => {
       try { const r = await api(`/api/engine/models/${m.id}/plan`); plan.textContent = r.plan ? planText(r.plan) : (r.auto ? "No plan: no NVIDIA card or unreadable GGUF – llama.cpp fits the model itself." : "Manual memory: llama.cpp --fit and the fields below decide."); } catch (e) { plan.textContent = e.message; }

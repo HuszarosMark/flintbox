@@ -1,0 +1,132 @@
+// The main page, its Markdown and the VS Code panel, on a small stand-in for the browser.
+"use strict";
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
+const vm = require("node:vm");
+const Module = require("node:module");
+const { EventEmitter } = require("node:events");
+
+const ROOT = path.resolve(__dirname, "../..");
+const read = f => fs.readFileSync(path.join(ROOT, f), "utf8");
+const settle = (ms = 30) => new Promise(r => setTimeout(r, ms));
+const plain = x => JSON.parse(JSON.stringify(x));
+
+// ---------------------------------------------------------------- a small stand-in for the page
+function dom() {
+  const ids = new Map(), docOn = {}, winOn = {};
+  class El {
+    constructor(tag = "div") { Object.assign(this, { tag, children: [], className: "", dataset: {}, style: {}, value: "", _html: "", _text: "", on: {}, lazy: {}, hidden: false, options: [], selectedOptions: [], isConnected: true, scrollHeight: 0, scrollTop: 0, clientHeight: 0 }); }
+    get classList() {
+      const get = () => new Set(this.className.split(/\s+/).filter(Boolean)), put = s => { this.className = [...s].join(" "); };
+      return { contains: c => get().has(c), add: c => { const s = get(); s.add(c); put(s); }, remove: c => { const s = get(); s.delete(c); put(s); },
+        toggle: (c, on) => { const s = get(); (on ?? !s.has(c)) ? s.add(c) : s.delete(c); put(s); } };
+    }
+    get innerHTML() { return this._html; }
+    set innerHTML(h) {   // new markup: its elements with an id are new, with the value the markup gives them
+      this._html = String(h); this.children = []; this._text = ""; this.lazy = {};
+      for (const m of this._html.matchAll(/<(\w+)([^>]*\bid="([\w-]+)"[^>]*)>([^<]*)/g)) {
+        const e = new El(m[1]); e.value = m[1] === "textarea" ? m[4] : (m[2].match(/\bvalue="([^"]*)"/) || [])[1] || ""; ids.set(m[3], e);
+      }
+    }
+    get textContent() { return this._text + this.children.map(c => typeof c === "string" ? c : c.textContent).join(""); }
+    set textContent(t) { this._text = String(t); this._html = ""; this.children = []; this.lazy = {}; }
+    append(...x) { for (const c of x) { if (c instanceof El) { c.remove(); c.parent = this; } this.children.push(c); } }
+    before() {} prepend(...x) { this.children.unshift(...x); }
+    remove() { if (this.parent) this.parent.children = this.parent.children.filter(c => c !== this); this.parent = null; }
+    get nextSibling() { const s = this.parent?.children || []; return s[s.indexOf(this) + 1] || null; }
+    all() { return this.children.flatMap(c => c instanceof El ? [c, ...c.all()] : []); }
+    matches(sel) {
+      const m = sel.match(/^((?:\.[\w-]+)+)(?:\[data-(\w+)="([^"]*)"\])?$/); if (!m) return false;
+      return m[1].slice(1).split(".").every(c => this.classList.contains(c)) && (!m[2] || this.dataset[m[2]] === m[3]);
+    }
+    querySelector(s) { return this.all().find(e => e.matches(s)) || (this.lazy[s] ||= new El()); }
+    querySelectorAll(s) { return this.all().filter(e => e.matches(s)); }
+    addEventListener(t, f) { (this.on[t] ||= []).push(f); }
+    insertAdjacentHTML() {} focus() {} click() {} closest() { return null; }
+  }
+  const byId = id => { if (!ids.has(id)) ids.set(id, new El()); return ids.get(id); };
+  const roots = () => [...ids.values()], every = () => [...new Set(roots().flatMap(e => [e, ...e.all()]))];
+  const document = { documentElement: new El(), body: new El(), hidden: false, createElement: t => new El(t), createTextNode: t => String(t),
+    querySelector: s => /^#[\w-]+$/.test(s) ? byId(s.slice(1)) : every().find(e => e.matches(s)) || null,
+    querySelectorAll: s => every().filter(e => e.matches(s)), addEventListener: (t, f) => (docOn[t] ||= []).push(f) };
+  const window = { addEventListener: (t, f) => (winOn[t] ||= []).push(f) };
+  return { El, byId, document, window, fire: async (t, e = {}) => { for (const f of winOn[t] || []) await f(e); } };
+}
+class Socket {   // a WebSocket that opens at once; `sent` is what the page sent through it
+  constructor(url) { this.url = url; this.readyState = 1; this.sent = []; Socket.all.push(this); }
+  send(t) { this.sent.push(JSON.parse(t)); }
+  close() { this.readyState = 3; }
+  addEventListener() {}
+}
+class Reader { readAsDataURL() { this.result = "data:text/plain;base64,eA=="; setTimeout(() => this.onload(), 1); } }
+
+const session = (id, extra = {}) => ({ id, title: id, workspace: "C:\\w", messages: [], changed_files: [], running: false, meta: {}, ...extra });
+// The main page without its start: `answer(method, path, body)` is the server.
+function page(answer) {
+  const d = dom(), calls = []; Socket.all = [];
+  const cfg = { providers: [{ id: "p", name: "P", models: ["a", "b"] }], active: { provider: "p", model: "a" }, secrets: { HF_TOKEN: "" }, web: { engine: "auto" }, default_workspace: "C:\\w", permission_mode: "ask", security: {} };
+  const fetch = async (p, o) => {
+    const method = o.method || "GET", body = o.body ? JSON.parse(o.body) : undefined; calls.push({ method, path: p, body });
+    let r = await answer?.(method, p, body);
+    if (r === undefined) r = p === "/api/config" ? (method === "PUT" ? body : plain(cfg)) : p === "/api/security" ? {} : [];
+    if (r instanceof Error) return { ok: false, statusText: "Error", text: async () => JSON.stringify({ detail: r.message }) };
+    return { ok: true, json: async () => plain(r) };
+  };
+  const src = read("flintbox/static/app.js").split("(async function boot()")[0]
+    + "\n;globalThis.T = { S, SET, submit, openSession, renderSessions, renderRight, handle, approvalCard, attachFile, send, connectWS, setRunning };";
+  const ctx = { ...d, console, fetch, WebSocket: Socket, FileReader: Reader, localStorage: { getItem: () => null, setItem() {} }, location: { protocol: "http:", host: "127.0.0.1:1" }, setTimeout, clearTimeout,
+    confirm: () => true, matchMedia: () => ({ matches: false }), icon: () => "<svg class=\"i\"></svg>", hydrateIcons() {}, Perf: { event() {}, reset() {}, apply() {} }, unhandled: [] };
+  vm.createContext(ctx);
+  vm.runInContext(read("flintbox/static/md.js") + "\nglobalThis.MD = window.MD;", ctx);
+  vm.runInContext(src, ctx);
+  ctx.T.S.cfg = plain(cfg);
+  return { ...d, ...ctx.T, calls, thread: d.byId("thread"), input: d.byId("input") };
+}
+// The chat panel of the VS Code extension
+function panel() {
+  const d = dom(), told = []; Socket.all = [];
+  const src = read("vscode/media/chat.js").replace(/tell\("ready"\);\s*\}\)\(\);\s*$/, "globalThis.T = { S, submit, handle, connect, input, log };\n})();");
+  let onMessage = () => {};
+  const ctx = { ...d, console, setTimeout, clearTimeout, WebSocket: Socket, FileReader: Reader, fetch: async () => ({ ok: true, json: async () => ({ providers: [], active: {} }) }),
+    acquireVsCodeApi: () => ({ getState: () => null, setState() {}, postMessage: m => { told.push(m); if (m.type === "context") setTimeout(() => onMessage({ data: { type: "reply", id: m.id, context: null, saved: [] } }), 1); } }) };
+  d.window.addEventListener = (t, f) => { if (t === "message") onMessage = f; };
+  vm.createContext(ctx); vm.runInContext(src, ctx);
+  Object.assign(ctx.T.S, { url: "http://127.0.0.1:1", sid: "s1", cfg: { providers: [], active: {} } });
+  return { ...d, ...ctx.T, told };
+}
+// extension.js with a stand-in for the editor and for child processes
+function extension({ settings = {}, spawn, editor = {} } = {}) {
+  const shown = [], cmds = [], posts = []; let provider, receive;
+  const uri = p => ({ scheme: "file", fsPath: p, path: p, toString: () => p });
+  const vscode = {
+    workspace: { getConfiguration: () => ({ get: k => settings[k], inspect: k => ({ globalValue: settings[k] }), update: async () => {} }), registerTextDocumentContentProvider: () => ({}), textDocuments: [], asRelativePath: u => u.fsPath, ...editor.workspace },
+    window: { createOutputChannel: () => ({ appendLine() {}, append() {}, show() {} }), registerWebviewViewProvider: (_, p) => { provider = p; return {}; },
+      showWarningMessage: async m => { shown.push(m); }, showErrorMessage: async m => { shown.push(m); }, showInformationMessage: async () => {}, ...editor.window },
+    commands: { registerCommand: () => ({}), executeCommand: async (...a) => { cmds.push(a); } }, env: {}, ConfigurationTarget: { Global: 1 },
+    Uri: { parse: x => x, joinPath: (...a) => uri(a.join("/")), file: uri, from: o => ({ ...o, toString: () => `${o.scheme}:${o.path}?${o.query}` }) },
+  };
+  const orig = Module._load, file = path.join(ROOT, "vscode", "extension.js");
+  Module._load = function (req, ...rest) { return req === "vscode" ? vscode : req === "child_process" && spawn ? { spawn } : orig.call(this, req, ...rest); };
+  try { delete require.cache[require.resolve(file)]; require(file).activate({ subscriptions: { push() {} }, extensionUri: uri("ext") }); } finally { Module._load = orig; }
+  provider.resolveWebviewView({ webview: { asWebviewUri: u => u, cspSource: "x", onDidReceiveMessage: f => { receive = f; }, postMessage: m => posts.push(m) } });
+  return { receive: m => receive(m), shown, cmds, posts };
+}
+
+// ---------------------------------------------------------------- the main page
+
+// ---------------------------------------------------------------- Markdown
+
+// ---------------------------------------------------------------- VS Code
+
+test("a key typed in the settings is saved after the window lost and got back the focus", async () => {
+  const p = page(), c = new p.El();
+  c.querySelectorAll = () => [{ dataset: { k: "HF_TOKEN" }, value: "typed-key" }];
+  p.SET.secrets(c);
+  await p.fire("focus");                     // the user copied the key from the browser and came back
+  p.byId("saveSec").onclick(); await settle();
+  const put = p.calls.filter(x => x.method === "PUT" && x.path === "/api/config").pop();
+  assert.equal(put.body.secrets.HF_TOKEN, "typed-key");
+});

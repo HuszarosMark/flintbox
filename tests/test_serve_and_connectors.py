@@ -1,0 +1,96 @@
+"""Flintbox Serve, plugins and MCP servers: regressions."""
+import asyncio
+import copy
+from types import SimpleNamespace as NS
+import httpx
+import pytest
+from fastapi.testclient import TestClient
+from flintbox import apps, auth, config, plugins, serve, share
+KEY = "fb-shared-key-0123456789"
+
+
+@pytest.fixture(autouse=True)
+def restore():
+    before = copy.deepcopy(config.load())
+    yield
+    config.save(before)
+
+
+@pytest.fixture
+def srv(monkeypatch, tmp_path):
+    """This process is Flintbox Serve with two model programs; `srv.handle` answers for them."""
+    monkeypatch.setattr(apps, "APP", "serve")
+    monkeypatch.setattr(share, "HOST", "127.0.0.1")
+    monkeypatch.setattr(serve, "DIR", tmp_path / "serve")
+    monkeypatch.setattr(serve, "SELF_CERT", tmp_path / "serve" / "server.crt")
+    monkeypatch.setattr(serve, "SELF_KEY", tmp_path / "serve" / "server.key")
+    monkeypatch.setattr(serve, "stay_awake", lambda want: None)
+    c = config.load()
+    c["providers"] = [{"id": "a", "name": "One", "base_url": "http://127.0.0.1:1/v1", "models": ["m1"], "context_length": 8192},
+                      {"id": "b", "name": "Two", "base_url": "http://127.0.0.1:2/v1", "models": ["m2"], "context_length": 4096}]
+    c["active"] = {"provider": "a", "model": "m1"}
+    c["share"] = {"enabled": True, "port": 7850, "key": KEY, "require_key": True, "providers": None}
+    c.pop("serve", None)
+    config.save(c)
+    for d in (serve._rate, serve.LINES, serve.LIVE, serve._failed, share.CLIENTS, share._refused):
+        d.clear()
+    share._routes.update(t=0.0, v={})
+
+    async def listed(p):
+        return p["models"]
+    monkeypatch.setattr(share, "_provider_models", listed)
+
+    async def handle(r):
+        return httpx.Response(200, json={"choices": [{"message": {"content": "OK"}}], "usage": {"prompt_tokens": 7, "completion_tokens": 3}})
+    box = NS(handle=handle)
+    real = httpx.AsyncClient
+
+    async def answer(r):
+        return await box.handle(r)
+    box.fake = lambda: monkeypatch.setattr(share.httpx, "AsyncClient", lambda **kw: real(**kw) if "transport" in kw else
+                                           real(transport=httpx.MockTransport(answer)))
+    yield box
+    serve.close_db()
+    serve.free_lock()
+    share._routes.update(t=0.0, v={})
+
+
+async def post(key=KEY, **body):
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=share.web, client=("192.168.1.20", 5000)), base_url="http://x") as c:
+        return await c.post("/v1/chat/completions", headers={"Authorization": f"Bearer {key}"}, json={"messages": [], **body})
+
+
+def test_a_settings_page_that_is_older_does_not_remove_a_new_plugin(monkeypatch, tmp_path):
+    from flintbox import server
+    root = tmp_path / "p"
+    root.mkdir()
+    monkeypatch.setattr(plugins, "PLUGINS_DIR", tmp_path / "plugins")
+    monkeypatch.setattr(plugins, "catalog", lambda: [{"id": "m/demo", "name": "demo", "marketplace": "m", "source": "./p", "description": ""}])
+    monkeypatch.setattr(plugins, "marketplaces", lambda: [{"name": "m"}])
+    monkeypatch.setattr(plugins, "market_path", lambda m: tmp_path)
+    with TestClient(server.app, base_url="http://127.0.0.1", headers=auth.headers()) as c:
+        page = c.get("/api/config").json()  # S.cfg of the window
+        assert c.post("/api/plugins/install", json={"id": "m/demo"}).status_code == 200
+        assert "demo" in plugins.installed_plugins()
+        page["perf_bar"] = False  # any switch that saves the page's copy
+        assert c.put("/api/config", json=page).status_code == 200
+        assert "demo" in plugins.installed_plugins(), "saving an unrelated setting uninstalled the plugin"
+
+
+class SlowServer:
+    """A server whose program takes a moment to end; `alive` are the ones that run."""
+    alive: list = []
+
+    def __init__(self, name, spec):
+        self.name, self.spec, self.status = name, spec, "stopped"
+
+    async def start(self, *a, **kw):
+        self.status = "connected"
+        SlowServer.alive.append(self)
+        await asyncio.sleep(0.05)
+
+    async def stop(self):
+        await asyncio.sleep(0.05)
+        if self in SlowServer.alive:
+            SlowServer.alive.remove(self)
+        self.status = "stopped"

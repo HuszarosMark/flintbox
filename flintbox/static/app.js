@@ -680,7 +680,12 @@ const SET = {
     const draw = () => { const b = $("#sec"); b.innerHTML = ""; for (const [k, v] of Object.entries(cfg.secrets)) b.append(el("div", "field", `<label class="mono">${esc(k)}${k === "GITHUB_TOKEN" ? ' <span class="faint">– for the GitHub MCP</span>' : ""}</label><input class="inp" type="password" data-k="${esc(k)}" value="${esc(v)}">`)); };
     draw();
     $("#addSec").onclick = () => { const n = $("#newSecName").value.trim().toUpperCase(); if (n) { cfg.secrets[n] = ""; draw(); } };
-    $("#saveSec").onclick = () => { c.querySelectorAll("#sec input").forEach(i => cfg.secrets[i.dataset.k] = i.value); cfg.web.engine = $("#wEngine").value; cfg.web.searxng_url = $("#wSearx").value; saveCfg(); };
+    const had = { ...cfg.secrets };
+    $("#saveSec").onclick = () => {  // S.cfg may be a newer copy than the one this page was drawn from: change only what was typed
+      const now = S.cfg; now.secrets = { ...now.secrets };
+      c.querySelectorAll("#sec input").forEach(i => { if (i.value !== had[i.dataset.k]) now.secrets[i.dataset.k] = had[i.dataset.k] = i.value; });
+      now.web = { ...now.web, engine: $("#wEngine").value, searxng_url: $("#wSearx").value }; saveCfg();
+    };
   },
   async data(c) {
     const size = b => b >= 1e9 ? `${(b / 1e9).toFixed(1)} GB` : b >= 1e6 ? `${(b / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1e3))} KB`;
@@ -740,11 +745,12 @@ const SET = {
     }).catch(() => {});
     $("#aSave").onclick = () => {
       if (sel.value === "off" && guard !== "off" && !confirm(GUARD_OFF)) return;
-      cfg.security = { ...cfg.security, injection_guard: sel.value };
-      c.querySelectorAll("input[data-k]").forEach(i => cfg[i.dataset.k] = +i.value);
-      cfg.permission_mode = $("#aMode").value; cfg.auto_verify = $("#aVerify").checked;
-      cfg.perf_bar = $("#aPerf").checked; Perf.apply();
-      cfg.skill_dirs = $("#aSkills").value.split("\n").map(s => s.trim()).filter(Boolean); saveCfg();
+      const now = S.cfg;  // maybe a newer copy than the one this page was drawn from
+      now.security = { ...now.security, injection_guard: sel.value };
+      c.querySelectorAll("input[data-k]").forEach(i => { if (i.value !== "") now[i.dataset.k] = +i.value; });
+      now.permission_mode = $("#aMode").value; now.auto_verify = $("#aVerify").checked;
+      now.perf_bar = $("#aPerf").checked; Perf.apply();
+      now.skill_dirs = $("#aSkills").value.split("\n").map(s => s.trim()).filter(Boolean); saveCfg();
     };
   },
 };

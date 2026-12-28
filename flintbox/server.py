@@ -323,14 +323,14 @@ async def app_launch(name: str):
 # ---------------- config / models ----------------
 @app.get("/api/config")
 async def get_config():
-    return config.masked(config.load())
+    return config.for_page(config.load())
 
 
 @app.put("/api/config")
 async def put_config(cfg: dict = Body(...)):
     import copy as _copy
     old = _copy.deepcopy(config.load())
-    new = config.unmask(cfg, old)
+    new = config.from_page(cfg, old)
     from . import audit, policy
     if policy.token_forced():
         new.setdefault("security", {})["require_token"] = True
@@ -349,7 +349,7 @@ async def put_config(cfg: dict = Body(...)):
                 r.agent.settings_changed()
     if apps.APP == "core":
         asyncio.create_task(_sync_connectors(old, new))
-    return config.masked(new)
+    return config.for_page(new)
 
 
 async def _sync_connectors(old: dict, new: dict):

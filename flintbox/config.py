@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import copy
+import hashlib
 import json
 import os
 import re
@@ -312,6 +313,52 @@ def get_provider(cfg: dict, pid: str | None = None) -> dict:
         if p["id"] == pid:
             return p
     return cfg["providers"][0]
+
+
+_GONE = object()
+
+
+def merge3(base, mine, theirs):
+    """What `mine` changed since `base`, on top of what `theirs` has become meanwhile. Where both changed the same value,
+    mine wins. Lists of things with an id (connections, engine models) are merged by it, other lists count as one value."""
+    if mine == base:
+        return theirs
+    if theirs == base or mine is _GONE or theirs is _GONE:
+        return mine
+    if isinstance(mine, dict) and isinstance(theirs, dict):
+        b = base if isinstance(base, dict) else {}
+        out = {k: merge3(b.get(k, _GONE), mine.get(k, _GONE), theirs.get(k, _GONE)) for k in [*mine, *(k for k in theirs if k not in mine)]}
+        return {k: v for k, v in out.items() if v is not _GONE}
+    ids = lambda x: isinstance(x, list) and x and all(isinstance(i, dict) and i.get("id") for i in x)  # noqa: E731
+    if ids(mine) and ids(theirs):
+        by = lambda x: {i["id"]: i for i in x} if ids(x) else {}  # noqa: E731
+        return list(merge3(by(base), by(mine), by(theirs)).values())
+    return mine
+
+
+_pages: dict[str, dict] = {}  # revision -> the settings as a page got them
+
+
+def for_page(cfg: dict) -> dict:
+    """The settings for a page, with the revision it sends back when it saves (see from_page)."""
+    c = masked(cfg)
+    rev = hashlib.sha256(json.dumps(c, sort_keys=True, default=str).encode()).hexdigest()[:16]
+    _pages.pop(rev, None)
+    _pages[rev] = c
+    while len(_pages) > 60:
+        _pages.pop(next(iter(_pages)))
+    return {**copy.deepcopy(c), "_rev": rev}
+
+
+def from_page(new: dict, now: dict) -> dict:
+    """A page saves its whole copy, maybe an old one: only what it changed counts. Something installed or switched
+    elsewhere meanwhile stays as it is."""
+    base = _pages.get(new.pop("_rev", None) or "")
+    if base is not None:
+        new = copy.deepcopy(merge3(base, new, masked(now)))
+    elif "plugins" in now or "plugins" in new:  # not known any more: at least these change only through their own endpoints
+        new["plugins"] = copy.deepcopy(now.get("plugins") or {})
+    return unmask(new, now)
 
 
 def masked(cfg: dict) -> dict:
