@@ -2,6 +2,7 @@
 # ruff: noqa: F811
 import asyncio
 import json
+import os
 import time
 import httpx
 import pytest
@@ -85,6 +86,25 @@ def test_a_few_documents_the_model_refuses_do_not_keep_out_the_others(kb, run, m
     for _ in range(2):  # also not when the user presses Refresh
         run(_index(cid))
     assert "pumps.md" in _names(cid)
+
+
+def test_documents_stay_when_a_subfolder_cannot_be_read(kb, run, monkeypatch):
+    """A folder that cannot be read at the moment (network share, rights) is not an empty folder."""
+    cid, src = kb
+    (src / "sub").mkdir()
+    (src / "sub" / "valves.md").write_text(_text("valves"), encoding="utf-8")
+    run(_index(cid))
+    assert _names(cid) == ["pumps.md", "valves.md"]
+    real = os.scandir
+
+    def scandir(p="."):
+        if str(p) == str(src / "sub"):
+            raise OSError(22, "The specified network name is no longer available", str(p))
+        return real(p)
+    monkeypatch.setattr(os, "scandir", scandir)
+    run(_index(cid))
+    monkeypatch.undo()
+    assert "valves.md" in _names(cid)
 
 
 def test_an_index_run_without_its_model_connection_fails(kb, run):

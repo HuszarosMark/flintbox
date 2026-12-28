@@ -488,13 +488,14 @@ def watch_state(cid: str) -> dict | None:
     return (st.get("collections") or {}).get(cid)
 
 
-def _iter_files(src: str):
+def _iter_files(src: str, unread: list[str] | None = None):
+    """The files of a source. `unread` collects the folders that cannot be read now."""
     p = Path(src).expanduser()
     if p.is_file():
         if not _refused(p):
             yield p
     elif p.is_dir():
-        for folder, dirs, files in os.walk(p):
+        for folder, dirs, files in os.walk(p, onerror=lambda e: unread.append(str(e.filename)) if unread is not None else None):
             dirs[:] = sorted(d for d in dirs if d.lower() not in SKIP_DIRS)
             for f in sorted(files):
                 if _wanted(Path(folder, f)):
@@ -901,6 +902,7 @@ def start_index(cid: str, full: bool = False, paths: set[str] | None = None, loc
         errors: list[str] = []
         keep: list[str] = []  # local sources that are not there now: their documents stay indexed
         gone_paths: set[str] = set()
+        unread: list[str] = []  # folders below them that cannot be read now
         if paths is not None:
             files, gone_paths = await asyncio.to_thread(_changed_files, coll, paths)
         else:
@@ -912,10 +914,14 @@ def start_index(cid: str, full: bool = False, paths: set[str] | None = None, loc
                     keep.append(s)
                     errors.append(f"{s}: not found (drive or folder not available) – kept its previous index")
                 else:
-                    files += await asyncio.to_thread(lambda s=s: list(_iter_files(s)))
+                    files += await asyncio.to_thread(lambda s=s: list(_iter_files(s, unread)))
                     if Path(s).expanduser().is_file() and (why := await asyncio.to_thread(_refused, Path(s).expanduser())):
                         errors.append(f"{Path(s).name}: not indexed, {why}")
         known = {d["path"]: d for d in docs(cid)}
+        for u in unread:
+            if any(_under(p, u) for p in known):
+                keep.append(u)
+                errors.append(f"{u}: the folder cannot be read now – kept its previous index")
         with _lock:  # stored without their text by Flintbox 0.24 or older: read them again
             for r in db().execute("SELECT path FROM docs d WHERE coll=? AND n_chunks>0 AND NOT EXISTS "
                                   "(SELECT 1 FROM chunks k WHERE k.doc=d.id)", (cid,)).fetchall():
