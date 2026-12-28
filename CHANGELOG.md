@@ -3,7 +3,7 @@
 Versions follow `MAJOR.MINOR.PATCH`. Patch builds are usually not published separately: their changes are then listed
 under the minor version they belong to, and they are included in the next published release.
 
-## Unreleased
+## 0.24.18 – 2026-12-28
 
 - *Always* on a command card covers only commands that stay in the folder and are not risky. Before, one *Always* let every
   later command of the conversation run, also a recursive delete outside the folder.
