@@ -27,6 +27,23 @@ Flintbox Serve runs from the source here and is reachable from this computer onl
 is tried on GitHub for every release (`packaging/try_installer.ps1`): update of a running older version, all five programs, the bundled
 tools, removal.
 
+## Flintbox 1.0.1
+
+28 December 2026, on the same laptop, all checks with both engines except where noted.
+
+| Check | Flintbox's engine, 9B model of 5.6 GB | PolyStrata, Qwen4-35B-A3B of 30.9 GB |
+|---|---|---|
+| `load` | 6 to 8 s, the card's memory given back each time | 18 to 19 s, the same |
+| `stop` | Ended at once | Ended at once |
+| `many` | Six right answers after 14 s | Six right answers after 16 s |
+| `crash`, `power` | Passed, see below | Passed |
+| `soak` | 8 minutes: 115 answers, 96 stopped ones, 80 updates, 2,135 page requests, no error; the program used 590 MB in the middle and at the end | 3 minutes: 200 answers, 36 stopped ones, 30 updates, 780 page requests, no error; 590 MB, then 593 MB |
+| `long`, `serve`, `train`, `windows` | Passed; 24 clients of Flintbox Serve done after 92 s, a tiny model built in 34 s | Not run |
+
+`crash` found a fault in the first build: when the model filled the card, the message did not say that the model's program had ended. It
+was corrected, `load`, `stop`, `crash` and `power` were repeated with the final program, and `crash` now checks the message itself. The
+other checks ran before that correction, which changes nothing but this message.
+
 ## Flintbox 1.0.0 with PolyStrata
 
 28 December 2026, on the same laptop: PolyStrata 0.2.20-poly.18 with Qwen4-35B-A3B, UD-Q3_K_XL (30.9 GB, context 32,768), shortly before the
