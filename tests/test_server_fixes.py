@@ -1,10 +1,17 @@
 """Settings, routes, organization rules and the audit log: regressions."""
 # ruff: noqa: F811
 from __future__ import annotations
+import collections
 import json
+import os
+import subprocess
+import sys
+import time
+from pathlib import Path
 import pytest
 from starlette.testclient import TestClient
 from flintbox import audit, auth, config, server
+ROOT = Path(__file__).resolve().parents[1]
 CONN = {"id": "a", "name": "A", "base_url": "http://127.0.0.1:9/v1", "api_key": "", "models": ["m1", "m2"], "context_length": 8192}
 
 
@@ -21,10 +28,54 @@ def client():
     # an error in a route is an answer 500 here, as it is for a page
     yield TestClient(server.app, base_url="http://127.0.0.1", headers=auth.headers(), raise_server_exceptions=False)
     settings()
+WRITER = r'''
+import sys, time
+from pathlib import Path
+from flintbox import audit, policy
+who, folder, back = sys.argv[1], sys.argv[2], Path(sys.argv[3])
+policy.audit_dir, policy.audit_forced = lambda: folder, lambda: True
+for i in range(60): audit.log("tool", n=f"{who}{i}")
+Path(str(back) + who).write_text("x")
+while not back.exists(): time.sleep(.005)
+audit.STATE["again"] = 0  # the minute until the next try is over
+for i in range(60, 65): audit.log("tool", n=f"{who}{i}")
+'''
+
+
+def test_waiting_audit_entries_arrive_once(tmp_path):
+    """Entries written while the log's folder is away reach it later, each exactly once, also with several programs open."""
+    home, folder, back = tmp_path / "home", tmp_path / "share", tmp_path / "back"
+    home.mkdir()
+    (home / "config.json").write_text('{"providers": [], "mcpServers": {}}')
+    folder.write_text("a file here: the folder cannot be made")
+    ps = [subprocess.Popen([sys.executable, "-c", WRITER, w, str(folder), str(back)], cwd=ROOT, stderr=subprocess.DEVNULL,
+                           env={**os.environ, "FLINTBOX_HOME": str(home)}) for w in "abc"]
+    end = time.time() + 40
+    while not all(Path(f"{back}{w}").exists() for w in "abc"):
+        assert time.time() < end and all(p.poll() is None for p in ps), "the writers did not run"
+        time.sleep(0.02)
+    folder.unlink()
+    back.write_text("x")
+    for p in ps:
+        assert p.wait(30) == 0
+    n = collections.Counter(json.loads(x)["n"] for f in folder.glob("*.jsonl") for x in f.read_text("utf-8").splitlines())
+    double, missing = [k for k, v in n.items() if v > 1], 195 - len(n)
+    assert not double and not missing, f"{len(double)} entries are there more than once, {missing} of 195 are missing"
 
 
 def lines() -> list[dict]:
     return [json.loads(x) for f in (config.LOGS_DIR / "audit").glob("*.jsonl") for x in f.read_text("utf-8").splitlines()]
+
+
+def test_a_cut_waiting_entry_does_not_stop_the_audit_log(client):
+    """A half line in the waiting file (power cut, full disk) costs that entry, not every later one."""
+    wait = config.LOGS_DIR / "audit-waiting.jsonl"
+    wait.write_text('{"event": "tool", "to', "utf-8")
+    try:
+        audit.log("tool", tool="after_the_cut")
+        assert any(x.get("tool") == "after_the_cut" for x in lines()), "the audit log takes no entries any more"
+    finally:
+        wait.unlink(missing_ok=True)
 
 
 def test_a_command_with_half_an_emoji_is_in_the_audit_log(client):
