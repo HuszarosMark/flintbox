@@ -138,6 +138,12 @@ test("points under a numbered step do not change the numbers", () => {
   const steps = out.replace(/<ul>.*?<\/ul>/g, "").match(/<li/g).length;
   assert.ok(steps === 3 || /<ol start="3"/.test(out), `"Done" is not number 3: ${out}`);
 });
+// A code block inside a list item is a code block.
+test("a code block in a list item is shown as code", () => {
+  const out = md("1. Install it:\n   ```bash\n   pip install x\n   ```\n2. Start it");
+  assert.doesNotMatch(out, /```/);
+  assert.match(out, /<code>\s*pip install x\s*<\/code>/);
+});
 
 // The README describes what "Always in this chat" really does.
 test("vscode readme describes always as it is", () => {
