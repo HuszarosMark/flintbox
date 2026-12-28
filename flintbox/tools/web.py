@@ -147,6 +147,9 @@ async def web_search(ctx: ToolContext, query: str, max_results: int = 8):
     raise ToolError("No results" + (f" (errors: {'; '.join(errors)})" if errors else ""))
 
 
+_KEEP, _NESTED = "\x01", "\x02"  # a space inside <pre>; the beginning of a table in a table
+
+
 class _Text(HTMLParser):
     SKIP = {"script", "style", "noscript", "svg", "nav", "footer", "header", "select", "button", "textarea", "iframe"}
     BLOCK = {"p", "div", "section", "article", "br", "li", "tr", "h1", "h2", "h3", "h4", "h5", "h6", "pre", "table",
@@ -156,8 +159,31 @@ class _Text(HTMLParser):
         super().__init__(convert_charrefs=True)
         self.out, self.skip, self.base, self.title, self._in_title = [], 0, base, "", False
         self.href = None
+        self.pre = 0
+        self.rows: list = []  # for every open table: where its open row begins in `out`, or None
+
+    def _end_row(self):
+        """One row, one line, also when the page has a line (or a paragraph) per cell. The rows of tables that only lay out the
+        page, with other tables or whole texts in them, stay as they are."""
+        if not self.rows or self.rows[-1] is None:
+            return
+        at, self.rows[-1] = self.rows[-1], None
+        row = "".join(self.out[at:])
+        if len(row) <= 2000 and "\n#" not in row and _KEEP not in row and _NESTED not in row:
+            self.out[at:] = ["\n" + " ".join(row.replace("\n- ", " ").split())]
+        self.out.append(" |")
 
     def handle_starttag(self, tag, attrs):
+        if tag == "table" and not self.skip:
+            self.rows.append(None)
+            if len(self.rows) > 1:
+                self.out.append(_NESTED)
+        elif tag == "tr" and not self.skip:
+            self._end_row()
+            if self.rows:
+                self.rows[-1] = len(self.out)
+        elif tag == "pre":
+            self.pre += 1
         if tag in self.SKIP:
             self.skip += 1
         elif tag == "title" and not self.skip:  # not the title of a drawing in the page
@@ -182,7 +208,12 @@ class _Text(HTMLParser):
         elif tag == "title":
             self._in_title = False
         elif tag == "tr" and not self.skip:
-            self.out.append(" |")
+            self._end_row()
+        elif tag == "table" and not self.skip:
+            self._end_row()
+            self.rows = self.rows[:-1]
+        elif tag == "pre" and self.pre:
+            self.pre -= 1
         elif tag == "a" and self.href and not self.skip:
             if self.href.startswith("http"):
                 self.out.append(f" <{self.href}>")
@@ -192,14 +223,14 @@ class _Text(HTMLParser):
         if self._in_title:
             self.title += data
         elif not self.skip:
-            self.out.append(data)
+            self.out.append(data.expandtabs(4).replace(" ", _KEEP) if self.pre else data)  # code keeps its indentation
 
     def text(self):
-        t = "".join(self.out)
+        t = "".join(self.out).replace(_NESTED, "")
         t = re.sub(r"[ \t\r\f\v]+", " ", t)
         t = re.sub(r"(?m)^\s*(?:[-#]+\s*)?$", "", t)  # drop empty bullets / headings
         t = re.sub(r"\n\s*\n+", "\n\n", t)
-        return t.strip()
+        return t.strip().replace(_KEEP, " ")
 
 
 async def _local(host: str) -> bool:

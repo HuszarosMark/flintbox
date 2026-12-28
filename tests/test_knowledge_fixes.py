@@ -5,7 +5,7 @@ import json
 import time
 import httpx
 import pytest
-from flintbox import rag, ragwatch, tasks
+from flintbox import doctext, rag, ragwatch, tasks
 from test_knowledge_integrity import LONG, REAL_CLIENT, _html, _index, _names, _zip, kb, site, web  # noqa: F401
 
 
@@ -151,3 +151,15 @@ def watcher(kb, run, monkeypatch):
         rag.update_collection(cid, watch=True)
         return run(main())
     return go
+
+
+def test_a_row_of_an_html_table_is_one_line(tmp_path):
+    """The usual ways to write a table (a line per cell, paragraphs in the cells) give "| a | b |" rows, as for Word."""
+    f = tmp_path / "prices.html"
+    rows = [("Part", "Price"), ("KX-40", "12500")]
+    ways = {"a line per cell": "\n".join("<tr>\n" + "".join(f"  <td>{c}</td>\n" for c in r) + "</tr>" for r in rows),
+            "paragraphs": "".join("<tr>" + "".join(f"<td><p>{c}</p></td>" for c in r) + "</tr>" for r in rows)}
+    for way, body in ways.items():
+        f.write_text(f"<table>{body}</table>", encoding="utf-8")
+        lines = [" ".join(x.split()) for x in doctext.extract(f)[0].splitlines()]
+        assert "| KX-40 | 12500 |" in lines, (way, lines)
