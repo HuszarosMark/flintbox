@@ -153,12 +153,12 @@ def test_scanned_pages_are_read_and_running_headers_dropped(tmp_path, monkeypatc
     pages = [f"ACME report\nReal text of page number {n} that is long enough\nPage {n} of 5" for n in range(1, 5)] + [""]
     page = lambda t: type("P", (), {"extract_text": lambda self: t})()
     monkeypatch.setattr(pypdf, "PdfReader", lambda p: type("R", (), {"pages": [page(t) for t in pages]})())
-    monkeypatch.setattr(winocr, "pdf_pages", lambda p, n: {i: "Recognized words" for i in n})
+    monkeypatch.setattr(winocr, "pdf_pages", lambda p, n, *_: {i: "Recognized words" for i in n})
     text, missing = doctext.extract(tmp_path / "a.pdf")
     assert doctext._without_running_lines([f"Invoice {n}\nx" for n in range(1001, 1007)])[0].startswith("Invoice 1001")
     assert "[page 5]\nRecognized words" in text and "ACME" not in text and "of 5" not in text and not missing
 
-    def no(p, n):
+    def no(p, n, *_):
         raise RuntimeError("no language")
     monkeypatch.setattr(winocr, "pdf_pages", no)
     text, missing = doctext.extract(tmp_path / "a.pdf")

@@ -6,10 +6,12 @@ from __future__ import annotations
 import json
 import os
 import subprocess
+from collections.abc import Callable
 from pathlib import Path
 
 IS_WIN = os.name == "nt"
 PAGE_SECONDS = 20
+BATCH = 20  # pages for one PowerShell process: it cannot be stopped in the middle
 # no double quotes in here: it is passed as one command line argument
 SCRIPT = r"""
 $ErrorActionPreference = 'Stop'
@@ -30,7 +32,7 @@ $engine = [Windows.Media.Ocr.OcrEngine]::TryCreateFromUserProfileLanguages()
 if (-not $engine) { throw 'no language with text recognition is installed in Windows' }
 $file = Wait-Op ([Windows.Storage.StorageFile]::GetFileFromPathAsync($job.path)) ([Windows.Storage.StorageFile])
 $pdf = Wait-Op ([Windows.Data.Pdf.PdfDocument]::LoadFromFileAsync($file)) ([Windows.Data.Pdf.PdfDocument])
-foreach ($n in $job.pages) {
+foreach ($n in $job.pages) { try {
   $page = $pdf.GetPage([uint32]$n)
   $opt = New-Object Windows.Data.Pdf.PdfPageRenderOptions
   $long = [Math]::Max($page.Size.Width, $page.Size.Height)
@@ -44,14 +46,27 @@ foreach ($n in $job.pages) {
   $text = ($r.Lines | ForEach-Object { $_.Text }) -join [string][char]10
   [Console]::Out.WriteLine((@{ page = $n; text = $text } | ConvertTo-Json -Compress))
   $bmp.Dispose(); $s.Dispose(); $page.Dispose()
-}
+} catch { [Console]::Error.WriteLine($_.Exception.Message) } }
 """
 
 
-def pdf_pages(path: Path, pages: list[int]) -> dict[int, str]:
-    """{page number from 0: its text} for the given pages. RuntimeError says why it does not work here."""
+def pdf_pages(path: Path, pages: list[int], stopped: Callable[[], bool] = lambda: False) -> dict[int, str]:
+    """{page number from 0: its text} for the given pages; pages that cannot be read are missing. RuntimeError says why it
+    does not work here at all."""
     if not IS_WIN:
         raise RuntimeError("text recognition is only available on Windows")
+    out, why = {}, ""
+    for i in range(0, len(pages), BATCH):
+        if stopped():
+            break
+        found, why = _batch(path, pages[i:i + BATCH])
+        out |= found
+        if not out:  # no page of the first 20: it does not work here
+            raise RuntimeError(why or "text recognition failed")
+    return out
+
+
+def _batch(path: Path, pages: list[int]) -> tuple[dict[int, str], str]:
     import base64
     job = base64.b64encode(json.dumps({"path": str(Path(path).resolve()), "pages": pages}).encode()).decode()
     exe = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32/WindowsPowerShell/v1.0/powershell.exe"
@@ -59,15 +74,16 @@ def pdf_pages(path: Path, pages: list[int]) -> dict[int, str]:
         r = subprocess.run([str(exe), "-NoProfile", "-NonInteractive", "-Command", SCRIPT], capture_output=True,
                            stdin=subprocess.DEVNULL, timeout=60 + PAGE_SECONDS * len(pages),
                            env={**os.environ, "FLINTBOX_OCR_JOB": job}, creationflags=subprocess.CREATE_NO_WINDOW)
-    except (OSError, subprocess.TimeoutExpired) as e:
-        raise RuntimeError(f"text recognition did not finish ({e.__class__.__name__})") from e
+        raw, err = r.stdout, r.stderr.decode("utf-8", "replace").strip()
+    except subprocess.TimeoutExpired as e:  # the pages it has read until then count
+        raw, err = e.stdout or b"", "text recognition did not finish in time"
+    except OSError as e:
+        raise RuntimeError(f"text recognition did not start ({e})") from e
     out = {}
-    for line in r.stdout.decode("utf-8", "replace").splitlines():
+    for line in raw.decode("utf-8", "replace").splitlines():
         try:
             d = json.loads(line)
             out[int(d["page"])] = str(d["text"] or "")
         except (ValueError, KeyError, TypeError):
             continue
-    if not out:
-        raise RuntimeError((r.stderr.decode("utf-8", "replace").strip().splitlines() or ["text recognition failed"])[0][:200])
-    return out
+    return out, (err.splitlines() or [""])[0][:200]

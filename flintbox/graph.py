@@ -310,7 +310,8 @@ def graph(cid: str, limit: int = 0) -> dict:
     with _lock:
         with rag._lock:
             rows = rag.db().execute("SELECT id, doc FROM chunks WHERE coll=? ORDER BY doc, ord", (cid,)).fetchall()
-            state = (len(rows), rows[-1]["id"] if rows else 0, sum(r["id"] for r in rows))
+            v = rag.db().execute("SELECT rev, created FROM collections WHERE id=?", (cid,)).fetchone()
+            state = (len(rows), *(v or ()))  # the ids of passages are used again, so they do not tell
             hit = _cache.get(key)
             if hit and hit["_state"] == state:
                 return hit

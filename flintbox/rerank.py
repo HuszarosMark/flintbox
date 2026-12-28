@@ -83,6 +83,8 @@ async def _up() -> bool:
         key = secrets.token_urlsafe(24)
         env = {**engine._env_for(None, Path(f["dir"])), "CUDA_VISIBLE_DEVICES": "", "LLAMA_API_KEY": key}
         env.pop("GGML_BACKEND_PATH", None)
+        if _s["p"] and _s["p"].poll() is None:  # one that never became ready
+            stop()
         cmd = [f["server"], "-m", str(path()), "--reranking", "--device", "none", "-ngl", "0", "--host", "127.0.0.1",
                "--port", str(port), "-c", "8192", "-b", "2048", "-ub", "2048", "-np", "4",
                "-t", str(max(1, min(8, (os.cpu_count() or 4) // 2)))]
@@ -92,13 +94,16 @@ async def _up() -> bool:
                                  creationflags=subprocess.CREATE_NO_WINDOW if engine.IS_WIN else 0)
         _s.update(p=p, url="", key=key)
         end = time.time() + 45
-        while time.time() < end and p.poll() is None:
-            if await engine._healthy(port):
-                _s["url"] = f"http://127.0.0.1:{port}"
-                return True
-            await asyncio.sleep(0.3)
-        stop()
-        raise RuntimeError("the ranking model did not start, see logs/rerank.log")
+        try:
+            while time.time() < end and p.poll() is None:
+                if await engine._healthy(port):
+                    _s["url"] = f"http://127.0.0.1:{port}"
+                    return True
+                await asyncio.sleep(0.3)
+            raise RuntimeError("the ranking model did not start, see logs/rerank.log")
+        except BaseException:  # also when the user stopped the question: nobody would know this process any more
+            stop()
+            raise
 
 
 async def order(query: str, passages: list[str]) -> list[int] | None:

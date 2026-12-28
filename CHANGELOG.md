@@ -15,6 +15,12 @@ under the minor version they belong to, and they are included in the next publis
   knowledge base to have this for documents that are already in it.
 - A file that cannot be read as text (an old .doc, a picture, a zip) is refused with a message instead of being indexed as
   noise.
+- The knowledge graph follows a document that changed, and a folder that lies below one named `build` or `dist` is watched.
+- "1 level" reads the pages linked from the address and no longer everything in the site's sitemap. Starting Flintbox does
+  not download the websites of a watched knowledge base again. Pages with an address of their own (`canonical`) are stored
+  once, and `?ref=` stays part of an address.
+- Scanned pages that could not be read are reported, one bad page no longer ends the reading, and stopping works between
+  every 20 pages. Stopping a question while the ranking model loads leaves no program behind.
 
 ## 0.24.13 – 2026-12-28
 

@@ -501,7 +501,7 @@ WEB_PAUSE = 2.0         # s before pages of a busy site are asked for once more
 SKIP_EXT = re.compile(r"\.(png|jpe?g|gif|webp|avif|svg|ico|bmp|tiff?|mp[34]|m4a|wav|ogg|flac|webm|avi|mov|mkv|wmv|zip|rar|7z|"
                       r"tar|gz|tgz|bz2|xz|exe|msi|dmg|iso|apk|bin|css|js|mjs|map|woff2?|ttf|eot|otf|rss|atom|ics|vcf)$", re.I)
 DOC_EXT = {".pdf", ".docx", ".pptx", ".xlsx", ".odt", ".txt", ".md", ".csv"}
-_TRACK = re.compile(r"^(utm_\w+|fbclid|gclid|mc_cid|mc_eid|ref|sessionid|phpsessid|sid)$", re.I)
+_TRACK = re.compile(r"^(utm_\w+|fbclid|gclid|mc_cid|mc_eid|sessionid|phpsessid|sid)$", re.I)
 
 
 def _norm_url(u: str) -> str:
@@ -683,13 +683,13 @@ async def crawl(start: str, depth: int = -1, max_pages: int = WEB_MAX, should_st
         allowed = lambda u: rp.can_fetch("*", u)  # noqa: E731
         queue: list[tuple[str, int]] = [(start, 0)]
         seen = {start}
-        if depth != 0:
+        if depth < 0:  # "1 level" means the pages linked from here, not everything the site lists
             for u in map(_link, await _sitemap_urls(c, site, robots_txt, max_pages)):
                 if u and u not in seen and _in_scope(u, scope):
                     seen.add(u)
                     queue.append((u, 1))
         sem = asyncio.Semaphore(WEB_CONC)
-        done, hashes = 0, set()
+        done, hashes, given = 0, set(), set()
         depths: dict[str, int] = {}
         why_of: dict[str, str] = {}
 
@@ -746,6 +746,9 @@ async def crawl(start: str, depth: int = -1, max_pages: int = WEB_MAX, should_st
                                 queue.append((nu, d + 1))
                     if lk.meta["noindex"]:
                         continue
+                    final = _canonical(final, lk.meta, scope)
+                    if final in given:
+                        continue
                     text, title = _html_text(html, final)
                 elif "pdf" in ct or ext in DOC_EXT or ct.startswith("text/"):
                     if len(r.content) > MAX_FILE:
@@ -769,7 +772,17 @@ async def crawl(start: str, depth: int = -1, max_pages: int = WEB_MAX, should_st
                 done += 1
                 if on_progress:
                     on_progress(done, done + len(queue), final)
+                given.add(final)
                 yield final, title, text
+
+
+def _canonical(url: str, meta: dict, scope: tuple[str, str, str]) -> str:
+    """The address the page gives as its own, for the same page under another one (?print=1, /old/name). Many sites name
+    their start page on every page by mistake: only an address that ends the same way counts."""
+    from urllib.parse import urljoin, urlsplit
+    c = _link(urljoin(meta["base"], meta["canonical"])) if meta["canonical"] else ""
+    end = lambda u: (urlsplit(u).path.rstrip("/").rsplit("/", 1)[-1])  # noqa: E731
+    return c if c and _in_scope(c, scope) and end(c) == end(url) else url
 
 
 async def _fetch_url(url: str) -> tuple[str, str]:
@@ -836,21 +849,22 @@ def _changed_files(coll: dict, paths: set[str]) -> tuple[list[Path], set[str]]:
     return list(files.values()), gone
 
 
-def start_index(cid: str, full: bool = False, paths: set[str] | None = None) -> tasks.Task:
+def start_index(cid: str, full: bool = False, paths: set[str] | None = None, local: bool = False) -> tasks.Task:
     """Index a collection. paths: only these changed files/folders (the folder watcher); otherwise every source,
-    skipping files whose modification time is unchanged. While a run is busy, what it does not cover yet (new sources, a
+    skipping files whose modification time is unchanged. local: files and folders only, web pages stay as they are. While a run is busy, what it does not cover yet (new sources, a
     changed search mode, a full rebuild) is done by another one right after it."""
     coll = get_collection(cid)
     if not coll:
         raise KeyError(cid)
-    plan = {"full": full, "paths": paths, "covers": (coll["sources"], coll["web"], _state(cid))}
+    local = local or paths is not None
+    plan = {"full": full, "paths": paths, "local": local, "covers": (coll["sources"], coll["web"], _state(cid))}
     t = tasks.running("index", cid)
     if t:
         now = _runs.get(t.id)
-        if paths is not None or (full and not (now and now["full"])) or (now and (now["paths"] is not None or now["covers"] != plan["covers"])):
+        if paths is not None or (full and not (now and now["full"])) or (now and (now["paths"] is not None or now["local"] and not local or now["covers"] != plan["covers"])):
             w = _next.get(cid)
             both = None if paths is None or (w and w["paths"] is None) else (w["paths"] if w else set()) | set(paths)
-            _next[cid] = {"full": full or bool(w and w["full"]), "paths": both}
+            _next[cid] = {"full": full or bool(w and w["full"]), "paths": both, "local": local and (not w or w["local"])}
         return t
     state = _state(cid)
 
@@ -867,7 +881,8 @@ def start_index(cid: str, full: bool = False, paths: set[str] | None = None) -> 
         else:
             for s in coll["sources"]:
                 if s.startswith(("http://", "https://")):
-                    webs.append(s)
+                    if not local:
+                        webs.append(s)
                 elif not Path(s).expanduser().exists():
                     keep.append(s)
                     errors.append(f"{s}: not found (drive or folder not available) – kept its previous index")
@@ -880,7 +895,7 @@ def start_index(cid: str, full: bool = False, paths: set[str] | None = None) -> 
             for r in db().execute("SELECT path FROM docs d WHERE coll=? AND n_chunks>0 AND NOT EXISTS "
                                   "(SELECT 1 FROM chunks k WHERE k.doc=d.id)", (cid,)).fetchall():
                 known[r["path"]].update(mtime=-1, hash="")
-        seen: set[str] = set()
+        seen: set[str] = {p for p in known if local and p.startswith(("http://", "https://"))}
         stats = {"chunks": 0, "pages": 0, "unchanged": 0}
         emb = (coll["embed_provider"], coll["embed_model"]) if coll["embed_model"] else None
         size = int(coll.get("chunk_chars") or CHUNK)
@@ -925,7 +940,8 @@ def start_index(cid: str, full: bool = False, paths: set[str] | None = None) -> 
                 st = f.stat()
                 if not full and path in known and abs(known[path]["mtime"] - st.st_mtime) < 1:
                     continue
-                text, missing = await asyncio.to_thread(doctext.extract, f)
+                text, missing = await asyncio.to_thread(doctext.extract, f, lambda: task.cancelled)
+                task.check()
                 if missing:
                     errors.append(f"{f.name}: {missing}")
                 await store(path, f.name, text, st.st_mtime, st.st_size, headings=f.suffix.lower() in doctext.HEADED)
@@ -996,7 +1012,7 @@ def start_index(cid: str, full: bool = False, paths: set[str] | None = None) -> 
         except Superseded:
             if _state(cid) is None:
                 return {"files": 0, "pages": 0, "unchanged_pages": 0, "chunks": 0, "removed": 0, "errors": ["The knowledge base was deleted"]}
-            _next.setdefault(cid, {"full": full, "paths": None})  # the search mode changed: again, with the new one
+            _next.setdefault(cid, {"full": full, "paths": None, "local": local})  # the search mode changed: again, with the new one
             return {"files": 0, "pages": 0, "unchanged_pages": 0, "chunks": 0, "removed": 0, "errors": []}
 
     def after(_):

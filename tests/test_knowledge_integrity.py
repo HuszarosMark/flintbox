@@ -7,7 +7,7 @@ import time
 import zipfile
 import httpx
 import pytest
-from flintbox import doctext, rag
+from flintbox import doctext, graph, rag, ragwatch, rerank, winocr
 LONG = "This sentence is long enough to make a chunk on its own and talks about {}. "
 REAL_CLIENT = httpx.AsyncClient
 
@@ -254,6 +254,17 @@ def test_one_damaged_attachment_does_not_end_the_crawl(web, run):
     assert _names(c) == ["alpha", "start"]
 
 
+def test_depth_counts_links_not_the_sitemap(site, run):
+    site["/"] = _html("start", "/a")
+    site["/a"] = _html("alpha", "/deep")
+    site["/deep"] = _html("deep")
+    site["/sitemap.xml"] = (200, "application/xml", "<urlset><url><loc>http://site.test/deep</loc></url></urlset>")
+
+    async def go():
+        return sorted([title async for _, title, _ in rag.crawl("http://site.test/", depth=1)])
+    assert run(go()) == ["alpha", "start"]
+
+
 def test_a_page_says_its_encoding_in_the_html(site, run):
     page = "<html><head><meta charset='iso-8859-2'><title>Szabályzat</title></head><body><p>A gépkocsivezető köteles a tűzoltó " \
            "készüléket évente ellenőriztetni a szervizben.</p></body></html>"
@@ -317,3 +328,104 @@ def test_smaller_things_in_tables(tmp_path):
     assert "| wide |  | last |" in rag.extract_text(f)
     assert [doctext._shown(v, "time") for v in ("0.354166666", "1.5", "0.50001157")] == ["8:30", "36:00", "12:00:01"]
     assert doctext._shown("45000", "date") == "2023-03-15"
+
+
+def test_scanned_pages_that_failed_are_reported(tmp_path, monkeypatch):
+    class Page:
+        def extract_text(self):
+            return ""
+
+    class Reader:
+        def __init__(self, _):
+            self.pages = [Page()] * 3
+
+    class Done:
+        returncode, stderr = 1, b"Exception while rendering"
+        stdout = b'{"page":0,"text":"Only the first page was read before the error"}\n'
+    import pypdf
+    monkeypatch.setattr(pypdf, "PdfReader", Reader)
+    monkeypatch.setattr(winocr, "IS_WIN", True)
+    monkeypatch.setattr(winocr.subprocess, "run", lambda *a, **kw: Done())
+    _, missing = doctext.extract(tmp_path / "scan.pdf")
+    assert missing, "two of three pages are missing and nobody is told"
+
+
+def test_the_graph_follows_a_changed_document(kb, run):
+    cid, src = kb
+    f = src / "pumps.md"
+    text = "The {0} drives the {1}. A {0} needs a {1}. The {1} protects the {0}. "
+    f.write_text(text.format("compressor", "gearbox"), encoding="utf-8")
+    run(_index(cid))
+    assert "compressor" in {n["id"] for n in graph.graph(cid)["nodes"]}
+    f.write_text(text.format("telescope", "tripod"), encoding="utf-8")
+    os.utime(f, (time.time() + 5, time.time() + 5))
+    run(_index(cid))
+    assert "telescope" in {n["id"] for n in graph.graph(cid)["nodes"]}
+
+
+def test_a_folder_below_a_build_folder_is_watched(tmp_path):
+    """the indexer takes this folder"""
+    from watchfiles import Change
+    src = tmp_path / "build" / "docs"
+    src.mkdir(parents=True)
+    f = src / "a.md"
+    f.write_text("x", encoding="utf-8")
+    assert list(rag._iter_files(str(src))) == [f]
+    assert ragwatch._filter([str(src)])(Change.modified, str(f))
+
+
+def test_the_catch_up_of_the_watcher_does_not_crawl_websites(web, run, tmp_path, monkeypatch):
+    c, site = web
+    src = tmp_path / "local"
+    src.mkdir()
+    rag.set_sources(c, add=[str(src)])
+    rag.update_collection(c, watch=True)
+
+    async def go():
+        await ragwatch._sync()
+        if t := rag.tasks.running("index", c):
+            await asyncio.wait({t._task})
+        for x in list(ragwatch._watchers):
+            ragwatch._stop(x)
+        await asyncio.sleep(0.2)
+    run(go())
+    assert site["_asked"] == []
+
+
+def test_a_stopped_question_leaves_no_ranking_server_behind(run, monkeypatch):
+    started = []
+
+    class P:
+        def __init__(self, *a, **kw):
+            self.dead = False
+            started.append(self)
+
+        def poll(self):
+            return 0 if self.dead else None
+
+        def terminate(self):
+            self.dead = True
+        kill = terminate
+
+        def wait(self, _=None):
+            return 0
+    from flintbox import engine
+
+    async def loading(_port):
+        return len(started) > 1  # the first is still reading its model when the user presses Stop
+    monkeypatch.setattr(rerank, "installed", lambda: True)
+    monkeypatch.setattr(engine, "find", lambda: {"server": "llama-server", "dir": "."})
+    monkeypatch.setattr(engine, "_env_for", lambda *a: {})
+    monkeypatch.setattr(engine, "_healthy", loading)
+    monkeypatch.setattr(rerank.subprocess, "Popen", P)
+    monkeypatch.setattr(rerank, "_s", {"p": None, "url": "", "key": "", "used": 0.0, "off_until": 0.0})
+
+    async def go():
+        t = asyncio.create_task(rerank._up())
+        await asyncio.sleep(0.3)
+        t.cancel()
+        await asyncio.wait({t})
+        assert await rerank._up()
+    run(go())
+    rerank.stop()
+    assert [p.dead for p in started] in ([True, True], [True]), "the first server is still running and nobody knows it"

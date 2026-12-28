@@ -96,7 +96,7 @@ def _filter(roots: list[str]):
                 return True  # may have been a folder, whatever its name: the update drops what was under it
             return p.suffix.lower() in rag.TEXT_EXT or not p.suffix
 
-    return F(ignore_dirs=tuple(rag.SKIP_DIRS))
+    return F(ignore_dirs=())  # it would also look at the folders above the source
 
 
 async def _drain(cid: str):
@@ -211,10 +211,10 @@ async def _sync():
                           "error": f"not available: {', '.join(missing)}" if missing else ""}
         _watchers[cid]["task"] = asyncio.create_task(_watch(cid, live, stop))
         # catch up with whatever changed while nothing was watching (Flintbox closed, drive unplugged, just switched
-        # on): one normal incremental index, which skips unchanged files by their modification time
+        # on): one normal incremental index, which skips unchanged files by their modification time and leaves websites alone
         if not tasks.running("index", cid):
             try:
-                rag.start_index(cid)
+                rag.start_index(cid, local=True)
             except KeyError:
                 pass
     for cid in [c for c in _watchers if c not in wanted]:

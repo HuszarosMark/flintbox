@@ -253,7 +253,7 @@ def _without_running_lines(pages: list[str]) -> list[str]:
     return out
 
 
-def _pdf(p: Path) -> tuple[str, str]:
+def _pdf(p: Path, stopped) -> tuple[str, str]:
     from pypdf import PdfReader
     pages = [(pg.extract_text() or "") for pg in PdfReader(str(p)).pages]
     bare = [i for i, t in enumerate(pages) if len(re.sub(r"\W", "", t)) < 15]
@@ -261,10 +261,14 @@ def _pdf(p: Path) -> tuple[str, str]:
     if bare:
         from . import winocr
         try:
-            found = winocr.pdf_pages(p, bare[:OCR_PAGES])
+            found = winocr.pdf_pages(p, bare[:OCR_PAGES], stopped)
             pages = [found.get(i, t) for i, t in enumerate(pages)]
+            lost = [str(i + 1) for i in bare[:OCR_PAGES] if i not in found]
             if len(bare) > OCR_PAGES:
                 note = f"only the first {OCR_PAGES} of {len(bare)} scanned pages were read"
+            if lost:
+                note += ("; " if note else "") + (f"text recognition could not read {len(lost)} of {len(bare)} scanned pages "
+                                                  f"(page {', '.join(lost[:8])}{' …' if len(lost) > 8 else ''})")
         except RuntimeError as e:
             note = f"{len(bare)} of {len(pages)} pages have no text (scanned?): {e}"
     pages = _without_running_lines(pages)
@@ -315,11 +319,11 @@ def extract_bytes(name: str, data: bytes) -> str:
         return data.decode("cp1250", "replace")
 
 
-def extract(p: Path) -> tuple[str, str]:
-    """(text, what is missing from it and why – usually empty)"""
+def extract(p: Path, stopped=lambda: False) -> tuple[str, str]:
+    """(text, what is missing from it and why – usually empty). `stopped`: asked during long work, whether to give up"""
     ext = p.suffix.lower()
     if ext == ".pdf":
-        return _pdf(p)
+        return _pdf(p, stopped)
     if ext in (".docx", ".odt", ".pptx", ".xlsx"):
         with zipfile.ZipFile(p) as z:
             return {".docx": _docx, ".odt": _odt, ".pptx": _pptx, ".xlsx": _xlsx}[ext](z), ""
