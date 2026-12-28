@@ -1,18 +1,25 @@
 """Shared test setup.
 
 Every test runs against a throw-away data folder: FLINTBOX_HOME is set before `flintbox` is imported (its paths are
-fixed at import time), so the tests can never read or change a real ~/.flintbox.
+fixed at import time), so the tests can never read or change a real ~/.flintbox. The user's folders are empty ones too:
+the first start takes over the connections of Goose, with their keys.
 """
 from __future__ import annotations
 
 import asyncio
+import atexit
 import os
+import shutil
 import sys
 import tempfile
 from pathlib import Path
 
 _HOME = Path(tempfile.mkdtemp(prefix="flintbox-test-home-"))
+atexit.register(shutil.rmtree, _HOME, ignore_errors=True)
 os.environ["FLINTBOX_HOME"] = str(_HOME)
+for _name in ("USERPROFILE", "HOME", "APPDATA"):
+    os.environ[_name] = str(_HOME / "user")
+(_HOME / "user").mkdir()
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import pytest  # noqa: E402
