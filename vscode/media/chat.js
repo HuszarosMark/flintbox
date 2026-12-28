@@ -381,7 +381,9 @@
     r.readAsDataURL(f);
   }
   input.addEventListener("paste", e => {
-    for (const it of e.clipboardData.items) if (it.type.startsWith("image/")) { addImageFile(it.getAsFile()); e.preventDefault(); }
+    const d = e.clipboardData;
+    if ([...(d.types || [])].includes("text/plain") && d.getData("text/plain").trim()) return;  // cells of Excel: text, with a picture of them
+    for (const it of d.items) if (it.type.startsWith("image/")) { addImageFile(it.getAsFile()); e.preventDefault(); }
   });
   $("#attach").onclick = () => $("#file").click();
   $("#file").onchange = e => { [...e.target.files].forEach(addImageFile); e.target.value = ""; };

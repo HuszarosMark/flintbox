@@ -457,7 +457,8 @@ input.addEventListener("keydown", e => {
   if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); submit(true); }
 });
 input.addEventListener("blur", () => setTimeout(() => $("#slashpop").classList.remove("on"), 150));
-input.addEventListener("paste", e => { for (const it of e.clipboardData.items) if (it.type.startsWith("image/")) { e.preventDefault(); readImage(it.getAsFile()); } });
+const hasText = d => [...(d.types || [])].includes("text/plain") && !!d.getData("text/plain").trim();  // cells of Excel: text, with a picture of them
+input.addEventListener("paste", e => { if (!hasText(e.clipboardData)) for (const it of e.clipboardData.items) if (it.type.startsWith("image/")) { e.preventDefault(); readImage(it.getAsFile()); } });
 $("#composer").addEventListener("dragover", e => e.preventDefault());
 $("#composer").addEventListener("drop", e => { e.preventDefault(); [...e.dataTransfer.files].forEach(attachFile); });
 $("#attachBtn").onclick = () => $("#fileInput").click();

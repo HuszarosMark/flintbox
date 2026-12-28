@@ -180,6 +180,15 @@ test("a file dropped while a conversation opens is not uploaded to the old one",
   assert.deepEqual(p.calls.filter(c => c.path.startsWith("/api/upload/")).map(c => c.path), ["/api/upload/b"]);
 });
 
+// Cells copied in Excel are text with a picture of them: the text is what the user wants to paste.
+test("text that comes with a picture is pasted as text", () => {
+  const p = page(); let stopped = false;
+  const items = [{ kind: "string", type: "text/plain", getAsFile: () => null }, { kind: "string", type: "text/html", getAsFile: () => null }, { kind: "file", type: "image/png", getAsFile: () => ({}) }];
+  const clipboardData = { items, types: ["text/plain", "text/html", "Files"], files: [{}], getData: t => t === "text/plain" ? "A1\tB1" : "" };
+  for (const f of p.input.on.paste) f({ clipboardData, preventDefault: () => { stopped = true; } });
+  assert.ok(!stopped || p.input.value.includes("A1"), "the text was dropped and only the picture attached");
+});
+
 // ---------------------------------------------------------------- Markdown
 // Points under a numbered step do not take part in the numbering.
 test("points under a numbered step do not change the numbers", () => {
