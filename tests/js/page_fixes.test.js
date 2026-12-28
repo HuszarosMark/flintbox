@@ -140,6 +140,16 @@ test("context tab keeps every unsaved choice when the agent writes notes", async
   assert.deepEqual([p.byId("cPersona").value, p.byId("cKnPath").value], ["coder", "C:\\project\\docs"]);
 });
 
+// What is typed under "Memory and llama.cpp" stays when the list of models is refreshed (a download ended, a model was started).
+test("memory settings being typed stay when the models are refreshed", async () => {
+  const engine = { models: [], settings: {}, found: { server: "x" }, gpus: [] };
+  const p = page((m, u) => u === "/api/engine" ? engine : undefined, ["connect.js", "models.js"]), c = new p.El();
+  p.ctx.window.ModelSettings.draw(c, { memory: true }); await settle();
+  const field = () => c.querySelector("#mBody").querySelector("#mKeep");
+  field().value = "9"; await p.ctx.window.ModelSettings.refresh(); await settle();
+  assert.equal(field().value, "9");
+});
+
 // ---------------------------------------------------------------- Markdown
 // Points under a numbered step do not take part in the numbering.
 test("points under a numbered step do not change the numbers", () => {

@@ -36,7 +36,7 @@ window.ModelSettings = (() => {
   // ---------------- the page ----------------
   async function draw(c, opts = {}) {
     const cfg = S.cfg;
-    M.box = c; if (opts.memory) M.memory = true;
+    M.box = c; M.drawn = null; if (opts.memory) M.memory = true;
     c.innerHTML = `<div class="row"><div class="grow"><h2>Models</h2><p class="lead" style="margin:0">Models that run on this computer, other servers and cloud services. What is in the model picker can be chosen for a conversation.</p></div>
       <button class="btn pri" id="cAdd" data-ic="plus">New connection</button></div>
       <div data-downloads style="margin-top:12px"></div>
@@ -183,6 +183,8 @@ window.ModelSettings = (() => {
     const box = M.box.querySelector("#mBody"), head = M.box.querySelector("#mHead"), d = M.engine;
     if (!d) { box.innerHTML = M.error ? `<div class="errbox">${esc(M.error)}</div>` : '<span class="faint">Loading…</span>'; return; }
     const f = d.found || {}, st = d.settings || {}, g = (d.gpus || [])[0];
+    const now = () => Object.fromEntries(["mIdle", "mRes", "mKeep", "eDir", "mEvict", "mCache", "mMtp"].map(id => { const e = box.querySelector("#" + id); return [id, e && (id[0] === "e" || ["mIdle", "mRes", "mKeep"].includes(id) ? e.value : e.checked)]; }));
+    const typed = M.drawn ? Object.entries(now()).filter(([id, v]) => v != null && v !== M.drawn[id]) : [];  // stays when the list is refreshed
     head.innerHTML = f.server ? `llama.cpp${f.version ? " " + esc(f.version) : ""} · ${f.devices?.length ? "graphics card" : "CPU only"}` : '<span class="badge err">llama.cpp not found</span>';
     box.innerHTML = `<h3>All models that run here</h3>
       <div class="grid2"><div class="field"><label>Stop a model after this many idle minutes (0 = never)</label><input class="inp" id="mIdle" type="number" min="0" step="1" value="${st.idle_unload_min ?? 20}"></div>
@@ -204,9 +206,11 @@ window.ModelSettings = (() => {
       <div class="field" style="margin-top:14px"><label>llama.cpp folder (optional, found automatically)</label><div class="row" style="gap:6px"><input class="inp mono" id="eDir" value="${esc(S.cfg.engine?.llama_dir || "")}"><button class="btn sm" id="eDirS">Save and search again</button></div></div>`;
     update();
     const q = s => box.querySelector(s);
+    M.drawn = now();
+    for (const [id, v] of typed) if (q("#" + id)) typeof v === "boolean" ? q("#" + id).checked = v : q("#" + id).value = v;
     const put = async (btn, body) => {
       btn.disabled = true;
-      try { M.engine = await api("/api/engine/settings", { method: "PUT", body }); S.cfg = await api("/api/config"); toast("Saved"); list(); memory(); } catch (e) { btn.disabled = false; toast(e.message, 6000); }
+      try { M.engine = await api("/api/engine/settings", { method: "PUT", body }); S.cfg = await api("/api/config"); toast("Saved"); M.drawn = null; list(); memory(); } catch (e) { btn.disabled = false; toast(e.message, 6000); }
     };
     q("#mSave").onclick = e => put(e.target, { vram_reserve_mib: q("#mRes").value, ram_keep_gib: q("#mKeep").value, idle_unload_min: q("#mIdle").value, evict: q("#mEvict").checked, moe_cache: q("#mCache").checked, mtp: q("#mMtp").checked });
     q("#eDirS").onclick = e => put(e.target, { llama_dir: q("#eDir").value.trim() });
