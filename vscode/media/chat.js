@@ -126,8 +126,13 @@
     connect();
   }
 
-  async function openSession(sid) {
+  function openSession(sid) {
+    const mine = S.opening = showSession(sid, () => S.opening === mine).finally(() => { if (S.opening === mine) S.opening = null; });
+    return mine;
+  }
+  async function showSession(sid, wanted) {
     const s = await api(`/api/sessions/${sid}`);
+    if (!wanted()) return;  // yet another one was chosen meanwhile
     S.sid = sid; save();
     log.innerHTML = "";
     const m = s.meta || {};
@@ -398,6 +403,7 @@
     if ((!input.value.trim() && !S.images.length) || S.running) return;
     refreshCfg();
     if (S.gone) { send({}); return; }  // starts it again; the text stays
+    await S.opening?.catch(() => {});  // another chat is on its way: the message is for that one
     if (!S.sid) await newSession();
     await S.saving;
     let block = "";

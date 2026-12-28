@@ -216,6 +216,15 @@ test("vscode text typed while sending is not deleted", async () => {
   const sent = Socket.all.flatMap(w => w.sent).map(x => x.content || "").join();
   assert.ok((sent + p.input.value).includes("one more thing"), "neither sent nor in the input box");
 });
+// A message typed while an earlier chat is loading goes to that chat.
+test("vscode a message does not go to the chat before", async () => {
+  const [wait, go] = later();
+  const p = panel((m, u) => u === "/api/sessions/b" ? wait.then(() => session("b")) : undefined);
+  p.S.sid = "a"; p.connect();
+  const opening = p.openSession("b"); p.input.value = "only for b";   // chosen in the history
+  const sending = p.submit(); await settle(); go(); await opening; await sending; await settle();
+  assert.deepEqual(plain(Socket.all.filter(w => w.url.includes("/ws/a")).flatMap(w => w.sent)), []);
+});
 // The README describes what "Always in this chat" really does.
 test("vscode readme describes always as it is", () => {
   assert.doesNotMatch(read("vscode/README.md"), /stops asking for commands in this chat/);
