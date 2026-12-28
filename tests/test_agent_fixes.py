@@ -218,6 +218,17 @@ def test_grep_accepts_a_filter_with_a_folder(make, workspace, monkeypatch, run, 
     assert "needle" in run(fs.grep(ctx, "needle", glob="src/**/*.py"))
 
 
+@pytest.mark.parametrize("rg", [None, str(RG)], ids=["own search", "ripgrep"])
+def test_grep_finds_accented_words_in_older_windows_files(make, workspace, monkeypatch, run, rg):
+    """read_file and edit_file read cp1250 files; grep must not claim that the text is not there."""
+    if rg and not RG.exists():
+        pytest.skip("no ripgrep")
+    monkeypatch.setattr(fs.shutil, "which", lambda n: rg)
+    _, ctx, _ = make()
+    (workspace / "old.txt").write_bytes("a szó értéke\n".encode("cp1250"))
+    assert "old.txt" in run(fs.grep(ctx, "érték"))
+
+
 def test_a_single_task_object_starts_one_subagent(make, run):
     """{"goal", "role"} instead of a list is one task (or an error), not one subagent for each field name."""
     a, ctx, _ = make()

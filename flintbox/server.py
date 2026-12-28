@@ -533,10 +533,10 @@ async def file_before(sid: str, turn: int, path: str):
     data = r["content"]
     if r["existed"] and data is None:
         raise HTTPException(413, "The file was too large to snapshot")
-    try:
-        text = data.decode("utf-8") if data is not None else ""
-    except UnicodeDecodeError:
-        raise HTTPException(415, "Not a text file") from None
+    if data and b"\0" in data[:4096] and data[:2] not in (b"\xff\xfe", b"\xfe\xff"):
+        raise HTTPException(415, "Not a text file")
+    from .tools.fs import decode
+    text = decode(data)[0] if data else ""
     return {"existed": r["existed"], "content": text}
 
 

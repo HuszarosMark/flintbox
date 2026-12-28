@@ -6,6 +6,7 @@ import fnmatch
 import os
 import re
 import shutil
+from pathlib import Path
 
 from . import ToolContext, ToolError, tool
 from .. import store
@@ -267,6 +268,11 @@ async def grep(ctx: ToolContext, pattern: str, path: str = ".", glob: str = "", 
                                                     stderr=asyncio.subprocess.PIPE)
         out, err = await proc.communicate()
         lines = out.decode("utf-8", "replace").splitlines()
+        if not pattern.isascii() and proc.returncode != 2:  # accented words in files of older Windows programs
+            proc = await asyncio.create_subprocess_exec(args[0], "--encoding", "windows-1250", *args[1:], cwd=str(root) if inside else None,
+                                                        stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
+            known = {ln.split(":", 1)[0] for ln in lines}
+            lines += [ln for ln in (await proc.communicate())[0].decode("utf-8", "replace").splitlines() if ln.split(":", 1)[0] not in known]
         if inside:
             lines = [str(root).rstrip("\\/") + os.sep + ln[2:] if ln[:2] in ("./", ".\\") else ln for ln in lines]
         if proc.returncode == 2 and not lines and (why := err.decode("utf-8", "replace").strip()):  # e.g. a mistake in the pattern
@@ -289,14 +295,18 @@ async def grep(ctx: ToolContext, pattern: str, path: str = ".", glob: str = "", 
                     files += [x for f in fs if (x := os.path.join(dp, f)) and (not glob or _fits(os.path.relpath(x, root).replace("\\", "/"), wanted))]
             for f in files:
                 try:
-                    with open(f, encoding="utf-8", errors="strict") as fh:
-                        for i, line in enumerate(fh, 1):
-                            if rx.search(line):
-                                lines.append(f"{f}:{i}: {line.rstrip()[:300]}")
-                                if len(lines) >= 300:
-                                    return
-                except (UnicodeDecodeError, OSError):
+                    if os.path.getsize(f) > 20 << 20:
+                        continue
+                    raw = Path(f).read_bytes()
+                except OSError:
                     continue
+                if b"\0" in raw[:4096] and raw[:2] not in (b"\xff\xfe", b"\xfe\xff"):
+                    continue
+                for i, line in enumerate(decode(raw)[0].splitlines(), 1):
+                    if rx.search(line):
+                        lines.append(f"{f}:{i}: {line.rstrip()[:300]}")
+                        if len(lines) >= 300:
+                            return
 
         await asyncio.to_thread(scan)
     lines, left = _without_secrets(lines, root)
