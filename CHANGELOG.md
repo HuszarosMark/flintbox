@@ -3,7 +3,7 @@
 Versions follow `MAJOR.MINOR.PATCH`. Patch builds are usually not published separately: their changes are then listed
 under the minor version they belong to, and they are included in the next published release.
 
-## Unreleased
+## 0.24.15 – 2026-12-28
 
 - Connectors: two changes at once no longer start a program twice, a damaged plugin no longer stops all the others, long
   tool lists are read completely and again when the server changes them, and a program that hangs no longer holds up every
