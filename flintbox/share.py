@@ -435,6 +435,7 @@ async def _ask(p: dict, model: str, body: dict, path: str, gone: asyncio.Task, t
     client = httpx.AsyncClient(timeout=httpx.Timeout(3600, connect=15), verify=tls.verify(p), trust_env=tls.by_proxy(p["base_url"]))
 
     async def send():
+        nonlocal p, url
         if ticket:
             await ticket.enter(p, model)
         if eid:
@@ -444,6 +445,8 @@ async def _ask(p: dict, model: str, body: dict, path: str, gone: asyncio.Task, t
             except Exception as e:  # noqa: BLE001
                 log.warning("engine model %s: %s", eid, e)
                 raise serve.Busy(503, f"The model could not be started: {str(e).splitlines()[0][:300]}") from e
+            p = engine.connection(p)
+            url = p["base_url"].rstrip("/") + "/" + path.removeprefix("/v1").lstrip("/")
         return await client.send(client.build_request("POST", url, headers=_headers(p), json={**body, "model": model}), stream=True)
 
     ask = asyncio.create_task(send())

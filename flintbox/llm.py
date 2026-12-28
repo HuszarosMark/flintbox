@@ -215,6 +215,10 @@ class LLM:
         if self.provider.get("engine"):  # a llama.cpp model managed by Flintbox: start it on first use
             from . import engine
             await engine.ensure(self.provider["engine"])
+            now = engine.connection(self.provider)
+            if now["base_url"] != self.base:  # somebody else had its port
+                self.provider, self.base = now, now["base_url"].rstrip("/")
+                self.headers["Authorization"] = f"Bearer {now['api_key']}"
 
     async def list_models(self) -> list[str]:
         await self._engine()

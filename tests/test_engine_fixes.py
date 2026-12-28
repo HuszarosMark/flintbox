@@ -3,12 +3,18 @@
 from __future__ import annotations
 import asyncio
 import json
-from flintbox import rented, train
+import pytest
+from flintbox import config, engine, llm, rented, train
 from test_engine_lifecycle import REAL_BUSY, REAL_HEALTHY, REAL_START, reply, server  # noqa: F401
 from test_engine_memory import FakeProc, fake  # noqa: F401
 from test_polystrata import NEWER, install, poly, source_zip  # noqa: F401
 from test_rented import cfg, crash, metrics, pod, until  # noqa: F401
 from fake_machine import add
+
+
+def chat(h):
+    n = int(h.headers.get("Content-Length") or 0)
+    return h.rfile.read(n) if n else b""
 
 
 def test_stop_and_close_ends_a_paid_training(run, pod, monkeypatch):  # noqa: F811
@@ -33,3 +39,30 @@ def test_stop_and_close_ends_a_paid_training(run, pod, monkeypatch):  # noqa: F8
 def adapt_start(c):
     from flintbox import adapt
     return adapt.start(c)
+
+
+def test_the_first_message_never_goes_to_a_stranger(fake, run, monkeypatch, server):  # noqa: F811
+    """A program that took the model's port must not get the conversation, not even its first message."""
+    _, m = fake
+    got = []
+
+    def stranger(h):
+        body = chat(h)
+        if h.command == "POST":
+            got.append(body.decode())
+        reply(h, *((200, {"status": "ok"}) if h.path == "/health" else (401, {"error": "Invalid API Key"})))
+    port = server(stranger)
+    c = config.load()
+    next(e for e in c["engines"] if e["id"] == m["id"])["port"] = port
+    config.save(c)
+    engine.upsert({"id": m["id"]})
+    own = engine._healthy
+
+    async def healthy(p, timeout=2):
+        return await (REAL_HEALTHY(p, timeout) if p == port else own(p, timeout))
+    monkeypatch.setattr(engine, "_healthy", healthy)
+    model = llm.LLM(config.get_provider(config.load(), engine.provider_id(m["id"])), "")
+    with pytest.raises(llm.LLMError):  # the fake model has no real port: only who was asked counts here
+        run(model.complete([{"role": "user", "content": "my secret"}]))
+    assert engine.get(m["id"])["port"] != port  # the stranger was recognised
+    assert not any("my secret" in x for x in got), "the stranger got the conversation (and the model's key)"

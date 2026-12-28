@@ -233,6 +233,12 @@ def provider_id(eid: str) -> str:
     return f"flintbox-engine-{eid}"
 
 
+def connection(p: dict) -> dict:
+    """The connection of an engine model with its present address and key: `ensure` may have given it a new port."""
+    m = get(p.get("engine") or "")
+    return {**p, "base_url": f"http://127.0.0.1:{m['port']}/v1", "api_key": m.get("key") or p.get("api_key") or ""} if m and m.get("port") else p
+
+
 def upsert(spec: dict) -> dict:
     """Create or update an engine model and its connection (provider) in the shared config."""
     cfg = config.load()
