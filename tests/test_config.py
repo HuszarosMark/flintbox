@@ -4,6 +4,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
 
 from flintbox import config
 
@@ -48,10 +49,12 @@ def test_save_and_load_round_trip():
     assert config.load()["secrets"]["FB_ROUND_TRIP"] == "v"
 
 
-def test_get_provider_falls_back_to_the_first():
+def test_get_provider_never_takes_another_connection_instead():
     cfg = {"active": {"provider": "b"}, "providers": [{"id": "a"}, {"id": "b"}]}
     assert config.get_provider(cfg)["id"] == "b"
-    assert config.get_provider(cfg, "missing")["id"] == "a"
+    for broken, pid in ((cfg, "missing"), ({**cfg, "active": {"provider": "gone"}}, None), ({**cfg, "providers": []}, None)):
+        with pytest.raises(config.NoConnection):
+            config.get_provider(broken, pid)
 
 
 # ---------------------------------------------------------------- data folder

@@ -193,6 +193,22 @@ def test_a_deleted_collection_does_not_come_back(run, tmp_path):
         rag.delete_collection(c)
 
 
+def test_documents_never_go_to_another_provider(run, monkeypatch):
+    sent = []
+    cfg = {"active": {"provider": "cloud", "model": "x"}, "providers": [{"id": "cloud", "base_url": "https://cloud.test/v1"}]}
+    monkeypatch.setattr(rag, "load", lambda: cfg)
+
+    def answer(req):
+        sent.append(str(req.url))
+        return httpx.Response(200, json={"data": [{"index": 0, "embedding": [1.0]}]})
+    monkeypatch.setattr(rag.httpx, "AsyncClient", lambda **kw: REAL_CLIENT(transport=httpx.MockTransport(answer)))
+    try:
+        run(rag.embed("deleted-ollama", "bge-m3", ["confidential text"]))
+    except Exception:  # noqa: BLE001 - an error is the right answer
+        pass
+    assert not sent, f"the text was sent to {sent}"
+
+
 def test_pages_stay_when_the_site_answers_busy(web, run):
     c, site = web
     site["/"] = _html("start", "/a", "/b")

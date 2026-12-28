@@ -9,6 +9,7 @@ import pytest
 from fastapi.testclient import TestClient
 from test_agent_guard import mk, org, permit, read_web  # noqa: E402, F401 - fixtures
 from flintbox import auth, config, server, store  # noqa: E402
+from flintbox.agent import Agent  # noqa: E402
 
 
 @pytest.fixture
@@ -61,3 +62,18 @@ def test_a_second_attachment_with_the_same_name_keeps_the_first(client, workspac
     paths = [client.post(f"/api/upload/{sid}", json={"name": "report.txt", "data": base64.b64encode(t).decode()}).json()["path"]
              for t in (b"first", b"second")]
     assert Path(paths[0]).read_bytes() == b"first"
+
+
+def test_a_conversation_whose_model_connection_is_gone_does_not_use_another_one(run, workspace, keep_config):
+    cfg = json.loads(json.dumps(config.load()))
+    cfg["providers"] = [{"id": "cloud", "name": "Cloud", "base_url": "https://cloud.example/v1", "models": ["big"]}]
+    cfg["active"] = {"provider": "cloud", "model": "big"}
+    cfg["subagent"] = {"provider": "my-local", "model": "small"}
+    config.save(cfg)
+    sid = store.create_session(str(workspace), "t")["id"]
+    store.update_session(sid, meta={"model": {"provider": "my-local", "model": "small"}})
+    try:
+        prov, model = Agent(sid, None, workspace=str(workspace))._model()
+    except Exception:  # noqa: BLE001 - a clear error is right
+        return
+    assert (prov["id"], model) != ("cloud", "small"), "the local model's conversation goes to the cloud connection"

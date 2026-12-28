@@ -226,10 +226,10 @@ window.DataPrep = (() => {
     const c = D.s.model, ps = D.meta.providers || [], a = D.meta.model || {};
     const rent = String(c.provider).startsWith("machine:") ? window.Machines.byId(c.provider.slice(8)) : null;
     const p = rent ? { name: rent.name, models: [], local: false, rent } : c.provider ? ps.find(x => x.id === c.provider) : ps.find(x => x.id === a.provider);
-    return { c, ps, p, name: c.provider ? c.model : a.model, local: p ? p.local : true };
+    return { c, ps, p, name: c.provider ? c.model : a.model, local: p ? p.local : !c.provider, gone: !!c.provider && !p };
   }
   function drawModel() {
-    const P = D.meta.prompts, { c, ps, p, name, local } = modelPick();
+    const P = D.meta.prompts, { c, ps, p, name, local, gone } = modelPick();
     $("#dpModel").innerHTML = `<b>${icon("spark", 15)} Model</b>
       <div class="field" style="margin-top:8px"><label>Connection</label><select class="inp" id="dpProv"><option value="">As in Settings › Models${D.meta.model?.model ? ` (${esc(D.meta.model.model)})` : ""}</option>${ps.map(x => `<option value="${esc(x.id)}" ${c.provider === x.id ? "selected" : ""}>${esc(x.name)}${x.local ? "" : " · another computer"}</option>`).join("")}${window.Machines.all().map(x => `<option value="machine:${esc(x.id)}" ${c.provider === "machine:" + x.id ? "selected" : ""}>${esc(x.name)} · rented machine</option>`).join("")}</select></div>
       <div class="btns" style="margin:-4px 0 8px"><button class="btn sm ghost" id="dpMach">${icon("sliders", 13)} Rented machines…</button></div>
@@ -239,8 +239,8 @@ window.DataPrep = (() => {
         <div class="faint">For example a rented GPU's hourly rate; the run shows its cost so far.</div></div>
       <div class="field"><label>Requests at a time</label><input class="inp" id="dpPar" type="number" min="1" max="${D.meta.max_parallel || 64}" style="width:90px" value="${c.parallel}">
         <div class="faint">2 suits one local GPU. A rented GPU or a paid service answers many at once: 16 to 64.</div></div>
-      <div style="margin:6px 0">${local ? `<span class="badge ok">on this computer</span>` : `<span class="badge warn">${p?.rent ? "rented machine" : "another computer"}</span> <span class="faint">The text the model reads goes to ${esc(p?.name || "it")}.</span>`}</div>
-      ${local ? "" : `<label class="switch"><input type="checkbox" id="dpPriv" ${c.send_private ? "checked" : ""}><span class="tr"></span>Send my files and knowledge bases too</label>
+      <div style="margin:6px 0">${gone ? `<div class="errbox">The connection or machine chosen before does not exist any more. Choose another one above.</div>` : local ? `<span class="badge ok">on this computer</span>` : `<span class="badge warn">${p?.rent ? "rented machine" : "another computer"}</span> <span class="faint">The text the model reads goes to ${esc(p?.name || "it")}.</span>`}</div>
+      ${local || gone ? "" : `<label class="switch"><input type="checkbox" id="dpPriv" ${c.send_private ? "checked" : ""}><span class="tr"></span>Send my files and knowledge bases too</label>
         <div class="faint" style="margin:2px 0 6px">Off: only web pages and Hugging Face data may go there; a setup with your own files does not start.</div>`}
       <div class="faint">It cleans the text and writes the examples; nothing trains meanwhile, so it may use the GPU.</div>
       <div class="btns" style="margin-top:8px"><button class="btn sm" id="dpCheck" ${p?.rent ? 'style="display:none"' : ""}>${icon("check", 13)} Check it answers</button><button class="btn sm ghost" id="dpSet">${icon("sliders", 13)} Settings</button></div><div class="faint" id="dpCheckRes" style="margin-top:6px"></div>

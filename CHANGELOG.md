@@ -23,6 +23,9 @@ under the minor version they belong to, and they are included in the next publis
   base page shows what could not be read, and a watched file that another program has open is tried again.
 - **Fixed: removing a folder also removed documents of other folders** whose name starts the same way. Two uploads with the same file name are both
   kept, dropped folders are explained instead of ignored, and the details stay as they are while a run goes on.
+- **Fixed: work for a connection that was deleted went to the first connection in the list,** which could be a cloud service. This concerned
+  conversations and subagents with their own model and the embedding model of a knowledge base. Now nothing is sent and Flintbox says which
+  connection is missing.
 
 ## 0.24.6 – 2026-12-28
 

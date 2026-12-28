@@ -74,7 +74,7 @@ class Runner:
             await self.agent.run_turn(content, display=display)
         except Exception as e:  # noqa: BLE001
             log.exception("turn failed")
-            await self.emit({"type": "error", "text": f"{type(e).__name__}: {e}"})
+            await self.emit({"type": "error", "text": str(e) if isinstance(e, config.NoConnection) else f"{type(e).__name__}: {e}"})
         finally:
             await self.emit({"type": "turn_end"})
             if store.get_session(self.sid):
@@ -293,6 +293,11 @@ async def index():
     html = html.replace('data-theme="dark">', f'data-theme="dark" data-app="{apps.APP}">', 1)
     html = html.replace("<title>Flintbox</title>", f"<title>{a['name']}</title>", 1)
     return HTMLResponse(html)
+
+
+@app.exception_handler(config.NoConnection)
+async def _no_connection(_req, e):
+    return JSONResponse({"detail": str(e)}, 400)
 
 
 @app.get("/api/app")

@@ -356,12 +356,21 @@ def missing_vars(value, cfg: dict | None = None) -> list[str]:
                    if m.group(2) is None and not (secrets.get(m.group(1)) or os.environ.get(m.group(1)))})
 
 
+class NoConnection(RuntimeError):
+    """The chosen model connection does not exist (any more). The text is for the user."""
+
+
 def get_provider(cfg: dict, pid: str | None = None) -> dict:
-    pid = pid or cfg["active"]["provider"]
-    for p in cfg["providers"]:
+    """The connection `pid`, or the active one. Never another one instead: what was meant for a model on this computer could
+    then go to a cloud service."""
+    pid = pid or (cfg.get("active") or {}).get("provider")
+    for p in cfg.get("providers") or []:
         if p["id"] == pid:
             return p
-    return cfg["providers"][0]
+    if not cfg.get("providers"):
+        raise NoConnection("There is no model connection yet. Add one in Settings › Models.")
+    raise NoConnection(f"The model connection “{pid}” that was chosen for this does not exist any more. Nothing was sent. "
+                       "Choose another model (for subagents and knowledge bases: in their settings).")
 
 
 _GONE = object()
