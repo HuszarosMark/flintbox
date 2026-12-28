@@ -27,6 +27,15 @@ def body(m):
     return m[-1]["content"].split("---\n", 1)[1]
 
 
+def qa(m):
+    first = body(m).split("\n\n")[0]
+    return json.dumps([{"question": f"How does {first.split()[0]} keep water warm?", "answer": first}])
+
+
+def chat(m):
+    return body(m) if m[0]["content"] == dataprep.CLEAN_SYSTEM else qa(m)
+
+
 def doc(i):
     return "\n\n".join(f"Topic{i} paragraph {j} explains how machine number{i}x{j} keeps the water warm during winter "
                        "and why owners check the pressure every month." for j in range(4))
@@ -86,3 +95,16 @@ def test_an_empty_cleaning_answer_does_not_drop_the_document_for_good(tmp_path):
     except RuntimeError as e:
         pytest.fail(f"preparing again with a working model ({llm.calls} model calls): {e}")
     assert m["docs"] == 3, f"documents kept after preparing again: {m['docs']}, model asked {llm.calls} times"
+
+
+def test_an_example_answer_that_is_not_json_is_asked_again_next_time(tmp_path):
+    """Docs §4: a piece whose answer failed gives no examples and is not cached, so preparing again asks once more."""
+    s = spec(tmp_path, type="qlora")
+    bad = LLM(lambda m: body(m) if m[0]["content"] == dataprep.CLEAN_SYSTEM else "Sorry, I cannot help with that.")
+    with pytest.raises(RuntimeError):
+        go(s, bad)
+    try:
+        m, _ = go(s, LLM(chat))
+    except RuntimeError as e:
+        pytest.fail(f"preparing again with a working model: {e}")
+    assert m["counts"]["chat_train"] + m["counts"]["chat_eval"] == 3

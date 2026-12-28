@@ -624,14 +624,17 @@ class _Model:
     async def pairs(self, title: str, where: str, text: str, n: int, style: str) -> list[dict]:
         system = QA_SYSTEM.format(n=n, style=STYLES[style])
         f = self._cached("pairs", system, text)
+        nothing = lambda s: re.fullmatch(r"(?:```\w*\s*)?\[\s*\]\s*(?:```)?", s.strip()) is not None  # the text gives no example  # noqa: E731
         if f.exists():
-            self.stats["cached"] += 1
-            return parse_pairs(f.read_text(encoding="utf-8"))
+            out = f.read_text(encoding="utf-8")
+            if (got := parse_pairs(out)) or nothing(out):
+                self.stats["cached"] += 1
+                return got
         user = f"Source: {title} ({where})\n\n---\n{text}"
         try:
             out = await self._ask(system, user, 0.3, 400 + n * (700 if style == "detailed" else 350))
             got = parse_pairs(out)
-            if not got and out.strip() not in ("[]", ""):  # not JSON: ask once more, firmly
+            if not got and out.strip() and not nothing(out):  # not JSON: ask once more, firmly
                 out = await self._ask(system, user + "\n\n---\nReturn ONLY the JSON array.", 0.1,
                                       400 + n * (700 if style == "detailed" else 350))
                 got = parse_pairs(out)
@@ -639,6 +642,9 @@ class _Model:
             return []
         except Exception as e:  # noqa: BLE001
             _log(self.job, f"model error on {where}: {str(e)[:200]}")
+            self.stats["errors"] += 1
+            return []
+        if not got and not nothing(out):  # no answer in the asked form: not kept, so the next run asks again
             self.stats["errors"] += 1
             return []
         f.write_text(out, encoding="utf-8")
@@ -667,9 +673,9 @@ class _Model:
 
     async def rejected(self, question: str) -> str:
         f = self._cached("reject", REJECT_SYSTEM, question)
-        if f.exists():
+        if f.exists() and (out := f.read_text(encoding="utf-8")).strip():
             self.stats["cached"] += 1
-            return f.read_text(encoding="utf-8")
+            return out
         try:
             out = await self._ask(REJECT_SYSTEM, question, 0.7, 500)
         except asyncio.CancelledError:
@@ -678,7 +684,8 @@ class _Model:
             _log(self.job, f"model error (rejected answer): {str(e)[:200]}")
             self.stats["errors"] += 1
             return ""
-        f.write_text(out, encoding="utf-8")
+        if out:
+            f.write_text(out, encoding="utf-8")
         return out
 
 
