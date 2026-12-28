@@ -40,6 +40,11 @@ def folder() -> Path:
     return Path(d) if d else LOGS_DIR / "audit"
 
 
+def _sound(s: str) -> str:
+    """Half an emoji cannot be written as UTF-8, and an entry that cannot be written would be missing."""
+    return s.encode("utf-8", "replace").decode("utf-8")
+
+
 def _redact(v, secrets: list[str]):
     if isinstance(v, str):
         for s in secrets:
@@ -48,9 +53,10 @@ def _redact(v, secrets: list[str]):
         v = _MASK_RE.sub(lambda m: m.group(1) + "••••", v)
         from .guard import _SECRET_RE
         v = _SECRET_RE.sub("••••", v)
+        v = _sound(v)
         return v if len(v) <= 2000 else v[:2000] + f"… [{len(v) - 2000} more]"
     if isinstance(v, dict):
-        return {k: ("••••" if re.search(r"(?i)key|token|secret|password", str(k)) and isinstance(x, str) and x
+        return {_sound(k) if isinstance(k, str) else k: ("••••" if re.search(r"(?i)key|token|secret|password", str(k)) and isinstance(x, str) and x
                     else _redact(x, secrets)) for k, x in v.items()}
     if isinstance(v, (list, tuple)):
         return [_redact(x, secrets) for x in list(v)[:50]]
