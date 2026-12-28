@@ -135,6 +135,7 @@ def _headers(p: dict) -> dict:
 
 
 async def _provider_models(p: dict) -> list[str]:
+    """provider_models, empty when it does not run."""
     return await provider_models(p) or []
 
 
@@ -154,9 +155,13 @@ async def provider_models(p: dict) -> list[str] | None:
     return list(p.get("models") or []) or live
 
 
+_last: dict[str, list[str]] = {}  # connection -> its models when it answered last
+
+
 async def routes(fresh: bool = False) -> dict[str, dict]:
     """{public model name: {"provider", "model", "ctx", "owner"}}, the active model first. The same name in two connections:
-    the first in the settings keeps it, the other gets "@connection" added, whichever of them is active."""
+    the first in the settings keeps it, the other gets "@connection" added, whichever of them is active, and also while the
+    program of the first is closed: a name never becomes another model by itself."""
     if not fresh and time.monotonic() - _routes["t"] < ROUTES_TTL and _routes["v"]:
         return _routes["v"]
     cfg = config.load()
@@ -164,10 +169,15 @@ async def routes(fresh: bool = False) -> dict[str, dict]:
     provs = sorted(shared_providers(cfg), key=lambda p: order[p["id"]])
     lists = await asyncio.gather(*(_provider_models(p) for p in provs))
     out: dict[str, dict] = {}
+    held: set[str] = set()  # names of programs that are closed now
     active = cfg.get("active") or {}
     for p, names in zip(provs, lists):
+        if not names:
+            held.update(p.get("models") or _last.get(p["id"], ()))
+            continue
+        _last[p["id"]] = names
         for n in names:
-            out[n if n not in out else f"{n}@{p['id']}"] = {
+            out[n if n not in out and n not in held else f"{n}@{p['id']}"] = {
                 "provider": p["id"], "model": n, "ctx": int(p.get("context_length") or 0), "owner": p.get("name") or p["id"]}
     # the model in use comes first: clients take it as their default
     now = (active.get("provider"), active.get("model"))

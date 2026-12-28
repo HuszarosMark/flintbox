@@ -84,6 +84,12 @@ def srv(monkeypatch, tmp_path):
     share._routes.update(t=0.0, v={})
 
 
+async def call(method, path, key=KEY, **kw):
+    t = httpx.ASGITransport(app=share.web, client=("192.168.1.20", 5000), raise_app_exceptions=False)
+    async with httpx.AsyncClient(transport=t, base_url="http://x") as c:
+        return await c.request(method, path, headers={"Authorization": f"Bearer {key}"}, **kw)
+
+
 def test_a_connector_switched_off_right_after_a_change_does_not_run_on(manager, run, tmp_path):
     """When a connector is changed and switched off in quick succession, none of its programs may keep running."""
     pids = tmp_path / "pids"
@@ -329,3 +335,16 @@ def test_a_damaged_marketplace_does_not_hide_the_others(monkeypatch, tmp_path):
     except Exception as e:  # noqa: BLE001
         got = f"{type(e).__name__}: {e}"
     assert "fine" in got, got
+
+
+def test_a_model_name_does_not_move_when_its_program_is_closed(srv, run):
+    """`qwen` is the model of the first connection. While that program is closed it is not offered; it never silently is
+    another connection's model."""
+    async def go():
+        before = (await call("POST", "/v1/chat/completions", json={"model": "qwen", "messages": []})).json()
+        assert before["choices"][0]["message"]["content"] == "a"
+        del srv.up["a"]
+        share._routes["t"] = 0.0  # 20 seconds later
+        await call("POST", "/v1/chat/completions", json={"model": "qwen", "messages": []})
+        assert srv.asked == ["a"], f"the same name was answered by {srv.asked}"
+    run(go())

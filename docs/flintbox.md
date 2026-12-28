@@ -61,7 +61,7 @@ at one OpenAI-compatible address: `http://<this computer's IP>:<port>/v1` (port 
 
 - **What is shared.** Every connection to a server on this computer, engine models included; an engine model starts with
   the first request and stops when idle, as usual. Cloud connections can be chosen too, but others then use your key.
-  The active model is listed first. Two connections with the same model name: the second is `name@connection`.
+  The active model is listed first. Two connections with the same model name: the second is `name@connection`, also while the program of the first is closed.
 - **Endpoints.** `GET /v1/models`, `POST /v1/chat/completions`, `/v1/completions` and `/v1/embeddings`, streaming
   included. Any OpenAI-compatible program can use them.
 - **Limits.** The Flintbox window runs it, so it stops when you close Flintbox (the VS Code extension alone does not share),
