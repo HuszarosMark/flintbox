@@ -20,7 +20,7 @@ Delta = Callable[[str, str], Awaitable[None]]  # (kind: "text"|"thinking", chunk
 
 _TOOL_RE = re.compile(r"<tool_call>\s*(\{.*?\})\s*</tool_call>", re.S)
 _FN_RE = re.compile(r"<function=([\w\-\.]+)>(.*?)</function>", re.S)
-_PARAM_RE = re.compile(r"<parameter=([\w\-]+)>\s*(.*?)\s*</parameter>", re.S)
+_PARAM_RE = re.compile(r"<parameter=([\w\-]+)>[ \t]*(?:\r?\n)?(.*?)(?:\r?\n[ \t]*)?</parameter>", re.S)
 
 
 class LLMError(Exception):
@@ -80,19 +80,12 @@ def parse_text_tool_calls(text: str) -> tuple[str, list[dict]]:
                 calls.append(_mk_call(fm.group(1), {k: v for k, v in _PARAM_RE.findall(fm.group(2))}))
     if not calls:  # Qwen3-coder XML format without JSON
         for fm in _FN_RE.finditer(text):
-            calls.append(_mk_call(fm.group(1), {k: _maybe_json(v) for k, v in _PARAM_RE.findall(fm.group(2))}))
+            calls.append(_mk_call(fm.group(1), dict(_PARAM_RE.findall(fm.group(2)))))
         if calls:
             text = _FN_RE.sub("", text).replace("<tool_call>", "").replace("</tool_call>", "")
     else:
         text = _TOOL_RE.sub("", text)
     return text.strip(), calls
-
-
-def _maybe_json(v: str):
-    try:
-        return json.loads(v)
-    except Exception:
-        return v
 
 
 def _mk_call(name, args) -> dict:

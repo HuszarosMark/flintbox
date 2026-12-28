@@ -252,8 +252,12 @@ def file_before(sid: str, turn: int, path: str) -> dict | None:
     return None if r is None else {"existed": bool(r["existed"]), "content": r["content"]}
 
 
+NOT_RESTORED = " (not restored: it was 20 MB or more, so no copy was kept)"
+
+
 def rewind(sid: str, turn: int) -> list[str]:
-    """Restore every file touched at or after `turn` to its state before that turn."""
+    """Restore every file touched at or after `turn` to its state before that turn. Files that cannot be brought back are
+    in the list too, with NOT_RESTORED behind their name."""
     c = db(sid)
     rows = c.execute("SELECT path, existed, content FROM checkpoints WHERE session_id=? AND turn>=? ORDER BY id",
                      (sid, turn)).fetchall()
@@ -268,6 +272,8 @@ def rewind(sid: str, turn: int) -> list[str]:
                 p.parent.mkdir(parents=True, exist_ok=True)
                 p.write_bytes(r["content"])
                 restored.append(str(p))
+            else:
+                restored.append(str(p) + NOT_RESTORED)
         elif p.exists():
             p.unlink()
             restored.append(str(p) + " (deleted)")

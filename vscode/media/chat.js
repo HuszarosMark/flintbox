@@ -308,7 +308,7 @@
     c.querySelector("[data-u]").onclick = async () => {
       try {
         const r = await api(`/api/sessions/${S.sid}/rewind`, { method: "POST", body: { turn: ev.turn } });
-        c.querySelector(".row").innerHTML = `<span class="faint">↺ Restored ${r.restored.length} file(s) to how they were before this turn.</span>`;
+        c.querySelector(".row").innerHTML = `<span class="faint">↺ Restored ${r.restored.length} file(s) to how they were before this turn.${r.not_restored?.length ? ` <b>Not restored</b> (20 MB or more, no copy is kept): ${esc(r.not_restored.join(", "))}` : ""}</span>`;
       } catch (e) { toast(e.message); }
     };
     log.append(c); scroll();

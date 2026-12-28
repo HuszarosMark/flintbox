@@ -315,8 +315,8 @@ function approvalCard(ev) {
   const c = el("div", "ask"); c.dataset.ask = ev.id;
   const a = ev.args; let detail;
   if (ev.tool === "run_command") detail = `<pre>${esc(a.command)}</pre>${a.cwd ? `<div class="faint">folder: ${esc(a.cwd)}</div>` : ""}`;
-  else if (ev.tool === "write_file") detail = `<div class="faint mono">${esc(a.path)}</div><pre>${esc((a.content || "").split("\n").slice(0, 60).join("\n"))}</pre>`;
-  else if (ev.tool === "edit_file") detail = `<div class="faint mono">${esc(a.path)}</div><pre class="diff">${(a.old_text || "").split("\n").map(l => `<span class="del">- ${esc(l)}</span>`).join("\n")}\n${(a.new_text || "").split("\n").map(l => `<span class="add">+ ${esc(l)}</span>`).join("\n")}</pre>`;
+  else if (ev.tool === "write_file") detail = `<div class="faint mono">${esc(a.path)}</div><pre>${esc(String(a.content ?? "").split("\n").slice(0, 60).join("\n"))}</pre>`;
+  else if (ev.tool === "edit_file") detail = `<div class="faint mono">${esc(a.path)}</div><pre class="diff">${String(a.old_text ?? "").split("\n").map(l => `<span class="del">- ${esc(l)}</span>`).join("\n")}\n${String(a.new_text ?? "").split("\n").map(l => `<span class="add">+ ${esc(l)}</span>`).join("\n")}</pre>`;
   else detail = `<pre>${esc(JSON.stringify(a, null, 2))}</pre>`;
   const label = ev.tool.startsWith("mcp__") ? ev.tool.split("__").slice(1).join(" · ") : (TOOL_LABEL[ev.tool] || ev.tool);
   const why = ev.reason ? `<div class="${ev.guard ? "errbox" : "faint"}" style="margin:6px 0">${ev.guard ? "<b>Flintbox guard:</b> " : "Asks because the command "}${esc(ev.reason)}${ev.every_mode ? " It asks in every permission mode, also in Fully automatic. You can change that in Settings › Advanced." : ""}</div>` : "";
@@ -337,7 +337,7 @@ function approvalDone(id, decision) {
 }
 function clarifyCard(ev) {
   const c = el("div", "ask");
-  c.innerHTML = `<h4>Question</h4><div class="md">${MD.render(ev.question)}</div><div class="btns opts">${(ev.options || []).map(o => `<button class="btn">${esc(o)}</button>`).join("")}</div>
+  c.innerHTML = `<h4>Question</h4><div class="md">${MD.render(ev.question)}</div><div class="btns opts">${[ev.options || []].flat().map(o => `<button class="btn">${esc(o)}</button>`).join("")}</div>
     <div class="btns"><input class="inp grow" placeholder="Your own answer"><button class="btn pri">Answer</button></div>`;
   const answer = v => { send({ type: "clarify", id: ev.id, decision: "answer", text: v }); c.className = "note"; c.textContent = "Answer: " + v; };
   c.querySelectorAll(".opts .btn").forEach(b => b.onclick = () => answer(b.textContent));
@@ -454,6 +454,7 @@ async function rewindTurn(turn, text) {
   if (!confirm("Rewind to before this request?\n\nFiles changed since the request are restored, the conversation is deleted from here on, and the request text goes back into the input box.")) return;
   const r = await api(`/api/sessions/${S.sid}/rewind`, { method: "POST", body: { turn, conversation: true } });
   toast(`Restored: ${r.restored.length} files`);
+  if (r.not_restored?.length) toast(`Not restored, because no copy is kept of files of 20 MB and more: ${r.not_restored.join(", ")}`, 12000);
   await openSession(S.sid); input.value = text; autosize();
 }
 

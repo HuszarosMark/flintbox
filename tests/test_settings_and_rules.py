@@ -4,10 +4,11 @@ import os
 import subprocess
 import sys
 import time
+from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 from test_agent_guard import mk, org, permit, read_web  # noqa: E402, F401 - fixtures
-from flintbox import auth, config, server  # noqa: E402
+from flintbox import auth, config, server, store  # noqa: E402
 
 
 @pytest.fixture
@@ -52,3 +53,11 @@ def test_settings_saved_by_an_editor_with_a_byte_order_mark_are_kept(keep_config
     config.CONFIG_PATH.write_text(json.dumps(config.protect(cfg)), encoding="utf-8-sig")
     config._config = None
     assert config.load()["max_iterations"] == 77
+
+
+def test_a_second_attachment_with_the_same_name_keeps_the_first(client, workspace):
+    sid = store.create_session(str(workspace), "t")["id"]
+    import base64
+    paths = [client.post(f"/api/upload/{sid}", json={"name": "report.txt", "data": base64.b64encode(t).decode()}).json()["path"]
+             for t in (b"first", b"second")]
+    assert Path(paths[0]).read_bytes() == b"first"

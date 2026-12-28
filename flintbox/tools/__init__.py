@@ -1,6 +1,7 @@
 """Tool registry. Built-in tools register themselves with @tool; MCP tools are added dynamically."""
 from __future__ import annotations
 
+import json
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -82,6 +83,26 @@ def tool(name: str, description: str, params: dict, risk: str = "read", toolset:
         REGISTRY[name] = Tool(name, description, {"type": "object", **params}, fn, risk, toolset)
         return fn
     return deco
+
+
+def fit_args(params: dict, args: dict) -> dict:
+    """Give the arguments the types the tool asks for, where the meaning is clear: models send a file's content as an object,
+    numbers as text, or one item where a list belongs. What does not fit stays as it is; the tool then says so."""
+    def fit(v, kind):
+        if kind == "string" and v is not None and not isinstance(v, str):
+            return json.dumps(v, ensure_ascii=False, indent=2) if isinstance(v, (dict, list)) else json.dumps(v)
+        if isinstance(v, str) and kind in ("integer", "number", "boolean", "array", "object"):
+            try:
+                j = json.loads(v.strip().lower() if kind == "boolean" else v)
+            except ValueError:
+                return [v] if kind == "array" and v.strip() else v
+            ok = {"integer": int, "number": (int, float), "boolean": bool, "array": list, "object": dict}[kind]
+            if isinstance(j, ok) and (kind == "boolean" or not isinstance(j, bool)):
+                return j
+            return [j if not isinstance(j, str) else v] if kind == "array" else v
+        return v
+    props = (params or {}).get("properties") or {}
+    return {k: fit(v, (props.get(k) or {}).get("type")) for k, v in args.items()}
 
 
 def load_builtin():

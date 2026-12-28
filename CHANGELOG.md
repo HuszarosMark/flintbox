@@ -8,6 +8,9 @@ under the minor version they belong to, and they are included in the next publis
 - **Fixed: `edit_file` damaged files that are not UTF-8 and changed all Windows line ends.** One small edit turned every accented letter of an
   older file into a question mark, and git showed the whole file as changed. Files now keep their encoding and line ends, a text
   that cannot be stored no longer empties the file, and the VS Code panel shows the diff for such files too.
+- **Fixed: the agent could wait for an answer that nobody was asked for,** when a model sent a file's content as an object instead of text.
+  Arguments now get the type the tool asks for, so small models can also write JSON files.
+- Rewinding says which files it could not bring back (20 MB and more), and a second attachment with the same name no longer replaces the first.
 
 ## 0.24.6 – 2026-12-28
 

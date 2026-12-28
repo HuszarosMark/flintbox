@@ -1,7 +1,7 @@
 """The agent's loop, its tools and its context: regressions."""
 import json
 import pytest
-from flintbox import config, store
+from flintbox import config, llm, store
 from flintbox.agent import Agent
 from flintbox.tools import ToolContext, ToolError, fs
 
@@ -49,3 +49,22 @@ def test_edit_keeps_windows_line_ends(ctx, workspace, run):
     f.write_bytes(b"@echo off\r\necho one\r\necho two\r\n")
     run(fs.edit_file(ctx, "a.bat", "echo one", "echo 1"))
     assert f.read_bytes() == b"@echo off\r\necho 1\r\necho two\r\n"
+
+
+def test_rewind_restores_or_names_a_big_file(ctx, workspace, run):
+    """rewind of files over 20 MB"""
+    f = workspace / "big.csv"
+    f.write_bytes(b"a;b\n" * 5_100_000)
+    size = f.stat().st_size
+    run(fs.write_file(ctx, "big.csv", "gone"))
+    restored = store.rewind(ctx.session_id, 1)
+    assert f.stat().st_size == size or any("big.csv" in str(x) for x in restored), \
+        "the file is still overwritten and nothing says so"
+
+
+def test_text_tool_call_can_write_a_json_file(ctx, workspace, run):
+    """values of <parameter=...>"""
+    _, calls = llm.parse_text_tool_calls('<tool_call>\n<function=write_file>\n<parameter=path>\npackage.json\n</parameter>\n'
+                                         '<parameter=content>\n{"name": "x"}\n</parameter>\n</function>\n</tool_call>')
+    args = json.loads(calls[0]["function"]["arguments"])
+    assert isinstance(args["content"], str), f"content became {type(args['content']).__name__}"

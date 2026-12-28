@@ -131,6 +131,14 @@ test("a key typed in the settings is saved after the window lost and got back th
   assert.equal(put.body.secrets.HF_TOKEN, "typed-key");
 });
 
+test("an approval is shown when the model gave the file's content as an object", () => {
+  const p = page();
+  let error = null;
+  try { p.approvalCard({ id: "x", tool: "write_file", args: { path: "a.json", content: { a: 1 } } }); } catch (e) { error = e.message; }
+  assert.equal(error, null);
+  assert.equal(p.thread.querySelectorAll(".ask").length, 1);
+});
+
 test("instructions being typed stay when the agent writes its notes", async () => {
   const p = page((m, u) => u === "/api/sessions/a" ? session("a", { meta: { instructions: "old" } }) : undefined);
   await p.openSession("a"); p.S.rtab = "context"; await p.renderRight();

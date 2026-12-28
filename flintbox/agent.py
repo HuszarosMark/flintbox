@@ -17,7 +17,7 @@ from .config import DATA_DIR, IS_WIN, PERSONAS_DIR
 from .llm import LLM, LLMError
 from .mcp_manager import MANAGER
 from .repeats import Repeats
-from .tools import REGISTRY, Tool, ToolContext, ToolError
+from .tools import REGISTRY, Tool, ToolContext, ToolError, fit_args
 from .tools.hermes import all_skills, mem_entries, parse_frontmatter
 
 BASE_PROMPT = """# How you work
@@ -842,6 +842,7 @@ class Agent:
                 raise ValueError("arguments must be a JSON object")
         except Exception as e:
             return f"Error: invalid JSON arguments ({e}). Resend the call with valid JSON.", True
+        args = fit_args(t.params, args)  # before the user is asked: the question shows what will happen
         ok, why = await self.permit(t, args, ctx)
         if not ok:
             return why, True

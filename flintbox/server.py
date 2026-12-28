@@ -496,7 +496,8 @@ async def rewind(sid: str, body: dict = Body(...)):
     if body.get("conversation"):
         store.truncate_messages(sid, turn)
         store.update_session(sid, meta={"turn": turn - 1, "compact_from": 0, "summary": ""})
-    return {"restored": restored}
+    lost = [p.removesuffix(store.NOT_RESTORED) for p in restored if p.endswith(store.NOT_RESTORED)]
+    return {"restored": [p for p in restored if not p.endswith(store.NOT_RESTORED)], "not_restored": lost}
 
 
 @app.get("/api/search")
@@ -636,8 +637,12 @@ async def upload(sid: str, body: dict = Body(...)):
     d.mkdir(parents=True, exist_ok=True)
     name = Path(body["name"]).name
     data = base64.b64decode(body["data"].split(",", 1)[-1])
-    (d / name).write_bytes(data)
-    return {"path": str(d / name)}
+    f, i = d / name, 1
+    while f.exists() and f.read_bytes() != data:  # another file of the same name, attached earlier: that one stays
+        i += 1
+        f = d / f"{Path(name).stem} ({i}){Path(name).suffix}"
+    f.write_bytes(data)
+    return {"path": str(f)}
 
 
 # ---------------- tools / mcp / skills / memory / personas ----------------
