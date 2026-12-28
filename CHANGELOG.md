@@ -3,6 +3,22 @@
 Versions follow `MAJOR.MINOR.PATCH`. Patch builds are usually not published separately: their changes are then listed
 under the minor version they belong to, and they are included in the next published release.
 
+## Unreleased
+
+A stable release: it only corrects the serious faults of 0.24.18 and before.
+
+- PowerShell commands whose result is a table, such as `Get-ChildItem | Select-Object Name, Length`, show their output to the
+  model again. Since 0.24.18 it was told that there was none.
+- The guard finds keys in web searches and MCP calls again when they stand on a line of their own (since 0.24.18).
+- Knowledge bases: long table rows in web pages are indexed in full again (since 0.24.18), and so are the column names of wide CSV
+  and Excel files. HTML tables stay in one piece. Flintbox offers to rebuild your knowledge bases once; do it if you use web pages or
+  wide tables.
+- Refreshing a knowledge base with hundreds of single files no longer freezes the program (since 0.24.18), and removing many files at
+  once is quick.
+- Model Builder: closing the window right after *Stop* passes the stop on to the rented machine. A training in WSL is ended too.
+- A mistake in a hand-edited `config.json` no longer costs you connections and keys: the file is kept among the backups before
+  anything is left out, and a message says where.
+
 ## 0.24.18 – 2026-12-28
 
 - *Always* on a command card covers only commands that stay in the folder and are not risky. Before, one *Always* let every
