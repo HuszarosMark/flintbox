@@ -697,12 +697,16 @@ async def memory():
 
 @app.put("/api/memory")
 async def put_memory(body: dict = Body(...)):
-    if "memory" in body:
-        (MEMORY_DIR / "MEMORY.md").write_text(body["memory"], encoding="utf-8")
-    if "user" in body:
-        (MEMORY_DIR / "USER.md").write_text(body["user"], encoding="utf-8")
-    if "soul" in body:
-        (DATA_DIR / "SOUL.md").write_text(body["soul"], encoding="utf-8")
+    """`base`: the texts as the page got them. The agent writes these files too: what it added meanwhile is not overwritten."""
+    files = {"memory": MEMORY_DIR / "MEMORY.md", "user": MEMORY_DIR / "USER.md", "soul": DATA_DIR / "SOUL.md"}
+    lines = lambda s: s.replace("\r\n", "\n").strip()  # noqa: E731
+    base = body.get("base") or {}
+    for k, f in files.items():
+        if k in body and k in base and f.exists() and lines(f.read_text(encoding="utf-8")) not in (lines(base[k]), lines(body[k])):
+            raise HTTPException(409, f"{f.name} was changed meanwhile, probably by the agent. Copy your text, open this page again and add it there.")
+    for k, f in files.items():
+        if k in body:
+            f.write_text(body[k], encoding="utf-8")
     return {"ok": True}
 
 
@@ -1219,7 +1223,10 @@ async def engine_settings(body: dict = Body(...)):
     for k in ("vram_reserve_mib", "ram_keep_gib", "idle_unload_min"):
         if k in body:
             v = body[k]
-            ec[k] = None if v in (None, "") else max(0.0, float(v))
+            if v in (None, ""):
+                ec.pop(k, None)  # the default
+            else:
+                ec[k] = max(0.0, float(v))
     for k in ("evict", "moe_cache", "mtp"):
         if k in body:
             ec[k] = bool(body[k])

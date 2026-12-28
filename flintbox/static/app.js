@@ -367,7 +367,7 @@ function handle(ev) {
       break;
     }
     case "todo": S.todos = ev.todos; if (S.rtab === "plan") renderRight(); if (ev.todos.length && $("#right").classList.contains("hidden") && S.view === "chat") $("#right").classList.remove("hidden"); break;
-    case "notes": if (S.session) S.session.meta.notes = ev.notes; if (S.rtab === "context") renderRight(); break;
+    case "notes": if (S.session) S.session.meta.notes = ev.notes; if (S.rtab === "context") typing() ? notesOnly(ev.notes) : renderRight(); break;
     case "usage": updateCtx(ev.prompt_tokens, ev.context_length); break;
     case "speed": S.cur && (S.cur.last = ev); break;
     case "files_changed": S.changed = [...new Set([...S.changed, ...ev.files])]; if (S.rtab === "files") renderRight(); break;
@@ -376,7 +376,7 @@ function handle(ev) {
     case "rag": if (S.cur) ragNote(S.cur.body, ev.hits, ev.error); break;
     case "error": (S.cur ? S.cur.body : thread()).append(el("div", "errbox", esc(ev.text))); scroll(); break;
     case "session_updated": $("#title").value = ev.title; loadSessions(); break;
-    case "memory_updated": if (S.rtab === "memory") renderRight(); break;
+    case "memory_updated": if (S.rtab === "memory" && !typing()) renderRight(); break;
     case "skills_updated": S.commands = []; break;
     case "turn_end": setRunning(false); S.cur = null; loadSessions(); break;
   }
@@ -555,7 +555,7 @@ document.querySelectorAll("#rtabs button").forEach(b => b.onclick = () => {
   S.rtab = b.dataset.t; document.querySelectorAll("#rtabs button").forEach(x => x.classList.toggle("on", x === b)); renderRight();
 });
 async function renderRight() {
-  const p = $("#rpane"); p.innerHTML = "";
+  const p = $("#rpane"); p.innerHTML = ""; S.drawn = null;
   if (S.rtab === "plan") {
     if (!S.todos.length) p.append(el("div", "muted", "For multi-step tasks the agent keeps its plan here."));
     for (const t of S.todos) p.append(el("div", `todo ${t.status}`, `<span class="bx">${t.status === "done" ? icon("check", 11) : ""}</span><span>${esc(t.content)}</span>`));
@@ -576,7 +576,8 @@ async function renderRight() {
       <div><label>The agent's notes (MEMORY.md)</label><textarea class="inp" id="mMem" rows="9">${esc(m.memory)}</textarea></div>
       <div class="faint">Entries are separated by §. The agent adds to it itself with the memory tool.</div>
       <div><button class="btn pri" id="mSave">Save</button></div>`;
-    $("#mSave").onclick = async () => { await api("/api/memory", { method: "PUT", body: { user: $("#mUser").value, memory: $("#mMem").value } }); toast("Memory saved"); };
+    drawn();
+    $("#mSave").onclick = () => saveMemory(m, { user: $("#mUser").value, memory: $("#mMem").value });
     return;
   }
   if (S.rtab === "context") {
@@ -591,6 +592,7 @@ async function renderRight() {
         <div class="btns"><input class="inp grow" id="cKnPath" placeholder="Path"><button class="btn sm" id="cKnAdd">Add</button><button class="btn sm" id="cKnPick">Browse…</button></div></div>
       <div><label>Living notes – survive compaction, the agent writes them too</label><textarea class="inp" id="cNotes" rows="6">${esc(meta.notes)}</textarea></div>
       <div><button class="btn pri" id="cSave">Save</button></div>`;
+    drawn();
     let kn = [...(meta.knowledge || [])];
     const cb = p.querySelector("#cColl");
     const colls = await api("/api/rag/collections").catch(() => []), on = new Set(meta.collections || []);
@@ -605,10 +607,15 @@ async function renderRight() {
     $("#cSave").onclick = async () => {
       S.session = await api(`/api/sessions/${S.sid}`, { method: "PATCH", body: { meta: { persona: $("#cPersona").value, instructions: $("#cInstr").value, notes: $("#cNotes").value, knowledge: kn,
         collections: [...document.querySelectorAll("#cColl input:checked")].map(i => i.value), rag_auto: $("#cRagAuto").checked } } });
-      toast("Saved");
+      drawn(); toast("Saved");
     };
   }
 }
+// The text fields of the side panel, as they were drawn or saved: anything else in them is being typed and must stay.
+const FIELDS = ["cInstr", "cNotes", "mUser", "mMem"];
+const drawn = () => { S.drawn = Object.fromEntries(FIELDS.map(id => [id, $("#" + id)?.value])); };
+const typing = () => FIELDS.some(id => S.drawn?.[id] != null && $("#" + id) && $("#" + id).value !== S.drawn[id]);
+function notesOnly(notes) { const n = $("#cNotes"); if (n && n.value === S.drawn.cNotes) n.value = S.drawn.cNotes = notes || ""; }
 async function viewFile(path) {
   const r = await api(`/api/file?path=${encodeURIComponent(path)}`).catch(() => null);
   modal(`<h2 class="mono" style="font-size:13px">${esc(path)}</h2><div class="md"><pre><code>${esc(r ? r.content : "(the file does not exist)")}</code></pre></div>`);
@@ -643,6 +650,13 @@ function openSettings(sec = "models", opts) {
 $("#openSettings").onclick = () => openSettings("models");
 const saveCfg = async (quiet) => { S.cfg = await api("/api/config", { method: "PUT", body: S.cfg }); renderModels(); renderGuard(); if (!quiet) toast("Saved"); };
 
+// Only the texts that were changed, with what they were before: the agent writes to these files as well.
+async function saveMemory(was, now) {
+  const lf = s => String(s).replace(/\r\n/g, "\n"), body = { base: {} };
+  for (const k in now) if (lf(now[k]) !== lf(was[k])) { body[k] = now[k]; body.base[k] = was[k]; }
+  try { await api("/api/memory", { method: "PUT", body }); Object.assign(was, now); drawn(); toast("Saved"); } catch (e) { toast(e.message, 9000); }
+}
+
 const SET = {
   models(c, opts) { ModelSettings.draw(c, opts); },
   share(c) { Share.settings(c); },
@@ -668,7 +682,7 @@ const SET = {
       <div class="field"><label>SOUL.md</label><textarea class="inp" id="sSoul" rows="6">${esc(m.soul)}</textarea></div>
       <div class="field"><label>USER.md</label><textarea class="inp" id="sUser" rows="6">${esc(m.user)}</textarea></div>
       <div class="field"><label>MEMORY.md</label><textarea class="inp" id="sMem" rows="8">${esc(m.memory)}</textarea></div><button class="btn pri" id="sSave">Save</button>`;
-    $("#sSave").onclick = async () => { await api("/api/memory", { method: "PUT", body: { soul: $("#sSoul").value, user: $("#sUser").value, memory: $("#sMem").value } }); toast("Saved"); };
+    $("#sSave").onclick = () => saveMemory(m, { soul: $("#sSoul").value, user: $("#sUser").value, memory: $("#sMem").value });
   },
   secrets(c) {
     const cfg = S.cfg;

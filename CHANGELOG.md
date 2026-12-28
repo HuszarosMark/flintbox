@@ -9,6 +9,11 @@ under the minor version they belong to, and they are included in the next publis
 - **Fixed: settings could be lost when they were saved.** A key pasted after switching to the browser and back was thrown away although
   the page said *Saved*, and saving one setting undid others that had changed meanwhile, for example a freshly installed plugin or the
   daily backup switch. A page now changes only what you changed in it, and half-typed model settings stay when the list refreshes.
+- **Fixed: two Flintbox programs that saved settings at the same moment lost one of the changes.** `config.json` may now also have a byte
+  order mark, as Windows PowerShell and some editors write it; it was taken for damaged before.
+- **Fixed: emptying *RAM to leave for your programs* stopped every automatic model start.** An empty field means the default.
+- What the agent adds to its memory while you edit *Identity and memory* is no longer overwritten, and text you are typing in the side panel
+  stays when the agent writes notes.
 
 ## 0.24.5 – 2026-12-27
 

@@ -310,7 +310,8 @@ def _args(m: dict, plan: dict | None = None) -> list[str]:
 
 
 def _engine_cfg() -> dict:
-    return config.load().get("engine") or {}
+    """The engine's settings; an emptied field counts as not set, so its default holds."""
+    return {k: v for k, v in (config.load().get("engine") or {}).items() if v is not None}
 
 
 def auto_mem(m: dict) -> bool:

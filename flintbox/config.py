@@ -1,6 +1,7 @@
 """Configuration, data paths and secret expansion."""
 from __future__ import annotations
 
+import contextlib
 import copy
 import hashlib
 import json
@@ -140,14 +141,47 @@ def _merge(base: dict, over: dict) -> dict:
     return out
 
 
-_mtime = 0.0
+class Settings(dict):
+    """The settings, and in `base` how they were on the disk when they were read: save() writes only what differs from it."""
+    base: dict | None = None
 
 
-def _disk_mtime() -> float:
+_mtime: tuple = ()
+
+
+def _disk_mtime() -> tuple:
     try:
-        return CONFIG_PATH.stat().st_mtime
+        st = CONFIG_PATH.stat()
+        return st.st_mtime_ns, st.st_size
     except OSError:
-        return 0.0
+        return ()
+
+
+@contextlib.contextmanager
+def _alone():
+    """One Flintbox program at a time writes config.json. After 10 s it goes on without: a hanging program must not block all."""
+    with open(DATA_DIR / "config.lock", "a+b") as fh:
+        held = False
+        for _ in range(500):
+            try:
+                if IS_WIN:
+                    import msvcrt
+                    fh.seek(0)
+                    msvcrt.locking(fh.fileno(), msvcrt.LK_NBLCK, 1)
+                else:
+                    import fcntl
+                    fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                held = True
+                break
+            except OSError:
+                time.sleep(0.02)
+        try:
+            yield
+        finally:
+            if held and IS_WIN:
+                fh.seek(0)
+                with contextlib.suppress(OSError):
+                    msvcrt.locking(fh.fileno(), msvcrt.LK_UNLCK, 1)
 
 
 def load() -> dict:
@@ -160,8 +194,10 @@ def load() -> dict:
             ensure_dirs()
             first_run = not CONFIG_PATH.exists()
             if not first_run:
+                stamp = _disk_mtime()  # before reading: a write in between is seen the next time
                 user = _read_user()
-                _config = _merge(DEFAULT_CONFIG, user)
+                _config = Settings(_merge(DEFAULT_CONFIG, user))
+                _config.base = copy.deepcopy(dict(_config))
                 old = user.get("rag") or {}
                 if old.get("k") == 5 and "rerank" not in old:  # the default before 0.18, when excerpts were twice as long
                     _config["rag"]["k"] = DEFAULT_CONFIG["rag"]["k"]
@@ -174,7 +210,8 @@ def load() -> dict:
                 except Exception:
                     pass
                 save(_config)
-            _mtime = _disk_mtime()
+                stamp = _mtime
+            _mtime = stamp
         return _config
 
 
@@ -249,7 +286,7 @@ def _read_user() -> dict:
     """Several Flintbox programs share config.json; on Windows a read can meet another program's replace for a moment."""
     for i in range(20):
         try:
-            return unprotect(json.loads(CONFIG_PATH.read_text(encoding="utf-8")))
+            return unprotect(json.loads(CONFIG_PATH.read_text(encoding="utf-8-sig")))
         except (PermissionError, ValueError) as e:  # ValueError: not JSON, or not even text
             if i == 19:
                 if isinstance(e, PermissionError):
@@ -261,10 +298,22 @@ def _read_user() -> dict:
 
 
 def save(cfg: dict) -> None:
+    """Write the settings. What another program (or thread) has changed since they were read is kept."""
     global _config, _mtime
-    with _lock:
-        _config = cfg
-        DATA_DIR.mkdir(parents=True, exist_ok=True)
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+    with _lock, _alone():
+        base = getattr(cfg, "base", None) or getattr(_config, "base", None)
+        if base is not None and _disk_mtime() != _mtime:
+            try:
+                now = _merge(DEFAULT_CONFIG, unprotect(json.loads(CONFIG_PATH.read_text(encoding="utf-8-sig"))))
+            except (OSError, ValueError):
+                now = base
+            if now != base:
+                merged = copy.deepcopy(merge3(base, dict(cfg), now))
+                cfg.clear()
+                cfg.update(merged)
+        _config = cfg if isinstance(cfg, Settings) else Settings(cfg)
+        _config.base = copy.deepcopy(dict(cfg))
         # own temporary file per process: two programs saving at once must not share (and steal) one
         tmp = CONFIG_PATH.with_name(f"config.{os.getpid()}.tmp")
         with open(tmp, "w", encoding="utf-8") as fh:

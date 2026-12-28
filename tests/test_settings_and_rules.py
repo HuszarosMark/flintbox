@@ -1,5 +1,9 @@
 """Settings, organization rules, keys and web access: regressions."""
 import json
+import os
+import subprocess
+import sys
+import time
 import pytest
 from fastapi.testclient import TestClient
 from test_agent_guard import mk, org, permit, read_web  # noqa: E402, F401 - fixtures
@@ -25,3 +29,26 @@ def test_saving_an_older_page_copy_keeps_settings_changed_meanwhile(client, keep
     page["active"] = {"provider": "local", "model": "m"}
     r = client.put("/api/config", json=page)
     assert r.status_code == 409 or config.load()["backups"]["daily"] is False
+
+
+def test_two_programs_saving_settings_lose_nothing(tmp_path):
+    code = ("import sys,time\nfrom flintbox import config\nwho=sys.argv[1]\nconfig.load()\n"
+            "while time.time()<float(sys.argv[2]): time.sleep(0.001)\n"
+            "for i in range(40):\n c=config.load(); c['secrets'][f'{who}_{i}']='x'; config.save(c)\n")
+    env = {**os.environ, "FLINTBOX_HOME": str(tmp_path / "home"), "PYTHONPATH": os.getcwd()}
+    env.pop("FLINTBOX_API_TOKEN", None)
+    subprocess.run([sys.executable, "-c", "from flintbox import config; c=config.load(); c['security']['protect_secrets']=False; config.save(c)"], env=env, check=True, timeout=40)
+    at = str(time.time() + 3)
+    ps = [subprocess.Popen([sys.executable, "-c", code, w, at], env=env) for w in ("A", "B")]
+    assert [p.wait(50) for p in ps] == [0, 0]
+    have = json.loads((tmp_path / "home" / "config.json").read_text(encoding="utf-8"))["secrets"]
+    missing = [f"{w}_{i}" for w in "AB" for i in range(40) if f"{w}_{i}" not in have]
+    assert not missing, f"{len(missing)} of 80 saved settings are gone"
+
+
+def test_settings_saved_by_an_editor_with_a_byte_order_mark_are_kept(keep_config):
+    cfg = json.loads(json.dumps(config.load()))
+    cfg["max_iterations"] = 77
+    config.CONFIG_PATH.write_text(json.dumps(config.protect(cfg)), encoding="utf-8-sig")
+    config._config = None
+    assert config.load()["max_iterations"] == 77

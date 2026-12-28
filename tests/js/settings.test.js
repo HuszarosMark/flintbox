@@ -37,3 +37,15 @@ test("a key pasted after switching to another window and back is saved", async (
   await settle();
   assert.equal(server.config.secrets.HF_TOKEN, "synthetic-value");
 });
+
+test("saving SOUL.md does not put back an older memory", async () => {
+  const server = { memory: { soul: "s", user: "u", memory: "old" } };
+  server.config = {};
+  const p = page(server);
+  await p.SET.soul({ innerHTML: "" });
+  p.$("#sSoul").value = "new soul"; p.$("#sUser").value = "u"; p.$("#sMem").value = "old";
+  server.memory.memory = "old\nlearned meanwhile by the agent";
+  await p.$("#sSave").onclick();
+  const sent = p.puts.find(x => x.path === "/api/memory").body;
+  assert.ok(!("memory" in sent) || sent.memory.includes("learned meanwhile"), "the agent's new memory is overwritten");
+});

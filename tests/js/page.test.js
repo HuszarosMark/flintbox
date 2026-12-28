@@ -130,3 +130,12 @@ test("a key typed in the settings is saved after the window lost and got back th
   const put = p.calls.filter(x => x.method === "PUT" && x.path === "/api/config").pop();
   assert.equal(put.body.secrets.HF_TOKEN, "typed-key");
 });
+
+test("instructions being typed stay when the agent writes its notes", async () => {
+  const p = page((m, u) => u === "/api/sessions/a" ? session("a", { meta: { instructions: "old" } }) : undefined);
+  await p.openSession("a"); p.S.rtab = "context"; await p.renderRight();
+  assert.equal(p.byId("cInstr").value, "old");
+  p.byId("cInstr").value = "what the user is typing";
+  p.handle({ type: "notes", notes: "n" }); await settle();
+  assert.equal(p.byId("cInstr").value, "what the user is typing");
+});

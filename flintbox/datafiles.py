@@ -177,7 +177,7 @@ def _good(f: Path, name: str = "") -> bool:
     """Can this copy be used? name: what the file will be called, when it still has a temporary name."""
     try:
         if (name or f.name).endswith(".json"):
-            return isinstance(json.loads(f.read_text(encoding="utf-8")), dict)
+            return isinstance(json.loads(f.read_text(encoding="utf-8-sig")), dict)
         if not f.stat().st_size:
             return False
         c = sqlite3.connect(f"{f.resolve().as_uri()}?mode=ro", uri=True, timeout=5)
@@ -291,7 +291,7 @@ def recover_settings() -> dict:
     """config.json cannot be read: the settings of the newest good backup, {} without one."""
     path = FILES["settings"][0]
     _replace_damaged("settings", path)
-    return json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+    return json.loads(path.read_text(encoding="utf-8-sig")) if path.exists() else {}
 
 
 def find(file: str) -> dict:
@@ -319,7 +319,7 @@ def restore(file: str) -> dict:
                     raise
                 log.warning("restore: %s", e)
         if key == "settings":
-            config.save(config.unprotect(json.loads(src.read_text(encoding="utf-8"))))
+            config.save(config.unprotect(json.loads(src.read_text(encoding="utf-8-sig"))))
             return {"key": key, "undo": undo}
         if path.exists() and not _readable(path):
             _replace_damaged(key, path)
