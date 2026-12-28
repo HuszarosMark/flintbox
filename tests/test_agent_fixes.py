@@ -5,7 +5,7 @@ import os
 import httpx
 import pytest
 from fastapi.testclient import TestClient
-from flintbox import auth, cmdcheck, config, guard, llm, server, store
+from flintbox import assistant, auth, cmdcheck, config, guard, llm, server, store
 from flintbox.agent import Agent
 from flintbox.tools import REGISTRY, ToolContext, load_builtin, web
 load_builtin()
@@ -59,6 +59,10 @@ def model(monkeypatch, answer):
     return asked
 
 
+def tool(name, args, cid="c1"):
+    return {"tool_calls": [{"index": 0, "id": cid, "function": {"name": name, "arguments": args if isinstance(args, str) else json.dumps(args)}}]}
+
+
 def call(name, /, **args):
     return {"id": "x", "type": "function", "function": {"name": name, "arguments": json.dumps(args)}}
 
@@ -106,6 +110,18 @@ def test_the_user_is_told_when_their_message_was_shortened(make, monkeypatch, ru
     whole = any("THE-MIDDLE" in str(m["content"]) for m in asked[-1]["messages"])
     told = [e for e in events if e["type"] in ("error", "status", "compacted", "hint", "notice", "warning")]
     assert whole or told, f"events: {[e['type'] for e in events]}"
+
+
+def test_page_assistants_do_not_send_back_broken_json(cfg, monkeypatch, run):
+    """A tool call that was cut off is not repeated to the server as broken JSON (llama.cpp refuses such a request)."""
+    asked = model(monkeypatch, lambda b, n: sse(tool("web_fetch", '{"url": "http'), finish="length") if n == 1 else sse({"content": "done"}))
+
+    async def go():
+        r = assistant.start("adapt", [{"role": "user", "content": "hi"}], {})
+        await r["task"]
+    run(go())
+    sent = [tc["function"]["arguments"] for m in asked[1]["messages"] for tc in m.get("tool_calls") or []]
+    assert all(llm._is_object(x) for x in sent), sent
 
 
 @pytest.mark.skipif(os.name != "nt", reason="Windows locks open files")

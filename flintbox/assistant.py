@@ -541,7 +541,7 @@ def _fit(msgs: list[dict], most: int):
 
 async def _loop(run: dict, llm=None):
     from .config import get_provider, load
-    from .llm import LLM, or_stop
+    from .llm import LLM, or_stop, _is_object
     kind = run["kind"]
     if llm is None:
         cfg = load()
@@ -573,7 +573,8 @@ async def _loop(run: dict, llm=None):
         if last or not r.get("tool_calls"):
             run["reply"] = re.sub(r"(?s)<think>.*?</think>", "", r.get("content") or "").strip() or "(no answer)"
             break
-        msgs.append({"role": "assistant", "content": r.get("content") or "", "tool_calls": r["tool_calls"]})
+        msgs.append({"role": "assistant", "content": r.get("content") or "", "tool_calls": [
+            tc if _is_object(tc["function"].get("arguments") or "{}") else {**tc, "function": {**tc["function"], "arguments": "{}"}} for tc in r["tool_calls"]]})
         for tc in r["tool_calls"]:
             if run.get("stop"):
                 break
@@ -581,7 +582,11 @@ async def _loop(run: dict, llm=None):
             try:
                 args = json.loads(tc["function"].get("arguments") or "{}")
             except json.JSONDecodeError:
-                args = {}
+                args = None
+            if not isinstance(args, dict):  # cut off at the token limit, for example
+                msgs.append({"role": "tool", "tool_call_id": tc["id"], "name": name,
+                             "content": "Error: the arguments of this call are not complete JSON, so it did not run. Send it again, shorter."})
+                continue
             key = name + json.dumps(args, sort_keys=True, ensure_ascii=False)
             if key in seen and not name.startswith(("get_", "set_", "add_", "remove_")):  # the same call again: no new information
                 msgs.append({"role": "tool", "tool_call_id": tc["id"], "name": name,
