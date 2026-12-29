@@ -527,3 +527,24 @@ def test_a_long_prompt_of_another_program(server, run, monkeypatch, tmp_path):
         engine.PROCS.pop(m["id"], None)
         engine.LAST_USED.pop(m["id"], None)
         engine.remove(m["id"])
+
+
+def test_a_larger_context_counts_at_once(run, server, monkeypatch, tmp_path):
+    """After the context was raised and the model restarted, the conversation is not cut to the old, smaller context."""
+    size = {"n": 8192}
+    m = engine.upsert({"name": "Manual", "gguf": str(tmp_path / "x.gguf"), "ctx": 8192, "mem": "manual"})
+    set_port(m["id"], server(lambda h: reply(h, 200, {"default_generation_settings": {"n_ctx": size["n"]}})))
+    engine.PROCS[m["id"]], engine.PLANS[m["id"]] = FakeProc(), {}
+    ask = lambda: run(llm.LLM(config.get_provider(config.load(), engine.provider_id(m["id"])), "").real_context())  # noqa: E731
+    try:
+        assert ask() == 8192
+        engine.stop(m["id"])  # new settings, as PATCH /api/engine/models does it
+        engine.upsert({"id": m["id"], "ctx": 32768})
+        size["n"] = 32768
+        engine.PROCS[m["id"]], engine.PLANS[m["id"]] = FakeProc(), {}
+        got = ask()
+        assert got == 32768, f"the conversation is fitted into {got} tokens, the model has 32768"
+    finally:
+        engine.PROCS.pop(m["id"], None)
+        engine.PLANS.pop(m["id"], None)
+        engine.remove(m["id"])

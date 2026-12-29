@@ -200,7 +200,7 @@ def speed(usage: dict, timings: dict, seconds: float) -> dict:
 _VISION: dict[tuple, tuple[float, bool]] = {}  # (address, model, engine) -> (when, can it read images)
 
 
-_CTX: dict[str, tuple[float, int]] = {}  # address -> (when asked, the context the running server has)
+_CTX: dict[tuple, tuple[float, int]] = {}  # (address, context in the settings, start) -> (when asked, the context the running server has)
 
 
 class LLM:
@@ -241,7 +241,8 @@ class LLM:
         if (engine.PLANS.get(eid) or {}).get("ctx"):
             return self.context_length
         now = engine.connection(self.provider)
-        t, n = _CTX.get(now["base_url"], (0.0, 0))
+        key = now["base_url"], self.provider.get("context_length"), engine.starts(eid)
+        t, n = _CTX.get(key, (0.0, 0))
         if time.monotonic() - t > 60:
             n = 0
             try:
@@ -251,7 +252,7 @@ class LLM:
             except (httpx.HTTPError, ValueError, AttributeError, TypeError):
                 pass  # it does not run yet
             if n:
-                _CTX[now["base_url"]] = (time.monotonic(), n)
+                _CTX[key] = (time.monotonic(), n)
         self.context_length = min(self.context_length, n or self.context_length)
         return self.context_length
 

@@ -720,6 +720,11 @@ def _new_port(m: dict) -> dict:
     return upsert({"id": m["id"]})  # its connection follows
 
 
+def starts(eid: str) -> int:
+    """Changes with every stop: what was asked of the model's server before is no longer true."""
+    return _stops.get(eid, 0)
+
+
 def _this_start(eid: str) -> str:
     """The log since the last start; what an earlier one wrote says nothing about this one."""
     return _log_tail(eid, 60000).rpartition("\n$ ")[2][-6000:]
