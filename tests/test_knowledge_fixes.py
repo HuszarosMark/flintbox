@@ -1,6 +1,8 @@
 """Knowledge bases, crawling and text extraction: regressions."""
 # ruff: noqa: F811
 import copy
+import io
+import zipfile
 import asyncio
 import json
 import os
@@ -12,6 +14,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import httpx
 import pytest
 from flintbox import config, doctext, rag, ragwatch, tasks
+from flintbox.tools import web as webtools
 from test_knowledge_integrity import LONG, REAL_CLIENT, _html, _index, _names, _zip, kb, site, web  # noqa: F401
 
 
@@ -560,3 +563,31 @@ def test_the_pages_of_a_list_stay_when_each_names_the_first_one(web, run, monkey
     _client(monkeypatch, answer)
     run(_index(cid))
     assert _names(cid) == ["List 1", "List 2", "start"]
+
+
+def test_web_fetch_does_not_give_the_bytes_of_a_word_file_to_the_model(run, monkeypatch, tmp_path):
+    """A link to a .docx gives its text or says that it is not text, never the raw bytes."""
+    raw = b"PK\x03\x04" + bytes(range(256)) * 20
+
+    async def get(url, **kw):
+        return httpx.Response(200, headers={"content-type": "application/vnd.openxmlformats-officedocument.wordprocessingml.document"},
+                              content=raw, request=httpx.Request("GET", url))
+    monkeypatch.setattr(webtools, "_get", get)
+    fn = webtools.web_fetch
+    out = run(getattr(fn, "fn", fn)(None, "http://site.test/prices.docx"))
+    assert "PK\x03\x04" not in str(out)
+
+
+def test_web_fetch_reads_a_word_file(run, monkeypatch):
+    """The text of a linked .docx reaches the model, like that of a page."""
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as z:
+        z.writestr("word/document.xml", '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>'
+                   "<w:p><w:r><w:t>The pump costs 420 euros.</w:t></w:r></w:p></w:body></w:document>")
+
+    async def get(url, **kw):
+        return httpx.Response(200, headers={"content-type": "application/vnd.openxmlformats-officedocument.wordprocessingml.document"},
+                              content=buf.getvalue(), request=httpx.Request("GET", url))
+    monkeypatch.setattr(webtools, "_get", get)
+    fn = webtools.web_fetch
+    assert "The pump costs 420 euros." in str(run(getattr(fn, "fn", fn)(None, "http://site.test/prices.docx")))

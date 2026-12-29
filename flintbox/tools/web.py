@@ -245,6 +245,8 @@ async def _local(host: str) -> bool:
 
 
 MAX_BYTES = 20 << 20
+_OFFICE = {"openxmlformats-officedocument.wordprocessingml.document": ".docx", "openxmlformats-officedocument.spreadsheetml.sheet": ".xlsx",
+           "openxmlformats-officedocument.presentationml.presentation": ".pptx", "opendocument.text": ".odt"}
 _TEXTUAL = re.compile(r"text|html|xml|json|javascript|yaml|csv|^$", re.I)
 
 
@@ -300,13 +302,20 @@ async def web_fetch(ctx: ToolContext, url: str, offset: int = 0, max_chars: int 
     ct = r.headers.get("content-type", "")
     if r.status_code >= 400:
         raise ToolError(f"HTTP {r.status_code} for {url}")
-    if "html" in ct:
+    office = next((e for k, e in _OFFICE.items() if k in ct.lower()), "")
+    if office:
+        from ..doctext import extract_bytes
+        try:
+            body, title = await asyncio.to_thread(extract_bytes, "x" + office, r.content), ""
+        except Exception:  # noqa: BLE001 - damaged, protected or cut at MAX_BYTES
+            return f"[{ct} content — it could not be read]"
+    elif "html" in ct:
         def read():
             p = _Text(str(r.url))
             p.feed(decode_html(r.content, r.charset_encoding))
             return p.text(), p.title.strip()
         body, title = await asyncio.to_thread(read)
-    elif "json" in ct or "text" in ct or "xml" in ct:
+    elif ("json" in ct or "text" in ct or "xml" in ct) and not r.content.startswith(b"PK\x03\x04"):  # a template, a drawing ...: packed
         body, title = r.text, ""
     else:
         return f"[{ct or 'binary'} content — not text]"
