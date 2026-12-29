@@ -170,3 +170,14 @@ test("the context of the first server is not saved for the second", async () => 
   await p.byId("cwConn").click(); await settle();
   assert.equal(p.byId("cwCtx").value, "8192");
 });
+
+test("a deleted conversation leaves the list with a text in the search box", async () => {
+  const all = [session("one"), session("two")];
+  const p = page((m, u) => { if (m === "DELETE") { all.splice(all.findIndex(s => u.endsWith(s.id)), 1); return {}; } return u.startsWith("/api/sessions?") ? all : u.startsWith("/api/search") ? [{ title: "found", snip: "x", session_id: "two" }] : u.startsWith("/api/sessions/") ? session(u.split("/").pop()) : undefined; });
+  await p.loadSessions(); const box = p.byId("search"), titles = () => p.byId("sessions").children.map(e => e.textContent.trim());
+  box.value = "word"; box.oninput({ target: box }); await settle(300);
+  await p.openSession("two");  // draws the conversations again; the text stays in the search box
+  assert.deepEqual(titles(), ["one", "two"]);
+  await p.byId("sessions").children[0].querySelector(".del").onclick(); await settle();
+  assert.deepEqual(titles(), ["two"]);
+});

@@ -72,9 +72,10 @@ function showView(v) {
 document.querySelectorAll("#nav [data-view]").forEach(b => b.onclick = () => showView(b.dataset.view));
 
 // ---------------- sessions ----------------
-async function loadSessions() { S.sessions = (await api(`/api/sessions?limit=${S.most ||= 200}`)).map(s => ({ ...s, title: s.title === "Új beszélgetés" ? "New conversation" : s.title === "New session" ? "New conversation" : s.title })); if (!$("#search").value.trim()) renderSessions(); }
+async function loadSessions() { S.sessions = (await api(`/api/sessions?limit=${S.most ||= 200}`)).map(s => ({ ...s, title: s.title === "Új beszélgetés" ? "New conversation" : s.title === "New session" ? "New conversation" : s.title })); if (!S.found) renderSessions(); }
 function renderSessions(results) {
   const box = $("#sessions"); box.innerHTML = "";
+  S.found = !!results;  // the list shows what was found: loadSessions leaves it alone
   if (results) {
     if (!results.length) box.append(el("div", "faint", "&nbsp;&nbsp;No results"));
     for (const r of results) {
@@ -912,5 +913,5 @@ window.addEventListener("unhandledrejection", e => { if (e.reason?.message && e.
   renderRight();
   input.focus();
   // a conversation left while it works ends unseen: its dot in the list must go out
-  setInterval(() => { if (!document.hidden && !$("#search").value && S.sessions.some(s => s.running && s.id !== S.sid)) loadSessions().catch(() => {}); }, 5000);
+  setInterval(() => { if (!document.hidden && !S.found && S.sessions.some(s => s.running && s.id !== S.sid)) loadSessions().catch(() => {}); }, 5000);
 })();
