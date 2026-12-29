@@ -22,6 +22,19 @@ Corrections only.
 - Model Builder: *Judge* works for test runs that were stopped or cut off, and a run that was cut off while it was judged keeps its scores.
 - Model Builder: a finished build whose export was stopped is no longer called "not the finished one". Export it once more to remove the
   note.
+- Model Builder: a stopped training stays on *Adapt a model* with its *Continue* button, also behind 50 newer jobs of other kinds.
+- Connectors from the registry: an entry only gets the settings that are asked for it, never another key that is stored in Flintbox.
+  Settings given as JSON arrive unchanged. A connector whose name begins with a digit gets its key; add it once more. A connector that you
+  set up by hand is no longer replaced by a package with a similar name.
+- A connector in the local network can sign in through the company's proxy when its sign-in service is on the internet, and
+  `SSL_CERT_FILE` counts for it again.
+- Knowledge bases: a website that is down or limits the requests no longer holds up a refresh for up to half an hour. The variants of one
+  page (`?id=5&color=red`) are one document.
+- Opening a link to a Word, Excel, PowerPoint or OpenDocument text file gives the model its text instead of packed bytes.
+- Search without ripgrep: a file with very many matches no longer hides the other files, and a file searched alone shows up to 300 matches.
+- *Remove* in My models and *Delete* in the PolyStrata panel say so when another Flintbox program runs the model, instead of leaving it
+  running unseen.
+- Audit log: entries that waited for a full disk no longer make the log look changed.
 
 ## 1.0.1 – 2026-12-28
 

@@ -71,7 +71,7 @@ example, `https://example.com/docs/` covers `/docs/…` but not `/blog/…`.
 |---|---|
 | Discovery | Breadth-first over links, for a whole site also seeded by its sitemaps: those listed in `robots.txt`, plus `/sitemap.xml` and `/sitemap_index.xml`, including nested and gzipped sitemaps |
 | Politeness | Respects `robots.txt`, `<meta name="robots">` `noindex` / `nofollow`, and `rel="nofollow"` links; at most **6** parallel requests per site |
-| Deduplication | Normalised URLs: fragment removed, tracking parameters dropped (`utm_*`, `fbclid`, `gclid`, session ids), the address a page gives as its own (`canonical`) is used when it names the same page. Pages with identical content are stored once |
+| Deduplication | Normalised URLs: fragment removed, tracking parameters dropped (`utm_*`, `fbclid`, `gclid`, session ids), the address a page gives as its own (`canonical`) is used when it names the same page; variants that name it (`?id=5&color=red`) are one document unless their text differs. Pages with identical content are stored once |
 | Attachments | Linked PDF, DOCX, PPTX, XLSX, ODT, TXT, MD and CSV files under the same scope are indexed as documents. Images, audio, video and archives are skipped |
 | Depth | *Whole site* (default), *1 page*, or *N levels* of links from the start page |
 | Page limit | **3000** pages per source by default; adjustable per source |
