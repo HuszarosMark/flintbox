@@ -284,3 +284,72 @@ def test_a_damaged_connector_entry_stays_out_after_saving(client):
     assert client.get("/api/mcp").status_code == 200
     switch_theme(client)
     assert client.get("/api/mcp").status_code == 200, "after saving any setting the list of connectors fails"
+
+
+def test_an_entry_that_could_not_be_written_does_not_break_the_chain(tmp_path, monkeypatch, org):
+    """An entry that waited because the disk was full is delivered later, and the log still verifies as intact."""
+    org({"audit": {"enabled": True, "dir": str(tmp_path / "log")}})
+    monkeypatch.setattr(audit, "STATE", {"folder": "", "again": 0.0, "error": ""})
+    audit.log("one")
+
+    class Full:
+        def __init__(self, fh):
+            self.fh = fh
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            self.fh.close()
+
+        def __getattr__(self, name):
+            return getattr(self.fh, name)
+
+        def write(self, _data):
+            raise OSError(28, "No space left on device")
+
+    with monkeypatch.context() as m:
+        m.setattr(audit, "open", lambda p, *a, **k: Full(open(p, *a, **k)) if "waiting" not in str(p) else open(p, *a, **k), raising=False)
+        audit.log("two")
+    audit.STATE["again"] = 0.0
+    audit.log("three")
+    f = next((tmp_path / "log").glob("*.jsonl"))
+    assert [json.loads(x)["event"] for x in f.read_text("utf-8").splitlines()] == ["one", "two", "three"]
+    assert audit.verify(f)["ok"], f"reported as changed by somebody: {audit.verify(f)}"
+
+
+def test_a_disk_that_fills_up_in_the_middle_of_an_entry_leaves_no_half_line(tmp_path, monkeypatch, org):
+    """What was written of an entry before the disk was full is taken back; every entry is in the log once and it verifies."""
+    org({"audit": {"enabled": True, "dir": str(tmp_path / "log")}})
+    monkeypatch.setattr(audit, "STATE", {"folder": "", "again": 0.0, "error": ""})
+    audit.log("one")
+    real, room = open, [40]
+
+    class Full:
+        def __init__(self, fh):
+            self.fh = fh
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            self.fh.close()
+
+        def __getattr__(self, name):
+            return getattr(self.fh, name)
+
+        def write(self, data):
+            if not room[0]:
+                raise OSError(28, "No space left on device")
+            n = self.fh.write(bytes(data[:room[0]]))
+            room[0] = 0
+            return n
+
+    with monkeypatch.context() as m:
+        m.setattr(audit, "open", lambda p, *a, **k: Full(real(p, *a, **k)) if "waiting" not in str(p) else real(p, *a, **k), raising=False)
+        audit.log("two")
+    f = next((tmp_path / "log").glob("*.jsonl"))
+    assert f.read_text("utf-8").count("\n") == 1 and audit.verify(f)["ok"]
+    audit.STATE["again"] = 0.0
+    audit.log("three")
+    assert [json.loads(x)["event"] for x in f.read_text("utf-8").splitlines()] == ["one", "two", "three"] and audit.verify(f)["ok"]

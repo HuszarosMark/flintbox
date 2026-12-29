@@ -12,6 +12,7 @@ default (security.audit); a policy can make it mandatory.
 """
 from __future__ import annotations
 
+import contextlib
 import getpass
 import hashlib
 import json
@@ -124,16 +125,24 @@ def _waiting(wait: Path) -> list[dict]:
 
 
 def _append(d: Path, records: list[dict]):
-    with open(d / f"audit-{time.strftime('%Y-%m')}.jsonl", "a+b") as fh:
+    """All of them or none: what a full disk cut off is taken back, because the entries are delivered once more later."""
+    with open(d / f"audit-{time.strftime('%Y-%m')}.jsonl", "a+b", buffering=0) as fh:
         _locked(fh, True)
         try:
             prev = _tail_hash(fh)
+            lines = []
             for r in records:
-                body = json.dumps(r, ensure_ascii=False, sort_keys=True)
-                prev = r["h"] = hashlib.sha256((prev + body).encode("utf-8")).hexdigest()
-                fh.seek(0, os.SEEK_END)
-                fh.write((json.dumps(r, ensure_ascii=False, sort_keys=True) + "\n").encode("utf-8"))
-            fh.flush()
+                r = {k: v for k, v in r.items() if k != "h"}  # an entry that waited may have one from its first try
+                prev = hashlib.sha256((prev + json.dumps(r, ensure_ascii=False, sort_keys=True)).encode("utf-8")).hexdigest()
+                lines.append(json.dumps({**r, "h": prev}, ensure_ascii=False, sort_keys=True) + "\n")
+            rest, start = memoryview("".join(lines).encode("utf-8")), fh.seek(0, os.SEEK_END)
+            try:
+                while rest:
+                    rest = rest[fh.write(rest):]
+            except OSError:
+                with contextlib.suppress(OSError):
+                    fh.truncate(start)
+                raise
         finally:
             _locked(fh, False)
 
