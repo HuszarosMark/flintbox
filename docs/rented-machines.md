@@ -77,10 +77,18 @@ RunPod, one RTX 4090 (24 GB) at 0.89 $ per hour, December 2026:
 The machine was rented for about 2 hours 35 minutes and cost 2.32 $ in all. More than an hour of that was setup, tries and
 checks: with everything ready beforehand, the same work needs less.
 
-The loss on held-out examples went from 1.80 to 1.15. What that means is worth knowing before you pay: asked twelve questions, the
-trained model answered in the short style of the examples, but it was **not more often right** than the base model, and it
-named a wrong standard where the base model named the right one. A few thousand examples teach a small model form and tone more than facts.
-For facts, use a [knowledge base](rag.md), and compare both models on questions of your own on the test bench.
+The loss on held-out examples went from 1.80 to 1.15. Both models then answered 80 PCB questions that were not in the training data,
+on the test bench, in 4 bits and with thinking switched off. Marked against reference answers:
+
+| | Right | Partly right | Wrong |
+|---|---|---|---|
+| Base model | 38 | 14 | 28 |
+| Trained model | 48 | 15 | 17 |
+
+A larger model as judge saw the same direction (5.0 against 6.4 of 10, on the 61 questions it scored). Part of the gain is that the
+trained model takes a question without context as one about PCBs. It stays a small model: every fifth answer was wrong, sometimes where
+the base model was right, and it sounds just as sure then. For facts that matter, use a [knowledge base](rag.md) as well. Test with many
+questions: a first try with twelve had shown no gain at all.
 
 ## Use it in Data Prep
 
