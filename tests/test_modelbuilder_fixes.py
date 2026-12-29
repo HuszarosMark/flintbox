@@ -745,3 +745,24 @@ def test_a_stopped_training_stays_on_its_page_behind_many_other_jobs():
     r = TestClient(server.app, base_url="http://127.0.0.1", headers=auth.headers()).get(url)
     assert r.status_code == 200, r.text
     assert "stopped-run" in [j["id"] for j in r.json() if j["kind"] == "train"]
+
+
+def test_judge_right_after_stop_waits_for_the_last_answer(run, llm, monkeypatch):
+    """Stop, and Judge at once, while the model still works on a question: the answers are judged, not an empty run."""
+    evals.save_set("s", ITEMS)
+    first = llm.complete
+
+    async def slow(self, *a, **k):
+        await asyncio.sleep(.2)
+        return await first(self, *a, **k)
+    monkeypatch.setattr(llm, "complete", slow)
+
+    async def go():
+        r = evals.start_run("s", ENDPOINT)
+        await asyncio.sleep(.5)
+        evals.stop_run(r["id"])
+        await evals.judge(r["id"])
+        return evals.live_partial(r["id"])
+    r = run(go())
+    scores = [o["scores"].get("judge") for x in r["results"] for o in x["outputs"].values()]
+    assert scores and set(scores) == {.8} and r.get("judged") and r["status"] == "stopped"

@@ -285,6 +285,11 @@ async def judge(run_id: str, part: bool = False):
     """Score every answer with the active model (answers are shuffled and anonymised per item). part: of the run itself, whose Stop
     counts here too; a run that was stopped earlier can still be judged."""
     from .llm import LLM
+    job = JOBS_LIVE.get(run_id)
+    if not part and job and job.status == "stopped" and getattr(job, "task", None) and not job.task.done():
+        await asyncio.wait({job.task}, timeout=120)  # the question it was working on; then its answers are in the run
+        if not job.task.done():
+            raise RuntimeError("This run is still ending. Try again in a moment.")
     run = get_run(run_id)
     if run.get("status") == "interrupted":  # its answers are not in the run itself yet
         _read_answers(run)
