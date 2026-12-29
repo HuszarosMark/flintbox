@@ -13,7 +13,7 @@ Everything lives in the folder of this file:
   lease.json, beat      the lease, and the last sign of life from Flintbox (the time of the file "beat")
   jobs/<name>/          state.json, alive, log.txt, metrics.jsonl of one command
   runs/<id>/            data, scripts and results of one training run
-  env-<kind>/           a Python environment
+  env-<kind>/           a Python environment; on a network volume it goes to the machine's own disk instead (see env_dir)
 
 Called as  python agent.py <command> <json arguments>. The answer is one line, "FLINTBOX:" and JSON: whatever a login
 script prints before it does no harm. Secrets come on standard input, never as arguments (every user of a machine can
@@ -38,6 +38,7 @@ DATA_MARK = b"FLINTBOX-DATA\n"
 ALIVE_S = 30        # a supervisor that did not touch its file for this long is gone (the machine was restarted)
 OTHER_S = 180       # a lease without a sign of life for this long may be taken over by other work
 HARD_S = 1800       # this long after the time limit the machine is stopped, whatever still goes on
+ENV_BYTES = 22e9    # an environment with what pip keeps while it installs
 TICK = float(os.environ.get("FLINTBOX_AGENT_TICK", "1"))  # tests run faster
 
 
@@ -543,16 +544,50 @@ def cmd_wipe(_a):
     for n in os.listdir(ROOT):
         if n in ("jobs", "runs", "hf") or n.startswith("env-"):
             shutil.rmtree(os.path.join(ROOT, n), ignore_errors=True)
+    shutil.rmtree(fast_dir(), ignore_errors=True)
     return {"ok": True}
 
 
 # ------------------------------------------------------------------ the machine and its Python environments
+def network_disk(path, mounts="/proc/mounts"):
+    """Is this folder on a network volume (RunPod's /workspace)? An environment has tens of thousands of small files, and such
+    a volume takes about ten in a second: more than an hour, paid for, against three minutes on the machine's own disk."""
+    path, best, kind = os.path.realpath(path), "", ""
+    try:
+        with open(mounts, encoding="utf-8", errors="replace") as f:
+            for ln in f:
+                at, fs = (ln.split() + ["", "", ""])[1:3]
+                if len(at) >= len(best) and (path + "/").startswith(at.rstrip("/") + "/"):
+                    best, kind = at, fs
+    except OSError:
+        return False
+    return kind.startswith(("fuse", "nfs", "cifs", "smb", "ceph", "lustre", "9p", "glusterfs", "beegfs"))
+
+
+def fast_dir():
+    """The machine's own disk. A stop empties it at some providers; then the environment is made again."""
+    name = hashlib.sha256(os.path.realpath(ROOT).encode("utf-8")).hexdigest()[:10]
+    return os.path.join(os.path.expanduser("~"), ".flintbox-env", name)
+
+
+def env_dir(kind):
+    """Where an environment is, or where a new one goes."""
+    here, fast = inside("env-" + kind), os.path.join(fast_dir(), "env-" + kind)
+    if os.path.isdir(fast):
+        return fast
+    if os.path.isdir(here) and os.path.exists(inside("env-%s.json" % kind)):
+        return here
+    try:
+        home = os.path.expanduser("~")
+        if network_disk(ROOT) and not network_disk(home) and shutil.disk_usage(home).free > ENV_BYTES:
+            return fast
+    except OSError:
+        pass
+    return here
+
+
 def env_python(kind):
-    return os.path.join(inside("env-" + kind), "Scripts" if WIN else "bin", "python.exe" if WIN else "python")
-
-
-def env_bin(kind, name):
-    return os.path.join(inside("env-" + kind), "Scripts" if WIN else "bin", name)
+    return os.path.join(env_dir(kind), "Scripts" if WIN else "bin", "python.exe" if WIN else "python")
 
 
 def cmd_info(a):
@@ -609,18 +644,23 @@ def cmd_setup(a):
     """Create an environment (run through `start`: it takes minutes). spec: {torch_index, packages, own}. Unless own is
     set, a PyTorch that comes with the machine and works with its GPU is used: it fits the driver and saves the time."""
     kind, spec = a["kind"], a["spec"]
-    folder, py = inside("env-" + kind), env_python(kind)
+    folder, made = env_dir(kind), inside("env-%s.json" % kind)
+    if os.path.exists(made):
+        os.unlink(made)  # it counts again when this setup is through
     system = not spec.get("own") and _ok([sys.executable, "-c", TORCH_OK])
     if os.path.isdir(folder):
         shutil.rmtree(folder)  # left half-finished, or made for an older Flintbox
+        folder = env_dir(kind)
+    os.makedirs(os.path.dirname(folder), exist_ok=True)
     if not make_venv(folder, system):
         print("ERROR: no Python environment could be created on this machine")
         sys.exit(1)
+    py = env_python(kind)
     if spec.get("torch_index") and not system and run([py, "-m", "pip", "install", "torch", "--index-url", spec["torch_index"]]):
         sys.exit(1)
     if spec["packages"] and run([py, "-m", "pip", "install"] + list(spec["packages"])):
         sys.exit(1)
-    write_json(inside("env-%s.json" % kind), {"spec": spec, "made": time.time()})
+    write_json(made, {"spec": spec, "made": time.time()})
     print("environment ready")
     return {"ok": True}
 

@@ -13,6 +13,8 @@ separately; their changes are listed under the version they belong to.
 - Knowledge bases: column names with a number sign (`Item # Description Price`) are no longer lost when a PDF is read. Pages that a website
   tells apart by `view`, `source`, `from`, `dir` or `theme` are all indexed; refresh the knowledge base to get them. Pages that `robots.txt`
   has closed since the last refresh are no longer asked for.
+- Rented machines: a new machine with a current SSH server can be added again on Windows; *No SSH server answers* was shown although it did.
+  The first setup on RunPod takes some minutes instead of more than an hour, because the Python environment no longer goes to the network volume.
 
 ## 1.0.2 – 2026-12-29
 

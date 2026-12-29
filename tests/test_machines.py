@@ -356,3 +356,51 @@ def test_the_page_never_gets_keys_and_errors_are_explained():
     assert c.post(f"/api/machines/{m['id']}/explode").status_code == 404
     assert c.post("/api/machines/none/check").status_code == 400
     assert c.delete(f"/api/machines/{m['id']}").json() == {"ok": True} and not machines.all_machines()
+
+
+def test_environments_go_to_the_fast_disk(tmp_path, monkeypatch):
+    """On a network volume the setup of an environment took more than an hour. It goes to the machine's own disk when that has
+    room, is found there again, and is made anew when a stop has emptied that disk."""
+    mounts = tmp_path / "mounts"
+    work, home = tmp_path / "volume" / "flintbox", tmp_path / "home"
+    work.mkdir(parents=True)
+    home.mkdir()
+    line = f"overlay / overlay rw 0 0\nmfs#x:9421 {(tmp_path / 'volume').as_posix()} fuse.mfs rw 0 0\n"
+    mounts.write_text(line, encoding="utf-8")
+    monkeypatch.setattr(machine_agent.os.path, "realpath", lambda p: str(p).replace("\\", "/"))
+    assert machine_agent.network_disk(work.as_posix(), mounts) and not machine_agent.network_disk(home.as_posix(), mounts)
+    assert not machine_agent.network_disk((tmp_path / "volume2").as_posix(), mounts) and not machine_agent.network_disk("/x", tmp_path / "none")
+    monkeypatch.undo()
+
+    monkeypatch.setattr(machine_agent, "ROOT", str(work))
+    monkeypatch.setattr(machine_agent.os.path, "expanduser", lambda p: str(home))
+    monkeypatch.setattr(machine_agent, "network_disk", lambda p, *_: str(p) == str(work))
+    free = [100e9]
+    monkeypatch.setattr(machine_agent.shutil, "disk_usage", lambda p: type("D", (), {"free": free[0]}))
+    spec, tries = {"own": True, "packages": []}, []
+
+    def venv(folder, system):
+        tries.append(folder)
+        py = type(tmp_path)(folder).joinpath(*(("Scripts", "python.exe") if machine_agent.WIN else ("bin", "python")))
+        py.parent.mkdir(parents=True)
+        py.write_text("")
+        return True
+    monkeypatch.setattr(machine_agent, "make_venv", venv)
+    ready = lambda: machine_agent.cmd_env({"kind": "llm", "spec": spec})["ready"]  # noqa: E731
+    machine_agent.cmd_setup({"kind": "llm", "spec": spec})
+    free[0] = 5e9  # full now, because of the environment itself: it is still found
+    assert ready() and tries[-1].startswith(str(home)) and not (work / "env-llm").exists()
+    machine_agent.shutil.rmtree(home / ".flintbox-env")  # the machine was stopped and started
+    assert not ready()
+    machine_agent.cmd_setup({"kind": "llm", "spec": spec})  # no room on the own disk: the volume, slow but possible
+    assert ready() and tries[-1].startswith(str(work))
+    monkeypatch.setattr(machine_agent, "make_venv", lambda f, s: False)
+    with pytest.raises(SystemExit):
+        machine_agent.cmd_setup({"kind": "llm", "spec": spec})
+    assert not ready()  # a setup that failed does not count as the one before it
+    monkeypatch.setattr(machine_agent, "make_venv", venv)
+    free[0] = 100e9
+    machine_agent.cmd_setup({"kind": "llm", "spec": spec})
+    monkeypatch.setattr(machine_agent, "running_jobs", lambda: 0)
+    assert ready() and tries[-1].startswith(str(home))
+    assert machine_agent.cmd_wipe({})["ok"] and not list(home.glob(".flintbox-env/*/*"))

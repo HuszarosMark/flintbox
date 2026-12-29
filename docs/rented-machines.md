@@ -21,7 +21,8 @@ A stopped machine still costs its storage at most providers. Delete it there whe
 deletes a machine.
 
 The machine needs Linux, an NVIDIA driver, Python 3.8 or newer (3.10 or newer for current training libraries), SSH with
-key login and room for the model. Images with PyTorch are set up faster: a PyTorch that works with the GPU is used as it is.
+key login and room for the model. At RunPod, give the pod a container disk of at least 40 GB: with less, the first setup
+can take more than an hour instead of a few minutes. Images with PyTorch are set up faster: a PyTorch that works with the GPU is used as it is.
 
 ## Add a machine
 
@@ -91,7 +92,8 @@ Flintbox cannot see.
 
 On your computer, in `~/.flintbox/machines/`: `machines.json` (the list), `id_ed25519` and `id_ed25519.pub` (the key pair), `known-…` (the
 confirmed identities). On the machine, in `/workspace/flintbox` or `~/flintbox-work`: `agent.py` (the helper), `env-train` and `env-llm`,
-`hf` (downloaded models), `runs` and `jobs`. `watch.log` says when and why the machine was stopped.
+`hf` (downloaded models), `runs` and `jobs`. When that folder is on a network volume, as `/workspace` is at RunPod, the
+environments go to `~/.flintbox-env` on the machine's own disk, if 22 GB are free there: they have tens of thousands of small files. `watch.log` says when and why the machine was stopped.
 
 ## Problems
 
