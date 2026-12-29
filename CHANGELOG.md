@@ -6,6 +6,9 @@ separately; their changes are listed under the version they belong to.
 
 ## Unreleased
 
+Corrections only. Most of them come from the first Data Prep run and training on a really rented graphics card. Updating is recommended when
+you use Model Builder, Data Prep with Hugging Face datasets, or rented machines.
+
 - Model Builder: *Set up* for Ollama no longer replaces a model of yours whose name differs in capitals only (`Support` and `support`).
 - Policy file: capitals do not matter in `file_scope` and `injection_guard`. A word that does not exist no longer switches the rule off
   without a message; Flintbox then runs restricted and says why, as with a file that cannot be read.
