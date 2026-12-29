@@ -591,3 +591,29 @@ def test_web_fetch_reads_a_word_file(run, monkeypatch):
     monkeypatch.setattr(webtools, "_get", get)
     fn = webtools.web_fetch
     assert "The pump costs 420 euros." in str(run(getattr(fn, "fn", fn)(None, "http://site.test/prices.docx")))
+
+
+def test_a_large_shop_is_read_without_much_memory(web, run, monkeypatch):
+    """What is remembered of each page to recognise its variants stays small: a site may have thousands of pages."""
+    import tracemalloc
+    cid, _ = web
+    words = " ".join(f"{{0}}word{i}" for i in range(900))
+
+    def answer(req):
+        n = req.url.params.get("id")
+        text = "<title>start</title>" + "".join(f'<a href="/p?id={i}">x</a>' for i in range(150)) if n is None else f"<title>P{n}</title><p>{words.format(n)}</p>"
+        return httpx.Response(200, headers={"content-type": "text/html"}, text=text)
+    _client(monkeypatch, answer)
+
+    async def go():
+        n = 0
+        async for _ in rag.crawl("http://site.test/"):
+            n += 1
+        return n
+    tracemalloc.start()
+    try:
+        seen = run(go())
+        peak = tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+    assert seen >= 150 and peak < 9_000_000, (seen, peak)
