@@ -562,7 +562,7 @@ async def export_gguf(job: Job):
     pip = trainenv.pip_cmd(["numpy", "pyyaml", "tqdm", "sentencepiece", "protobuf"])
     if pip:
         cmds.append(pip)
-    if adapter.exists():  # the adapter's GGUF needs the base model's config (local copy of the Hugging Face files)
+    if adapter.exists() and not merged.exists():  # the merge needs the whole base model (local copy of the Hugging Face files)
         cmds.append(py("-c", "import sys,os;from huggingface_hub import snapshot_download as s;b=sys.argv[1];"
                        "p=b if os.path.isdir(b) else s(b, allow_patterns=['*.json','*.safetensors','*.model','*.txt','*.tiktoken','*.py']);"
                        "open(sys.argv[2],'w',encoding='utf-8').write(p)", base, base_txt))
@@ -572,7 +572,8 @@ async def export_gguf(job: Job):
     if job.status == "done":
         steps = []
         if adapter.exists():
-            bp = base_txt.read_text(encoding="utf-8").strip()
+            # the adapter's GGUF only needs the base model's config, and the merged model has the same one: no download
+            bp = merged if merged.exists() else base_txt.read_text(encoding="utf-8").strip()
             steps.append(py(conv / "convert_lora_to_gguf.py", adapter, "--base", bp, "--outfile", out / "adapter-lora.gguf",
                             "--outtype", "f16"))
         if not merged.exists() and adapter.exists():  # the training could not merge them, for example for want of memory

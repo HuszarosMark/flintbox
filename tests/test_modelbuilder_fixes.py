@@ -230,6 +230,31 @@ def test_an_export_can_be_repeated_when_the_merge_failed(run, monkeypatch):
     assert not any(s and "did not finish its merge step" in s for s in seen), seen
 
 
+@pytest.mark.parametrize("merged", [True, False])
+def test_an_export_downloads_the_base_model_only_for_a_merge(run, monkeypatch, merged):
+    """With the merged model at hand (always after a rented machine) a broken download must not cost the GGUF."""
+    old_job("r")
+    out = train.job_out("r", train.job_cfg("r"))
+    (out / "adapter").mkdir(parents=True, exist_ok=True)
+    if merged:
+        (out / "merged").mkdir()
+    (train.JOBS / "r" / "base_path.txt").write_text("C:/base", encoding="utf-8")
+    cmds = []
+
+    async def fake(self, cs):
+        cmds.extend([[str(x) for x in c] for c in cs])
+        self.status = "done"
+    monkeypatch.setattr(train.Job, "run_cmds", fake)
+
+    async def go():
+        await train.start_export_gguf("r").task
+    run(go())
+    assert any("snapshot_download" in x for c in cmds for x in c) is not merged
+    lora = next(c for c in cmds if any("convert_lora_to_gguf" in x for x in c))
+    base = lora[lora.index("--base") + 1].replace("\\", "/")
+    assert base.endswith("/merged") if merged else base == "C:/base"
+
+
 async def _ok(job):
     job.status = "done"
 
