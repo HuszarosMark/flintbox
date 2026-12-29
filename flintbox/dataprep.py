@@ -727,7 +727,7 @@ def _whole(chunks: list[str]) -> str:
         if rest and (place or above) and all(x in seen | here for x in above.split(" › ") if x):
             c = rest
         seen |= here
-        glue = "\n\n"
+        glue, body = "\n\n", c
         if before:
             row = c.partition("\n")[0]
             if row.startswith("|") and row in before.split("\n"):
@@ -739,7 +739,7 @@ def _whole(chunks: list[str]) -> str:
                         c = c[n:].lstrip("\n")
                         break
         text += (glue if text else "") + c
-        before = c or before
+        before = body or before  # the whole passage: the next one can repeat more than what was new in it
     return text
 
 

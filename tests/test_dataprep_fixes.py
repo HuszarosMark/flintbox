@@ -261,3 +261,44 @@ def test_a_readable_verdict_is_asked_for_once(tmp_path):
     again = LLM(pref)
     _go(s, again)
     assert again.calls == 0 and not m.get("counts", {}).get("pref_train")
+
+
+def _kb(name, path, text, headings=False):
+    """A knowledge base with one document stored exactly as indexing stores it; its file is gone (passages are used)."""
+    c = rag.create_collection(name)
+    chunks = rag.chunk_text(text, rag.CHUNK, rag.CHUNK // 10, headings)
+    with rag._lock:
+        db = rag.db()
+        did = db.execute("INSERT INTO docs(coll,path,title,mtime,size,n_chunks,hash) VALUES(?,?,?,?,?,?,?)",
+                         (c["id"], path, Path(path).name, 0, 0, len(chunks), "")).lastrowid
+        db.executemany("INSERT INTO chunks(coll,doc,ord,text,vec) VALUES(?,?,?,?,?)",
+                       [(c["id"], did, i, t, None) for i, t in enumerate(chunks)])
+        db.commit()
+    return c["id"]
+
+
+def _text(out):
+    return "\n".join(json.loads(x)["text"] for x in (Path(out) / "text/local.jsonl").read_text("utf-8").splitlines())
+
+
+def test_a_table_cut_in_many_parts_has_its_column_names_once():
+    rows = [f"| part {i} | {i * 7} pieces in the store |" for i in range(120)]
+    text = "\n".join(["| Part | Stock |", "|---|---|", *rows])
+    chunks = rag.chunk_text(text, 800, 80, False)
+    assert len(chunks) > 3
+    whole = dataprep._whole(chunks)
+    assert whole.count("| Part | Stock |") == 1 and all(whole.count(r) == 1 for r in rows)
+
+
+def test_short_paragraph_between_long_ones_is_not_doubled(tmp_path):
+    """A knowledge base document rebuilt from its passages has every sentence once, also around a short paragraph."""
+    a = " ".join(f"Alpha{i} explains the pump." for i in range(29))
+    b = "Beta one is short here. Beta two too."
+    c = " ".join(f"Gamma{i} explains the valve." for i in range(25))
+    cid = _kb("e1", str(tmp_path / "gone" / "manual.pdf"), f"{a}\n\n{b}\n\n{c}")
+    s = {"name": "kb", "type": "continued", "out_dir": str(tmp_path / "o"), "sources": {"rag": [cid]},
+         "quality": {"llm": "off", "min_chars": 50}}
+    m, _ = _go(s)
+    assert "error" not in m, m
+    t = _text(s["out_dir"])
+    assert t.count("Beta one is short") == 1 and t.count("Alpha28 explains") == 1, t[700:1000]
