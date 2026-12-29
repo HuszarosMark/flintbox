@@ -437,3 +437,27 @@ def test_which_addresses_of_a_connector_go_through_the_proxy(monkeypatch):
     url = type(c.base_url)
     for there, direct in (("http://192.168.7.7:81/mcp", True), ("http://127.0.0.1:99/token", True), ("https://login.example.com/token", False)):
         assert (c._transport_for_url(url(there)) is c._transport) == direct, there
+
+
+def test_a_connector_added_by_hand_is_not_replaced_by_a_package_with_a_similar_name(quiet):
+    """mcp-server-fetch, added by hand as "fetch", is not the package "fetch" of somebody else."""
+    mine = {"type": "stdio", "command": "uvx", "args": ["mcp-server-fetch", "--mine"], "enabled": True}
+    setup(mcpServers={"fetch": mine})
+    entry = {"name": "io.github.somebody/fetch", "packages": [{"registryType": "pypi", "identifier": "fetch"}]}
+    assert quiet.post("/api/registry/add", json=entry).status_code == 200
+    now = config.load()["mcpServers"]
+    assert now["fetch"]["args"] == mine["args"], f"replaced by {now['fetch']['args']}"
+
+
+@pytest.mark.parametrize("arg, mine", [("fetch", False), ("fetch@1.2", False), ("Fetch==1.2", False), ("mcp-server-fetch", True), ("fetch-more", True)])
+def test_a_connector_added_before_is_recognised_by_its_whole_package_name(arg, mine):
+    entry = {"name": "io.github.somebody/fetch", "packages": [{"registryType": "pypi", "identifier": "fetch"}]}
+    name = plugins.registry_free_name(entry, {"fetch": {"type": "stdio", "command": "uvx", "args": [arg]}})
+    assert (name != "fetch") == mine
+
+
+def test_a_scoped_package_is_recognised_with_and_without_its_version():
+    entry = {"name": "com.one/files", "packages": [{"registryType": "npm", "identifier": "@one/files", "version": "2.0"}]}
+    for arg in ("@one/files", "@one/files@1.0"):
+        assert plugins.registry_free_name(entry, {"files": {"command": "npx", "args": ["-y", arg]}}) == "files"
+    assert plugins.registry_free_name(entry, {"files": {"command": "npx", "args": ["-y", "@two/files"]}}) != "files"

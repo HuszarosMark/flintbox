@@ -540,8 +540,9 @@ def registry_free_name(entry: dict, servers: dict) -> str:
         if cur.get("bundle"):
             return bool(registry_bundle(entry))
         known = {r.get("url") for r in entry.get("remotes") or []} | {mcpb.DIRECT.get(entry["name"], {}).get("url")}  # added before 0.24.18
-        args = " ".join(map(str, cur.get("args") or []))
-        return bool(cur.get("url") and cur["url"] in known) or any(p.get("identifier") and p["identifier"] in args for p in entry.get("packages") or [])
+        plain = lambda s: re.split(r"(?<=.)@|[=<>~!\[;]", str(s).lower().replace("_", "-"))[0]  # fetch@1.2, fetch==1.2, fetch[all]  # noqa: E731
+        args = {plain(a) for a in cur.get("args") or []}
+        return bool(cur.get("url") and cur["url"] in known) or any(p.get("identifier") and plain(p["identifier"]) in args for p in entry.get("packages") or [])
     short = registry_name(entry)
     maker = re.sub(r"[^a-zA-Z0-9_\-]", "-", re.split(r"[./]", entry["name"].rpartition("/")[0])[-1])[:20]
     for name in (short, f"{maker}-{short}" if maker else f"{short}-2", *(f"{short}-{i}" for i in range(2, 100))):
