@@ -537,6 +537,7 @@ _TRACK = re.compile(r"^(utm_\w+|fbclid|gclid|mc_cid|mc_eid|sessionid|phpsessid|s
 
 
 _VIEW = re.compile(r"^(print\w*|view|format|amp|output|share|ref|source|from|replytocom|sort\w*|order\w*|dir|highlight|theme)$", re.I)  # the same page, shown differently
+_MAYBE = re.compile(r"^(view|source|from|dir|theme)$", re.I)  # of those, the ones that also tell pages apart: ?view=contact
 
 
 def _norm_url(u: str) -> str:
@@ -742,7 +743,7 @@ async def crawl(start: str, depth: int = -1, max_pages: int = WEB_MAX, should_st
                     queue.append((u, 1))
         sem = asyncio.Semaphore(WEB_CONC)
         done, hashes, given = 0, set(), set()
-        variants: dict[str, list[array]] = {}  # address -> the words, as numbers, of the pages that say they are this one
+        variants: dict[str, list[tuple[str, array]]] = {}  # address -> title and words (as numbers) of the pages that say they are this one
         depths: dict[str, int] = {}
         why_of: dict[str, str] = {}
 
@@ -806,11 +807,13 @@ async def crawl(start: str, depth: int = -1, max_pages: int = WEB_MAX, should_st
                     if final in given:
                         continue
                     text, title = _html_text(html, final)
-                    if "?" in final:  # ?id=5&color=red of ?id=5: one document, unless it says something else (?id=5&page=2)
-                        words, others = array("I", (hash(x) & 0xFFFFFFFF for x in text.split())), variants.setdefault(named or final, [])
-                        if others and (n := Counter(words)) and any((n & Counter(o)).total() >= .9 * max(len(words), len(o)) for o in others):
+                    if "?" in final or lk.meta["canonical"]:  # ?id=5&color=red of ?id=5: one document, unless it says something else (?id=5&page=2)
+                        its = named or final
+                        words, others = array("I", (hash(x) & 0xFFFFFFFF for x in text.split())), variants.setdefault(its, [])
+                        near = [o for t, o in others if t == title or "?" in its]  # /index.php can be named by pages that only look alike
+                        if near and (n := Counter(words)) and any((n & Counter(o)).total() >= .9 * max(len(words), len(o)) for o in near):
                             continue
-                        others.append(words)
+                        others.append((title, words))
                 elif "pdf" in ct or ext in DOC_EXT or ct.startswith("text/"):
                     if r.extensions.get("cut"):
                         continue
@@ -859,7 +862,8 @@ def _variant_of(url: str, meta: dict, scope: tuple[str, str, str]) -> str:
         return ""
     if not c or not _in_scope(c, scope) or urlsplit(c).path != urlsplit(url).path:
         return ""
-    return c if set() < set(parse_qsl(urlsplit(c).query)) < set(parse_qsl(urlsplit(url).query)) else ""
+    own, its = set(parse_qsl(urlsplit(url).query)), set(parse_qsl(urlsplit(c).query))
+    return c if its < own and (its or all(_VIEW.match(k) for k, _ in own)) else ""
 
 
 def _canonical(url: str, meta: dict, scope: tuple[str, str, str]) -> str:
@@ -870,7 +874,7 @@ def _canonical(url: str, meta: dict, scope: tuple[str, str, str]) -> str:
         c = _link(urljoin(meta["base"], meta["canonical"])) if meta["canonical"] else ""
     except ValueError:  # http://[site]/: a template nobody filled in
         return url
-    if c and any(not _VIEW.match(k) for k, _ in set(parse_qsl(urlsplit(url).query)) ^ set(parse_qsl(urlsplit(c).query))):
+    if c and any(_MAYBE.match(k) or not _VIEW.match(k) for k, _ in set(parse_qsl(urlsplit(url).query)) ^ set(parse_qsl(urlsplit(c).query))):
         return url  # index.php?id=5 is a page of its own, also when every page names index.php
     end = lambda u: (urlsplit(u).path.rstrip("/").rsplit("/", 1)[-1])  # noqa: E731
     return c if c and _in_scope(c, scope) and end(c) == end(url) else url

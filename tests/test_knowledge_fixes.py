@@ -625,3 +625,37 @@ def test_column_names_with_a_number_sign_are_kept_once():
     assert "\n".join(doctext._without_running_lines(pages)).count("Item # Description Price") == 1
     numbered = [f"Text of page {n} about grinders\nRef # 12 - Page {n} of 7" for n in range(1, 8)]
     assert "Page" not in "\n".join(doctext._without_running_lines(numbered))  # the line with the page number still goes
+
+
+def test_pages_told_apart_by_view_are_all_indexed(web, run, monkeypatch):
+    """index.php?view=contact is a page of its own on a site that names index.php as the address of every page."""
+    cid, _ = web
+    names = ["news", "prices", "contact"]
+
+    def answer(req):
+        if req.url.path not in ("/", "/index.php"):
+            return httpx.Response(404)
+        v = req.url.params.get("view", "home")
+        links = "".join(f'<a href="/index.php?view={x}">x</a>' for x in names)
+        return httpx.Response(200, headers={"content-type": "text/html"}, text='<link rel="canonical" href="http://site.test/index.php">'
+                              f"<title>{v}</title><p>{_text(v)}</p>{links}")
+    _client(monkeypatch, answer)
+    run(_index(cid))
+    assert set(names) <= set(_names(cid))
+
+
+def test_one_page_reached_from_several_places_stays_one_document(web, run, monkeypatch):
+    """/offer?from=mail and /offer?view=print are the page /offer, also when a line of the text differs."""
+    cid, _ = web
+    ways = ["/offer?from=mail", "/offer", "/offer?view=wide", "/offer?from=mail&print=1"]
+
+    def answer(req):
+        if req.url.path == "/":
+            return httpx.Response(200, headers={"content-type": "text/html"}, text="<title>start</title>" + "".join(f'<a href="{w}">x</a>' for w in ways))
+        if req.url.path != "/offer":
+            return httpx.Response(404)
+        return httpx.Response(200, headers={"content-type": "text/html"}, text='<link rel="canonical" href="http://site.test/offer">'
+                              f"<title>Offer</title><p>{_text('grinder')} {_text('drill')}</p><p>You came by {req.url.query.decode() or 'yourself'}.</p>")
+    _client(monkeypatch, answer)
+    run(_index(cid))
+    assert _names(cid).count("Offer") == 1
