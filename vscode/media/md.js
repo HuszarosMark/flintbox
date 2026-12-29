@@ -24,7 +24,7 @@
   }
   const ITEM = /^(\s*)([-*+]|\d+[.)])\s+(.*)/;
   const width = s => s.replace(/\t/g, "    ").length;
-  const oneLine = l => /^\s*(```|~~~).*\1\s*\S*\s*$/.test(l.trim()) && l.trim().length > 6;  // ```npm install```: code in a line, not the start of a block
+  const oneLine = l => /^\s*(```|~~~).*\1\s*\S*\s*$/.test(l.trim()) && l.trim().length > 6 || /^\s*```+[^`]+```/.test(l);  // ```npm install```: code in a line, not the start of a block
   // An item: its text, and what is indented below it (points, code, tables) as a small document of its own.
   function item(lines) {
     const plain = x => x.trim() && !/^\s*(#{1,6}\s|```|~~~|>|\||([-*+]|\d+[.)])\s)/.test(x);

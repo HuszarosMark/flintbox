@@ -90,3 +90,17 @@ test("bare addresses are linked", () => {
 test("esc", () => {
   assert.equal(MD.esc(`<a href="x">&</a>`), "&lt;a href=&quot;x&quot;&gt;&amp;&lt;/a&gt;");
 });
+
+test("one line fence followed by text", () => {
+  const out = MD.render("Run this:\n```npm install``` and then start it.\n\nThen open the **page**.");
+  assert.match(out, /npm install/);
+  assert.match(out, /<strong>page<\/strong>/);
+});
+
+test("a block of code stays a block, whatever its first line says", () => {
+  for (const first of ["```", "```js", "```js title=x", "~~~", "~~~text", "  ```bash"]) {
+    const out = MD.render(`${first}\nlet a = \`b\`;\n${first.trim().slice(0, 3)}\n\nAfter **it**.`);
+    assert.match(out, /<pre>.*let a = `b`;<\/code><\/pre>/s, first);
+    assert.match(out, /<strong>it<\/strong>/, first);
+  }
+});
