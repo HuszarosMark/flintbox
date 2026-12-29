@@ -130,3 +130,23 @@ test("Evaluation: a set without runs does not show the running test of another s
   await p.tick(); await settle();
   assert.doesNotMatch(p.html("evRun"), /set-a/, "the page of set-b shows the run of set-a");
 });
+
+test("Adapt a model says why a training failed", async () => {
+  const shownRun = async more => {
+    const p = page("training.js", async url => {
+      if (url === "/api/adapt/meta") return META;
+      if (url === "/api/train/jobs?kind=train,install") return [{ ...job("run-a", more), name: "run-a" }];
+      if (url === "/api/train/jobs/run-a") return job("run-a", more);
+      if (url.startsWith("/api/adapt/models") || url.startsWith("/api/dataprep")) return [];
+      return {};
+    });
+    p.S.view = "training";
+    await p.window.Train.render(); await settle();
+    p.$("#jobList").children[0].onclick(); await settle();
+    return p.html("tJob");
+  };
+  const log = "torch.OutOfMemoryError: CUDA out of memory. Tried to allocate 5.52 GiB.";
+  assert.match(await shownRun({ status: "failed", log }), /memory of the graphics card was full/);
+  assert.match(await shownRun({ status: "failed", metrics: [{ event: "error", message: "Dataset is empty" }] }), /Dataset is empty/);
+  assert.doesNotMatch(await shownRun({ status: "done", log }), /memory of the graphics card was full/);
+});
