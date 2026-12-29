@@ -151,6 +151,8 @@ window.Conn = (() => {
       for (const [id, v] of typed) if ($c("#" + id)) $c("#" + id).value = v;  // typed before the server had answered
     }
     const first = {};
+    // The size the server names goes into an empty field; it is not typed, so another server's size may replace it.
+    const foundCtx = n => { const f = $c("#cwCtx"); if (n && f && !+f.value) { f.value = n; first.cwCtx = f.value; } };
     function drawFields(box, info) {
       if (!models.length) { box.innerHTML = `<div class="field" style="margin-top:16px"><label>Model name</label><input class="inp mono" id="cwManual" value="${esc(def)}" placeholder="the server gave no list – type it"></div>` + ctxField(); bindSave(); return; }
       if (!chosen.size) models.slice(0, 12).forEach(m => chosen.add(m));
@@ -178,7 +180,7 @@ window.Conn = (() => {
       $c("#cwPing").onclick = async () => {
         const st = $c("#cwPingSt"); st.textContent = "Sending…"; st.style.color = "";
         const r = await api("/api/connect/test", { method: "POST", body: req({ model: def }) }).catch(e => ({ error: e.message }));
-        if (r.ok) { st.innerHTML = `<span style="color:var(--ok)">Works · ${r.latency_ms} ms</span> · reply: “${esc((r.reply || "").slice(0, 60))}”`; if (r.context_length && !+$c("#cwCtx").value) $c("#cwCtx").value = r.context_length; }
+        if (r.ok) { st.innerHTML = `<span style="color:var(--ok)">Works · ${r.latency_ms} ms</span> · reply: “${esc((r.reply || "").slice(0, 60))}”`; foundCtx(r.context_length); }
         else { st.innerHTML = `<span style="color:var(--err)">${esc(r.error || "Error")}</span>`; }
       };
       bindSave();
@@ -187,7 +189,7 @@ window.Conn = (() => {
     async function detectCtx() {
       if (!def) return;
       const r = await api("/api/connect/test", { method: "POST", body: req({ model: def, chat: false }) }).catch(() => ({}));
-      if (r.context_length && $c("#cwCtx") && !+$c("#cwCtx").value) $c("#cwCtx").value = r.context_length;
+      foundCtx(r.context_length);
     }
     function bindSave() {
       const btn = $c("#cwSave");
@@ -229,7 +231,7 @@ window.Conn = (() => {
         }
       }
       drawModels(r);
-      if (r.context_length && $c("#cwCtx") && !+$c("#cwCtx").value) $c("#cwCtx").value = r.context_length;
+      foundCtx(r.context_length);
     };
     if (models.length) { drawModels(); }
     if (autoConnect || (!isNew && p.base_url)) $c("#cwConn").click();

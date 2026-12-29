@@ -160,3 +160,13 @@ test("vscode a message is not sent to the old chat when the chosen one cannot be
   p.input.value = "for b"; await p.submit(); await settle();
   assert.deepEqual([sentTo("a"), p.input.value], [[], "for b"]);
 });
+
+test("the context of the first server is not saved for the second", async () => {
+  const p = page((m, u, b) => u === "/api/connect/test" ? { models: ["m"], context_length: b.base_url.includes("9001") ? 131072 : 8192 } : undefined, ["connect.js"]);
+  p.ctx.window.Conn.open({ kind: "custom", name: "x", base_url: "http://127.0.0.1:9001/v1", headers: {} }, () => {}); await settle();
+  await p.byId("cwConn").click(); await settle();
+  assert.equal(p.byId("cwCtx").value, "131072");  // the first server
+  p.byId("cwUrl").value = "http://127.0.0.1:9002/v1";
+  await p.byId("cwConn").click(); await settle();
+  assert.equal(p.byId("cwCtx").value, "8192");
+});
