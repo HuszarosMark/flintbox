@@ -542,6 +542,15 @@ class GpuBusy(RuntimeError):
         self.users = users
 
 
+def _trained(jid: str) -> bool:
+    """Did the training of this build come to its end? build_script.py says so last."""
+    try:
+        lines = (train.JOBS / jid / "metrics.jsonl").read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        return False
+    return any('"trained"' in x and '"phase"' in x for x in lines[-5:])
+
+
 def start_export(jid: str) -> train.Job:
     """Export (again) the last saved model of a build – also of a stopped one."""
     job = train.JOBS_LIVE.get(jid)
@@ -556,7 +565,10 @@ def start_export(jid: str) -> train.Job:
         train.JOBS_LIVE[jid] = job
     if not (train.job_out(jid, job.cfg) / "model" / "config.json").exists():
         raise RuntimeError("This build has no saved model yet")
-    if was in ("stopped", "interrupted") and not job.cfg.get("error"):  # stays true when the export is done
+    if _trained(jid):  # only its export was stopped
+        if (job.cfg.get("error") or "").startswith("This build was "):  # said by mistake up to 1.0.1
+            del job.cfg["error"]
+    elif was in ("stopped", "interrupted") and not job.cfg.get("error"):  # stays true when the export is done
         job.cfg["error"] = f"This build was {was} before its end. This is the last model it had saved, not the finished one."
     job.status = "running"
     job.save()

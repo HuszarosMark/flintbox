@@ -601,3 +601,57 @@ def test_a_build_does_not_start_beside_a_running_training_without_a_word(run, mo
                 await j.task
     said = run(go())
     assert "my training" in said, "the build started beside the training, and nothing was said"
+
+
+@pytest.mark.parametrize("closed", [False, True], ids=["same-program", "after-restart"])
+def test_a_finished_build_is_not_called_unfinished_after_a_stopped_export(run, monkeypatch, tmp_path, closed):
+    """Stop during the GGUF export of a build whose training was complete: exported again, it is the finished model."""
+    design = a_build(monkeypatch, tmp_path, (
+        "import json,sys;from pathlib import Path\n"
+        "c=json.load(open(sys.argv[1],encoding='utf-8'));m=Path(c['model_dir']);m.mkdir();(m/'config.json').write_text('{}')\n"
+        "open(c['metrics_path'],'a').write(json.dumps({'event':'phase','phase':'trained'})+'\\n')\n"))
+    monkeypatch.setattr(builder, "gpu_users", lambda: [])
+    conv = tmp_path / "conv"
+    conv.mkdir()
+    slow = tmp_path / "slow"
+    slow.touch()
+    (conv / "convert_hf_to_gguf.py").write_text(
+        "import sys,time,os\n"
+        f"if os.path.exists({str(slow)!r}): time.sleep(30)\n"
+        "open(sys.argv[sys.argv.index('--outfile')+1],'wb').write(b'GGUF')\n", encoding="utf-8")
+    monkeypatch.setattr(train, "converter_dir", lambda: conv)
+
+    async def go():
+        job = await builder.start_build(design)
+        log = lambda: job.log.read_text("utf-8", "replace") if job.log.exists() else ""  # noqa: E731
+        assert await until(lambda: "convert_hf_to_gguf" in log()), log()
+        await asyncio.sleep(0.2)
+        job.stop()
+        await job.task
+        assert job.status == "stopped" and not job.cfg.get("error")
+        slow.unlink()
+        if closed:
+            train.JOBS_LIVE.clear()
+        await builder.start_export(job.id).task
+    run(go())
+    m = train.my_models()[0]
+    assert m["status"] == "done" and [f["kind"] for f in m["files"]] == ["gguf", "model"]
+    assert not m["error"], m["error"]
+
+
+@pytest.mark.parametrize("ended", [False, True], ids=["stopped-in-training", "marked-by-mistake"])
+def test_only_a_build_stopped_in_its_training_is_called_unfinished(run, monkeypatch, tmp_path, ended):
+    """The note of a build stopped half way stays; the one that an earlier version gave to a finished build goes."""
+    note = "This build was stopped before its end. This is the last model it had saved, not the finished one."
+    d = old_job("half", "build", "stopped", **({"error": note} if ended else {}))
+    lines = [{"event": "step", "step": 1, "phase": "pretrain"}, {"event": "phase", "phase": "trained" if ended else "finetune"}]
+    (d / "metrics.jsonl").write_text("".join(json.dumps(x) + "\n" for x in lines), encoding="utf-8")
+    conv = tmp_path / "conv"
+    script(conv, "import sys; open(sys.argv[sys.argv.index('--outfile')+1],'wb').write(b'GGUF')", "convert_hf_to_gguf.py")
+    monkeypatch.setattr(train, "converter_dir", lambda: conv)
+
+    async def go():
+        await builder.start_export("half").task
+    run(go())
+    m = train.my_models()[0]
+    assert m["status"] == "done" and (m["error"] or "") == ("" if ended else note)
