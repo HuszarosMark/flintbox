@@ -4,7 +4,7 @@ Versions follow [Semantic Versioning](https://semver.org) from 1.0.0 on: PATCH c
 something you rely on. The [versioning policy](VERSIONING.md) has the details. Before 1.0.0, patch builds were often not published
 separately; their changes are listed under the version they belong to.
 
-## Unreleased
+## 1.1.0 – 2026-12-29
 
 - **Thinking on or off**: next to the model below the message box you choose for each conversation whether the model thinks before it
   answers. *Auto* leaves it to the model, as before; the default for new conversations is in *Settings › Advanced*. It works with
