@@ -27,6 +27,30 @@ Flintbox Serve runs from the source here and is reachable from this computer onl
 is tried on GitHub for every release (`packaging/try_installer.ps1`): update of a running older version, all five programs, the bundled
 tools, removal.
 
+## After 1.0.1, not released yet
+
+29 December 2026, the present state of `main` on the same laptop (RTX 3060, 6 GB; 64 GB of RAM). All checks passed.
+
+| Check | Flintbox's engine, 9B model of 5.6 GB | PolyStrata, Qwen4-35B-A3B of 30.9 GB |
+|---|---|---|
+| `load` | 6.3 s, the card's memory given back each time | 17.9 s, the same |
+| `stop` | Ended at once | Ended at once |
+| `many` | Six right answers after 11 s | Six right answers after 17 s |
+| `crash`, `power` | Passed | Passed |
+| `soak` | 8 minutes: 173 answers, 96 stopped ones, 80 updates, 2,140 page requests, no error; 592 MB in the middle, 593 MB at the end | 3 minutes: 191 answers, 36 stopped ones, 30 updates, 780 page requests, no error; 590 MB, then 593 MB |
+| `long`, `serve`, `train`, `windows` | Passed; 24 clients of Flintbox Serve done after 73 s, a tiny model built in 34 s | Not run |
+
+Two Flintbox programs with one model, on the card, run from the source:
+
+| What happens | 1.0.1 | Now |
+|---|---|---|
+| Both need the model at the same moment | Loaded twice | Loaded once, in three of three tries |
+| One needs room while the other's long prompt is read | The model was stopped, the other's answer broke off | It is stopped only after the answer |
+| The start of one is killed while the other waits | The other one starts it | The same |
+| The context is raised from 8,192 to 12,288 (manual memory) | Not reached in this run | Counts at once |
+
+The first line was found by this test and corrected the same day.
+
 ## Flintbox 1.0.1
 
 28 December 2026, on the same laptop, all checks with both engines except where noted.
