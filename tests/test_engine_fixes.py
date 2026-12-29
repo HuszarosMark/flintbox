@@ -481,3 +481,20 @@ def test_no_false_alarm_about_a_finished_training(run, pod, monkeypatch):
         return text(job)[before:]
     said = run(go())
     assert "goes on there" not in said, said
+
+
+def test_start_after_another_program_failed(fake, run, monkeypatch):
+    """When another program's start of the model fails for want of memory, this program's start still tries again with more reserve."""
+    state, m = fake
+    asked = []
+
+    async def loading(port):  # the other program's server: loads for a moment, then it is gone
+        asked.append(port)
+        return len(asked) < 3
+    monkeypatch.setattr(engine, "_loading", loading)
+    state["fail_oom"] = 1  # the card is full for this program's first try too
+    try:
+        r = run(engine.ensure(m["id"]))
+    except Exception as e:  # noqa: BLE001
+        r = {"error": f"{type(e).__name__}: {e}"}
+    assert r.get("running"), f"the user gets: {r}"

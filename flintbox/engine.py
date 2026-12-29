@@ -748,8 +748,8 @@ async def ensure(eid: str, timeout: float = 240) -> dict:
             await asyncio.to_thread(stop, eid)
         ours = eid in PROCS and PROCS[eid].poll() is None
         if not ours and await _loading(m["port"]):  # another Flintbox program is starting it
-            end = time.time() + timeout
-            while time.time() < end and await _loading(m["port"]):
+            limit = time.time() + timeout
+            while time.time() < limit and await _loading(m["port"]):
                 await asyncio.sleep(0.5)
         if not ours and await _healthy(m["port"]) and await _stranger(m):
             _note(eid, f"port {m['port']} is used by another program: the model gets a new one")
