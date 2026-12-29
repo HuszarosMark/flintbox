@@ -4,6 +4,25 @@ Versions follow [Semantic Versioning](https://semver.org) from 1.0.0 on: PATCH c
 something you rely on. The [versioning policy](VERSIONING.md) has the details. Before 1.0.0, patch builds were often not published
 separately; their changes are listed under the version they belong to.
 
+## Unreleased
+
+Corrections only.
+
+- The rest of an answer is shown when a model wrote a command between two code marks in the middle of a sentence. The command
+  disappeared and everything after it was shown as code.
+- Two Flintbox programs that use the same model: a long prompt of the other program counts as work, so its model is no longer stopped to
+  make room; and when the other program could not start the model, this one tries again with more reserve instead of ending with an error.
+- A larger context counts as soon as the model has it. For models without a memory plan the conversation was shortened to the old size for
+  up to a minute.
+- The connection window takes the context size from the server that is connected now. After the address was corrected, it kept the size of
+  the first server. Check *Context window* of a connection that you set up in this way.
+- The conversation list is renewed again when a text is left in the search box: deleted conversations stayed in it.
+- Data Prep: documents that are rebuilt from the passages of a knowledge base (PDFs, web pages) no longer have sentences or the column
+  names of long tables twice. Some short documents were dropped because of that; prepare the data again to get them.
+- Model Builder: *Judge* works for test runs that were stopped or cut off, and a run that was cut off while it was judged keeps its scores.
+- Model Builder: a finished build whose export was stopped is no longer called "not the finished one". Export it once more to remove the
+  note.
+
 ## 1.0.1 – 2026-12-28
 
 Corrections only. Updating is recommended to everybody who uses 1.0.0.
