@@ -23,7 +23,7 @@ Semantic Versioning allows for `0.y.z`.
 
 - the five programs had the scope that was planned for the first stable version;
 - every fault rated high in three internal reviews of the code was corrected. Faults of medium and low severity were still known; they
-  are corrected in the 1.0.x releases, the most important ones in 1.0.1;
+  are corrected in the 1.0.x releases, the most important ones in 1.0.1 and 1.0.2;
 - the finished programs had passed the [stability test](docs/stability-test.md) with real models on a graphics card, and the installer
   had updated a running older version on a clean Windows without losing data.
 

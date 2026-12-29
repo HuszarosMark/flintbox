@@ -27,9 +27,9 @@ Flintbox Serve runs from the source here and is reachable from this computer onl
 is tried on GitHub for every release (`packaging/try_installer.ps1`): update of a running older version, all five programs, the bundled
 tools, removal.
 
-## After 1.0.1, not released yet
+## Flintbox 1.0.2
 
-29 December 2026, the present state of `main` on the same laptop (RTX 3060, 6 GB; 64 GB of RAM). All checks passed.
+29 December 2026, on the same laptop (RTX 3060, 6 GB; 64 GB of RAM). All checks passed.
 
 | Check | Flintbox's engine, 9B model of 5.6 GB | PolyStrata, Qwen4-35B-A3B of 30.9 GB |
 |---|---|---|
@@ -42,7 +42,7 @@ tools, removal.
 
 Two Flintbox programs with one model, on the card, run from the source:
 
-| What happens | 1.0.1 | Now |
+| What happens | 1.0.1 | 1.0.2 |
 |---|---|---|
 | Both need the model at the same moment | Loaded twice | Loaded once, in three of three tries |
 | One needs room while the other's long prompt is read | The model was stopped, the other's answer broke off | It is stopped only after the answer |
