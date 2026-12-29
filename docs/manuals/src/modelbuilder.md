@@ -370,7 +370,14 @@ and set the price per hour and the time limit. The first time, compare the machi
 Then switch on **Send the training data to this machine** and start the run as usual. It goes on when the connection breaks or
 Flintbox is closed, saves checkpoints, and ends at the time limit. When the results are home, the machine stops.
 
-Three things to remember:
+Before you rent:
+
+- **Prepare everything first**: data, method and base model. The machine costs money from the moment it is created.
+- **Take enough disk**: at least 40 GB for the container and 50 GB for the volume. With a small container disk the first setup can take
+  more than an hour.
+- **A 24 GB card is enough** for QLoRA of a 4B model. Set a stop time at the provider too, where it offers one.
+
+Three things to remember afterwards:
 
 - **Look at the provider's page after a run.** RunPod and Vast.ai machines can stop themselves. Lambda bills until you terminate
   the instance there. Stopped machines still cost a little for storage: delete them when you are done.
@@ -1160,6 +1167,7 @@ add a Hugging Face access token as `HF_TOKEN` in *Settings › Keys*.
 | *Training environment not installed* | Install it in *Adapt a model* › *Training environment* (about 6 GB). |
 | *Choose the training data* | No Data Prep folder is chosen, or none fits the method. Prepare one in Data Prep with the matching training type. |
 | *This folder holds …, which cannot train …* | The folder's format does not fit the method (for example chat examples for DPO). |
+| *the longest examples do not fit 4 at a time: 2 at a time* | No fault: Flintbox tried the longest examples before the training and chose a smaller batch with more accumulation. The result is the same. |
 | *CUDA out of memory* | A smaller base model, 4-bit loading, a shorter *Max. sequence*, or close other programs using the GPU. In WSL, the Liger kernels save 16–19 %. |
 | *The GPU is busy* before a build | Another program, or a training, build or test run of Flintbox itself, computes on the graphics card. End other programs in the dialog; wait for Flintbox's own work or stop it on its page. *Start anyway* shares the card, which is slow and may run out of memory. |
 | Training is very slow | The run does not fit and Windows uses shared system memory. Train in WSL, or use a smaller model or sequence. |

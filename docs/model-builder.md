@@ -112,6 +112,16 @@ not fit, it halves the batch, doubles the accumulation and says so in the run's 
 message. Then lower *Max. sequence*, or choose a smaller model. A family with a large vocabulary (Qwen 3.5: about 248,000 tokens) needs
 more than its size suggests, because the scores for every word of the vocabulary are kept for the whole batch.
 
+Measured with QLoRA of Qwen 3.5 4B on a 24 GB RTX 4090, longest example 1,491 tokens (the memory that PyTorch reports at its peak):
+
+| Batch × accumulation | Memory |
+|---|---|
+| 1 × 8 | 10.1 GB |
+| 2 × 4 | 14.8 GB |
+| 4 × 2 | does not fit; Flintbox goes on with 2 × 4 |
+
+Leave some GB free: the graphics driver showed up to 5 GB more in use than PyTorch.
+
 Output: the name, the GGUF quantization (Q4_K_M by default), the folder, and whether to keep the merged safetensors.
 
 ## 3 · Training environment: Windows or WSL

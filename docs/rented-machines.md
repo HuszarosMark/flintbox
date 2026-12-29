@@ -5,8 +5,10 @@ language model there. You rent the machine on the provider's page and pay the pr
 sets it up, does the work, brings the results home and stops it.
 
 > **State of testing.** The connection, transfers, interruptions, time limits and the watchdog are covered by tests
-> against a real SSH server and a simulated machine. A paid machine of RunPod, Vast.ai or Lambda has not been used in these
-> tests. Try a short, cheap run first, and look at the provider's page afterwards to see that the machine is really stopped.
+> against a real SSH server and a simulated machine. On a paid machine, RunPod with an RTX 4090 has been used once from beginning
+> to end: Data Prep, then a QLoRA training ([numbers](#one-real-run-in-numbers)). Its automatic stop was switched off for that run,
+> so the stop on a paid machine is still untested, and so are Vast.ai and Lambda. Try a short, cheap run first, and look at the
+> provider's page afterwards to see that the machine is really stopped.
 
 ## Which providers
 
@@ -46,6 +48,39 @@ models then count with its GPU. The first run sets up a Python environment there
 - The GGUF is made on your own computer, so the merged model has to be downloaded: about 2 GB per billion parameters, while the
   machine is still billed. For large models, *Bring only the adapter home* saves that time; there is no standalone GGUF then.
 - *New model* cannot use rented machines yet.
+
+## Before you rent: what the first real runs taught
+
+- **Have everything ready first.** The machine costs money from the moment it is created, not from the first piece of work. Choose the
+  sources, the training type and the model beforehand, then rent, add the machine and start.
+- **Set a stop time at the provider as well** where it offers one (RunPod: `stopAt` of its API). It holds even if nothing of Flintbox ever ran there.
+- **A medium card is enough for small models.** A 24 GB card such as the RTX 4090 cleans with a 14B model in 4 bits and trains a 4B model
+  with QLoRA. Its price per hour is far below that of an 80 GB card, and small jobs would not use one.
+- **Disk:** at least 40 GB for the container and 50 GB for the volume. The environments, the language model and the base model need about 30 GB.
+- **One machine for both steps.** Data Prep stops the machine when it is done. To train on it afterwards, start it again on the provider's
+  page and enter its new address. RunPod empties the container disk on a stop, so the environments are set up again (some minutes); the
+  models stay on the volume.
+- **Take a model without a licence gate** (`Qwen/…` for example), or accept the licence and allow the token for this machine.
+- **Count the way home.** The merged model of a 4B training is 8.6 GB; bringing it home took 15 minutes of paid time.
+- **Delete the machine afterwards.** A stopped one still costs its volume.
+
+### One real run in numbers
+
+RunPod, one RTX 4090 (24 GB) at 0.89 $ per hour, December 2026:
+
+| Step | Size | Time |
+|---|---|---|
+| Data Prep, chat examples with `Qwen/Qwen3-14B-AWQ`, 32 requests at a time | 250 web pages | 12.5 minutes |
+| QLoRA of `Qwen/Qwen3.5-4B`, 2 epochs, batch 2 × 4 | 5,586 examples, 345 tokens on average, 1,491 at most | 55 minutes for 1,398 steps, with loading, evaluation and merge |
+| Results to the PC | 8.6 GB | 15 minutes |
+
+The machine was rented for about 2 hours 35 minutes and cost 2.32 $ in all. More than an hour of that was setup, tries and
+checks: with everything ready beforehand, the same work needs less.
+
+The loss on held-out examples went from 1.80 to 1.15. What that means is worth knowing before you pay: asked twelve questions, the
+trained model answered in the short style of the examples, but it was **not more often right** than the base model, and it
+named a wrong standard where the base model named the right one. A few thousand examples teach a small model form and tone more than facts.
+For facts, use a [knowledge base](rag.md), and compare both models on questions of your own on the test bench.
 
 ## Use it in Data Prep
 
@@ -101,7 +136,10 @@ environments go to `~/.flintbox-env` on the machine's own disk, if 22 GB are fre
 |---|---|
 | *does not accept Flintbox's key* | Add the public key at the provider. Many providers copy keys only when a machine is created: start a new one, or add the key to `~/.ssh/authorized_keys` in the web terminal |
 | *another identity than the one you confirmed* | Normal after a new rental. Open *Edit*, save the new address, and compare the identity again |
-| *No SSH server answers* | The machine is still starting, is stopped, or has a new port: look at the provider's page |
+| *No SSH server answers* | Versions up to 1.0.2 also say this on Windows for every current SSH server: update Flintbox. Otherwise the machine is still starting, is stopped, or has a new port: look at the provider's page |
 | *This machine is busy* | Another run or program uses it; one piece of work runs at a time |
 | *cannot stop itself* | See the table above. Stop the machine on the provider's page after every use |
+| The first setup takes more than half an hour | The environment is being written to a network volume, because the machine's own disk has less than 22 GB free (or Flintbox is 1.0.2 or older). Stop it and rent with a larger container disk, or enter a *work folder* on the own disk, such as `/root/flintbox` |
+| *COULD NOT BE STOPPED* | The provider refused the stop, or the stop was switched off on the machine. Look at the provider's page at once |
+| *memory of the graphics card was full* (training) | See [Batch and memory](model-builder.md#batch-and-memory) |
 | *The language model failed* | `language-model.txt` in the run's folder has vLLM's own message; most often the model is too big for the GPU |

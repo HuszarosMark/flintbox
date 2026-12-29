@@ -25,7 +25,8 @@ Any combination of:
 - **Web sites.** Paste an address. It is crawled the same way Flintbox RAG crawls: every page below that address on the
   same site, seeded by the site's sitemaps, respecting robots.txt. Per site: how deep to follow links (all pages, this
   page only, 1–3 links deep) and the most pages to read (500 by default). Pages that could not be downloaded are counted
-  in the log by reason. Some sites refuse automated downloads altogether (Wikipedia answers HTTP 403): use a Hugging
+  in the log by reason. The address of a single article gives that one page: for more, enter the address above it, such as `…/blog/`.
+  The number of pages of each site is in the log – look at it before you train. Some sites refuse automated downloads altogether (Wikipedia answers HTTP 403): use a Hugging
   Face dataset of them instead (`wikimedia/wikipedia`), or save the pages and add them as files.
 - **Files and folders:** txt, md, pdf, docx, html, source code. They are read the same way as in Flintbox RAG.
 - **Flintbox conversations** (chat and preference types): the chats you choose become chat examples as they are – the
@@ -34,6 +35,7 @@ Any combination of:
 - **Flintbox RAG knowledge bases:** the already extracted text of their documents and web pages.
 - **Hugging Face datasets**, streamed, mixed by **weight** (weights 3 and 1 give 75 % and 25 %), up to an **amount** in
   million tokens (about 4.2 characters per token). They need the training environment (Flintbox Model Builder › Adapt a model › Training environment).
+  *field* is the column with the text; a wrong one is named in the log, with the columns there are.
   For the chat and preference types, datasets whose rows are questions with answers (or `messages`) become chat examples as they are; from
   datasets that are only text, the model writes examples only when no other source gave any text.
   Presets: FineWeb-Edu, TinyStories, Hungarian and English Wikipedia, Cosmopedia.

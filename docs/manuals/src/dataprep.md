@@ -675,6 +675,9 @@ A large model cleans better and a strong GPU answers many requests at once. Unde
 (add it with **Rented machines…**), and enter the model's Hugging Face name, for example `Qwen/Qwen3-32B`. When you press
 **Prepare**, Flintbox starts the model there, works with it through an encrypted tunnel, and stops the machine at the end.
 
+The machine costs money from the moment it is created, so set up the sources and the training type first. On a 24 GB card,
+`Qwen/Qwen3-14B-AWQ` with 32 requests at a time is a good choice. The websites are read by your own computer: keep it awake.
+
 Your own files and knowledge bases go there only after you switch on **Send my files and knowledge bases too**: the provider can
 see what is on its machine. If the run is cut off, the finished pieces are kept on your computer. Look at the provider's
 page afterwards: Lambda machines cannot stop themselves, and stopped machines still cost a little for storage.
@@ -869,6 +872,7 @@ per call. Use **At most … pieces** for a quick trial, and look at the examples
 | *Data is already being prepared* | Only one run at a time: wait for it or stop it. |
 | *No text was left after cleaning* | Every document was removed: look at *Removed* in the log; lower *shortest document*, or check the sources. |
 | *The model wrote no usable examples* | The model answers without JSON, or its answers are not in the source. Use an instruction-tuned model, preferably 7B or larger. |
+| A website gives one page only | The address is a single article: only pages below the address are read. Enter the address above it, such as `…/blog/`. |
 | A website gives no pages | The site refuses programs (HTTP 403/429) or the address is outside the pages you want; see *Websites*. |
 | *Hugging Face datasets need the training environment* | Install it in Model Builder › *Adapt a model* › *Training environment*. |
 | *Flintbox Data Prep does not answer* | The program was closed or restarted. Open it again and prepare: the run continues from the cache. |
