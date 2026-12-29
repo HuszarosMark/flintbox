@@ -247,7 +247,7 @@ def _without_running_lines(pages: list[str]) -> list[str]:
         return pages
     from collections import Counter
     split = [[x for x in t.splitlines() if x.strip()] for t in pages]
-    key = lambda line, n: re.sub(rf"\b({n}|{len(pages)})\b", "#", line.strip())
+    key = lambda line, n: re.subn(rf"\b({n}|{len(pages)})\b", "#", line.strip())
     seen = Counter(k for n, x in enumerate(split, 1) if x for k in {key(x[0], n), key(x[-1], n)})
     drop = {k for k, c in seen.items() if c > len(pages) * 0.6}
     if not drop:
@@ -256,7 +256,7 @@ def _without_running_lines(pages: list[str]) -> list[str]:
 
     def once(line: str, n: int) -> list[str]:  # the first time it stays: it can be the column names of a table
         k = key(line, n)
-        if k in kept or "#" in k:
+        if k in kept or k[1]:  # k[1]: it has a page number
             return []
         kept.add(k)
         return [line]

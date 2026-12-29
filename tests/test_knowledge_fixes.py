@@ -617,3 +617,11 @@ def test_a_large_shop_is_read_without_much_memory(web, run, monkeypatch):
     finally:
         tracemalloc.stop()
     assert seen >= 150 and peak < 9_000_000, (seen, peak)
+
+
+def test_column_names_with_a_number_sign_are_kept_once():
+    """"Item # Description Price" on every page of a price list stays once, like other column names."""
+    pages = [f"Item # Description Price\nKX-{n} grinder {n}500" for n in range(11, 18)]
+    assert "\n".join(doctext._without_running_lines(pages)).count("Item # Description Price") == 1
+    numbered = [f"Text of page {n} about grinders\nRef # 12 - Page {n} of 7" for n in range(1, 8)]
+    assert "Page" not in "\n".join(doctext._without_running_lines(numbered))  # the line with the page number still goes
