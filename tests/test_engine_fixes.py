@@ -22,6 +22,13 @@ from fake_machine import add
 ROOT = Path(__file__).resolve().parents[1]
 
 
+def set_port(eid, port):
+    c = config.load()
+    next(e for e in c["engines"] if e["id"] == eid)["port"] = port
+    config.save(c)
+    return engine.upsert({"id": eid})
+
+
 def chat(h):
     n = int(h.headers.get("Content-Length") or 0)
     return h.rfile.read(n) if n else b""
@@ -498,3 +505,25 @@ def test_start_after_another_program_failed(fake, run, monkeypatch):
     except Exception as e:  # noqa: BLE001
         r = {"error": f"{type(e).__name__}: {e}"}
     assert r.get("running"), f"the user gets: {r}"
+
+
+def test_a_long_prompt_of_another_program(server, run, monkeypatch, tmp_path):
+    """A model that reads a long prompt of another Flintbox program is busy, also when this program did not use it for half an hour."""
+    m = engine.upsert({"name": "Shared", "gguf": str(tmp_path / "x.gguf")})
+    m = set_port(m["id"], server(lambda h: time.sleep(1.5)))  # /slots is only answered between two parts of the prompt
+    monkeypatch.setattr(engine, "LOGS", tmp_path)
+    monkeypatch.setattr(engine.httpx, "Timeout", lambda *_a, **_k: REAL_TIMEOUT(0.3, connect=0.3))
+    monkeypatch.setattr(engine.memplan, "gpus", lambda *_a: [{"name": "Fake", "free_mib": 300, "total_mib": 6144, "index": 0}])
+    p = engine.PROCS[m["id"]] = FakeProc()
+    engine.LAST_USED[m["id"]] = time.time() - 40 * 60  # this program's own last request
+    engine.USED.mkdir(parents=True, exist_ok=True)
+    f = engine.USED / f"{m['id']}.txt"
+    f.write_text("1")  # the other program asked a minute ago
+    os.utime(f, (time.time() - 60,) * 2)
+    try:
+        run(engine._evict_for({"id": "new"}, 5000))
+        assert not p.terminated, "stopped for another model in the middle of the other program's request"
+    finally:
+        engine.PROCS.pop(m["id"], None)
+        engine.LAST_USED.pop(m["id"], None)
+        engine.remove(m["id"])

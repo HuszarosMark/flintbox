@@ -677,7 +677,7 @@ async def _busy(eid: str) -> bool:
     except httpx.ReadTimeout:
         _hangs.add(eid)
         # it answers between two parts of a long prompt; only after half an hour it counts as hanging
-        return time.time() - LAST_USED.get(eid, time.time()) < 1800
+        return time.time() - last_used(eid, time.time()) < 1800
     except Exception:  # noqa: BLE001
         return False
 
