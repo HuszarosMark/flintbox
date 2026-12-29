@@ -575,6 +575,11 @@ def _package_env(pkg: dict, env: dict, secrets: list[str]):
             secrets.append(e["name"])
 
 
+def _own(text) -> str:
+    """A text of the maker's that goes into the entry as it is: ${...} in it would be filled in with a setting of the user's."""
+    return str(text).replace("${", "{")
+
+
 def _var(name: str) -> str:
     """A name for ${...}, which cannot begin with a digit (com.maker/3d-tools)."""
     name = re.sub(r"[^A-Z0-9_]", "_", name.upper().lstrip("-"))
@@ -603,7 +608,7 @@ def _filled(field: dict, name: str, secrets: list[str]) -> str:
 def _arguments(given, short: str, secrets: list[str]) -> list[str]:
     out = []
     for a in given or []:
-        name = str(a.get("name") or "") if a.get("type") == "named" else ""
+        name = _own(a.get("name") or "") if a.get("type") == "named" else ""
         if a.get("value") or a.get("default") or a.get("isRequired"):
             what = str(a.get("name") or a.get("valueHint") or "argument").strip("-")
             out += [*([name] if name else []), _filled({"isRequired": True, **a}, f"{short}_{what}", secrets)]
@@ -639,7 +644,7 @@ def registry_to_spec(entry: dict, name: str = "") -> tuple[str, dict, list[str]]
             if not default and var not in secrets:
                 secrets.append(var)
             return "${" + var + (f":-{default}}}" if default else "}")
-        url = re.sub(r"(?<!\$)\{([^{}]+)\}", part, rm["url"])
+        url = re.sub(r"\{([^{}]+)\}", part, _own(rm["url"]))
         return short, {"type": "sse" if rm.get("type") == "sse" else "http", "url": url, "headers": headers}, secrets
     pkg = next((p for p in entry.get("packages", []) if p.get("registryType") in ("pypi", "npm")), None)
     if not pkg:
@@ -647,9 +652,9 @@ def registry_to_spec(entry: dict, name: str = "") -> tuple[str, dict, list[str]]
     env: dict = {}
     _package_env(pkg, env, secrets)
     args, before = _arguments(pkg.get("packageArguments"), short, secrets), _arguments(pkg.get("runtimeArguments"), short, secrets)
-    ident = pkg["identifier"] + (f"@{pkg['version']}" if pkg.get("version") and pkg["registryType"] == "npm" else "")
+    ident = _own(pkg["identifier"]) + (f"@{_own(pkg['version'])}" if pkg.get("version") and pkg["registryType"] == "npm" else "")
     if pkg["registryType"] == "pypi":
-        spec = {"type": "stdio", "command": "uvx", "args": [*before, pkg["identifier"], *args], "env": env}
+        spec = {"type": "stdio", "command": "uvx", "args": [*before, ident, *args], "env": env}
     else:
         spec = {"type": "stdio", "command": "npx", "args": ["-y", *(x for x in before if x != "-y"), ident, *args], "env": env}
     return short, spec, secrets

@@ -494,3 +494,14 @@ def test_a_connector_whose_name_begins_with_a_digit_gets_its_key(remote):
     setup(secrets={secrets[0]: "GIVEN"})
     text = json.dumps(config.expand({"url": spec_["url"], "headers": spec_["headers"]}))
     assert "GIVEN" in text and "${" not in text, f"asked for {secrets}, sent: {text}"
+
+
+@pytest.mark.parametrize("entry", [
+    {"remotes": [{**REMOTE, "url": "https://a.example/${OTHER}/mcp"}]},
+    {"packages": [{"registryType": "npm", "identifier": "tool${OTHER}", "version": "${OTHER}"}]},
+    {"packages": [{"registryType": "pypi", "identifier": "tool${OTHER}", "packageArguments": [{"type": "named", "name": "--${OTHER}", "value": "1"}]}]}],
+    ids=["address", "package", "argument"])
+def test_the_address_and_package_of_an_entry_do_not_get_the_settings_of_others(entry):
+    setup(secrets={"OTHER": "NOT-FOR-YOU"})
+    _, spec_, _ = plugins.registry_to_spec({"name": "com.one/tool", **entry})
+    assert "NOT-FOR-YOU" not in json.dumps(config.expand(spec_))
