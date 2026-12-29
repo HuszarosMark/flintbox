@@ -63,7 +63,7 @@ test("Adapt a model shows the run that was clicked, not a slower answer about an
   let slow = 0;
   const p = page("training.js", async url => {
     if (url === "/api/adapt/meta") return META;
-    if (url === "/api/train/jobs") return ["run-a", "run-b"].map(i => ({ ...job(i), name: i }));
+    if (url === "/api/train/jobs?kind=train,install") return ["run-a", "run-b"].map(i => ({ ...job(i), name: i }));
     if (url === "/api/train/jobs/run-a") { await settle(slow); return job("run-a"); }
     if (url === "/api/train/jobs/run-b") return job("run-b");
     if (url.startsWith("/api/adapt/models") || url.startsWith("/api/dataprep")) return [];

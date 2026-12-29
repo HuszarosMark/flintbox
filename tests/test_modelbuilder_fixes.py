@@ -5,6 +5,7 @@ import copy
 import asyncio
 import json
 import os
+import re
 import shutil
 import struct
 import subprocess
@@ -727,3 +728,20 @@ def test_the_answers_of_a_cut_off_run_can_be_judged(run, llm):
     r = evals.live_partial(rid)
     vid = r["variants"][0]["id"]
     assert (llm.calls, r["summary"][vid]["n"], r["summary"][vid].get("judge")) == (len(ITEMS) - 1, len(ITEMS) - 1, 0.8)
+
+
+def test_a_stopped_training_stays_on_its_page_behind_many_other_jobs():
+    """Adapt a model lists a stopped training (its Continue button is only there), however many Data Prep jobs are newer."""
+    from fastapi.testclient import TestClient
+    from flintbox import auth, server
+    d = old_job("stopped-run", status="stopped")
+    c = d / "out" / "checkpoints" / "checkpoint-5"
+    c.mkdir(parents=True)
+    (c / "trainer_state.json").write_text("{}")
+    for i in range(50):
+        old_job(f"prep-{i}", kind="dataprep", started=100.0 + i)
+    js = (Path(train.__file__).parent / "static" / "training.js").read_text(encoding="utf-8")
+    url = re.search(r'T\.jobs = \(?await api\("([^"]+)"', js).group(1)  # what the page asks for
+    r = TestClient(server.app, base_url="http://127.0.0.1", headers=auth.headers()).get(url)
+    assert r.status_code == 200, r.text
+    assert "stopped-run" in [j["id"] for j in r.json() if j["kind"] == "train"]

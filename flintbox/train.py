@@ -294,7 +294,7 @@ def read_meta(d: Path) -> dict | None:
 
 
 def list_jobs(kind: str = "") -> list[dict]:
-    """The newest 50 runs, of one kind or of all, and every one that is still running."""
+    """The newest 50 runs, of one kind ("train"), of several ("train,install") or of all, and every one that is still running."""
     _dirs()
     out = []
     for d in newest_first(JOBS):
@@ -307,7 +307,7 @@ def list_jobs(kind: str = "") -> list[dict]:
             if not meta:
                 continue
             j = {**meta, "metrics": [], "log": "", "outputs": {}}
-        if kind and j["kind"] != kind or len(out) >= 50 and j["status"] != "running":
+        if kind and j["kind"] not in kind.split(",") or len(out) >= 50 and j["status"] != "running":
             continue
         last = next((m for m in reversed(j["metrics"]) if "loss" in m), None)
         out.append({k: j[k] for k in ("id", "kind", "status", "started", "ended")} |

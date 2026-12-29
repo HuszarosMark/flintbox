@@ -100,7 +100,7 @@ print(api.get(f"/api/sessions/{sid}").json()["messages"][-1]["content"])
 | Request | Body | Answer |
 |---|---|---|
 | `POST /api/adapt/start` | settings as in *Model Builder › Adapt a model* (`method`, `base_model`, `data_dir` or `dataset`, …) | the job's `id`; wrong settings give `400` with the reason |
-| `GET /api/train/jobs` | | the jobs with `status` (`running`, `done`, `failed`, `stopped`, `interrupted`) |
+| `GET /api/train/jobs` | `kind` (optional: `train`, `build`, `dataprep` ..., several with commas) | the newest 50 jobs with `status` (`running`, `done`, `failed`, `stopped`, `interrupted`) |
 | `GET /api/train/jobs/{id}` | | a job with its `metrics` and the end of its `log` |
 | `POST /api/train/jobs/{id}/stop` | | stops it |
 | `POST /api/train/jobs/{id}/resume` | | continues a stopped run |

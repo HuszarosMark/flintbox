@@ -314,7 +314,7 @@ window.Train = (() => {
   // ---------------- runs ----------------
   const ST = { running: "running", done: "done", failed: "failed", stopped: "stopped", interrupted: "interrupted" };
   async function drawJobs() {
-    T.jobs = (await api("/api/train/jobs").catch(() => [])).filter(j => j.kind === "train" || j.kind === "install");
+    T.jobs = await api("/api/train/jobs?kind=train,install").catch(() => []);
     const box = $("#tJobs"); if (!box) return;
     box.innerHTML = '<div class="list jobs" id="jobList"></div>';
     const list = $("#jobList");

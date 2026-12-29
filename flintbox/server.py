@@ -1053,8 +1053,8 @@ async def train_ds_delete(name: str):
 
 
 @app.get("/api/train/jobs")
-async def train_jobs():
-    return train.list_jobs()
+async def train_jobs(kind: str = ""):
+    return train.list_jobs(kind)
 
 
 @app.post("/api/train/jobs")
