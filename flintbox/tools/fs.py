@@ -6,7 +6,7 @@ import fnmatch
 import os
 import re
 import shutil
-from pathlib import Path
+import threading
 
 from . import ToolContext, ToolError, tool
 from .. import store
@@ -233,6 +233,24 @@ async def glob_tool(ctx: ToolContext, pattern: str, path: str = "."):
 
 
 PER_FILE = 50
+BIG = 20 << 20  # without ripgrep a file above this is searched only when it is named
+
+
+def _lines_of(f, size: int):
+    """The lines of a text file; none when it is not one. A big file is read piece by piece, never the whole of it at once."""
+    with open(f, "rb") as fh:
+        head = fh.read(4096)
+        if b"\0" in head and head[:2] not in (b"\xff\xfe", b"\xfe\xff"):
+            return
+        if size <= BIG:
+            yield from enumerate(decode(head + fh.read())[0].splitlines(), 1)
+            return
+        head += fh.read(1 << 20)
+    n = 1
+    with open(f, encoding=decode(head[:head.rfind(b"\n") + 1] or head)[1], errors="replace") as fh:
+        while piece := fh.readline(1 << 20):  # a file without line breaks comes in pieces
+            yield n, piece
+            n += piece.endswith("\n")
 
 
 def _first(lines: list[str]) -> list[str]:
@@ -274,7 +292,7 @@ def _without_secrets(lines: list[str], root) -> tuple[list[str], int]:
 async def grep(ctx: ToolContext, pattern: str, path: str = ".", glob: str = "", ignore_case: bool = False):
     root = ctx.resolve(path)
     most = 301 if root.is_file() else PER_FILE + 1  # of one file; more than 300 lines are never shown
-    cut = False
+    cut, big = False, []
     rg = shutil.which("rg")
     if rg:
         args = [rg, "-n", "--no-heading", "-M", "300", "--max-count", str(most)]
@@ -304,7 +322,7 @@ async def grep(ctx: ToolContext, pattern: str, path: str = ".", glob: str = "", 
             raise ToolError(f"The search failed: the pattern {pattern!r} is not a valid regular expression: {e}") from e
         lines = []
 
-        wanted = _globs(glob)
+        wanted, stopped = _globs(glob), threading.Event()
 
         def scan() -> bool:
             """False: it ended before all files were read."""
@@ -315,32 +333,41 @@ async def grep(ctx: ToolContext, pattern: str, path: str = ".", glob: str = "", 
                     dirs[:] = [d for d in dirs if d not in SKIP_DIRS]
                     files += [x for f in fs if (x := os.path.join(dp, f)) and (not glob or _fits(os.path.relpath(x, root).replace("\\", "/"), wanted))]
             for f in files:
+                n = 0
                 try:
-                    if os.path.getsize(f) > 20 << 20:
+                    size = os.path.getsize(f)
+                    if size > BIG and f != root:
+                        if next(_lines_of(f, size), None):
+                            big.append(f"{f}:0:")
                         continue
-                    raw = Path(f).read_bytes()
+                    for i, line in _lines_of(f, size):
+                        if stopped.is_set():
+                            return False
+                        if rx.search(line):
+                            lines.append(f"{f}:{i}: {line.rstrip()[:300]}")
+                            n += 1
+                            if len(lines) > 300:
+                                return False
+                            if n >= most:
+                                break
                 except OSError:
                     continue
-                if b"\0" in raw[:4096] and raw[:2] not in (b"\xff\xfe", b"\xfe\xff"):
-                    continue
-                n = 0
-                for i, line in enumerate(decode(raw)[0].splitlines(), 1):
-                    if rx.search(line):
-                        lines.append(f"{f}:{i}: {line.rstrip()[:300]}")
-                        n += 1
-                        if len(lines) > 300:
-                            return False
-                        if n >= most:
-                            break
             return True
 
-        cut = not await asyncio.to_thread(scan)
+        try:
+            cut = not await asyncio.to_thread(scan)
+        finally:
+            stopped.set()  # after Stop the thread does not go on reading
     lines, left = _without_secrets(lines, root)
     if not root.is_file():
         lines = _first(lines)
     if left:
         left = (f"\n[{left} matches left out: they are in files that hold keys or private data. To search one, name the file; "
                 "the user is asked.]")
+    if big:
+        names = [x[:-3] for x in _without_secrets(big, root)[0]]
+        left = (left or "") + (f"\n[Not searched, above {BIG >> 20} MB: {len(big)} of the files. To search one, name it as the path: "
+                               + ", ".join(names[:10]) + (" …" if len(big) > len(names[:10]) else "") + "]")
     if not lines:
         return "No matches." + (left or "")
     more = "\n… (more matches; use a narrower pattern or folder)" if len(lines) > 300 or cut else ""

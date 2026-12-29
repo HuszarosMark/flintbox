@@ -466,3 +466,23 @@ def test_a_search_that_did_not_reach_every_file_says_so(ctx, run, monkeypatch):
     assert out.count("0.log:") == 51
     few = run(fs.grep(ctx, "ERROR", glob="1.log"))
     assert few.count("ERROR") == 50 and "use a narrower pattern or folder" not in few
+
+
+def test_a_big_file_is_searched_or_named(ctx, run, monkeypatch):
+    """Without ripgrep, a search never says "No matches" about a file that it did not read."""
+    monkeypatch.setattr(shutil, "which", lambda *a, **k: None)
+    (ctx.workspace / "big.log").write_bytes((b"y" * 99 + b"\n") * 211_000 + "NEEDLE ő\n".encode("cp1250"))
+    (ctx.workspace / "film.bin").write_bytes(b"\0" * (21 << 20))
+    (ctx.workspace / "small.txt").write_text("NEEDLE too\n", encoding="utf-8")
+    alone = run(fs.grep(ctx, "NEEDLE", path="big.log"))
+    assert ":211001: NEEDLE" in alone and "Not searched" not in alone
+    assert run(fs.grep(ctx, "THREAD", path="big.log")).strip() == "No matches."
+    both = run(fs.grep(ctx, "NEEDLE"))
+    assert "small.txt:1: NEEDLE too" in both and "above 20 MB: 1 of" in both and "big.log" in both and "film.bin" not in both
+
+
+def test_a_big_file_in_one_line_is_searched_in_pieces(ctx, run, monkeypatch):
+    """A file above 20 MB without line breaks is searched too, and its line keeps the number 1."""
+    monkeypatch.setattr(shutil, "which", lambda *a, **k: None)
+    (ctx.workspace / "one.json").write_bytes(b"[" + b'"abcdefgh",' * 2_000_000 + b'"NEEDLE"]')
+    assert "one.json:1: " in run(fs.grep(ctx, "NEEDLE", path="one.json"))
