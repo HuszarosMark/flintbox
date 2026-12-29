@@ -635,16 +635,16 @@ def _start(m: dict, plan: dict | None):
         e["LLAMA_API_KEY"] = m.get("key") or ""  # not on the command line, where other programs could read it
         if not e["LLAMA_API_KEY"]:
             e.pop("LLAMA_API_KEY")
-    fh.write(("\n$ " + " ".join(a) + "\n").encode())
-    if plan:
-        fh.write(("flintbox " + memplan.describe(plan) + "\n").encode())
-        for n in plan.get("notes") or []:
-            fh.write(("flintbox note: " + n + "\n").encode())
-    fh.flush()
     with config._alone("engine-start.lock"):  # two programs at the same moment would load it twice, and Windows lets both use the port
         if not m.get("_waited") and _elsewhere(m):
             fh.close()
             raise Elsewhere("Another Flintbox program is starting this model")
+        fh.write(("\n$ " + " ".join(a) + "\n").encode())
+        if plan:
+            fh.write(("flintbox " + memplan.describe(plan) + "\n").encode())
+            for n in plan.get("notes") or []:
+                fh.write(("flintbox note: " + n + "\n").encode())
+        fh.flush()
         p = subprocess.Popen(a, stdout=fh, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, env=e, cwd=cwd,
                              start_new_session=is_poly(m) and not IS_WIN,
                              creationflags=subprocess.CREATE_NO_WINDOW if IS_WIN else 0)

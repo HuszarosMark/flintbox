@@ -293,7 +293,11 @@ def test_changing_a_model_that_runs_in_another_program(fake, monkeypatch, what):
 
     async def healthy(port, timeout=2):
         return True  # started by Flintbox Serve
+
+    async def stranger(m):
+        return False  # it knows the model's key
     monkeypatch.setattr(engine, "_healthy", healthy)
+    monkeypatch.setattr(engine, "_stranger", stranger)
     c = TestClient(app, base_url="http://127.0.0.1", headers=auth.headers())
     u = f"/api/engine/models/{m['id']}"
     r = c.delete(u) if what == "delete" else c.patch(u, json={"ctx": 65536})
@@ -596,7 +600,12 @@ def test_two_programs_that_start_a_model_at_the_same_moment_load_it_once(run, mo
 
     async def no(*_a):
         return False
-    answers = {"now": False}
+    answers, asked, elsewhere = {"now": False}, asyncio.Event(), engine._elsewhere
+
+    def seen(m):
+        asked.set()
+        return elsewhere(m)
+    monkeypatch.setattr(engine, "_elsewhere", seen)
     monkeypatch.setattr(engine, "LOGS", tmp_path)
     monkeypatch.setattr(engine, "_healthy", healthy)
     monkeypatch.setattr(engine, "_loading", no)
@@ -609,8 +618,11 @@ def test_two_programs_that_start_a_model_at_the_same_moment_load_it_once(run, mo
 
     async def go():
         t = asyncio.create_task(engine.ensure(m["id"], 20))
-        await asyncio.sleep(1.2)
+        log = tmp_path / f"engine-{m['id']}.log"
+        await asyncio.wait_for(asked.wait(), 20)  # it has seen the other one's start
+        await asyncio.sleep(.6)
         assert not t.done() and m["id"] not in engine.PROCS
+        assert "$ " not in log.read_text("utf-8")  # it is the other one's log
         if ends == "it answers":
             answers["now"] = True
         else:
