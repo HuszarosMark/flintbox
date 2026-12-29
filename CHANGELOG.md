@@ -4,7 +4,7 @@ Versions follow [Semantic Versioning](https://semver.org) from 1.0.0 on: PATCH c
 something you rely on. The [versioning policy](VERSIONING.md) has the details. Before 1.0.0, patch builds were often not published
 separately; their changes are listed under the version they belong to.
 
-## Unreleased
+## 1.0.3 – 2026-12-29
 
 Corrections only. Most of them come from the first Data Prep run and training on a really rented graphics card. Updating is recommended when
 you use Model Builder, Data Prep with Hugging Face datasets, or rented machines.
