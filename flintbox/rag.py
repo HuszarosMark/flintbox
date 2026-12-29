@@ -16,6 +16,7 @@ import sqlite3
 import threading
 import time
 from array import array
+from collections import Counter
 from pathlib import Path
 
 import httpx
@@ -741,6 +742,7 @@ async def crawl(start: str, depth: int = -1, max_pages: int = WEB_MAX, should_st
                     queue.append((u, 1))
         sem = asyncio.Semaphore(WEB_CONC)
         done, hashes, given = 0, set(), set()
+        variants: dict[str, list[Counter]] = {}  # address -> the words of the pages that say they are this one
         depths: dict[str, int] = {}
         why_of: dict[str, str] = {}
 
@@ -799,10 +801,16 @@ async def crawl(start: str, depth: int = -1, max_pages: int = WEB_MAX, should_st
                                 queue.append((nu, d + 1))
                     if lk.meta["noindex"]:
                         continue
+                    named = _variant_of(final, lk.meta, scope)
                     final = _canonical(final, lk.meta, scope)
                     if final in given:
                         continue
                     text, title = _html_text(html, final)
+                    if "?" in final:  # ?id=5&color=red of ?id=5: one document, unless it says something else (?id=5&page=2)
+                        words, others = Counter(text.split()), variants.setdefault(named or final, [])
+                        if any((words & o).total() >= .9 * max(words.total(), o.total()) for o in others):
+                            continue
+                        others.append(words)
                 elif "pdf" in ct or ext in DOC_EXT or ct.startswith("text/"):
                     if r.extensions.get("cut"):
                         continue
@@ -839,6 +847,19 @@ async def crawl(start: str, depth: int = -1, max_pages: int = WEB_MAX, should_st
                     failed += WEB_CONC if r is not None and r.status_code == 429 else 1
             if failed >= WEB_CONC:  # the site cannot or will not answer now; the next run asks again
                 return
+
+
+def _variant_of(url: str, meta: dict, scope: tuple[str, str, str]) -> str:
+    """The address a page gives as its own when that keeps a part of this page's parameters, else "". It is only a hint: many
+    sites name the first page of a list on all of them."""
+    from urllib.parse import parse_qsl, urljoin, urlsplit
+    try:
+        c = _link(urljoin(meta["base"], meta["canonical"])) if meta["canonical"] else ""
+    except ValueError:
+        return ""
+    if not c or not _in_scope(c, scope) or urlsplit(c).path != urlsplit(url).path:
+        return ""
+    return c if set() < set(parse_qsl(urlsplit(c).query)) < set(parse_qsl(urlsplit(url).query)) else ""
 
 
 def _canonical(url: str, meta: dict, scope: tuple[str, str, str]) -> str:

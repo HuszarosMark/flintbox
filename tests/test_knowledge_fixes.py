@@ -525,3 +525,38 @@ def test_a_site_that_says_too_many_requests_is_left_alone(web, run, monkeypatch)
     _client(monkeypatch, limited)
     run(_index(cid))
     assert len(_names(cid)) == 121 and len(asked) < 30, len(asked)
+
+
+def test_variants_of_one_product_page_are_one_document(web, run, monkeypatch):
+    """/product?id=5&color=red that names /product?id=5 as its address is the same page, not one more."""
+    cid, _ = web
+
+    def answer(req):
+        q = req.url.params
+        if req.url.path == "/":
+            return httpx.Response(200, headers={"content-type": "text/html"}, text=_html("start", "/product?id=5", "/product?id=6")[2])
+        if req.url.path != "/product":
+            return httpx.Response(404)
+        n = q["id"]
+        body = f'<link rel="canonical" href="http://site.test/product?id={n}"><title>Product {n}</title><p>{_text("grinder " + n)}</p>' \
+            f'<p>Colour: {q.get("color", "all")}</p>' + "".join(f'<a href="/product?id={n}&color={x}">{x}</a>' for x in ("red", "blue", "green"))
+        return httpx.Response(200, headers={"content-type": "text/html"}, text=body)
+    _client(monkeypatch, answer)
+    run(_index(cid))
+    assert _names(cid) == ["Product 5", "Product 6", "start"]
+
+
+def test_the_pages_of_a_list_stay_when_each_names_the_first_one(web, run, monkeypatch):
+    """list?cat=3&page=2 often names list?cat=3 as its address by mistake: what is only on page 2 is not lost."""
+    cid, _ = web
+
+    def answer(req):
+        if req.url.path != "/list":
+            links = _html("start", "/list?cat=3&page=2", "/list?cat=3")[2]
+            return httpx.Response(200, headers={"content-type": "text/html"}, text=links) if req.url.path == "/" else httpx.Response(404)
+        n = req.url.params.get("page", "1")
+        body = f'<link rel="canonical" href="http://site.test/list?cat=3"><title>List {n}</title><p>{" ".join(f"tool{n}{i} costs {i} euros" for i in range(40))}</p>'
+        return httpx.Response(200, headers={"content-type": "text/html"}, text=body)
+    _client(monkeypatch, answer)
+    run(_index(cid))
+    assert _names(cid) == ["List 1", "List 2", "start"]
