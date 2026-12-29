@@ -3,7 +3,7 @@ import json
 
 import pytest
 
-from flintbox import store
+from flintbox import config, store
 from flintbox.agent import REQUEST, _est
 from tests.test_reasoning import talk, user, world  # noqa: F401  (world is a fixture)
 
@@ -69,6 +69,18 @@ def test_titles_and_summaries_are_asked_for_without_thinking_only_from_the_own_e
     a, asked = world(own=own, answers=[{"content": "Title"}])
     assert run(a.llm().simple("s", "u", 40, think=False)) == "Title"
     assert asked[0].get("chat_template_kwargs") == ({"enable_thinking": False} if own else None)
+
+
+@pytest.mark.parametrize("default, chosen, sent", [("auto", None, None), ("auto", "off", False), ("auto", "on", True), ("off", None, False),
+                                                   ("off", "auto", None), ("off", "on", True), ("nonsense", None, None)])
+def test_whether_the_model_thinks_is_chosen_for_a_conversation(world, run, monkeypatch, default, chosen, sent):  # noqa: F811
+    """The choice next to the message box counts, else the default from the settings; "auto" leaves it to the model."""
+    a, asked = world(answers=[{"content": "42"}])
+    monkeypatch.setitem(config.load(), "thinking", default)
+    if chosen:
+        store.update_session(a.session_id, meta={"thinking": chosen})
+    run(a.run_turn("what is 6 * 7?"))
+    assert asked[0].get("chat_template_kwargs") == (None if sent is None else {"enable_thinking": sent})
 
 
 @pytest.mark.parametrize("own, answer", [(True, "42"), (False, "")])

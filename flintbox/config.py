@@ -51,6 +51,7 @@ DEFAULT_CONFIG: dict = {
     "active": {"provider": "local", "model": ""},
     "subagent": {"provider": "", "model": ""},  # empty = same as active
     "permission_mode": "ask",  # plan | ask | auto_edit | yolo
+    "thinking": "auto",  # auto (the model decides) | on | off
     "temperature": 0.6,
     "max_tokens": 4096,
     "max_iterations": 60,

@@ -66,6 +66,7 @@ DEFAULT_META = {
     "model": None,           # per-session model override {"provider","model"}
     "permission_mode": None, # per-session override
     "auto_verify": None,
+    "thinking": None,        # per-session override
     "turn": 0,
 }
 

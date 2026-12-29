@@ -169,7 +169,7 @@ async function showSession(sid, wanted) {
 function setWs(p) { $("#wsPath").textContent = p; $("#wsChip").title = p; }
 function showEmpty() {
   const t = $("#thread"); t.innerHTML = "";
-  $("#title").value = "New conversation";
+  $("#title").value = "New conversation"; renderMode();
   const e = APP === "rag" ? el("div", "empty", `<h1>Ask your knowledge bases</h1><p>The model thinks the question through, searches your documents and – if they are not enough – the web, then answers with sources.</p>
    <div class="starters">
     <div class="starter" data-p="Summarize the most important points of the documents, with sources."><b>Summary</b>Key points with sources</div>
@@ -530,7 +530,17 @@ $("#wsChip").onclick = async () => {
   if (!S.session?.incognito) S.cfg.default_workspace = r.path;
   setWs(r.path); loadSessions();
 };
-function renderMode() { $("#modeSel").value = S.session?.meta.permission_mode || S.cfg.permission_mode; }
+function renderMode() {
+  $("#modeSel").value = S.session?.meta.permission_mode || S.cfg.permission_mode;
+  $("#thinkSel").value = S.session?.meta.thinking || S.cfg.thinking || "auto";
+}
+$("#thinkSel").onchange = async e => {
+  const thinking = e.target.value;
+  await creating; await S.opening;
+  if (!S.sid) await newSession();
+  await api(`/api/sessions/${S.sid}`, { method: "PATCH", body: { meta: { thinking } } });
+  S.session.meta.thinking = thinking; renderMode();
+};
 $("#modeSel").onchange = async e => {
   const mode = e.target.value;  // now: opening a conversation draws the menu again with its own mode
   await creating; await S.opening;
@@ -717,7 +727,7 @@ function openSettings(sec = "models", opts) {
   go(sec);
 }
 $("#openSettings").onclick = () => openSettings("models");
-const saveCfg = async (quiet) => { S.cfg = await api("/api/config", { method: "PUT", body: S.cfg }); renderModels(); renderGuard(); if (!quiet) toast("Saved"); };
+const saveCfg = async (quiet) => { S.cfg = await api("/api/config", { method: "PUT", body: S.cfg }); renderModels(); renderGuard(); renderMode(); if (!quiet) toast("Saved"); };
 
 // Only the texts that were changed, with what they were before: the agent writes to these files as well.
 async function saveMemory(was, now) {
@@ -826,6 +836,7 @@ const SET = {
       ${f("max_iterations", "Max. steps per request")}${f("max_parallel_subagents", "Parallel subagents")}${f("verify_rounds", "Self-check rounds")}${f("deferred_tools_threshold", "Load MCP tools on demand above this count")}
       ${f("tool_output_limit", "Tool output limit (characters)")}${f("compact_at", "Compact at this fraction of the context", "0.01")}</div>
       <div class="field"><label>Default permission mode</label><select class="inp" id="aMode">${[["plan", "Plan"], ["ask", "Ask"], ["auto_edit", "Edit freely"], ["yolo", "Fully automatic"]].map(([m, l]) => `<option value="${m}" ${cfg.permission_mode === m ? "selected" : ""}>${l}</option>`).join("")}</select></div>
+      <div class="field"><label for="aThink">Thinking in new conversations</label><select class="inp" id="aThink">${[["auto", "Auto – as the model does by itself"], ["on", "On"], ["off", "Off – answer at once"]].map(([v, l]) => `<option value="${v}" ${(cfg.thinking || "auto") === v ? "selected" : ""}>${l}</option>`).join("")}</select></div>
       <div class="field"><label for="aGuard">Prompt-injection guard</label><select class="inp" id="aGuard">${GUARD.map(([l, name]) => `<option value="${l}" ${guard === l ? "selected" : ""}>${name}</option>`).join("")}</select>
         <div class="faint" id="aGuardInfo" style="font-size:12px;margin-top:4px"></div></div>
       <div class="field"><label class="switch"><input type="checkbox" id="aPerf" ${cfg.perf_bar !== false ? "checked" : ""}><span class="tr"></span>Performance bar above the chat (speed, graphics memory, RAM, processor)</label></div>
@@ -845,7 +856,7 @@ const SET = {
       const now = S.cfg;  // maybe a newer copy than the one this page was drawn from
       now.security = { ...now.security, injection_guard: sel.value };
       c.querySelectorAll("input[data-k]").forEach(i => { if (i.value !== "") now[i.dataset.k] = +i.value; });
-      now.permission_mode = $("#aMode").value; now.auto_verify = $("#aVerify").checked;
+      now.permission_mode = $("#aMode").value; now.auto_verify = $("#aVerify").checked; now.thinking = $("#aThink").value;
       now.perf_bar = $("#aPerf").checked; Perf.apply();
       now.skill_dirs = $("#aSkills").value.split("\n").map(s => s.trim()).filter(Boolean); saveCfg();
     };

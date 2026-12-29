@@ -12,6 +12,7 @@ time changes. Keys you leave out take their default values.
 | `active.provider` / `active.model` | `local` / `""` | The chat model |
 | `subagent.provider` / `subagent.model` | `""` | Model for subagents; empty means the chat model |
 | `permission_mode` | `ask` | `plan`, `ask`, `auto_edit`, `yolo` |
+| `thinking` | `auto` | Whether the chat model thinks before it answers, for conversations without a choice of their own: `auto` (the model's own template decides), `on`, `off` |
 | `temperature` | 0.6 | Sampling temperature for the agent |
 | `max_tokens` | 4096 | Maximum answer length per model call |
 | `max_iterations` | 60 | Tool-loop limit per turn; a model that repeats the same call without a new result is stopped earlier |

@@ -65,7 +65,7 @@ conversation searches, and whether the web may be used.]]
 | **Sidebar** | *New question* (<kbd>Ctrl</kbd>+<kbd>K</kbd>), *Knowledge bases*, *Knowledge graph*, the conversation search and your recent questions |
 | **Conversation** | Your questions and the answers, with the sources used |
 | **Sources bar** | The knowledge bases searched in this conversation and the *Web* switch; **Manage** opens the *Knowledge bases* page |
-| **Input box** | Your question and the model picker |
+| **Input box** | Your question, whether the model thinks first (*Thinking: auto / on / off*) and the model picker |
 
 ## Your first knowledge base in four steps
 

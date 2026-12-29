@@ -73,6 +73,11 @@
             </select>
             <select class="sel" id="guardSel" aria-label="Flintbox guard"></select>
             <span class="spacer"></span>
+            <select class="sel" id="thinkSel" title="Thinking before the answer, for this conversation. Auto: as the model does by itself. Off: answers at once. It works with llama.cpp, PolyStrata, vLLM and Flintbox Serve, for models that can think.">
+              <option value="auto">Thinking: auto</option>
+              <option value="on">Thinking: on</option>
+              <option value="off">Thinking: off</option>
+            </select>
             <select class="sel" id="modelSel" title="Model"></select>
             <button class="sendbtn" id="sendBtn" title="Send (Enter)"></button>
           </div>

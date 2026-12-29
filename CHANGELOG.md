@@ -6,6 +6,9 @@ separately; their changes are listed under the version they belong to.
 
 ## Unreleased
 
+- **Thinking on or off**: next to the model below the message box you choose for each conversation whether the model thinks before it
+  answers. *Auto* leaves it to the model, as before; the default for new conversations is in *Settings › Advanced*. It works with
+  llama.cpp, PolyStrata, vLLM and Flintbox Serve, for models that can think.
 - Model Builder: the test bench has a switch *Think before answering*. It is off at first: models that can think, such as Qwen 3.5, answer at
   once. Until now they thought, mostly up to the length limit, and their cut-off thoughts were scored instead of an answer. Run such tests
   again. With the switch on, the thoughts have 2,048 tokens of their own; only the answer is scored, and the thoughts can be opened below it.

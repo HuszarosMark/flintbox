@@ -84,7 +84,7 @@ conversation. Bottom: the input box with the permission mode and the model picke
 | **Sidebar** (left) | *New conversation* (<kbd>Ctrl</kbd>+<kbd>K</kbd>), *Extensions*, *Models*, the conversation search, your recent conversations, the other Flintbox programs, *Settings* and the light/dark theme switch |
 | **Top bar** | The conversation's title (click to rename it), the **working folder**, the context-usage indicator, the *Self-check* switch and the button that opens the side panel |
 | **Conversation** | Your messages, the agent's answers and every tool it used |
-| **Input box** | Where you type. Below it: attach a file (📎), the **permission mode**, the **model** and the send button |
+| **Input box** | Where you type. Below it: attach a file (📎), the **permission mode**, the **guard**, whether the model **thinks** first, the **model** and the send button |
 | **Side panel** (right, optional) | *Plan*, *Context*, *Files* and *Memory* of the current conversation |
 
 ## Your first conversation in five steps
@@ -578,6 +578,7 @@ newer ones replace them. Incognito conversations are never copied.
 | Tool output limit | 12000 | Characters of a tool result passed to the model; the middle of longer results is left out |
 | Compact at this fraction of the context | 0.78 | When the conversation is summarised |
 | Default permission mode | Ask | The mode of new conversations |
+| Thinking in new conversations | Auto | *Auto*: the model decides, *On*, or *Off*: it answers at once |
 
 # The Flintbox engine
 
@@ -852,7 +853,12 @@ The agent asks a lot of a model: it must follow instructions, call tools correct
 | **Server slots** | Subagents run in parallel | with a single slot (`-np 1`), set *Parallel subagents* to 1 |
 
 Models that write tool calls as text (the Hermes `<tool_call>` format) still work: Flintbox reads them from the text.
-Reasoning models show their thinking in a separate block, which is never sent back to the model.
+Reasoning models show their thinking in a separate block. Only models that Flintbox runs itself get their earlier thoughts back;
+other services never see them.
+
+**Thinking: auto / on / off** next to the model decides for this conversation whether the model thinks before it answers. *Off* is much
+faster and good for simple questions; *on* helps with planning, calculations and difficult code. *Auto* leaves it to the model. The
+choice works with llama.cpp, PolyStrata, vLLM and Flintbox Serve; models that cannot think ignore it.
 
 A practical setup on a 6–8 GB GPU: a 4–8B model with tool calling for the main conversation, the same or a smaller one
 as the *Subagent model*, self-check on for larger changes.

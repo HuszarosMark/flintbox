@@ -231,6 +231,12 @@ class Agent:
             incognito.used(self.session_id, prov)
         return llm
 
+    def thinking(self) -> dict | None:
+        """What a request says about thinking: nothing with "auto", so the model's own template decides. Subagents do as their
+        conversation. Models that cannot think, and servers without this switch, ignore it."""
+        want = {"on": True, "off": False}.get(self.root.setting("thinking"))
+        return None if want is None else {"chat_template_kwargs": {"enable_thinking": want}}
+
     async def emit(self, ev: dict):
         if self.depth == 0:
             await self._emit(ev)
@@ -1002,7 +1008,8 @@ class Agent:
                 most = int(self.cfg.get("max_tokens", 4096))
                 if not llm.provider.get("engine"):  # vLLM and others refuse a request whose answer might not fit into the context
                     most = min(most, max(512, llm.context_length - _est(messages) - _est(schema) - 64))
-                return await llm.complete(messages, schema, float(self.cfg.get("temperature", 0.6)), most, on_delta, self.stop_event)
+                return await llm.complete(messages, schema, float(self.cfg.get("temperature", 0.6)), most, on_delta, self.stop_event,
+                                          extra=self.thinking())
 
             try:
                 try:

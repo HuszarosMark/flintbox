@@ -19,7 +19,7 @@ function page(server) {
     if (o.method === "PUT") { puts.push({ path: p, body: copy(o.body) }); if (p === "/api/config") server.config = copy(o.body); }
     return copy(p === "/api/config" ? server.config : server.memory);
   };
-  const ctx = { $, api, S: { cfg: copy(server.config) }, el: node, esc: String, icon: () => "", toast() {}, renderModels() {}, renderGuard() {},
+  const ctx = { $, api, S: { cfg: copy(server.config) }, el: node, esc: String, icon: () => "", toast() {}, renderModels() {}, renderGuard() {}, renderMode() {},
     GUARD: [], window: { addEventListener: (n, f) => { listeners[n] = f; } }, confirm: () => true, console };
   vm.createContext(ctx);
   vm.runInContext(between("const saveCfg =", "// ---------------- boot").replace("const SET =", "globalThis.SET ="), ctx);

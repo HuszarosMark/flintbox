@@ -131,6 +131,16 @@ test("the mode chosen on the start page counts", async () => {
   const sent = p.calls.filter(c => c.method === "PATCH" || c.method === "POST").map(c => c.body?.meta?.permission_mode || c.body?.permission_mode).filter(Boolean);
   assert.deepEqual([sent.at(-1), p.byId("modeSel").value], ["plan", "plan"]);
 });
+test("the choice for thinking is kept with the conversation; another one shows its own", async () => {
+  const p = page((m, u) => m === "POST" && u === "/api/sessions" ? session("n") : u === "/api/sessions/n" ? session("n") : u === "/api/sessions/b" ? session("b") : undefined);
+  p.S.cfg.thinking = "off";
+  p.showEmpty();
+  assert.equal(p.byId("thinkSel").value, "off", "the default from the settings");
+  await p.byId("thinkSel").change("on"); await settle();
+  assert.deepEqual([p.calls.filter(c => c.method === "PATCH").at(-1).body, p.byId("thinkSel").value], [{ meta: { thinking: "on" } }, "on"]);
+  await p.openSession("b"); await settle();
+  assert.equal(p.byId("thinkSel").value, "off");
+});
 test("a mode chosen while a conversation loads counts for that conversation", async () => {
   const [wait, go] = later();
   const p = page((m, u) => u === "/api/sessions/b" ? (m === "PATCH" ? {} : wait.then(() => session("b"))) : undefined);
