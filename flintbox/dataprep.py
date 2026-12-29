@@ -940,13 +940,14 @@ async def prepare(spec: dict, out: Path, job, llm=None) -> dict:
         man["files"]["text"].append("text/web.jsonl")
 
     # ---- 3. Hugging Face datasets (streamed in the training environment)
+    hf_ready: list[dict] = []  # rows that are chat examples already
     if src["hf_list"]:
         if not train.env_python().exists():
             raise RuntimeError("Hugging Face datasets need the training environment (Flintbox Model Builder › Adapt a model › Training environment)")
-        budget = int(src["hf_tokens"] * 4.2)
+        budget, hf_chat = int(src["hf_tokens"] * 4.2), out / "hf_chat.jsonl"
         job.phase(f"downloading Hugging Face data (~{src['hf_tokens'] / 1e6:.0f}M tokens)")
         hspec = {"datasets": src["hf_list"], "chars": budget, "out": str(out / "text" / "hf.jsonl"),
-                 "progress": str(out / "hf_progress.json"), "quality": q}
+                 "progress": str(out / "hf_progress.json"), "quality": q, **({"examples": str(hf_chat)} if f_ != "text" else {})}
         (out / "hf_spec.json").write_text(json.dumps(hspec, ensure_ascii=False), encoding="utf-8")
         (out / "hf_progress.json").unlink(missing_ok=True)
         with open(job.log, "ab") as fh:
@@ -971,9 +972,20 @@ async def prepare(spec: dict, out: Path, job, llm=None) -> dict:
         p = json.loads((out / "hf_progress.json").read_text(encoding="utf-8"))
         for k, v in (p.get("dropped") or {}).items():
             drop(k, v)
-        for k, v in (p.get("failed") or {}).items():
+        ready = p.get("examples") or {}
+        if f_ != "text":
+            with hf_chat.open(encoding="utf-8") as fh:
+                hf_ready = [json.loads(line) for line in fh]
+            hf_chat.unlink(missing_ok=True)
+            for k, v in ready.items():
+                _log(job, f"{k}: {v:,} questions with answers, taken as chat examples as they are")
+            for k in (p.get("by") or {}):
+                if k not in ready and docs:
+                    _log(job, f"{k} has no question and answer columns: it is only in the cleaned text, not in the chat examples")
+        p["failed"] = {k: v for k, v in (p.get("failed") or {}).items() if k not in ready}  # its text column was wrong, its examples are here
+        for k, v in p["failed"].items():
             _log(job, f"{k} could not be used: {v}")
-        if p.get("failed") and not p["docs"]:
+        if p.get("failed") and not p["docs"] and not ready:
             raise RuntimeError("No text came from Hugging Face. " + " ".join(f"{k}: {v}" for k, v in p["failed"].items()))
         man["sources"]["hf"] = {"docs": p["docs"], "chars": p["chars"], "by": p.get("by"), "failed": p.get("failed") or {}, "datasets": src["hf_list"]}
         man["files"]["text"].append("text/hf.jsonl")
@@ -983,6 +995,8 @@ async def prepare(spec: dict, out: Path, job, llm=None) -> dict:
                     if i >= 2000:
                         break
                     r = json.loads(line)
+                    if r.get("dataset") in ready:  # it brought its own examples
+                        continue
                     docs.append({"text": r["text"], "source": "hf", "title": r.get("dataset", ""), "dataset": r.get("dataset", "")})
 
     chars = sum(v.get("chars", 0) for v in man["sources"].values())
@@ -1002,7 +1016,7 @@ async def prepare(spec: dict, out: Path, job, llm=None) -> dict:
         if f_ == "text":
             _log(job, "conversations become chat examples – a text folder does not use them")
     if f_ != "text":
-        if not docs and not conv:
+        if not docs and not conv and not hf_ready:
             raise RuntimeError("No text was left after cleaning – nothing to write examples from")
         pieces = [(d, p) for d in docs for p in _pieces(d["text"], QA_PIECE) if len(p) >= 200]
         pieces = _sample(pieces, ch["max_pieces"])
@@ -1086,7 +1100,18 @@ async def prepare(spec: dict, out: Path, job, llm=None) -> dict:
                 (fe if side == "eval" else ft).write(json.dumps({"messages": msgs, **({"tools": ex["tools"]} if ex.get("tools") else {}),
                                                                 "meta": {"source": "conversation", "session": sid}}, ensure_ascii=False) + "\n")
                 cnt[f"chat_{side}"] += 1
-        cnt["conversations"] = len(conv)
+            for r in hf_ready:
+                ask = next(m["content"] for m in r["messages"] if m["role"] == "user")
+                k = textclean._key(ask)
+                if k in seen:
+                    drop("example: duplicate question")
+                    continue
+                seen.add(k)
+                side = "eval" if is_eval(ask, ch["eval_share"]) else "train"
+                msgs = sysm + [m for m in r["messages"] if m["role"] != "system"] if sysm else r["messages"]
+                (fe if side == "eval" else ft).write(json.dumps({"messages": msgs, "meta": {"source": "hf", "dataset": r["dataset"]}}, ensure_ascii=False) + "\n")
+                cnt[f"chat_{side}"] += 1
+        cnt["conversations"], cnt["hf_examples"] = len(conv), len(hf_ready)
         man["counts"].update(cnt)
         man["files"]["chat"] = {"train": "chat/train.jsonl", "eval": "chat/eval.jsonl"}
         if f_ == "preference":

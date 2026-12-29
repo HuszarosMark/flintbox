@@ -4,12 +4,14 @@ rules of textclean. Runs in the training environment (it needs the `datasets` pa
 As a program it saves the mixed text into a prepared data folder:
     python hf_export.py spec.json
 spec: {"datasets": [{"name", "config", "field", "split", "weight"}], "chars": budget, "out": ".../data/hf.jsonl",
-       "progress": ".../hf_progress.json", "quality": {...}}
+       "progress": ".../hf_progress.json", "quality": {...}, "examples": ".../hf_chat.jsonl" (optional: rows that are chat
+       examples by themselves, such as a question and its answer, go there as they are)}
 """
 from __future__ import annotations
 
 import json
 import random
+import re
 import sys
 import time
 from pathlib import Path
@@ -28,10 +30,18 @@ def hf_list(data: dict) -> list[dict]:
     return out
 
 
-def hf_stream(d: dict):
+def hf_rows(d: dict):
     from datasets import load_dataset
     kw = {"split": d.get("split") or "train", "streaming": True}
-    ds = load_dataset(d["name"], d["config"], **kw) if d.get("config") else load_dataset(d["name"], **kw)
+    return load_dataset(d["name"], d["config"], **kw) if d.get("config") else load_dataset(d["name"], **kw)
+
+
+def key_of(d: dict) -> str:
+    return d["name"] + (f"/{d['config']}" if d.get("config") else "")
+
+
+def hf_stream(d: dict):
+    ds = hf_rows(d)
     field = d.get("field") or "text"
     seen = found = 0
     for row in ds:
@@ -43,6 +53,59 @@ def hf_stream(d: dict):
         if not found and seen >= 100:  # it would go on to the end of the dataset, for days
             has = [k for k, v in row.items() if isinstance(v, str)]
             raise ValueError(f"no text in the column {field!r}. Its text columns are: {', '.join(has) or 'none'}")
+
+
+ASKS = ("question", "prompt", "instruction", "query", "problem", "input")
+ANSWERS = ("answer", "response", "output", "completion", "solution")
+ROLES = {"human": "user", "user": "user", "gpt": "assistant", "assistant": "assistant", "bot": "assistant", "model": "assistant", "system": "system"}
+
+
+def conversation(row: dict) -> list[dict]:
+    """The chat example that a row of a dataset is by itself: messages, or a question and its answer. [] when it is only text."""
+    low = {str(k).lower(): v for k, v in row.items()}
+    for k in ("messages", "conversations", "conversation"):
+        if isinstance(low.get(k), list) and low[k]:
+            out = []
+            for m in low[k]:
+                m = m if isinstance(m, dict) else {}
+                role, text = ROLES.get(str(m.get("role") or m.get("from") or "").lower()), m.get("content") or m.get("value")
+                if not role or not isinstance(text, str) or not text.strip():
+                    return []  # tool calls, pictures: not a plain conversation
+                out.append({"role": role, "content": text.strip()})
+            turns = [m["role"] for m in out if m["role"] != "system"]
+            fits = turns and turns == ["user", "assistant"] * (len(turns) // 2) and all(m["role"] != "system" for m in out[1:])
+            return out if fits else []
+    text = {k: v.strip() for k, v in low.items() if isinstance(v, str) and v.strip()}
+    answer = next((text[k] for k in ANSWERS if k in text), "")
+    ask = next((text[k] for k in ASKS if k in text), "")
+    if not answer or not ask:
+        return []
+    system, more = "", text.get("input", "") if "instruction" in text and ask == text["instruction"] else ""
+    if more and re.match(r"you (are|will)\b", ask, re.I):
+        system, ask = ask, more  # the "instruction" is a role, the question stands in "input"
+    elif more:
+        ask += "\n\n" + more
+    return ([{"role": "system", "content": system}] if system else []) + [{"role": "user", "content": ask}, {"role": "assistant", "content": answer}]
+
+
+def hf_examples(datasets: list[dict], budget_chars: int):
+    """Yields (dataset name, messages) from the datasets whose rows are chat examples already, each up to its share."""
+    tot_w = sum(max(0.0, float(d.get("weight", 1) or 0)) for d in datasets) or 1.0
+    for d in datasets:
+        cap = budget_chars * max(0.0, float(d.get("weight", 1) or 0)) / tot_w
+        chars = found = 0
+        if cap <= 0:
+            continue
+        try:
+            for seen, row in enumerate(hf_rows(d)):
+                if chars >= cap or (not found and seen >= 100):  # only text: it would go on to the end of the dataset
+                    break
+                if m := conversation(row):
+                    found += 1
+                    chars += sum(len(x["content"]) for x in m)
+                    yield key_of(d), m
+        except Exception as e:  # noqa: BLE001 - a broken dataset should not end the others
+            print(f"{key_of(d)}: {e}", flush=True)
 
 
 def hf_mix(datasets: list[dict], budget_chars: int | None = None, quality: dict | None = None, stats: dict | None = None,
@@ -59,8 +122,7 @@ def hf_mix(datasets: list[dict], budget_chars: int | None = None, quality: dict 
     for d in datasets:
         w = max(0.0, float(d.get("weight", 1) or 0)) / tot_w
         if w > 0:
-            key = d["name"] + (f"/{d['config']}" if d.get("config") else "")
-            live.append({"key": key, "w": w, "it": hf_stream(d), "chars": 0,
+            live.append({"key": key_of(d), "w": w, "it": hf_stream(d), "chars": 0,
                          "cap": int(budget_chars * w) if budget_chars else None})
     rng = random.Random(seed)
     while live:
@@ -109,6 +171,12 @@ def main():
             if time.time() - last > 2:
                 prog.write_text(json.dumps(st), encoding="utf-8")
                 last = time.time()
+    if spec.get("examples"):
+        st["examples"] = {}
+        with Path(spec["examples"]).open("w", encoding="utf-8") as f:
+            for name, m in hf_examples(spec["datasets"], spec["chars"]):
+                f.write(json.dumps({"dataset": name, "messages": m}, ensure_ascii=False) + "\n")
+                st["examples"][name] = st["examples"].get(name, 0) + 1
     st["done"] = True
     prog.write_text(json.dumps(st), encoding="utf-8")
     print("@@" + json.dumps(st), flush=True)

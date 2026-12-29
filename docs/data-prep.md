@@ -34,6 +34,8 @@ Any combination of:
 - **Flintbox RAG knowledge bases:** the already extracted text of their documents and web pages.
 - **Hugging Face datasets**, streamed, mixed by **weight** (weights 3 and 1 give 75 % and 25 %), up to an **amount** in
   million tokens (about 4.2 characters per token). They need the training environment (Flintbox Model Builder › Adapt a model › Training environment).
+  For the chat and preference types, datasets whose rows are questions with answers (or `messages`) become chat examples as they are; from
+  datasets that are only text, the model writes examples only when no other source gave any text.
   Presets: FineWeb-Edu, TinyStories, Hungarian and English Wikipedia, Cosmopedia.
 
 ## 2 · Training type

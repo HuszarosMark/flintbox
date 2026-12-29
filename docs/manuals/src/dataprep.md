@@ -241,8 +241,9 @@ about 84 million characters). The rules of *Cleaning* run on every document whil
 | **Synthetic textbooks** (`smollm-corpus`, Cosmopedia v2) | What SmolLM was trained on; clear explanatory text |
 
 !!! note "Which training types use them"
-    Hugging Face text is ideal for *Continued pretraining* and *New model*. For the chat types the examples are
-    written from the first 2000 documents of the stream, and only when no other source gave any text.
+    Hugging Face text is ideal for *Continued pretraining* and *New model*. For the chat types, a dataset of questions and
+    answers is taken over as it is: every row becomes one chat example, whatever is written in *field*. From a dataset that is
+    only text, the examples are written from the first 2000 documents, and only when no other source gave any text.
 
 ## Flintbox conversations
 

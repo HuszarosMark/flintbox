@@ -3,6 +3,8 @@
 import asyncio
 import contextlib
 import json
+import os
+import sys
 from pathlib import Path
 import pytest
 from flintbox import dataprep, rag, textclean, train
@@ -302,3 +304,66 @@ def test_short_paragraph_between_long_ones_is_not_doubled(tmp_path):
     assert "error" not in m, m
     t = _text(s["out_dir"])
     assert t.count("Beta one is short") == 1 and t.count("Alpha28 explains") == 1, t[700:1000]
+
+
+class NoPairs:
+    """A model that writes nothing."""
+    model, base_url = "m", "http://127.0.0.1:9/v1"
+
+    async def complete(self, *a, **k):
+        return {"content": "[]"}
+
+
+@pytest.fixture
+def hub(tmp_path, monkeypatch):
+    """A stand-in for the `datasets` package, for the program that streams them."""
+    lib = tmp_path / "lib"
+    lib.mkdir()
+    (lib / "datasets.py").write_text("import json, pathlib\n\ndef load_dataset(name, *a, **k):\n"
+                                     "    return iter(json.loads((pathlib.Path(__file__).parent / (name.replace('/', '-') + '.json')).read_text('utf-8')))\n", "utf-8")
+    monkeypatch.setattr(train, "env_python", lambda: Path(sys.executable))
+    monkeypatch.setattr(train, "_child_env", lambda *a, **k: {**os.environ, "PYTHONPATH": str(lib), "PYTHONUTF8": "1"})
+
+    def put(name, rows):
+        (lib / (name.replace("/", "-") + ".json")).write_text(json.dumps(rows), "utf-8")
+    return put
+
+
+def test_datasets_with_questions_and_answers_become_chat_examples(run, hub, tmp_path):
+    """Question-answer datasets next to other sources are in the chat examples, as they are, and not only in the text."""
+    about = "The {} of a circuit board number {} is checked with a microscope before the next step of the work begins, says the shop."
+    hub("a/qa", [{"question": f"What is the use of part {i}?", "answer": about.format("joint", i), "confidence": 1} for i in range(8)]
+        + [{"question": "What is the use of part 3?", "answer": "The same question once more, with another answer to it."}])
+    hub("a/roles", [{"instruction": "You are an electrical engineer.", "input": f"Which fuse fits line {i}?", "output": about.format("fuse", i)} for i in range(5)])
+    hub("a/text", [{"text": about.format("pad", i) * 3} for i in range(4)])
+    src = tmp_path / "src"
+    src.mkdir()
+    (src / "own.txt").write_text(about.format("own document", 0) * 5, encoding="utf-8")
+    out = tmp_path / "out"
+    spec = {"name": "x", "type": "qlora", "out_dir": str(out), "quality": {"llm": "off", "min_chars": 50}, "chat": {"eval_share": 0.4, "system": "Be exact."},
+            "sources": {"files": [str(src)], "hf_list": [{"name": "a/qa", "field": "text"}, {"name": "a/roles", "field": "output"}, {"name": "a/text"}]}}
+    job = train.Job("dataprep", {"name": "x"})
+    man = run(dataprep.prepare(spec, out, job, llm=NoPairs()))
+    rows = [json.loads(x) for n in ("train", "eval") for x in (out / "chat" / f"{n}.jsonl").read_text(encoding="utf-8").splitlines()]
+    by = [r["meta"].get("dataset") for r in rows]
+    assert by.count("a/qa") == 8 and by.count("a/roles") == 5 and "a/text" not in by
+    assert all(r["messages"][0] == {"role": "system", "content": "Be exact."} and len(r["messages"]) == 3 for r in rows)
+    assert "Which fuse fits line 0?" in [r["messages"][1]["content"] for r in rows]
+    assert man["counts"]["chat_train"] + man["counts"]["chat_eval"] == 13 and man["counts"]["chat_eval"] and man["dropped"]["example: duplicate question"] == 1
+    said = job.log.read_text(encoding="utf-8")
+    assert "a/text has no question and answer columns" in said and "could not be used" not in said
+    assert not (out / "hf_chat.jsonl").exists()
+
+
+def test_the_rows_of_datasets_that_are_conversations():
+    """The usual forms of instruction datasets are recognized; text, pictures and tool calls are not taken for a conversation."""
+    from flintbox.hf_export import conversation
+    ask, tell = {"role": "user", "content": "Q"}, {"role": "assistant", "content": "A"}
+    assert conversation({"prompt": "Q", "completion": "A"}) == conversation({"Question": "Q", "Answer": "A"}) == [ask, tell]
+    assert conversation({"instruction": "Translate.", "input": "Hello", "output": "Szia"})[0]["content"] == "Translate.\n\nHello"
+    assert conversation({"instruction": "Q", "input": "", "output": "A"}) == [ask, tell]
+    assert conversation({"conversations": [{"from": "human", "value": "Q"}, {"from": "gpt", "value": "A"}]}) == [ask, tell]
+    assert conversation({"messages": [{"role": "system", "content": "S"}, ask, tell, ask, tell]})[0]["role"] == "system"
+    for no in ({"text": "Q"}, {"question": "Q", "answer": None}, {"messages": [ask]}, {"messages": [tell, ask]}, {"messages": "x"},
+               {"messages": [ask, {"role": "tool", "content": "x"}, tell]}, {"messages": [{"role": "user", "content": [{"type": "image"}]}, tell]}):
+        assert conversation(no) == [], no

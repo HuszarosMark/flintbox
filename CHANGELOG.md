@@ -13,6 +13,9 @@ separately; their changes are listed under the version they belong to.
 - Knowledge bases: column names with a number sign (`Item # Description Price`) are no longer lost when a PDF is read. Pages that a website
   tells apart by `view`, `source`, `from`, `dir` or `theme` are all indexed; refresh the knowledge base to get them. Pages that `robots.txt`
   has closed since the last refresh are no longer asked for.
+- Data Prep: Hugging Face datasets of questions and answers (columns such as `question` and `answer`, `instruction` and `output`, or
+  `messages`) become chat examples as they are. Next to other sources they were only in the cleaned text, and a training on chat examples did
+  not see them. Prepare the data again to get them. The log names datasets that are only text.
 - Rented machines: a new machine with a current SSH server can be added again on Windows; *No SSH server answers* was shown although it did.
   The first setup on RunPod takes some minutes instead of more than an hour, because the Python environment no longer goes to the network volume.
 
