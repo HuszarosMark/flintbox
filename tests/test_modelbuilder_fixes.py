@@ -255,6 +255,25 @@ def test_an_export_downloads_the_base_model_only_for_a_merge(run, monkeypatch, m
     assert base.endswith("/merged") if merged else base == "C:/base"
 
 
+@pytest.mark.parametrize("script", ["eval_script.py", "train_script.py"])
+def test_an_answer_ends_with_the_chat_turn(script):
+    """Qwen 3.5's settings name only <|endoftext|>: without <|im_end|> the model goes on with questions of its own."""
+    import ast
+    from types import SimpleNamespace as O
+    src = (Path(train.__file__).parent / script).read_text(encoding="utf-8")
+    tree = ast.parse(src)
+    calls = [n for n in ast.walk(tree) if isinstance(n, ast.Call) and getattr(n.func, "attr", "") == "generate"]
+    assert calls and all(any(k.arg == "eos_token_id" and "stop_ids" in ast.unparse(k.value) for k in c.keywords) for c in calls)
+    fn = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "stop_ids")
+    ns = {}
+    exec(compile(ast.Module([fn], []), script, "exec"), ns)  # the script itself needs PyTorch
+
+    def ids(own, eos, vocab):
+        return ns["stop_ids"](O(generation_config=O(eos_token_id=own)), O(eos_token_id=eos, get_vocab=lambda: vocab))
+    assert ids(4, 6, {"<|im_end|>": 6}) == [4, 6] and ids([4, 6], 4, {"<|im_end|>": 6}) == [4, 6]
+    assert ids(None, 2, {}) == [2] and ids(None, None, {}) == []
+
+
 async def _ok(job):
     job.status = "done"
 

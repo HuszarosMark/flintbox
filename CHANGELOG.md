@@ -20,6 +20,8 @@ separately; their changes are listed under the version they belong to.
   the accumulation doubled; before, such a run ended with an error, in the worst case hours later. A run that failed says why on its page.
 - Model Builder: after a training with a merged model the GGUF is made without downloading the base model again. A download that broke off
   cost the whole export, although nothing of it was needed. *Retry GGUF export* helps with runs that ended like that.
+- Model Builder: on the test bench and in the example after a training, Qwen 3.5 stops at the end of its answer. It went on with made-up
+  questions and answers until the length limit. Run such tests again; the GGUF files are not affected.
 - Rented machines: a new machine with a current SSH server can be added again on Windows; *No SSH server answers* was shown although it did.
   The first setup on RunPod takes some minutes instead of more than an hour, because the Python environment no longer goes to the network volume.
   A machine that was added in another Flintbox program can be chosen as soon as the list was opened.

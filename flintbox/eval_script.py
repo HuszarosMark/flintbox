@@ -111,6 +111,14 @@ def use(variant):
     return contextlib.nullcontext()
 
 
+def stop_ids(model, tok):
+    """The tokens that end an answer: the model's own list and the end of a chat turn. Qwen 3.5 names only <|endoftext|> in its
+    settings; after its answer it then went on with made-up questions and answers."""
+    own = model.generation_config.eos_token_id
+    ids = {*(own if isinstance(own, (list, tuple)) else [own]), tok.eos_token_id, tok.get_vocab().get("<|im_end|>")}
+    return sorted(i for i in ids if i is not None)
+
+
 MAXNEW = int(CFG.get("max_new_tokens", 256))
 items = CFG["items"]
 log(event="phase", phase="testing", items=len(items), variants=variants)
@@ -122,7 +130,8 @@ for i, it in enumerate(items):
     for v in variants:
         with use(v), torch.no_grad():
             t0 = time.time()
-            gen = model.generate(**enc, max_new_tokens=MAXNEW, do_sample=False, pad_token_id=tok.pad_token_id)
+            gen = model.generate(**enc, max_new_tokens=MAXNEW, do_sample=False, pad_token_id=tok.pad_token_id,
+                                 eos_token_id=stop_ids(model, tok) or None)
             new = gen[0][enc["input_ids"].shape[1]:]
             secs = time.time() - t0
             nll = None

@@ -102,6 +102,14 @@ def load_records():
     return recs[:lim] if lim else recs
 
 
+def stop_ids(model, tok):
+    """The tokens that end an answer: the model's own list and the end of a chat turn. Qwen 3.5 names only <|endoftext|> in its
+    settings; after its answer it then went on with made-up questions and answers."""
+    own = model.generation_config.eos_token_id
+    ids = {*(own if isinstance(own, (list, tuple)) else [own]), tok.eos_token_id, tok.get_vocab().get("<|im_end|>")}
+    return sorted(i for i in ids if i is not None)
+
+
 tok = AutoTokenizer.from_pretrained(BASE, trust_remote_code=bool(CFG.get("trust_remote_code")))
 if tok.pad_token is None:
     tok.pad_token = tok.eos_token
@@ -515,7 +523,8 @@ if CFG.get("test_prompt"):
         [{"role": "user", "content": CFG["test_prompt"]}], tokenize=False, add_generation_prompt=True)
     enc = tok(prompt, return_tensors="pt", add_special_tokens=False).to(model.device)
     with torch.no_grad():
-        gen = model.generate(**enc, max_new_tokens=int(CFG.get("test_max_tokens", 200)), do_sample=False)
+        gen = model.generate(**enc, max_new_tokens=int(CFG.get("test_max_tokens", 200)), do_sample=False,
+                             eos_token_id=stop_ids(model, tok) or None)
     log(event="sample", prompt=CFG["test_prompt"], output=tok.decode(gen[0][enc["input_ids"].shape[1]:],
                                                                      skip_special_tokens=True))
 
@@ -532,6 +541,7 @@ if CFG.get("merge") and adapter is not None:  # Flintbox turns the merged weight
     base = AutoModelForCausalLM.from_pretrained(base_local, torch_dtype=torch.float16, low_cpu_mem_usage=True,
                                                 trust_remote_code=bool(CFG.get("trust_remote_code")))
     merged = PeftModel.from_pretrained(base, str(adapter)).merge_and_unload()
+    merged.generation_config.eos_token_id = stop_ids(merged, tok) or None  # programs that load this folder read it from there
     merged.save_pretrained(OUT / "merged", safe_serialization=True)
     tok.save_pretrained(OUT / "merged")
     log(event="saved", path=str(OUT / "merged"))
