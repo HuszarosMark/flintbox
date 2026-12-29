@@ -548,3 +548,34 @@ def test_a_larger_context_counts_at_once(run, server, monkeypatch, tmp_path):
         engine.PROCS.pop(m["id"], None)
         engine.PLANS.pop(m["id"], None)
         engine.remove(m["id"])
+
+
+@pytest.mark.parametrize("what", ["my models", "polystrata"])
+def test_other_ways_to_delete_a_running_model(fake, monkeypatch, tmp_path, what):
+    """Deleting the model that another Flintbox program runs is refused everywhere, not only in the list of models."""
+    from fastapi.testclient import TestClient
+
+    from flintbox import auth, polystrata
+    from flintbox.server import app
+    _, m = fake
+
+    async def healthy(port, timeout=2):
+        return True
+
+    async def stranger(m):
+        return False
+    monkeypatch.setattr(engine, "_healthy", healthy)
+    monkeypatch.setattr(engine, "_stranger", stranger)
+    c = TestClient(app, base_url="http://127.0.0.1", headers=auth.headers())
+    if what == "my models":
+        engine.upsert({"id": m["id"], "job": "20260101-000000-abcd"})
+        r = c.delete("/api/mymodels/20260101-000000-abcd/deploy/gguf")
+    else:
+        monkeypatch.setattr(polystrata, "home", lambda: tmp_path)
+        term = polystrata.program(tmp_path) / "terminal"
+        term.mkdir(parents=True)
+        conf = term / "strata-x.json"
+        conf.write_text(json.dumps({"exe": "x", "args": ["--model", m["gguf"]], "port": 1}))
+        engine.upsert({"id": m["id"], "kind": "polystrata", "strata": str(conf)})
+        r = c.post("/api/polystrata/delete", json={"config": str(conf)})
+    assert engine.get(m["id"]), f"{r.status_code} {r.text[:80]}: gone from every list, but the other program's server still holds the graphics memory"

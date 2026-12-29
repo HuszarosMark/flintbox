@@ -1776,7 +1776,11 @@ async def polystrata_add(body: dict = Body(...)):
 async def polystrata_delete(body: dict = Body(...)):
     from . import polystrata
     try:
-        await asyncio.to_thread(polystrata.delete_model, str(body.get("config") or ""))
+        config_path = str(body.get("config") or "")
+        for m in engine.models():
+            if engine.is_poly(m) and os.path.normcase(m.get("strata") or "") == os.path.normcase(config_path):
+                await _not_elsewhere(m["id"])
+        await asyncio.to_thread(polystrata.delete_model, config_path)
     except (ValueError, OSError) as e:
         raise HTTPException(400, str(e))
     return {"ok": True}
@@ -1853,9 +1857,11 @@ async def mymodel_undeploy(jid: str, kind: str):
     if kind == "ollama":
         await asyncio.to_thread(train.remove_ollama, jid)
     else:
-        for m in engine.models():
-            if m.get("job") == jid and bool(m.get("loras")) == (kind == "adapter"):
-                await asyncio.to_thread(engine.remove, m["id"])
+        its = [m["id"] for m in engine.models() if m.get("job") == jid and bool(m.get("loras")) == (kind == "adapter")]
+        for eid in its:
+            await _not_elsewhere(eid)
+        for eid in its:
+            await asyncio.to_thread(engine.remove, eid)
     return {"ok": True}
 
 
