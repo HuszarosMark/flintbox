@@ -24,6 +24,7 @@ import shlex
 import shutil
 import socket
 import subprocess
+import tempfile
 import time
 import uuid
 from pathlib import Path, PurePosixPath
@@ -262,6 +263,25 @@ def fingerprint(key: str) -> str:
     return f"{t} SHA256:" + base64.b64encode(hashlib.sha256(base64.b64decode(b)).digest()).decode().rstrip("=")
 
 
+def _keys_of(lines: str) -> list[str]:
+    parts = [ln.split() for ln in lines.splitlines() if not ln.startswith("#")]
+    return [f"{p[1]} {p[2]}" for p in parts if len(p) >= 3 and p[1] in _KEYTYPES]
+
+
+def _first_contact(v: dict) -> str:
+    """The identity as the ssh client itself notes it, without a login. Windows' ssh-keyscan has no key exchange in common with
+    servers from OpenSSH 9 on, while its ssh has one."""
+    with tempfile.TemporaryDirectory() as d:
+        seen = Path(d) / "seen"
+        opts = {"BatchMode": "yes", "PreferredAuthentications": "none", "IdentityAgent": "none", "IdentitiesOnly": "yes",
+                "StrictHostKeyChecking": "accept-new", "HashKnownHosts": "no", "HostKeyAlias": "machine", "CheckHostIP": "no",
+                "UserKnownHostsFile": '"' + seen.as_posix() + '"', "GlobalKnownHostsFile": "none", "UpdateHostKeys": "no",
+                "ForwardAgent": "no", "PermitLocalCommand": "no", "ConnectTimeout": "15"}
+        subprocess.run([_tool("ssh"), "-F", "none", "-T", "-p", str(v["port"]), "-l", v["user"], *(x for k, o in opts.items() for x in ("-o", f"{k}={o}")),
+                        v["host"], "exit"], stdin=subprocess.DEVNULL, capture_output=True, timeout=60, **_NOWIN)
+        return seen.read_text(encoding="utf-8", errors="replace") if seen.exists() else ""
+
+
 def scan(m: dict) -> dict:
     """The identity the machine shows now. It is only pinned when the user confirms it (save with host_keys)."""
     allowed()
@@ -269,13 +289,9 @@ def scan(m: dict) -> dict:
     try:
         r = subprocess.run([_tool("ssh-keyscan"), "-T", "15", "-p", str(v["port"]), "-t", "ed25519,ecdsa,rsa", v["host"]],
                            stdin=subprocess.DEVNULL, capture_output=True, timeout=60, **_NOWIN)
+        keys = _keys_of(r.stdout.decode(errors="replace")) or _keys_of(_first_contact(v))
     except subprocess.TimeoutExpired:
         raise RuntimeError("The machine does not answer") from None
-    keys = []
-    for ln in r.stdout.decode(errors="replace").splitlines():
-        parts = ln.split()
-        if len(parts) >= 3 and not ln.startswith("#") and parts[1] in _KEYTYPES:
-            keys.append(f"{parts[1]} {parts[2]}")
     if not keys:
         raise RuntimeError(f"No SSH server answers at {v['host']}, port {v['port']}. Is the machine running, and is this its address now?")
     keys.sort(key=lambda k: _KEYTYPES.index(k.split()[0]))

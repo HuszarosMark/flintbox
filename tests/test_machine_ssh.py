@@ -153,3 +153,18 @@ def test_the_tunnel_comes_back(run, tmp_path):
                 assert await ask(t.port)
         target.close()
     run(go())
+
+
+def test_the_identity_is_read_when_keyscan_cannot(run, tmp_path, monkeypatch):
+    """Windows' ssh-keyscan cannot talk to new SSH servers. Then the ssh client asks: the same identity, and no login."""
+    real = machines._tool
+    monkeypatch.setattr(machines, "_tool", lambda n: sys.executable if n == "ssh-keyscan" else real(n))  # ends without an answer
+
+    async def go():
+        async with Server(tmp_path / "srv") as srv:
+            m = await srv.add()
+            assert (await machines.Link(m).call("info", {"platform": "other"}))["python"] == sys.version.split()[0]
+            port = srv.port
+        with pytest.raises(RuntimeError, match="No SSH server answers"):
+            await asyncio.to_thread(machines.scan, {"host": "127.0.0.1", "port": port, "user": "root"})
+    run(go())
