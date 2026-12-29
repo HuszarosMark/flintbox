@@ -4,6 +4,16 @@ Versions follow [Semantic Versioning](https://semver.org) from 1.0.0 on: PATCH c
 something you rely on. The [versioning policy](VERSIONING.md) has the details. Before 1.0.0, patch builds were often not published
 separately; their changes are listed under the version they belong to.
 
+## Unreleased
+
+- Model Builder: *Set up* for Ollama no longer replaces a model of yours whose name differs in capitals only (`Support` and `support`).
+- Policy file: capitals do not matter in `file_scope` and `injection_guard`. A word that does not exist no longer switches the rule off
+  without a message; Flintbox then runs restricted and says why, as with a file that cannot be read.
+- Search without ripgrep: a file above 20 MB is searched when it is named. In the search of a folder such files are listed as not searched.
+- Knowledge bases: column names with a number sign (`Item # Description Price`) are no longer lost when a PDF is read. Pages that a website
+  tells apart by `view`, `source`, `from`, `dir` or `theme` are all indexed; refresh the knowledge base to get them. Pages that `robots.txt`
+  has closed since the last refresh are no longer asked for.
+
 ## 1.0.2 – 2026-12-29
 
 Corrections only: the remaining faults of medium weight that are known. Updating is recommended to everybody, above all when you add
