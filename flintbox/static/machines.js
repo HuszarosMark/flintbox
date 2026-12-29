@@ -101,7 +101,7 @@ window.Machines = (() => {
       };
       api("/api/machines/key").then(r => { if (v("#rmK")) v("#rmK").value = r.key; }).catch(fail);
     }
-    load().then(list).catch(e => { box.innerHTML = `<div class="errbox">${esc(e.message)}</div>`; });
+    again().catch(e => { box.innerHTML = `<div class="errbox">${esc(e.message)}</div>`; });
   }
   return { open, load, byId, vram, gpuText, limitText, most, all: () => L.machines, allowed: () => L.allowed, _set: l => { L = { ...L, ...l }; } };
 })();

@@ -31,3 +31,15 @@ test("the graphics memory of one card counts, not of all", () => {
   assert.equal(M.gpuText(m), "2 × H200 · 140 GB");
   assert.equal(M.vram({}), 0);
 });
+
+test("opening the list of machines tells the page about one that another program added", async () => {
+  const w = {}, made = { machines: [{ id: "m1", name: "New one", platform: "runpod", host: "h", port: 1, user: "root", max_hours: 1, idle_minutes: 5 }], platforms: {}, allowed: true };
+  const box = { innerHTML: "", querySelector: () => ({}), querySelectorAll: () => [] };
+  vm.runInNewContext(fs.readFileSync(path.resolve(__dirname, "../../flintbox/static/machines.js"), "utf8"),
+    { window: w, api: async () => made, modal: () => ({ body: { querySelector: () => box } }), esc: String, icon: () => "", ago: () => "", toast() {} });
+  let seen = null;
+  w.Machines.open(() => { seen = w.Machines.all().map(m => m.name); });
+  await new Promise(r => setTimeout(r, 10));
+  assert.deepEqual([...(seen || [])], ["New one"]);
+  assert.match(box.innerHTML, /New one/);
+});
