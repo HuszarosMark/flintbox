@@ -660,6 +660,37 @@ def test_only_a_build_stopped_in_its_training_is_called_unfinished(run, monkeypa
     assert m["status"] == "done" and (m["error"] or "") == ("" if ended else note)
 
 
+def cut_off(run, llm, judged: bool) -> str:
+    """A test run whose program was closed: while judging, or before all answers were there."""
+    evals.save_set("s", ITEMS)
+
+    async def go():
+        r = evals.start_run("s", ENDPOINT, use_judge=judged)
+        f = evals.RUNS / r["id"]
+
+        async def never():
+            await asyncio.sleep(60)
+        llm.hook = never
+        if judged:
+            assert await until(lambda: llm.calls)
+        else:  # all but the last answer
+            await train.JOBS_LIVE[r["id"]].task
+            keep = (f / "results.jsonl").read_text(encoding="utf-8").splitlines(True)[:-1]
+            (f / "results.jsonl").write_text("".join(keep), encoding="utf-8")
+            (f / "run.json").write_text(json.dumps(r | {"status": "running", "summary": {}, "results": [
+                {"item": i, "outputs": {}} for i in range(len(ITEMS))]}), encoding="utf-8")
+        saved = (f / "run.json").read_text(encoding="utf-8")
+        t = train.JOBS_LIVE[r["id"]].task
+        t.cancel()
+        await asyncio.gather(t, return_exceptions=True)
+        (f / "run.json").write_text(saved, encoding="utf-8")  # the program was gone: nothing was written after this
+        train.JOBS_LIVE.clear()
+        return r["id"]
+    rid = run(go())
+    llm.calls, llm.hook = 0, None
+    return rid
+
+
 def test_a_stopped_test_run_can_be_judged(run, llm):
     """"Judge" on a test run that was stopped scores the answers it has."""
     evals.save_set("s", ITEMS)
@@ -678,3 +709,21 @@ def test_a_stopped_test_run_can_be_judged(run, llm):
     assert r["status"] == "stopped"
     scored = sum("judge" in o.get("scores", {}) for x in r["results"] for o in x["outputs"].values())
     assert (llm.calls > 0, scored, bool(r.get("judged"))) == (True, len(ITEMS), True)
+
+
+def test_a_run_cut_off_while_judging_keeps_the_score_of_each_answer(run, llm):
+    """The scores of the single answers, which are in the run's file, are shown after a restart."""
+    rid = cut_off(run, llm, judged=True)
+    r = evals.live_partial(rid)
+    assert r["status"] == "interrupted" and r["summary"]
+    assert [o.get("scores", {}).get("f1") for x in r["results"] for o in x["outputs"].values()] == [1.0] * len(ITEMS)
+
+
+def test_the_answers_of_a_cut_off_run_can_be_judged(run, llm):
+    """The page shows the answers of a cut-off run and a Judge button: it asks the judge about these answers."""
+    rid = cut_off(run, llm, judged=False)
+    assert len([1 for x in evals.live_partial(rid)["results"] if x["outputs"]]) == len(ITEMS) - 1
+    run(evals.judge(rid))
+    r = evals.live_partial(rid)
+    vid = r["variants"][0]["id"]
+    assert (llm.calls, r["summary"][vid]["n"], r["summary"][vid].get("judge")) == (len(ITEMS) - 1, len(ITEMS) - 1, 0.8)

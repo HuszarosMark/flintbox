@@ -286,6 +286,8 @@ async def judge(run_id: str, part: bool = False):
     counts here too; a run that was stopped earlier can still be judged."""
     from .llm import LLM
     run = get_run(run_id)
+    if run.get("status") == "interrupted":  # its answers are not in the run itself yet
+        _read_answers(run)
     items = run_items(run)
     asked = failed = 0
     last = ""
@@ -505,21 +507,29 @@ def start_run(set_name: str, variants: list[dict], max_new_tokens: int = 256, us
     return run
 
 
-def live_partial(rid: str) -> dict:
-    """Run with the results written so far (while it is still running)."""
-    run = get_run(rid)
-    f = RUNS / rid / "results.jsonl"
-    cut_off = run.get("status") == "interrupted"  # Flintbox was closed: what was answered until then is in the file
-    if (run.get("status") == "running" or cut_off) and f.exists():
+def _read_answers(run: dict):
+    """The answers written so far, for a run that is not finished. Those that are in the run already may have scores: they stay."""
+    f = RUNS / run["id"] / "results.jsonl"
+    if f.exists():
+        kept = any(r["outputs"] for r in run["results"])
         for line in f.read_text(encoding="utf-8", errors="replace").splitlines():
             try:
                 e = json.loads(line)
             except json.JSONDecodeError:
                 continue
             if e.get("event") == "result":
-                run["results"][e["item"]]["outputs"][e["variant"]] = _output(e)
+                if not kept:
+                    run["results"][e["item"]]["outputs"][e["variant"]] = _output(e)
             elif e.get("event") == "phase":
                 run["phase"] = e.get("phase")
+
+
+def live_partial(rid: str) -> dict:
+    """Run with the results written so far (while it is still running)."""
+    run = get_run(rid)
+    cut_off = run.get("status") == "interrupted"  # Flintbox was closed: what was answered until then is in the file
+    if run.get("status") == "running" or cut_off:
+        _read_answers(run)
         if cut_off and not run.get("summary"):
             try:
                 score_run(run, run_items(run))
