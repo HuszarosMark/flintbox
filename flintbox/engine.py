@@ -570,11 +570,25 @@ def _born(pid: int) -> int:
         k.CloseHandle(h)
 
 
-def _remember(eid: str, pid: int):
+class Elsewhere(RuntimeError):
+    """Another Flintbox program has just started this model; its server does not answer yet."""
+
+
+def _elsewhere(m: dict) -> bool:
+    """Does the server of this model run that another Flintbox program has started, on the present port?"""
+    try:
+        r = json.loads((USED / f"{m['id']}.json").read_text(encoding="utf-8"))
+        return r["by"] != os.getpid() and r["port"] == m["port"] and bool(r["by_born"] and r["born"]) \
+            and _born(r["by"]) == r["by_born"] and _born(r["pid"]) == r["born"]
+    except (OSError, ValueError, KeyError, TypeError):  # none, or one of an older version
+        return False
+
+
+def _remember(eid: str, pid: int, port: int = 0):
     """Which program started this model's server: when it is killed, the server may go on without anybody."""
     with contextlib.suppress(OSError):
         USED.mkdir(parents=True, exist_ok=True)
-        (USED / f"{eid}.json").write_text(json.dumps({"by": os.getpid(), "by_born": _born(os.getpid()), "pid": pid, "born": _born(pid)}), encoding="utf-8")
+        (USED / f"{eid}.json").write_text(json.dumps({"by": os.getpid(), "by_born": _born(os.getpid()), "pid": pid, "born": _born(pid), "port": port}), encoding="utf-8")
 
 
 def end_left(eid: str) -> bool:
@@ -627,13 +641,17 @@ def _start(m: dict, plan: dict | None):
         for n in plan.get("notes") or []:
             fh.write(("flintbox note: " + n + "\n").encode())
     fh.flush()
-    p = subprocess.Popen(a, stdout=fh, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, env=e, cwd=cwd,
-                         start_new_session=is_poly(m) and not IS_WIN,
-                         creationflags=subprocess.CREATE_NO_WINDOW if IS_WIN else 0)
+    with config._alone("engine-start.lock"):  # two programs at the same moment would load it twice, and Windows lets both use the port
+        if not m.get("_waited") and _elsewhere(m):
+            fh.close()
+            raise Elsewhere("Another Flintbox program is starting this model")
+        p = subprocess.Popen(a, stdout=fh, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, env=e, cwd=cwd,
+                             start_new_session=is_poly(m) and not IS_WIN,
+                             creationflags=subprocess.CREATE_NO_WINDOW if IS_WIN else 0)
+        _remember(m["id"], p.pid, m["port"])
     p.poly = is_poly(m)  # how to end it, also when its entry is gone by then
     PROCS[m["id"]] = p
     PLANS[m["id"]] = plan or {}
-    _remember(m["id"], p.pid)
     return p
 
 
@@ -732,11 +750,26 @@ def _this_start(eid: str) -> str:
 
 async def ensure(eid: str, timeout: float = 240) -> dict:
     """Make sure the engine model answers on its port (start it if needed)."""
+    stops = _stops.get(eid, 0)
+    try:
+        return await _ensure(eid, timeout)
+    except Elsewhere:
+        end = time.time() + timeout
+        while (m := get(eid)) and time.time() < end and _stops.get(eid, 0) == stops and _elsewhere(m) and not await _healthy(m["port"]):
+            await asyncio.sleep(0.5)
+        if _stops.get(eid, 0) != stops:
+            raise RuntimeError("The model was stopped while it was loading") from None
+        return await _ensure(eid, timeout, waited=True)  # it answers now, or that start failed and it is our turn
+
+
+async def _ensure(eid: str, timeout: float, waited: bool = False) -> dict:
     m = get(eid)
     if not m:
         raise RuntimeError("Unknown engine model")
     if not m.get("key"):  # engine models made before API keys: give them one
         m = upsert({"id": eid})
+    if waited:
+        m = {**m, "_waited": True}
     touch(eid)
     lock = _locks.setdefault(eid, asyncio.Lock())
     async with lock:

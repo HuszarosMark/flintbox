@@ -11,7 +11,8 @@ Corrections only.
 - The rest of an answer is shown when a model wrote a command between two code marks in the middle of a sentence. The command
   disappeared and everything after it was shown as code.
 - Two Flintbox programs that use the same model: a long prompt of the other program counts as work, so its model is no longer stopped to
-  make room; and when the other program could not start the model, this one tries again with more reserve instead of ending with an error.
+  make room; when the other program could not start the model, this one tries again with more reserve instead of ending with an error; and
+  two programs that need the model within the same second no longer load it twice.
 - A larger context counts as soon as the model has it. For models without a memory plan the conversation was shortened to the old size for
   up to a minute.
 - The connection window takes the context size from the server that is connected now. After the address was corrected, it kept the size of

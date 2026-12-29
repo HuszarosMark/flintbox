@@ -579,3 +579,53 @@ def test_other_ways_to_delete_a_running_model(fake, monkeypatch, tmp_path, what)
         engine.upsert({"id": m["id"], "kind": "polystrata", "strata": str(conf)})
         r = c.post("/api/polystrata/delete", json={"config": str(conf)})
     assert engine.get(m["id"]), f"{r.status_code} {r.text[:80]}: gone from every list, but the other program's server still holds the graphics memory"
+
+
+@pytest.mark.parametrize("ends", ["it answers", "it fails"])
+def test_two_programs_that_start_a_model_at_the_same_moment_load_it_once(run, monkeypatch, tmp_path, server, ends):
+    """The second one waits for the first one's server, which does not answer yet; when that ends, it starts the model itself."""
+    gguf = tmp_path / "x.gguf"
+    gguf.write_bytes(b"GGUF")
+    m = engine.upsert({"name": "Twice", "gguf": str(gguf), "mem": "manual"})
+    sleeper = [sys.executable, "-c", "import time; time.sleep(60)"]
+    program, model = subprocess.Popen(sleeper), subprocess.Popen(sleeper)
+    started = []
+
+    async def healthy(port, timeout=2):
+        return answers["now"]
+
+    async def no(*_a):
+        return False
+    answers = {"now": False}
+    monkeypatch.setattr(engine, "LOGS", tmp_path)
+    monkeypatch.setattr(engine, "_healthy", healthy)
+    monkeypatch.setattr(engine, "_loading", no)
+    monkeypatch.setattr(engine, "_stranger", no)
+    monkeypatch.setattr(engine, "_better_place", no)
+    monkeypatch.setattr(engine, "_args", lambda m, plan: started.append(1) or sleeper)
+    engine.USED.mkdir(parents=True, exist_ok=True)
+    (engine.USED / f"{m['id']}.json").write_text(json.dumps({"by": program.pid, "by_born": engine._born(program.pid), "pid": model.pid,
+                                                             "born": engine._born(model.pid), "port": m["port"]}), encoding="utf-8")
+
+    async def go():
+        t = asyncio.create_task(engine.ensure(m["id"], 20))
+        await asyncio.sleep(1.2)
+        assert not t.done() and m["id"] not in engine.PROCS
+        if ends == "it answers":
+            answers["now"] = True
+        else:
+            model.kill()
+            model.wait()
+            while m["id"] not in engine.PROCS:
+                await asyncio.sleep(.05)
+            answers["now"] = True
+        return await t
+    try:
+        r = run(go())
+        assert r["running"] and r["started"] == (ends == "it fails")
+    finally:
+        engine.stop(m["id"])
+        engine.remove(m["id"])
+        for p in (program, model):
+            p.kill()
+            p.wait()
