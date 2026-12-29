@@ -838,7 +838,8 @@ async def crawl(start: str, depth: int = -1, max_pages: int = WEB_MAX, should_st
                 given.add(final)
                 yield final, title, text
         # Nothing read at all: the site is down, and asking for every other page would only wait. depth 0: the others are not ours.
-        left = [u for u in indexed if busy and given and depth and u not in given and u not in busy and u not in gone and u not in damaged][:300]
+        left = [u for u in indexed if busy and given and depth and u not in given and u not in busy and u not in gone and u not in damaged
+                and allowed(u)][:300]
         failed = 0
         for i in range(0, len(left), WEB_CONC):
             if should_stop and should_stop():

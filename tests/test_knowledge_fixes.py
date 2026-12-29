@@ -659,3 +659,17 @@ def test_one_page_reached_from_several_places_stays_one_document(web, run, monke
     _client(monkeypatch, answer)
     run(_index(cid))
     assert _names(cid).count("Offer") == 1
+
+
+def test_pages_the_site_closed_to_robots_are_not_asked_for(web, run, monkeypatch):
+    """What robots.txt forbids is never fetched, also not to find out whether a page is gone."""
+    monkeypatch.setattr(rag, "WEB_PAUSE", .01)
+    cid, pages = web
+    pages["/"], pages["/private/a"], pages["/b"] = _html("start", "/private/a", "/b"), _html("alpha"), _html("beta")
+    run(_index(cid))
+    pages["/robots.txt"] = 200, "text/plain", "User-agent: *\nDisallow: /private/"
+    pages["/"] = _html("start", "/b")
+    pages["/b"] = 503, "text/html", ""
+    pages["_asked"].clear()
+    run(_index(cid))
+    assert "http://site.test/private/a" not in pages["_asked"]
