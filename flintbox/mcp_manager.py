@@ -90,12 +90,17 @@ def read_content(content) -> tuple[str, list[str]]:
 
 
 def _client(url: str):
-    """create_mcp_http_client, for a program on this computer or in the local network without the system's proxy."""
+    """create_mcp_http_client, for a program on this computer or in the local network without the system's proxy. The client also
+    fetches from the connector's sign-in service, which may be on the internet: the proxy counts for that."""
     def make(headers=None, timeout=None, auth=None):
         if tls.by_proxy(url):
             return create_mcp_http_client(headers=headers, timeout=timeout, auth=auth)
         usual = create_mcp_http_client(timeout=timeout)
-        return type(usual)(headers=headers, timeout=usual.timeout, auth=auth, follow_redirects=usual.follow_redirects, trust_env=False)
+
+        class Client(type(usual)):
+            def _transport_for_url(self, url):  # asked for each request; _transport goes without a proxy
+                return super()._transport_for_url(url) if tls.by_proxy(str(url)) else self._transport
+        return Client(headers=headers, timeout=usual.timeout, auth=auth, follow_redirects=usual.follow_redirects)
     return make
 
 

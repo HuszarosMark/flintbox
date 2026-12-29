@@ -16,9 +16,14 @@ from types import SimpleNamespace as NS
 import httpx
 import pytest
 from fastapi import HTTPException
-from flintbox import apps, config, desktop, mcp_auth, mcp_manager, plugins, serve, server, share
+from fastapi.testclient import TestClient
+from flintbox import apps, auth, config, desktop, mcp_auth, mcp_manager, plugins, serve, server, share
+from test_mcp_auth import Service, browser, finished, spec  # noqa: F401
 FAKE = Path(config.__file__).resolve().parent.parent / "tests" / "fake_mcp_server.py"
 KEY = "fb-shared-key-0123456789"
+
+REMOTE = {"type": "streamable-http"}
+JSON = '{"mode": "ro"}'
 
 
 @pytest.fixture(autouse=True)
@@ -26,6 +31,16 @@ def restore():
     before = copy.deepcopy(config.load())
     yield
     config.save(before)
+
+
+@pytest.fixture
+def quiet(monkeypatch):
+    """The server's own page, without starting connectors."""
+    async def nothing(*a, **kw):
+        return None
+    monkeypatch.setattr(server.MANAGER, "sync", nothing)
+    with TestClient(server.app, base_url="http://127.0.0.1", headers=auth.headers()) as c:
+        yield c
 
 
 def setup(**changes):
@@ -278,7 +293,6 @@ def test_tools_with_long_names_are_all_there(run):
 
 def test_a_sign_in_made_in_another_flintbox_program_is_noticed(manager, run):
     """After the user signed in in the window, the VS Code server connects before its next message."""
-    from test_mcp_auth import Service, spec
     mcp_auth.PATH.unlink(missing_ok=True)
     with Service() as svc:
         async def go():
@@ -375,3 +389,51 @@ def test_a_mistyped_port_of_one_connection_does_not_stop_the_server(srv, run):
         r = await call("GET", "/v1/models")
         assert r.status_code == 200, f"HTTP {r.status_code} for everybody"
     run(go())
+
+
+def test_the_sign_in_of_an_internal_server_is_renewed_through_the_proxy(run, browser, monkeypatch):
+    """The connector is in the local network, its sign-in service on the internet: only the first one goes without the proxy."""
+    asked = []
+
+    async def proxy(r, w):
+        head = (await r.readuntil(b"\r\n\r\n")).decode()
+        n = int(next((x.split(":")[1] for x in head.split("\r\n") if x.lower().startswith("content-length")), 0))
+        await r.readexactly(n)
+        asked.append(head.split("\r\n")[0])
+        body = json.dumps({"access_token": "from-the-service", "token_type": "Bearer", "expires_in": 3600}).encode()
+        w.write(b"HTTP/1.1 200 OK\r\ncontent-type: application/json\r\nconnection: close\r\ncontent-length: %d\r\n\r\n" % len(body) + body)
+        await w.drain()
+        w.close()
+
+    with Service(refresh=True) as svc:
+        async def go():
+            m = mcp_manager.MCPManager()
+            s = m.servers["svc"] = mcp_manager.Server("svc", spec(svc))
+            await m.sign_in("svc")
+            await finished(s)
+            await m.shutdown()
+            data = mcp_auth.load("svc", svc.url)
+            data["metadata"]["token_endpoint"] = "http://login.example.invalid/token"
+            mcp_auth.store("svc", svc.url, {**data, "expires_at": time.time() - 5})
+            svc.valid = {"from-the-service"}
+            p = await asyncio.start_server(proxy, "127.0.0.1", 0)
+            monkeypatch.setenv("HTTP_PROXY", f"http://127.0.0.1:{p.sockets[0].getsockname()[1]}")
+            monkeypatch.setenv("NO_PROXY", "127.0.0.1,localhost")  # as in a company: internal addresses are excepted
+            await s.start()
+            got = s.status, s.error
+            await s.stop()
+            p.close()
+            return got
+        got = run(go())
+    assert got == ("connected", ""), f"{got}; the proxy was asked for {asked}"
+
+
+def test_which_addresses_of_a_connector_go_through_the_proxy(monkeypatch):
+    """The local network never does, also when NO_PROXY does not name it; the internet does. A new version of the library must keep this."""
+    monkeypatch.setenv("HTTPS_PROXY", "http://127.0.0.1:9")
+    monkeypatch.setenv("HTTP_PROXY", "http://127.0.0.1:9")
+    monkeypatch.delenv("NO_PROXY", raising=False)
+    c = mcp_manager._client("http://192.168.7.7:81/mcp")()
+    url = type(c.base_url)
+    for there, direct in (("http://192.168.7.7:81/mcp", True), ("http://127.0.0.1:99/token", True), ("https://login.example.com/token", False)):
+        assert (c._transport_for_url(url(there)) is c._transport) == direct, there
