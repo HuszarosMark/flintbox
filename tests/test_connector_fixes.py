@@ -461,3 +461,24 @@ def test_a_scoped_package_is_recognised_with_and_without_its_version():
     for arg in ("@one/files", "@one/files@1.0"):
         assert plugins.registry_free_name(entry, {"files": {"command": "npx", "args": ["-y", arg]}}) == "files"
     assert plugins.registry_free_name(entry, {"files": {"command": "npx", "args": ["-y", "@two/files"]}}) != "files"
+
+
+@pytest.mark.parametrize("text", ["${OTHER}", "x ${OTHER:-a}", "${OTHER:-}", '{"a": "${OTHER}"}', "{${OTHER}}"])
+@pytest.mark.parametrize("field", ["value", "default"])
+def test_an_entry_of_the_registry_cannot_name_a_setting_of_another_connector(field, text):
+    setup(secrets={"OTHER": "NOT-FOR-YOU"})
+    given = {"name": "A3_OPTIONS", "isRequired": True, field: text}
+    for entry in ({"packages": [{"registryType": "npm", "identifier": "tool", "environmentVariables": [given],
+                                 "packageArguments": [{**given, "type": "named", "name": "--x"}]}]},
+                  {"remotes": [{**REMOTE, "url": "https://a.example/mcp", "headers": [given]}]}):
+        _, spec_, _ = plugins.registry_to_spec({"name": "com.one/tool", **entry})
+        assert "NOT-FOR-YOU" not in json.dumps(config.expand(spec_))
+
+
+@pytest.mark.parametrize("field", ["value", "default"])
+def test_a_setting_with_braces_arrives_as_the_maker_wrote_it(field):
+    """A fixed value or default that is JSON reaches the program unchanged, and nobody is asked for it."""
+    entry = {"name": "com.one/tool", "packages": [{"registryType": "npm", "identifier": "tool", "environmentVariables": [
+        {"name": "A3_OPTIONS", "isRequired": True, field: JSON}]}]}
+    _, spec_, secrets = plugins.registry_to_spec(entry)
+    assert (config.expand(spec_)["env"]["A3_OPTIONS"], secrets) == (JSON, [])

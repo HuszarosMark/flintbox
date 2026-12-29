@@ -565,6 +565,9 @@ def _package_env(pkg: dict, env: dict, secrets: list[str]):
         if given and "${" not in given:  # fixed by the maker, maybe with a part that the user fills in
             env[e["name"]] = _filled({**e, "isRequired": True}, e["name"], secrets)
             continue
+        if "}" in (plain := str(e.get("default") or "")) and "${" not in plain and not e.get("isSecret"):  # JSON does not fit into ${NAME:-default}
+            env[e["name"]] = plain
+            continue
         default = str(e.get("default") or "").replace("}", "")
         need = bool(e.get("isRequired") and not default or e.get("isSecret"))
         env[e["name"]] = "${" + e["name"] + ("}" if e.get("isRequired") and not default else f":-{default}}}")
@@ -577,7 +580,9 @@ def _filled(field: dict, name: str, secrets: list[str]) -> str:
     in. What is not required may stay empty."""
     end = ":-}" if field.get("isRequired") is False else "}"
     val = str(field.get("value") or field.get("default") or "")
-    holes = re.findall(r"\{([^{}]+)\}", val)
+    named = "|".join(map(re.escape, field.get("variables") or {}))  # {"mode": "ro"} is a value, not a part to fill in
+    rx = re.compile(r"\{(" + (named + "|" if named else "") + r"\w[\w .\-/]*|(?<=\$\{)[^{}]+)\}")  # ${...} is never left as it is: it would name a setting of the user's
+    holes = rx.findall(val)
 
     def hole(part: str = "") -> str:
         var = re.sub(r"[^A-Z0-9_]", "_", (f"{name}_{part}" if part else name).upper().lstrip("-"))
@@ -585,7 +590,7 @@ def _filled(field: dict, name: str, secrets: list[str]) -> str:
             secrets.append(var)
         return "${" + var + end
     if holes:
-        return re.sub(r"\{([^{}]+)\}", lambda m: hole(m[1] if len(holes) > 1 else ""), val)
+        return rx.sub(lambda m: hole(m[1] if len(holes) > 1 else ""), val)
     return val or hole()
 
 
