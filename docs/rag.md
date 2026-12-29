@@ -22,12 +22,12 @@ them (right panel › Context), and Flintbox Data Prep can turn them into traini
 
 ```
 sources ──► text extraction ──► chunking ──► FTS5 index (always)
- files,        PDF (+ OCR),      800 chars,   └► embedding vectors (when the knowledge base has a model)
+ files,        PDF (+ OCR),      400 chars,   └► embedding vectors (when the knowledge base has a model)
  folders,      Office, HTML…     by headings
  websites
                                  question ──► keywords, top 40 ────┐
-                                          ├─► identifiers, top 10 ─┼─► rank fusion ─► ranking model ─► top k excerpts
-                                          └─► vectors, top 40 ─────┘                  (optional)
+                                          ├─► identifiers, top 10 ─┼─► rank fusion ─► ranking model ─► top k, each
+                                          └─► vectors, top 40 ─────┘                  (optional)          with its neighbours
 ```
 
 ## Sources
@@ -79,8 +79,10 @@ example, `https://example.com/docs/` covers `/docs/…` but not `/blog/…`.
 
 ## Chunking
 
-Documents are split into **chunks of about 800 characters**. You can change the size per knowledge base
-(`chunk_chars`); where running text has to be cut, neighbours overlap by a tenth of it.
+Documents are split into **chunks of at most about 400 characters**, or 800 in a knowledge base without an embedding model. By meaning
+a small passage is found better, because its vector stands for one thing; by words a longer one is. You can change the size per
+knowledge base (`chunk_chars`); where running text has to be cut, neighbours overlap by a tenth of it. The size is only a limit: headings,
+pages, paragraphs and table rows decide where a chunk ends. For the chat model, chunks are [put together again](#search).
 
 1. A chunk starts at a heading or a new page where possible; very short sections are kept together.
 2. Its first line says where it is from: `[page 3] Travel rules › Hotels`. Search and the model both see it. When short pages
@@ -91,7 +93,7 @@ Documents are split into **chunks of about 800 characters**. You can change the 
 
 When embeddings are computed, every chunk is also prefixed with its document title.
 
-Knowledge bases made before version 0.24.19 keep working. Their page offers **Rebuild this knowledge base** once: that reads
+Knowledge bases made with 1.1.0 or older keep working as they are. Their page offers **Rebuild this knowledge base** once: that reads
 and embeds every document again in the new way.
 
 ## Embeddings
@@ -129,7 +131,9 @@ with no setup. With one, every chunk gets a vector and search also finds passage
 3. **Vector:** for every selected knowledge base that has an embedding model, the query is embedded and the **40**
    nearest chunks by cosine similarity are taken.
 4. **Fusion:** every chunk scores `Σ weight / (60 + rank)` over the lists it appears in (weight 1, identifiers 2, vectors 1.5).
-5. **Ranking model** (optional, below): reads the first 12 again and sorts them.
+5. **Ranking model** (optional, below): reads the first ones again and sorts them: up to 24, of long passages at least 12.
+6. **Surroundings:** what goes to a chat model gets the chunk before and the chunk after each result, best results first, as long as
+   all of it fits into `rag.max_chars`. Results that touch become one excerpt. Rows of a table stay alone.
 
 The best **k** win (default 8, `rag.k` in the config).
 
@@ -147,19 +151,28 @@ fails, the order of step 4 is used.
 
 ### How good is it?
 
-`scripts/rag_eval/run.py` asks 66 questions about invented Hungarian company documents, tables and Flintbox's own
-documentation, and checks whether the passage with the answer is found. With `bge-m3`, on an Intel i7-11800H:
+`scripts/rag_eval/run.py` asks questions about invented Hungarian and English company documents, tables and Flintbox's own documentation,
+and checks whether the passage with the answer is found. For this version, 135 more questions about longer documents were added, which
+had not been used to choose the settings. With `bge-m3` and the ranking model, on an Intel i7-11800H:
 
-| | Answer is the first result | among the first 3 | among the first 5 | Tables and identifiers, first 5 | Search time |
-|---|---|---|---|---|---|
-| 0.17.3 | 48 % | 73 % | 82 % | 83 % | 0.3 s |
-| now, without the ranking model | 55 % | 71 % | 80 % | 100 % | 0.3 s |
-| now, with the ranking model | **67 %** | **83 %** | **88 %** | **100 %** | 2.9 s |
+| | Questions | 1.1.0: in the 8 excerpts | now: in the 8 excerpts | now: with their surroundings |
+|---|---|---|---|---|
+| Documents of the benchmark | 90 | 87 % | 96 % | **96 %** |
+| Longer documents, new questions | 135 | 93 % | 96 % | **97 %** |
+| Search time | | 2.7 s | 3.1 s | 3.1 s |
 
-The excerpts are half as long as before, and by default eight of them are used instead of five. The set is small, so
-differences of a few percent mean little; try your own questions.
+What was tried and not taken:
 
-The set has since grown to 96 questions: Hungarian questions typed without accents, English questions about invented
+- **More passages for the ranking model:** 36 or 48 instead of 24 gave 93 % on the first set and 96 to 97 % on the second, and took up to
+  twice as long.
+- **Several searches per question,** with two rewordings written by the chat model: 98 % and 96 % in the 8 excerpts instead of 96 % and 96 %,
+  for a second more with a fast model. The research chat already words its question anew when the first excerpts do not answer it.
+- **Chunks of 1,600 characters** find as much in the first excerpts, but fewer different places fit into what the model gets.
+
+One question more or less is about 1 %, so small differences mean little; try your own questions. That the answer is among the excerpts does
+not mean that every model uses it well.
+
+The benchmark has 96 questions: also Hungarian questions typed without accents, English questions about invented
 English documents, Hungarian questions about English documents, and six questions that no document answers. With
 `--answer <chat server> --chat <model>` the script also lets a model answer from the results and checks the answer; for the
 unanswerable questions it has to say that the answer is not in the knowledge base. Keyword search alone (no model) on the

@@ -191,6 +191,38 @@ def test_embedding_task_prefixes():
     assert rag._prefix("bge-m3", "query") == ""
 
 
+def test_a_found_passage_comes_with_what_stands_around_it(tmp_path, run):
+    """Search looks for small passages. The model gets the one before and the one after too, without repeated lines."""
+    parts = ["\n\n".join(f"Sentence {s}{i} about the {w} of the machine, which is described here in full length for testing." for i in range(6))
+             for s, w in (("a", "housing"), ("b", "gearbox"), ("c", "cooling"))]
+    text = "# Manual\n\n## Gears\n\n" + "\n\n".join(parts) + "\n\nThe zebra bolt needs 40 Nm.\n\n" + "\n\n".join(parts).replace("Sentence ", "Sentence z")
+    rows = "\n".join(f"| P-{i} | part number {i} of the long list | {i * 7} |" for i in range(80))
+    (tmp_path / "m.md").write_text(text, encoding="utf-8")
+    (tmp_path / "t.md").write_text(f"| Code | Name | Price |\n|---|---|---|\n{rows}\n", encoding="utf-8")
+    c = rag.create_collection(f"KB {tmp_path.name}")
+    rag.update_collection(c["id"], chunk_chars=rag.CHUNK)
+    rag.set_sources(c["id"], add=[str(tmp_path)])
+    try:
+        run(_index(c["id"]))
+        small = run(rag.search("zebra bolt", [c["id"]], k=1))[0]
+        wide = run(rag.search("zebra bolt", [c["id"]], k=1, room=9000))[0]
+        assert "40 Nm" in small["text"] and "40 Nm" in wide["text"] and len(small["text"]) <= rag.CHUNK + 60
+        assert len(wide["text"]) > 2 * len(small["text"]) and (wide["first"], wide["last"]) == (small["part"] - 1, small["part"] + 1)
+        assert wide["text"].count("Manual › Gears") == 1 and wide["text"].count("zebra") == 1
+        lines = [x for x in wide["text"].split("\n") if x.startswith("Sentence")]
+        assert len(lines) == len(set(lines)) and all(x in text for x in lines)  # nothing twice, nothing cut in the middle
+        assert f"part {wide['first']}-{wide['last']}/" in rag.format_hits([wide])
+        assert run(rag.search("zebra bolt", [c["id"]], k=1, room=len(small["text"]) + 300))[0]["text"] == small["text"]  # no room
+        row, alone = (run(rag.search("P-41", [c["id"]], k=1, room=r))[0]["text"] for r in (9000, 0))
+        assert row == alone and "| Code | Name | Price |" in row  # rows of a table stand for themselves
+        many = run(rag.search("housing gearbox cooling machine", [c["id"]], k=8, room=4000))
+        assert len(rag.format_hits(many, 4000).split("\n\n---\n\n")) == len(many)  # none of them falls out at the end
+        spans = [set(range(h["first"], h["last"] + 1)) for h in many]
+        assert sum(map(len, spans)) == len(set().union(*spans))  # no passage is sent twice
+    finally:
+        rag.delete_collection(c["id"])
+
+
 def test_format_hits_numbers_sources():
     out = rag.format_hits([{"text": "abc", "path": "p", "title": "T", "part": 1, "parts": 2, "collection": "C",
                             "score": 1}])
@@ -348,7 +380,7 @@ def test_the_ranking_model_decides_the_order_and_may_fail(kb, run, monkeypatch):
     assert rerank._s["off_until"] > 0
 
 
-def test_an_older_knowledge_base_asks_for_one_rebuild(kb, run):
+def test_an_older_knowledge_base_asks_for_one_rebuild(kb, run, monkeypatch):
     cid, _ = kb
     run(_index(cid))
     assert not rag.get_collection(cid)["outdated"]
@@ -358,7 +390,43 @@ def test_an_older_knowledge_base_asks_for_one_rebuild(kb, run):
     assert rag.get_collection(cid)["outdated"]
     run(_index(cid, full=True))
     c = rag.get_collection(cid)
-    assert not c["outdated"] and c["chunk_chars"] == rag.CHUNK
+    assert not c["outdated"] and c["chunk_chars"] == rag.CHUNK_WORDS
+
+    async def vectors(_p, _m, texts, _kind="doc"):
+        return [[1.0, 0.0]] * len(texts)
+    monkeypatch.setattr(rag, "embed", vectors)
+    for before, size, after in ((3, 800, rag.CHUNK), (3, 1200, 1200), (4, 800, 800)):  # a size of the user's own stays
+        rag.db().execute("UPDATE collections SET format=?, chunk_chars=?, embed_provider='p', embed_model='m' WHERE id=?", (before, size, cid))
+        run(_index(cid, full=True))
+        assert rag.get_collection(cid)["chunk_chars"] == after
+
+
+def test_the_ranking_model_reads_more_short_passages_than_long_ones():
+    from flintbox import rerank
+    assert rerank.first(["x" * 400] * 60) == rerank.FIRST and rerank.first(["x" * 1600] * 60) == rerank.LEAST
+    assert rerank.first(["x" * 400] * 5) == 5 and rerank.first([]) == 0
+
+
+def test_the_size_of_the_passages_follows_the_kind_of_search(kb):
+    cid, _ = kb
+    size = lambda: rag.get_collection(cid)["chunk_chars"]
+    assert size() == rag.CHUNK_WORDS
+    rag.update_collection(cid, embed_provider="e", embed_model="m")
+    assert size() == rag.CHUNK
+    rag.update_collection(cid, embed_model="other")
+    assert size() == rag.CHUNK
+    rag.update_collection(cid, embed_model="")
+    assert size() == rag.CHUNK_WORDS
+    rag.update_collection(cid, chunk_chars=1000)
+    rag.update_collection(cid, embed_model="m")
+    assert size() == 1000
+
+
+def test_the_sentences_of_a_long_paragraph_stay_one_paragraph():
+    para = " ".join(f"Sentence {i} tells something about the pump." for i in range(40))
+    chunks = rag.chunk_text(para, 400, 40)
+    assert len(chunks) > 3 and not any("\n" in c for c in chunks)
+    assert rag._joined(chunks) == para
 
 
 @pytest.mark.parametrize("address, ok", [("https://example.com/docs/", True), ("http://localhost:8080", True), ("https://my site.com", False),

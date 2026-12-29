@@ -23,7 +23,9 @@ log = logging.getLogger("flintbox.rerank")
 MODEL = {"repo": "gpustack/bge-reranker-v2-m3-GGUF", "path": "bge-reranker-v2-m3-Q4_K_M.gguf",
          "lfs": {"size": 438376864, "oid": "e186a244ed455b4ab66ec64339ce7427a6ae13f5c0b5e544de96e50f0f8b3673"}}
 FOLDER = DATA_DIR / "rag" / "models"
-FIRST = 12          # passages it reads: more hardly improves the order, but each takes a quarter of a second
+FIRST = 24          # passages it reads at most; what takes time is the text, so of long passages it reads fewer,
+LEAST = 12          # but so many always
+TEXT = 9600         # characters in all
 IDLE = 600          # s
 RETRY = 300         # s without it after a failure
 _s: dict = {"p": None, "url": "", "key": "", "used": 0.0, "off_until": 0.0}
@@ -106,6 +108,17 @@ async def _up() -> bool:
         except BaseException:  # also when the user stopped the question: nobody would know this process any more
             stop()
             raise
+
+
+def first(passages: list[str]) -> int:
+    """How many of the passages it reads."""
+    n = used = 0
+    for p in passages[:FIRST]:
+        used += min(len(p), 2400)
+        if n >= LEAST and used > TEXT:
+            break
+        n += 1
+    return n
 
 
 async def order(query: str, passages: list[str]) -> list[int] | None:

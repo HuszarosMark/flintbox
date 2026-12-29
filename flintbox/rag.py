@@ -37,8 +37,9 @@ SKIP_DIRS = {".git", "node_modules", ".venv", "venv", "__pycache__", ".idea", ".
              ".cache", "target", ".flintbox_uploads", "site-packages"}
 MAX_FILE = 30 * 1024 * 1024
 MAX_PDF = 200 * 1024 * 1024  # scanned documents are big
-CHUNK = 800     # characters: short enough for exact hits and quick re-ranking
-FORMAT = 3      # how documents are read and cut; knowledge bases made with an older one should be rebuilt once
+CHUNK = 400     # characters: small passages are found better by meaning; the model also gets what stands around them (_widen)
+CHUNK_WORDS = 800  # without an embedding model: words are found more often together in a longer passage
+FORMAT = 4      # how documents are read and cut; knowledge bases made with an older one should be rebuilt once
 
 _lock = threading.RLock()
 _conn: sqlite3.Connection | None = None
@@ -151,6 +152,10 @@ def get_collection(cid: str) -> dict | None:
     return next((c for c in list_collections() if c["id"] == cid), None)
 
 
+def _size(embed_model: str) -> int:
+    return CHUNK if embed_model else CHUNK_WORDS
+
+
 def create_collection(name: str, description: str = "", embed_provider: str = "", embed_model: str = "") -> dict:
     with _write():
         cid = _slug(name)
@@ -158,7 +163,7 @@ def create_collection(name: str, description: str = "", embed_provider: str = ""
             db().execute(f"DELETE FROM {t} WHERE coll=?", (cid,))
         db().execute("INSERT INTO collections(id,name,description,embed_provider,embed_model,created,chunk_chars,format) "
                      "VALUES(?,?,?,?,?,?,?,?)",
-                     (cid, name.strip() or cid, description, embed_provider, embed_model, time.time(), CHUNK, FORMAT))
+                     (cid, name.strip() or cid, description, embed_provider, embed_model, time.time(), _size(embed_model), FORMAT))
     return get_collection(cid)
 
 
@@ -170,6 +175,8 @@ def update_collection(cid: str, **kw) -> dict:
     sets = {k: v for k, v in kw.items() if k in allowed}
     if "watch" in sets:
         sets["watch"] = 1 if sets["watch"] else 0
+    if bool(sets.get("embed_model", old["embed_model"])) != bool(old["embed_model"]) and old["chunk_chars"] == _size(old["embed_model"]):
+        sets.setdefault("chunk_chars", _size(sets["embed_model"]))  # everything is read again below; a size of the user's own stays
     if sets:
         with _write():
             db().execute(f"UPDATE collections SET {', '.join(k + '=?' for k in sets)} WHERE id=?", (*sets.values(), cid))
@@ -353,6 +360,7 @@ def chunk_text(text: str, size: int = CHUNK, overlap: int = 100, headings: bool 
     def put(t, kind):
         """A text, over as many chunks as it needs."""
         nonlocal cur, start, fresh
+        glue = "\n\n"
         for piece in _split(t, size, overlap):
             if cur and len(cur) + len(piece) + 2 > size:
                 tail = cur[-overlap:] if overlap and kind == "text" and not fresh else ""
@@ -362,7 +370,8 @@ def chunk_text(text: str, size: int = CHUNK, overlap: int = 100, headings: bool 
                 start, fresh = (place, above), bool(cur)
             if not cur:
                 start = (place, above)
-            cur = f"{cur}\n\n{piece}" if cur else piece
+            cur = f"{cur}{glue}{piece}" if cur else piece
+            glue = " " if "\n" not in t else "\n"  # the parts of one paragraph stay one paragraph
             fresh = False
 
     for place, above, kind, t in _blocks(text, headings):
@@ -1021,8 +1030,8 @@ def start_index(cid: str, full: bool = False, paths: set[str] | None = None, loc
         def removed(path: str) -> bool:
             return taken_out()(path)
 
-        if full and paths is None and size == 1600 and (coll.get("format") or 1) < 2:  # the old default
-            size = CHUNK
+        if full and paths is None and size == {1: 1600, 2: 800, 3: 800}.get(coll.get("format") or 1):  # the default of its time
+            size = _size(coll["embed_model"])
             update_collection(cid, chunk_chars=size)
 
         async def store(path: str, title: str, text: str, mtime: float, fsize: int, h: str = "", headings: bool = True):
@@ -1274,7 +1283,53 @@ def _vector(cid: str, qv: list[float], n: int) -> list[int]:
     return [int(i) for i in ids[np.argsort(-(m @ q))[:n]]]
 
 
-async def search(query: str, collections: list[str] | None = None, k: int = 5) -> list[dict]:
+def _joined(texts: list[str]) -> str:
+    """Passages that follow each other as one text: the line that says where they are from once per section, and without
+    the end of the one before that the next one repeats."""
+    def repeated(before: str, t: str) -> int:
+        return next((n for n in range(min(400, len(t)), 7, -1) if before.endswith(t[:n])), 0)
+    out, place = texts[0], texts[0].partition("\n")[0]
+    for before, t in zip(texts, texts[1:]):
+        first, _, rest = t.partition("\n")
+        head, body = ("" if first == place else first + "\n"), rest
+        n = repeated(before, body)
+        if not rest or head and not n:  # a new section, or a text without such lines
+            head, body, n = "", t, repeated(before, t)
+        out += body[n:] if n and not head else "\n\n" + head + body[n:].lstrip("\n")
+        place = first
+    return out
+
+
+def _widen(hits: list[dict], room: int) -> list[dict]:
+    """The found passages with the one before and the one after each, best first, as long as all of it fits into `room`
+    characters. Small passages are found better; a model needs what stands around them. Passages that touch become one
+    excerpt. Rows of a table stand for themselves: their neighbours are other things."""
+    spans: list[dict] = []
+    used = sum(len(h["text"]) + len(h["title"]) + len(h["path"]) + 40 for h in hits)  # with the line above each (format_hits)
+    with _lock:
+        for h in hits:
+            i, table = h["part"] - 1, h["text"].rstrip().endswith("|")
+            for r in db().execute("SELECT ord, text FROM chunks WHERE doc=? AND ord BETWEEN ? AND ?", (h["doc"], i - 1, i + 1)).fetchall():
+                own = r["ord"] == i
+                if not own and (table or used + len(r["text"]) > room or any(s["doc"] == h["doc"] and r["ord"] in s["texts"] for s in spans)):
+                    continue
+                h.setdefault("texts", {})[r["ord"]] = r["text"]
+                used += 0 if own else len(r["text"])
+            texts = h.pop("texts", {i: h["text"]})
+            near = next((s for s in spans if s["doc"] == h["doc"] and not table and any(o + d in s["texts"] for o in texts for d in (-1, 0, 1))), None)
+            if near:
+                near["texts"].update(texts)
+            else:
+                spans.append({**h, "texts": texts})
+    for s in spans:
+        order = sorted(s["texts"])
+        s.update(text=_joined([s["texts"][o] for o in order]), first=order[0] + 1, last=order[-1] + 1)
+        del s["texts"]
+    return spans
+
+
+async def search(query: str, collections: list[str] | None = None, k: int = 5, room: int = 0) -> list[dict]:
+    """The k best passages. room: for a model, with what stands around them, up to so many characters in all."""
     colls = [c for c in list_collections() if not collections or c["id"] in collections]
     if not colls or not query.strip():
         return []
@@ -1304,26 +1359,27 @@ async def search(query: str, collections: list[str] | None = None, k: int = 5) -
     names = {c["id"]: c["name"] for c in colls}
     with _lock:
         rows = {r["id"]: r for r in db().execute(
-            f"""SELECT k.id, k.text, k.ord, k.coll, d.path, d.title, d.n_chunks FROM chunks k JOIN docs d ON d.id=k.doc
+            f"""SELECT k.id, k.text, k.ord, k.coll, k.doc, d.path, d.title, d.n_chunks FROM chunks k JOIN docs d ON d.id=k.doc
                 WHERE k.id IN ({','.join('?' * len(best))})""", [i for i, _ in best]).fetchall()}
     best = [(i, score) for i, score in best if i in rows]
-    first = best[:rerank.FIRST]
-    if order := await rerank.order(query, [f"{rows[i]['title']}\n{rows[i]['text']}" for i, _ in first]):
-        best = [first[n] for n in order] + best[rerank.FIRST:]
+    n = rerank.first([rows[i]["text"] for i, _ in best])
+    if order := await rerank.order(query, [f"{rows[i]['title']}\n{rows[i]['text']}" for i, _ in best[:n]]):
+        best = [best[o] for o in order] + best[n:]
     out = []
     for i, score in best[:k]:
         r = rows.get(i)
         if r:
-            out.append({"text": r["text"], "path": r["path"], "title": r["title"], "part": r["ord"] + 1,
+            out.append({"text": r["text"], "doc": r["doc"], "path": r["path"], "title": r["title"], "part": r["ord"] + 1,
                         "parts": r["n_chunks"], "collection": names.get(r["coll"], r["coll"]),
                         "score": round(score * 1000, 2)})
-    return out
+    return await asyncio.to_thread(_widen, out, room) if room else out
 
 
 def format_hits(hits: list[dict], limit_chars: int = 9000) -> str:
     out, used = [], 0
     for n, h in enumerate(hits, 1):
-        block = f"[{n}] {h['title']} ({h['path']}, part {h['part']}/{h['parts']})\n{h['text']}"
+        first, last = h.get("first", h["part"]), h.get("last", h["part"])
+        block = f"[{n}] {h['title']} ({h['path']}, part {first if first == last else f'{first}-{last}'}/{h['parts']})\n{h['text']}"
         if used + len(block) > limit_chars:
             break
         out.append(block)

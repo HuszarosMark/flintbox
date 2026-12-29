@@ -110,7 +110,7 @@ async def evaluate(docs: str | None = None, embed: str = "", model: str = "bge-m
     if t.status != "done" or t.result["errors"]:
         raise RuntimeError(f"indexing failed: {t.error or t.result['errors']}")
     out: dict = {"_info": f"{t.result['files']} documents, {t.result['chunks']} chunks, indexed in {time.time() - t0:.0f} s",
-                 "_took": [], "_chars": [], "answers": {}}
+                 "_took": [], "_chars": [], "_given": [], "answers": {}}
     flat = lambda s: " ".join(s.split())
     try:
         for group, question, doc, needs in Q:
@@ -124,11 +124,13 @@ async def evaluate(docs: str | None = None, embed: str = "", model: str = "bge-m
                 rank = next((i for i, h in enumerate(hits, 1)
                              if h["title"] == doc and all(n in flat(h["text"]) for n in needs.split("&&"))), 0)
                 out.setdefault(group, []).append(rank)
+                given = await asyncio.to_thread(rag._widen, [dict(h) for h in hits[:8]], 9000)  # as the chat model gets them
+                out["_given"].append(any(h["title"] == doc and all(n in flat(h["text"]) for n in needs.split("&&")) for h in given))
                 if misses is not None and not 0 < rank <= 5:
                     misses.append(f"{group:5} rank {rank or '-'}: {question}  ({doc}; first: {hits[0]['title'] if hits else '-'})")
             if answer:
                 from flintbox.server import ASK_SYSTEM
-                text = await answer(ASK_SYSTEM, f"<knowledge>\n{rag.format_hits(hits[:8], 9000)}\n</knowledge>\n\nQuestion: {question}")
+                text = await answer(ASK_SYSTEM, f"<knowledge>\n{rag.format_hits(rag._widen([dict(h) for h in hits[:8]], 9000), 9000)}\n</knowledge>\n\nQuestion: {question}")
                 ok = answer_ok(group, needs, text)
                 out["answers"].setdefault(group, []).append(ok)
                 if misses is not None and not ok:
@@ -156,6 +158,8 @@ def table(ranks: dict) -> str:
     took = sorted(ranks["_took"])
     lines.append(f"search: median {took[len(took) // 2] * 1000:.0f} ms, slowest {took[-1] * 1000:.0f} ms; five results: "
                  f"{sum(ranks['_chars']) // len(ranks['_chars'])} characters")
+    if ranks["_given"]:
+        lines.append(f"in the text the model gets: {sum(ranks['_given']) / len(ranks['_given']):.0%}")
     return "\n".join(lines)
 
 

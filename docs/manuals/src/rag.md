@@ -118,7 +118,7 @@ clicking a card opens its details on the right.]]
 | **Search mode** | The embedding model. Changing it re-indexes the knowledge base. |
 | **Sources** | Every folder, file and website, with **×** to remove one. Drop files onto the box below to upload them, or use *choose files*, *folder* or *website*. A file without text in it, such as a picture, is refused. |
 | **Refresh** | Indexes what changed since the last run: new, changed and deleted files. |
-| **Full re-index** | Processes every document again. Rarely needed. Knowledge bases made before version 0.24.19 offer it once as **Rebuild this knowledge base**: documents are then read in the new, better way. |
+| **Full re-index** | Processes every document again. Rarely needed. Knowledge bases made with 1.1.0 or older offer it once as **Rebuild this knowledge base**: documents are then read in the new, better way. |
 | **Watch for changes…** | Keeps the index current by itself (see *Keeping knowledge bases current*). |
 | **Ask this knowledge base** | A quick question: **Search** shows the matching passages without a model; **Ask in chat** asks the model. |
 | **Documents** | Every indexed document with its number of chunks. |
@@ -299,7 +299,8 @@ When a knowledge base is indexed, every document goes through these steps:
 
 1. **Extraction.** The text is taken out of the file: PDF pages (scanned ones by text recognition), Word headings,
     paragraphs and tables, slides with their notes, spreadsheets as tables, HTML without its markup, source code as it is.
-2. **Chunking.** The text is cut into **chunks of about 800 characters**, at headings and paragraphs where possible.
+2. **Chunking.** The text is cut into **chunks of up to about 400 characters** (800 without an
+    embedding model), at headings and paragraphs where possible.
     Each chunk starts with the place it is from, such as `[page 3] Travel rules › Hotels`. A long table is cut between
     rows, and every part repeats the column names.
 3. **Keyword index.** Every chunk enters a full-text index (SQLite FTS5) that knows which words occur in which chunks.
@@ -307,7 +308,7 @@ When a knowledge base is indexed, every document goes through these steps:
 4. **Vectors** (with an embedding model). Every chunk is turned into a list of numbers – 1,024 of them with bge-m3 –
     that encodes its meaning. They are computed in batches of 32 and stored next to the text.
 
-A 20-page PDF gives about 60–80 chunks. A knowledge base of a few thousand documents has tens of thousands of chunks,
+A 20-page PDF gives about 120–160 chunks. A knowledge base of a few thousand documents has tens of thousands of chunks,
 which is still searched in a fraction of a second.
 
 ## 2. Searching: lists merged, then ranked
@@ -323,9 +324,10 @@ For a question, these searches run:
 The lists are merged by **reciprocal rank fusion**: every chunk gets a weight / (60 + its rank) from each list it is in,
 and the scores are added. The weight is 1 for keywords, 1.5 for meaning and 2 for identifiers.
 
-With the **ranking model** (see *Search modes and embeddings*), the first 12 chunks are then read once more together with
-the question and sorted by how well they answer it. The **best 8** go to the model, with their document name and position (*part 3 of 12*), up to about
-9,000 characters in all.
+With the **ranking model** (see *Search modes and embeddings*), the first chunks (up to 24) are then read once more together with
+the question and sorted by how well they answer it. The **best 8** go to the model, with their document name and position (*part 3 of 12*) and the
+chunk before and after each, up to about 9,000 characters in all. So the search can look for small, exact places, and the model still
+sees what stands around them.
 
 ### Example: why both searches matter
 
@@ -612,7 +614,7 @@ keyword index and the vectors), and the uploaded files. Advanced users can open 
 
 | Term | Meaning |
 |---|---|
-| **Chunk** (passage) | A piece of a document, about 800 characters, that is searched and given to the model. |
+| **Chunk** (passage) | A piece of a document, up to about 400 characters, that is searched. The model gets it with its neighbours. |
 | **Embedding** | A vector of numbers that represents the meaning of a text. |
 | **Knowledge graph** | A picture of the terms of a knowledge base and of which ones appear together. |
 | **Index** | The searchable form of a knowledge base: extracted text, chunks, keyword index and vectors. |

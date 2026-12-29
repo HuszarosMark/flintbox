@@ -1252,7 +1252,7 @@ async def rag_ask(body: dict = Body(...)):
     if not q:
         raise HTTPException(400, "Empty question")
     cfg = config.load()
-    hits = await rag.search(q, body.get("collections") or None, int(body.get("k", cfg["rag"]["k"])))
+    hits = await rag.search(q, body.get("collections") or None, int(body.get("k", cfg["rag"]["k"])), room=cfg["rag"]["max_chars"])
     if not hits:
         return {"answer": "The knowledge base has no excerpt matching the question.", "hits": []}
     prov = config.get_provider(cfg, cfg["active"]["provider"])

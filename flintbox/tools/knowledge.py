@@ -28,8 +28,9 @@ async def knowledge_search(ctx: ToolContext, query: str, collection: str = "", k
         ids = meta.get("collections") or None
         if ids is None and meta.get("app") == "rag":
             return "No knowledge base is selected for this conversation. The user can choose one above the input box."
-    hits = await rag.search(query, ids, k=max(1, min(int(k or 6), 15)))
+    # a small context has no room for many long results: with 16k tokens three of them would already fill it
+    room = max(3000, min(14000, ctx.agent.llm().context_length // 2))
+    hits = await rag.search(query, ids, k=max(1, min(int(k or 6), 15)), room=room)
     if not hits:
         return "No matching excerpts. Try different keywords, or collection='*' to search everything."
-    # a small context has no room for many long results: with 16k tokens three of them would already fill it
-    return rag.format_hits(hits, max(3000, min(14000, ctx.agent.llm().context_length // 2)))
+    return rag.format_hits(hits, room)

@@ -433,12 +433,13 @@ class Agent:
         try:
             await self.emit({"type": "status", "text": "Searching the knowledge base…"})
             rc = self.cfg.get("rag") or {}
-            hits = await rag.search(query, collections, k=int(rc.get("k", 8)))
+            room = int(rc.get("max_chars", 9000))
+            hits = await rag.search(query, collections, k=int(rc.get("k", 8)), room=room)
         except Exception as e:  # noqa: BLE001
             await self.emit({"type": "rag", "hits": [], "error": str(e)})
             return
         if hits:
-            umsg["rag"] = rag.format_hits(hits, int(rc.get("max_chars", 9000)))
+            umsg["rag"] = rag.format_hits(hits, room)
             umsg["rag_hits"] = [{"title": h["title"], "path": h["path"], "part": h["part"],
                                  "collection": h["collection"]} for h in hits]
             keep = getattr(self, "_guard", None)

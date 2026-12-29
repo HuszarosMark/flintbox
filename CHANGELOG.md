@@ -4,6 +4,15 @@ Versions follow [Semantic Versioning](https://semver.org) from 1.0.0 on: PATCH c
 something you rely on. The [versioning policy](VERSIONING.md) has the details. Before 1.0.0, patch builds were often not published
 separately; their changes are listed under the version they belong to.
 
+## Unreleased
+
+- **Knowledge bases find more.** With an embedding model, documents are now cut into passages of about 400 characters instead of 800; the
+  chat model also gets the passage before and after each one it is given. The ranking model reads up to 24 passages instead of 12. In a
+  test with 225 questions, the text the model gets held the answer for 96 % instead of 91 %; a search takes about half a second longer.
+  **Rebuild this knowledge base** once to use it; until then a knowledge base is searched as before. Without an embedding model the
+  passages stay at 800 characters, which is better for a search by words.
+- Knowledge bases: the sentences of a long paragraph stay one paragraph. Each of them was stored, and shown to the model, as a paragraph.
+
 ## 1.1.0 – 2026-12-29
 
 - **Thinking on or off**: next to the model below the message box you choose for each conversation whether the model thinks before it
