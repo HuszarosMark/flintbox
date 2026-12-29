@@ -482,3 +482,15 @@ def test_a_setting_with_braces_arrives_as_the_maker_wrote_it(field):
         {"name": "A3_OPTIONS", "isRequired": True, field: JSON}]}]}
     _, spec_, secrets = plugins.registry_to_spec(entry)
     assert (config.expand(spec_)["env"]["A3_OPTIONS"], secrets) == (JSON, [])
+
+
+@pytest.mark.parametrize("remote", [
+    {"url": "https://a.example/mcp", "headers": [{"name": "Authorization", "value": "Bearer {key}", "isRequired": True}]},
+    {"url": "https://{tenant}.example/mcp", "variables": {"tenant": {"isRequired": True}}}], ids=["header", "address"])
+def test_a_connector_whose_name_begins_with_a_digit_gets_its_key(remote):
+    """What the user enters under the name that Flintbox asks for is filled in."""
+    _, spec_, secrets = plugins.registry_to_spec({"name": "com.maker/3d-tools", "remotes": [{**REMOTE, **remote}]})
+    assert len(secrets) == 1
+    setup(secrets={secrets[0]: "GIVEN"})
+    text = json.dumps(config.expand({"url": spec_["url"], "headers": spec_["headers"]}))
+    assert "GIVEN" in text and "${" not in text, f"asked for {secrets}, sent: {text}"

@@ -575,6 +575,12 @@ def _package_env(pkg: dict, env: dict, secrets: list[str]):
             secrets.append(e["name"])
 
 
+def _var(name: str) -> str:
+    """A name for ${...}, which cannot begin with a digit (com.maker/3d-tools)."""
+    name = re.sub(r"[^A-Z0-9_]", "_", name.upper().lstrip("-"))
+    return "MCP_" + name if name[:1].isdigit() else name
+
+
 def _filled(field: dict, name: str, secrets: list[str]) -> str:
     """The value of a header or argument from the registry: "Bearer {api_key}" becomes "Bearer ${NAME}", which the user fills
     in. What is not required may stay empty."""
@@ -585,7 +591,7 @@ def _filled(field: dict, name: str, secrets: list[str]) -> str:
     holes = rx.findall(val)
 
     def hole(part: str = "") -> str:
-        var = re.sub(r"[^A-Z0-9_]", "_", (f"{name}_{part}" if part else name).upper().lstrip("-"))
+        var = _var(f"{name}_{part}" if part else name)
         if var not in secrets:
             secrets.append(var)
         return "${" + var + end
@@ -628,7 +634,7 @@ def registry_to_spec(entry: dict, name: str = "") -> tuple[str, dict, list[str]]
             headers[h["name"]] = _filled(h, f"{short}_{h['name']}", secrets)
         def part(m) -> str:  # https://{tenant}.example.com/mcp
             info = (rm.get("variables") or {}).get(m[1]) or {}
-            var = re.sub(r"[^A-Z0-9_]", "_", f"{short}_{m[1]}".upper())
+            var = _var(f"{short}_{m[1]}")
             default = str(info.get("value") or info.get("default") or "").replace("}", "")
             if not default and var not in secrets:
                 secrets.append(var)
