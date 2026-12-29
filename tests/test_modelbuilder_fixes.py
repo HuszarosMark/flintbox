@@ -821,3 +821,22 @@ def test_an_ollama_model_with_capitals_is_not_replaced(run, monkeypatch, tmp_pat
     listed.append(made[0])
     run(go())  # set up again: its own model is the one that is replaced
     assert [m.removesuffix(":latest") for m in made] == ["support-2"] * 2
+
+
+def test_a_batch_that_does_not_fit_is_halved_before_the_training():
+    """The step still learns from as many examples; when not even one fits, the run says so instead of ending later."""
+    import ast
+    import math
+    src = (Path(train.__file__).parent / "train_script.py").read_text(encoding="utf-8")
+    fn = next(n for n in ast.parse(src).body if isinstance(n, ast.FunctionDef) and n.name == "fitting_batch")
+    ns = {"math": math}
+    exec(compile(ast.Module([fn], []), "train_script", "exec"), ns)  # the script itself needs PyTorch
+    tried = []
+
+    def up_to(n):
+        return lambda bs: tried.append(bs) or bs <= n
+    fit = ns["fitting_batch"]
+    assert fit(4, 2, up_to(9)) == (4, 2) and tried == [4]
+    assert fit(4, 2, up_to(2)) == (2, 4) and fit(4, 2, up_to(1)) == (1, 8) and fit(3, 2, up_to(1)) == (1, 6)
+    assert fit(4, 2, up_to(0)) == (0, 0) and fit(1, 8, up_to(0)) == (0, 0)
+    assert src.index("fitting_batch(BS, GA, longest_fit)") < src.index("per_device_train_batch_size=BS") < src.index("trainer.train()")

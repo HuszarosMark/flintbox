@@ -103,6 +103,15 @@ prompt.
 | DPO beta / ORPO lambda | 0.1 / 0.1 | |
 | trust_remote_code | off | only for repositories you trust |
 
+#### Batch and memory
+
+The steps learn from *batch × gradient accumulation* examples; 4 × 2 and 1 × 8 give nearly the same model. A larger batch is faster on
+a large card and needs more memory, and what counts are the **longest** examples, not the average ones: a run that fitted for hundreds of
+steps can end when four long examples meet. So Flintbox tries the longest ones together before the training begins. When they do
+not fit, it halves the batch, doubles the accumulation and says so in the run's log; when not even one fits, the run ends at once with that
+message. Then lower *Max. sequence*, or choose a smaller model. A family with a large vocabulary (Qwen 3.5: about 248,000 tokens) needs
+more than its size suggests, because the scores for every word of the vocabulary are kept for the whole batch.
+
 Output: the name, the GGUF quantization (Q4_K_M by default), the folder, and whether to keep the merged safetensors.
 
 ## 3 · Training environment: Windows or WSL

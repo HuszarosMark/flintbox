@@ -16,10 +16,13 @@ separately; their changes are listed under the version they belong to.
 - Data Prep: Hugging Face datasets of questions and answers (columns such as `question` and `answer`, `instruction` and `output`, or
   `messages`) become chat examples as they are. Next to other sources they were only in the cleaned text, and a training on chat examples did
   not see them. Prepare the data again to get them. The log names datasets that are only text.
+- Model Builder: the longest examples are tried before a training begins. When they do not fit on the graphics card, the batch is halved and
+  the accumulation doubled; before, such a run ended with an error, in the worst case hours later. A run that failed says why on its page.
 - Model Builder: after a training with a merged model the GGUF is made without downloading the base model again. A download that broke off
   cost the whole export, although nothing of it was needed. *Retry GGUF export* helps with runs that ended like that.
 - Rented machines: a new machine with a current SSH server can be added again on Windows; *No SSH server answers* was shown although it did.
   The first setup on RunPod takes some minutes instead of more than an hour, because the Python environment no longer goes to the network volume.
+  A machine that was added in another Flintbox program can be chosen as soon as the list was opened.
 
 ## 1.0.2 – 2026-12-29
 

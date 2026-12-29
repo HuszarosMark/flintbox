@@ -409,8 +409,49 @@ import importlib.util  # noqa: E402
 import inspect  # noqa: E402
 import math  # noqa: E402
 
-BS, GA = int(CFG.get("batch_size", 1)), int(CFG.get("grad_accum", 8))
+
+def fitting_batch(bs: int, ga: int, fits) -> tuple[int, int]:
+    """The batch that `fits`, halved as often as it needs, with more accumulation: a step still learns from as many examples.
+    (0, 0): not even one example fits."""
+    want = bs * ga
+    while not fits(bs):
+        if bs == 1:
+            return 0, 0
+        bs //= 2
+    return bs, math.ceil(want / bs)
+
+
+def longest_fit(bs: int) -> bool:
+    """One pass forward and back with the longest examples together. Without it a run could end hours later, when they meet."""
+    rows = sorted(data, key=lambda d: len(d.get("input_ids") or d["c_ids"]) + len(d.get("r_ids") or []))[-bs:]
+    optimizer = (2 if _bnb else 8) * trainable  # its two values for every weight that learns come on top later
+    try:
+        torch.cuda.reset_peak_memory_stats()
+        with torch.random.fork_rng(devices=[0]), torch.autocast("cuda", dtype=torch.bfloat16 if BF16 else torch.float16):
+            b = {k: v.to(model.device) for k, v in collate(rows).items()}
+            loss = PrefTrainer.compute_loss(None, model, b) if PREF else model(**b).loss
+            loss.backward()
+        # Windows does not say that the card is full: it moves memory to the slow main memory
+        return torch.cuda.max_memory_allocated() + optimizer < torch.cuda.get_device_properties(0).total_memory
+    except torch.OutOfMemoryError:
+        return False
+    finally:
+        b = loss = None
+        model.zero_grad(set_to_none=True)
+        torch.cuda.empty_cache()
+
+
 _bnb = CUDA and importlib.util.find_spec("bitsandbytes") is not None
+BS, GA = int(CFG.get("batch_size", 1)), int(CFG.get("grad_accum", 8))
+if CUDA:
+    model.train()
+    asked, (BS, GA) = BS, fitting_batch(BS, GA, longest_fit)
+    if not BS:
+        log(event="error", message=f"The longest example ({max(lens)} tokens) does not fit on the graphics card with this model. "
+                                   "Lower the longest example (tokens), or choose a smaller model.")
+        sys.exit(1)
+    if BS != asked:
+        log(event="phase", phase=f"the longest examples do not fit {asked} at a time: {BS} at a time, {GA} times per step")
 OPTIM = "paged_adamw_8bit" if QUANT else "adamw_8bit" if FULL and _bnb else "adamw_torch"
 # Liger kernels (fused RMSNorm, SwiGLU, RoPE, cross-entropy): less memory, a little faster – Linux (WSL) environments
 # (Triton compiles a small C helper on first use: without a C compiler the kernels would crash the run)
