@@ -39,6 +39,8 @@ def learn(base: str, model: str, error: str) -> bool:
         new.add("max_tokens")
     if re.search(r"temperature", error) and re.search(r"unsupported|not support|only the default|deprecated", error, re.I):
         new.add("temperature")
+    if "chat_template_kwargs" in error:  # the switch for thinking of local servers; services like OpenAI's do not know it
+        new.add("chat_template_kwargs")
     new -= known
     known |= new
     return bool(new)
@@ -60,6 +62,8 @@ def adapt(body: dict, base: str) -> dict:
         body["max_completion_tokens"] = body.pop("max_tokens")
     if "temperature" in no:
         body.pop("temperature", None)
+    if "chat_template_kwargs" in no:
+        body.pop("chat_template_kwargs", None)
     return body
 
 
@@ -463,13 +467,14 @@ class LLM:
                 "tool_calls": tool_calls, "usage": usage, "finish_reason": finish,
                 "speed": speed(usage, timings, t_last - t_first)}
 
-    async def simple(self, system: str, user: str, max_tokens=2048, think: bool = True, stop_event=None) -> str:
+    async def simple(self, system: str, user: str, max_tokens=2048, think: bool = True, stop_event=None, everywhere: bool = False) -> str:
         """One question, one answer. A thinking model can use up `max_tokens` before it answers: `think=False` asks
-        Flintbox's own engine to answer directly, and an empty answer is asked for again that way."""
+        Flintbox's own engine to answer directly, and an empty answer is asked for again that way. everywhere: other
+        servers are asked for it too, such as Flintbox Serve on another computer."""
         own = bool(self.provider.get("engine"))
         msgs = [{"role": "system", "content": system}, {"role": "user", "content": user}]
         direct = {"chat_template_kwargs": {"enable_thinking": False}}
-        r = await self.complete(msgs, temperature=0.3, max_tokens=max_tokens, stop_event=stop_event, extra=direct if own and not think else None)
+        r = await self.complete(msgs, temperature=0.3, max_tokens=max_tokens, stop_event=stop_event, extra=direct if (own or everywhere) and not think else None)
         if own and think and r["reasoning"] and not r["content"]:
             r = await self.complete(msgs, temperature=0.3, max_tokens=max_tokens, stop_event=stop_event, extra=direct)
         return r["content"]

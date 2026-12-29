@@ -67,6 +67,7 @@ window.Evals = (() => {
           <div class="faint" style="margin-top:6px">e.g. to compare a trained model exported to llama.cpp or Ollama with the original.</div></div>
       </div>
       <div class="row" style="gap:12px;margin-top:10px;flex-wrap:wrap"><label class="faint">Max. answer length <input class="inp" id="evMax" type="number" value="256" style="width:80px;display:inline-block;margin-left:4px"></label>
+        <label class="switch" title="Off: the models answer at once, which is quick and easy to compare. On: up to 2,048 more tokens per answer for the thoughts; only the answer is scored."><input type="checkbox" id="evThink"><span class="tr"></span>Think before answering (slower)</label>
         <label class="switch"><input type="checkbox" id="evJudge"><span class="tr"></span>Judge: the active model scores (${esc(cfg.active.model || cfg.active.provider)})</label>
         <span class="spacer"></span><button class="btn pri" id="evGo">Start test</button></div>
       <div class="faint" id="evHint" style="margin-top:6px"></div></div>
@@ -88,7 +89,7 @@ window.Evals = (() => {
       for (const i of document.querySelectorAll("#evEps input:checked")) { const e = endpoints[+i.dataset.i]; variants.push({ kind: "endpoint", provider: e.p.id, model: e.m }); }
       if (!variants.length) { toast("Pick at least one model"); return; }
       try {
-        const run = await api("/api/evals/runs", { method: "POST", body: { set: E.set.name, variants, max_new_tokens: +$("#evMax").value || 256, judge: $("#evJudge").checked } });
+        const run = await api("/api/evals/runs", { method: "POST", body: { set: E.set.name, variants, max_new_tokens: +$("#evMax").value || 256, judge: $("#evJudge").checked, think: $("#evThink").checked } });
         await drawRuns(); openRun(run.id);
       } catch (e) { toast(e.message, 6000); }
     };
@@ -183,7 +184,7 @@ window.Evals = (() => {
     E.runs = await api(`/api/evals/runs?set=${encodeURIComponent(E.set.name)}`);
     const box = $("#evRuns"); if (!box) return;
     if (!E.runs.length) { box.innerHTML = '<div class="faint">No test has run on this set yet.</div>'; return; }
-    box.innerHTML = `<div class="list">${E.runs.map(r => `<div class="li ${E.run?.id === r.id ? "on" : ""}" data-id="${r.id}"><span class="dot ${r.status}"></span><div class="grow"><div class="nm">${r.variants.map(v => esc(v.label)).join(" · ")}</div><div class="faint">${ago(r.started)}${r.judged ? " · judged" : ""}</div></div>
+    box.innerHTML = `<div class="list">${E.runs.map(r => `<div class="li ${E.run?.id === r.id ? "on" : ""}" data-id="${r.id}"><span class="dot ${r.status}"></span><div class="grow"><div class="nm">${r.variants.map(v => esc(v.label)).join(" · ")}</div><div class="faint">${ago(r.started)}${r.think ? " · with thinking" : ""}${r.judged ? " · judged" : ""}</div></div>
       <div class="evmini">${r.variants.map(v => { const s = r.summary[v.id] || {}; const k = s.judge != null ? "judge" : s.f1 != null ? "f1" : null; return k ? `<span title="${esc(v.label)}">${pct(s[k])}</span>` : ""; }).join("")}</div></div>`).join("")}</div>
       ${historyChart()}`;
     box.querySelectorAll(".li").forEach(li => li.onclick = () => openRun(li.dataset.id));
@@ -216,7 +217,7 @@ window.Evals = (() => {
     const cols = METRICS.filter(([k]) => hasMetric(k));
     const best = {};
     for (const [k] of cols) { const vals = run.variants.map(v => S2[v.id]?.[k]).filter(v => v != null); if (vals.length > 1 && !["words", "secs", "change"].includes(k)) best[k] = k === "ref_ppl" ? Math.min(...vals) : Math.max(...vals); }
-    box.innerHTML = `<div class="card"><div class="row"><span class="dot ${run.status}"></span><b>${esc(run.set)}</b><span class="badge">${{ running: "running", done: "done", failed: "failed", stopped: "stopped", interrupted: "interrupted" }[run.status] || run.status}</span>
+    box.innerHTML = `<div class="card"><div class="row"><span class="dot ${run.status}"></span><b>${esc(run.set)}</b><span class="badge">${{ running: "running", done: "done", failed: "failed", stopped: "stopped", interrupted: "interrupted" }[run.status] || run.status}</span>${run.think ? '<span class="badge">with thinking</span>' : ""}
         ${run.status === "running" ? `<span class="faint">${esc(run.phase || "")} · ${done}/${run.results.length} questions</span>` : ""}<span class="spacer"></span>
         ${run.status === "running" ? '<button class="btn sm danger" id="erStop">Stop</button>' : `<button class="btn sm" id="erJudge" title="The active model scores the answers">${run.judged ? "Judge again" : "Judge"}</button><button class="ibtn" id="erDel" title="Delete">${icon("trash", 15)}</button>`}</div>
       ${cols.length ? `<table class="evtab"><thead><tr><th>Model</th>${cols.map(([k, l, , t]) => `<th title="${esc(t)}">${l}</th>`).join("")}<th title="Compared with the base model: better / worse / tie">vs. base</th></tr></thead><tbody>
@@ -241,12 +242,13 @@ window.Evals = (() => {
       const cells = run.variants.map(v => {
         const o = r.outputs[v.id];
         if (!o) return `<div class="evans pending"><div class="faint">${esc(v.label)}</div><span class="faint">…</span></div>`;
-        if (o.error) return `<div class="evans"><b style="font-size:12.5px">${esc(v.label)}</b><div class="faint">No answer: ${esc(o.error)}</div></div>`;
+        const thoughts = o.thoughts ? `<details><summary class="faint">Thoughts</summary><div class="txt faint">${esc(o.thoughts)}</div></details>` : "";
+        if (o.error) return `<div class="evans"><b style="font-size:12.5px">${esc(v.label)}</b><div class="faint">No answer: ${esc(o.error)}</div>${thoughts}</div>`;
         const sc = o.scores || {};
         const tags = [sc.judge != null ? `judge ${pct(sc.judge)}` : "", sc.f1 != null ? `match ${pct(sc.f1)}` : "", sc.keywords != null ? `keywords ${pct(sc.keywords)}` : "", o.ref_nll != null ? `nll ${o.ref_nll.toFixed(2)}` : "", sc.change != null ? `change ${pct(sc.change)}` : ""].filter(Boolean).join(" · ");
         const showDiff = base && v.id === E.cmp && r.outputs[base.id] && !r.outputs[base.id].error;
         return `<div class="evans ${v.id === E.cmp ? "cmp" : ""}"><div class="row"><b style="font-size:12.5px">${esc(v.label)}</b><span class="spacer"></span><span class="faint" style="font-size:11.5px">${tags}</span></div>
-          <div class="txt">${showDiff ? wordDiff(r.outputs[base.id].text, o.text) : esc(o.text)}</div></div>`;
+          <div class="txt">${showDiff ? wordDiff(r.outputs[base.id].text, o.text) : esc(o.text)}</div>${thoughts}</div>`;
       }).join("");
       return `<div class="evres"><div class="evq"><b>#${r.item + 1}</b> ${esc(q.slice(0, 600))}${it.reference ? `<div class="faint" style="margin-top:4px"><b>Reference:</b> ${esc(it.reference.slice(0, 600))}</div>` : ""}</div><div class="evcols" style="grid-template-columns:repeat(${Math.min(run.variants.length, 3)},1fr)">${cells}</div></div>`;
     }).join("");

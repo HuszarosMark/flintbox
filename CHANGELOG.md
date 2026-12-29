@@ -4,6 +4,13 @@ Versions follow [Semantic Versioning](https://semver.org) from 1.0.0 on: PATCH c
 something you rely on. The [versioning policy](VERSIONING.md) has the details. Before 1.0.0, patch builds were often not published
 separately; their changes are listed under the version they belong to.
 
+## Unreleased
+
+- Model Builder: the test bench has a switch *Think before answering*. It is off at first: models that can think, such as Qwen 3.5, answer at
+  once. Until now they thought, mostly up to the length limit, and their cut-off thoughts were scored instead of an answer. Run such tests
+  again. With the switch on, the thoughts have 2,048 tokens of their own; only the answer is scored, and the thoughts can be opened below it.
+- Model Builder: a thinking model on another computer no longer leaves out questions as the judge.
+
 ## 1.0.3 – 2026-12-29
 
 Corrections only. Most of them come from the first Data Prep run and training on a really rented graphics card. Updating is recommended when

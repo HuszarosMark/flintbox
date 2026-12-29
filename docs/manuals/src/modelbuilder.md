@@ -857,6 +857,7 @@ answer the same questions.
 | **Include the base model** | The untrained model, for comparison. Recommended. Its ID is filled in from the trainings. |
 | **Connected models** | Any model from *Settings › Models*, where *New connection* can also set one up with the Flintbox engine or PolyStrata – for example the Ollama export of a training, or a larger model as a yardstick. |
 | **Max. answer length** | Tokens per answer (default 256). |
+| **Think before answering** | Off: the models answer at once. On: up to 2,048 more tokens per answer for the thoughts of models that can think; only the answer is scored, and it takes several times as long. Compare only runs with the same setting. |
 | **Judge** | The active chat model scores every answer from 1 to 10. **Judge** on a finished, stopped or cut-off run adds it later. |
 
 ## Reading the results

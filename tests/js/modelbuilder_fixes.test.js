@@ -131,6 +131,28 @@ test("Evaluation: a set without runs does not show the running test of another s
   assert.doesNotMatch(p.html("evRun"), /set-a/, "the page of set-b shows the run of set-a");
 });
 
+test("Evaluation: whether the models may think is chosen for a run, and shown with it", async () => {
+  const sent = [];
+  const out = { text: "Canberra.", thoughts: "Sydney is bigger.", scores: {} };
+  const run = { id: "r1", set: "s", status: "done", started: 1, think: true, variants: [{ id: "base", kind: "base", label: "Base" }], results: [{ item: 0, outputs: { base: out } }], items: [{ messages: [{ role: "user", content: "q" }] }], summary: {} };
+  const p = page("evals.js", async (url, o) => {
+    if (o?.method === "POST") { sent.push(o.body); return run; }
+    if (url === "/api/evals/sets") return [{ name: "s", items: 1, runs: 1, source: "" }];
+    if (url.startsWith("/api/evals/sets/")) return { name: "s", items: [], source: "" };
+    if (url.startsWith("/api/insight/sources")) return { jobs: [] };
+    if (url.startsWith("/api/evals/runs?")) return [run];
+    if (url === "/api/evals/runs/r1") return JSON.parse(JSON.stringify(run));
+    return {};
+  });
+  p.S.view = "evals";
+  await p.window.Evals.render(); await settle();
+  assert.match(p.html("evRun"), /with thinking/);
+  assert.match(p.html("erItems"), /Canberra\.[\s\S]*Thoughts[\s\S]*Sydney is bigger/);
+  p.$("#evBaseModel").value = "org/base"; p.$("#evBase").checked = true; p.$("#evMax").value = "256";
+  for (const on of [false, true]) { p.$("#evThink").checked = on; await p.$("#evGo").onclick(); await settle(); }
+  assert.deepEqual(sent.map(b => b.think), [false, true]);
+});
+
 test("Adapt a model says why a training failed", async () => {
   const shownRun = async more => {
     const p = page("training.js", async url => {

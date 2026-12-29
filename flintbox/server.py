@@ -1627,7 +1627,7 @@ async def evals_runs(set: str = ""):
 async def evals_run_start(body: dict = Body(...)):
     try:
         return evals.start_run(body["set"], body.get("variants", []), int(body.get("max_new_tokens", 256)),
-                               bool(body.get("judge")))
+                               bool(body.get("judge")), bool(body.get("think")))
     except Exception as e:
         raise HTTPException(400, str(e))
 

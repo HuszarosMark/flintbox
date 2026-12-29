@@ -274,6 +274,86 @@ def test_an_answer_ends_with_the_chat_turn(script):
     assert ids(None, 2, {}) == [2] and ids(None, None, {}) == []
 
 
+def test_the_test_bench_scores_the_answer_and_not_the_thoughts():
+    """What a model thinks is kept apart; thoughts that were cut off are no answer."""
+    import ast
+    src = (Path(train.__file__).parent / "eval_script.py").read_text(encoding="utf-8")
+    fn = next(n for n in ast.parse(src).body if isinstance(n, ast.FunctionDef) and n.name == "split_thoughts")
+    ns = {}
+    exec(compile(ast.Module([fn], []), "eval_script", "exec"), ns)  # the script itself needs PyTorch
+    split = ns["split_thoughts"]
+    assert split("Canberra.", False) == ("Canberra.", "")
+    assert split("Let me see.\n</think>\n\nCanberra.", True) == ("Canberra.", "Let me see.")
+    assert split("<think>\nLet me see.\n</think>\n\nCanberra.", False) == ("Canberra.", "Let me see.")
+    assert split("Let me see. Sydney or", True) == ("", "Let me see. Sydney or")
+    assert split("<think>Sydney or", False) == ("", "Sydney or")
+    assert split("The tag </think> ends the thoughts.", False) == ("The tag </think> ends the thoughts.", "")
+
+
+@pytest.mark.parametrize("think", [False, True])
+def test_a_test_run_says_whether_the_models_may_think(run, monkeypatch, think):
+    """Off unless it is chosen, the same for every model of the run, and with room for the thoughts besides the answer."""
+    from flintbox import llm as llm_mod
+    old_job("r")
+    (train.job_out("r") / "adapter").mkdir(parents=True, exist_ok=True)
+    monkeypatch.setattr(evals, "env_python", lambda: Path(sys.executable))
+    seen = []
+
+    async def cmds(self, cs):
+        self.status = "done"
+
+    async def complete(self, messages, **k):
+        seen.append(k)
+        return {"content": "" if think else "yes", "reasoning": "hm", "finish_reason": "length"}
+    monkeypatch.setattr(train.Job, "run_cmds", cmds)
+    monkeypatch.setattr(llm_mod.LLM, "complete", complete)
+    monkeypatch.setattr(config, "get_provider", lambda cfg, pid=None: {"id": "p", "name": "P", "base_url": "http://127.0.0.1:9/v1"})
+    evals.save_set("s", [{"prompt": "q", "reference": "yes"}])
+
+    async def go():
+        r = evals.start_run("s", [{"kind": "adapter", "job": "r"}, *ENDPOINT], max_new_tokens=100, **({"think": True} if think else {}))
+        await train.JOBS_LIVE[r["id"]].task
+        return r["id"]
+    rid = run(go())
+    cfg = json.loads((evals.RUNS / rid / "config.json").read_text(encoding="utf-8"))
+    assert cfg["think"] is think and evals.get_run(rid)["think"] is think
+    assert seen[0]["extra"] == {"chat_template_kwargs": {"enable_thinking": think}}
+    assert cfg["max_new_tokens"] == seen[0]["max_tokens"] == (100 + evals.THINK_ROOM if think else 100)
+    out = next(o for o in evals.get_run(rid)["results"][0]["outputs"].values())
+    assert ("length limit" in out["error"] if think else out["text"] == "yes") and out["thoughts"] == "hm"
+
+
+def test_the_judge_answers_without_thinking_first(run, monkeypatch):
+    """A judge that thinks used up its few tokens on some questions, which then had no score."""
+    from flintbox import llm as llm_mod
+    extras = []
+
+    async def complete(self, messages, **k):
+        extras.append(k.get("extra"))
+        return {"content": '{"A": 7}', "reasoning": "", "finish_reason": "stop"}
+    monkeypatch.setattr(llm_mod.LLM, "complete", complete)
+    monkeypatch.setattr(config, "get_provider", lambda cfg, pid=None: {"id": "p", "name": "P", "base_url": "http://127.0.0.1:9/v1"})
+    evals.save_set("s", [{"prompt": "q", "reference": "yes"}])
+
+    async def go():
+        r = evals.start_run("s", ENDPOINT, use_judge=True)
+        await train.JOBS_LIVE[r["id"]].task
+    run(go())
+    assert extras[-1] == {"chat_template_kwargs": {"enable_thinking": False}}
+
+
+def test_a_service_without_a_switch_for_thinking_is_asked_again_without_it():
+    from flintbox import llm as llm_mod
+    base, extra = "https://service.example/v1", {"chat_template_kwargs": {"enable_thinking": False}}
+    try:
+        assert llm_mod.learn(base, "m", "HTTP 400: Unrecognized request argument supplied: chat_template_kwargs")
+        assert llm_mod.adapt({"model": "m", **extra}, base) == {"model": "m"}
+        assert not llm_mod.learn(base, "m", "HTTP 400: Unrecognized request argument supplied: chat_template_kwargs")
+        assert llm_mod.adapt({"model": "other", **extra}, base) == {"model": "other", **extra}
+    finally:
+        llm_mod._other.pop((base, "m"), None)
+
+
 async def _ok(job):
     job.status = "done"
 

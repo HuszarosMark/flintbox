@@ -97,11 +97,22 @@ def flatten(msgs):
     return merged
 
 
-def prompt_text(msgs):
+def prompt_text(msgs, think):  # templates without a switch for thinking ignore it
     try:
-        return tok.apply_chat_template(msgs, tokenize=False, add_generation_prompt=True)
+        return tok.apply_chat_template(msgs, tokenize=False, add_generation_prompt=True, enable_thinking=think)
     except Exception:
-        return tok.apply_chat_template(flatten(msgs), tokenize=False, add_generation_prompt=True)
+        return tok.apply_chat_template(flatten(msgs), tokenize=False, add_generation_prompt=True, enable_thinking=think)
+
+
+def split_thoughts(text, opened):
+    """(answer, thoughts) of a generated text. opened: the prompt ended inside <think>. Thoughts that were cut off have no answer."""
+    text = text.strip()
+    if text.startswith("<think>"):
+        text, opened = text[len("<think>"):], True
+    if not opened:
+        return text, ""
+    thoughts, _, answer = text.partition("</think>")
+    return answer.strip(), thoughts.strip()
 
 
 def use(variant):
@@ -119,12 +130,18 @@ def stop_ids(model, tok):
     return sorted(i for i in ids if i is not None)
 
 
-MAXNEW = int(CFG.get("max_new_tokens", 256))
+MAXNEW = int(CFG.get("max_new_tokens", 256))  # with THINK it includes the room for the thoughts
+THINK = bool(CFG.get("think"))
 items = CFG["items"]
 log(event="phase", phase="testing", items=len(items), variants=variants)
 for i, it in enumerate(items):
-    prompt = prompt_text(it["messages"])
+    prompt = prompt_text(it["messages"], THINK)
+    opened = prompt.rstrip().endswith("<think>")
     enc = tok(prompt, return_tensors="pt", add_special_tokens=False).to(model.device)
+    # the reference is an answer: its likelihood is measured where the answer begins, not inside the thoughts
+    direct = prompt_text(it["messages"], False)
+    direct += "\n</think>\n\n" if direct.rstrip().endswith("<think>") else ""
+    direct_ids = tok(direct, return_tensors="pt", add_special_tokens=False)["input_ids"].to(model.device)
     ref = (it.get("reference") or "").strip()
     ref_ids = tok(ref + (tok.eos_token or ""), return_tensors="pt", add_special_tokens=False)["input_ids"].to(model.device) if ref else None
     for v in variants:
@@ -136,11 +153,13 @@ for i, it in enumerate(items):
             secs = time.time() - t0
             nll = None
             if ref_ids is not None:
-                ids = torch.cat([enc["input_ids"], ref_ids], dim=1)
+                ids = torch.cat([direct_ids, ref_ids], dim=1)
                 labels = ids.clone()
-                labels[:, :enc["input_ids"].shape[1]] = -100
+                labels[:, :direct_ids.shape[1]] = -100
                 loss = model(input_ids=ids, labels=labels).loss
                 nll = float(loss) if loss is not None and math.isfinite(float(loss)) else None
-        log(event="result", item=i, variant=v, text=tok.decode(new, skip_special_tokens=True).strip(),
+        text, thoughts = split_thoughts(tok.decode(new, skip_special_tokens=True), opened)
+        cut = not text and bool(thoughts)
+        log(event="result", item=i, variant=v, text=text, thoughts=thoughts, error=CFG.get("cut_message", "") if cut else "",
             secs=round(secs, 2), tokens=int(new.shape[0]), ref_nll=nll)
 log(event="done")

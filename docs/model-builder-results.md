@@ -50,6 +50,9 @@ The test bench measures what a training changed, on questions the model did not 
   - the base model;
   - the adapters of one or more trainings, with one model load and adapter switching;
   - any connected model, for example the Ollama export.
+- **Think before answering** is off at first: every model answers at once, which is quick and easy to compare. On, a model that can think
+  gets up to 2,048 more tokens per answer for it; only the answer is scored. When the thoughts reach the limit, the question counts as not
+  answered. Compare runs with the same setting only: a model often answers better after thinking, and takes several times as long.
 - **Scores per answer:**
   - token F1 and ROUGE-L against the reference;
   - keyword hits;

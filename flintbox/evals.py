@@ -25,6 +25,8 @@ EVALS = JOBS.parent / "evals"
 SETS = EVALS / "sets"
 RUNS = EVALS / "runs"
 SCRIPT = Path(__file__).parent / "eval_script.py"
+THINK_ROOM = 2048  # tokens for the thoughts, besides the answer, in runs with thinking
+CUT = "it was still thinking when the length limit was reached"
 
 
 def _dirs():
@@ -314,7 +316,7 @@ async def judge(run_id: str, part: bool = False):
         ref = f"\n\nReference answer:\n{it['reference'][:2500]}" if it.get("reference") else ""
         asked += 1
         try:
-            txt = await llm.simple(JUDGE_SYSTEM, f"Question / conversation:\n{q}{ref}\n\nAnswers:\n{ans}", max_tokens=300, think=False)
+            txt = await llm.simple(JUDGE_SYSTEM, f"Question / conversation:\n{q}{ref}\n\nAnswers:\n{ans}", max_tokens=300, think=False, everywhere=True)
             m = re.search(r"\{[^{}]*\}", txt)
             got = json.loads(m.group(0)) if m else {}
         except Exception as e:  # noqa: BLE001
@@ -355,7 +357,7 @@ def list_runs(set_name: str | None = None) -> list[dict]:
         if status == "running" and run["id"] not in JOBS_LIVE:
             status = "interrupted"
         out.append({"id": run["id"], "set": run["set"], "status": status, "started": run["started"],
-                    "variants": run["variants"], "summary": run.get("summary", {}), "judged": run.get("judged")})
+                    "variants": run["variants"], "summary": run.get("summary", {}), "think": bool(run.get("think")), "judged": run.get("judged")})
     return out[:100]
 
 
@@ -391,11 +393,12 @@ def _job_cfg(jid: str) -> dict:
 
 
 def _output(e: dict) -> dict:
-    return {k: e.get(k) for k in ("text", "secs", "tokens", "ref_nll")} | ({"error": e["error"]} if e.get("error") else {})
+    return {k: e.get(k) for k in ("text", "secs", "tokens", "ref_nll", "thoughts")} | ({"error": e["error"]} if e.get("error") else {})
 
 
-def start_run(set_name: str, variants: list[dict], max_new_tokens: int = 256, use_judge: bool = False) -> dict:
-    """variants: {"kind": "base", "base_model"} | {"kind": "adapter", "job"} | {"kind": "endpoint", "provider", "model"}"""
+def start_run(set_name: str, variants: list[dict], max_new_tokens: int = 256, use_judge: bool = False, think: bool = False) -> dict:
+    """think: the models may think before they answer; the thoughts have room of their own and are not scored.
+    variants: {"kind": "base", "base_model"} | {"kind": "adapter", "job"} | {"kind": "endpoint", "provider", "model"}"""
     _dirs()
     ts = get_set(set_name)
     items = ts["items"]
@@ -436,7 +439,8 @@ def start_run(set_name: str, variants: list[dict], max_new_tokens: int = 256, us
     job = Job("eval", {"name": f"Test: {ts['name']}", "set": ts["name"]}, root=RUNS)
     run = {"id": job.id, "set": ts["name"], "variants": vs, "max_new_tokens": max_new_tokens, "status": "running",
            "started": time.time(), "items": items, "results": [{"item": i, "outputs": {}} for i in range(len(items))],
-           "judge": use_judge}
+           "judge": use_judge, "think": think}
+    room = max_new_tokens + (THINK_ROOM if think else 0)
     _save_run(run)
     JOBS_LIVE[job.id] = job
 
@@ -457,7 +461,8 @@ def start_run(set_name: str, variants: list[dict], max_new_tokens: int = 256, us
                 a0 = next((v for v in local if v["kind"] == "adapter"), {})
                 cfg = {"base_model": local_base, "adapters": [{"id": v["id"], "path": v["path"]} for v in local
                                                               if v["kind"] == "adapter"],
-                       "include_base": bool(base_v), "items": items, "max_new_tokens": max_new_tokens,
+                       "include_base": bool(base_v), "items": items, "max_new_tokens": room,
+                       "think": think, "cut_message": CUT,
                        "load_in_4bit": a0.get("load_in_4bit", False), "trust_remote_code": a0.get("trust_remote_code")}
                 (job.dir / "config.json").write_text(json.dumps(cfg, ensure_ascii=False), encoding="utf-8")
                 await job.run_cmds([[str(env_python()), str(SCRIPT), str(job.dir / "config.json")]])
@@ -470,13 +475,15 @@ def start_run(set_name: str, variants: list[dict], max_new_tokens: int = 256, us
                     for i, it in enumerate(items):
                         if job.status != "running":
                             break
-                        t0, err = time.time(), ""
+                        t0, err, thoughts = time.time(), "", ""
                         try:
-                            r = await llm.complete(it["messages"], temperature=0, max_tokens=max_new_tokens)
-                            txt = r["content"]
+                            r = await llm.complete(it["messages"], temperature=0, max_tokens=room,
+                                                   extra={"chat_template_kwargs": {"enable_thinking": think}})
+                            txt, thoughts = r["content"], r.get("reasoning") or ""
+                            err = CUT if thoughts and not txt else ""
                         except Exception as e:  # noqa: BLE001
                             txt, err = "", str(e)[:500] or type(e).__name__
-                        line = {"event": "result", "item": i, "variant": v["id"], "text": txt, "error": err,
+                        line = {"event": "result", "item": i, "variant": v["id"], "text": txt, "error": err, "thoughts": thoughts,
                                 "secs": round(time.time() - t0, 2), "tokens": None, "ref_nll": None}
                         with open(job.dir / "results.jsonl", "a", encoding="utf-8") as fh:
                             fh.write(json.dumps(line, ensure_ascii=False) + "\n")
