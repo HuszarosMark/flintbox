@@ -487,3 +487,41 @@ def test_changed_files_are_indexed_when_the_model_was_only_loading(kb, watcher, 
             (src / f"new{i}.md").write_text(_text(f"changed {i}"), encoding="utf-8")
     watcher(change, lambda: len(_names(cid)) == 5, 5)
     assert _names(cid) == ["new0.md", "new1.md", "new2.md", "new3.md", "pumps.md"]
+
+
+def test_a_site_that_does_not_answer_is_not_asked_for_every_page(web, run, monkeypatch):
+    """When the site is down (every request runs into the timeout of 40 s), a Refresh gives up soon."""
+    monkeypatch.setattr(rag, "WEB_PAUSE", .01)
+    cid, pages = web
+    pages["/"] = _html("start", *(f"/p{i}" for i in range(120)))
+    pages.update({f"/p{i}": _html(f"page {i}") for i in range(120)})
+    run(_index(cid))
+    assert len(_names(cid)) == 121
+    asked = []
+
+    def dead(req):
+        asked.append(str(req.url))
+        raise httpx.ConnectTimeout("timed out", request=req)
+    _client(monkeypatch, dead)
+    run(_index(cid))
+    assert len(_names(cid)) == 121
+    assert len(asked) < 30, f"{len(asked)} requests, 6 at a time, 40 s each: {len(asked) // 6 * 40 // 60} minutes"
+
+
+def test_a_site_that_says_too_many_requests_is_left_alone(web, run, monkeypatch):
+    """One page was read, then the site limits the requests: the pages from before are kept, and it is not asked for each of them."""
+    monkeypatch.setattr(rag, "WEB_PAUSE", .01)
+    cid, pages = web
+    pages["/"] = _html("start", *(f"/p{i}" for i in range(120)))
+    pages.update({f"/p{i}": _html(f"page {i}") for i in range(120)})
+    run(_index(cid))
+    asked = []
+
+    def limited(req):
+        asked.append(str(req.url))
+        if req.url.path == "/":
+            return httpx.Response(200, headers={"content-type": "text/html"}, text=_html("start", "/p0")[2])
+        return httpx.Response(429)
+    _client(monkeypatch, limited)
+    run(_index(cid))
+    assert len(_names(cid)) == 121 and len(asked) < 30, len(asked)
