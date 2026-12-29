@@ -3,6 +3,7 @@
 import asyncio
 import json
 import os
+import shutil
 import sys
 import time
 from pathlib import Path
@@ -437,3 +438,31 @@ def test_a_thought_that_ends_inside_a_line_is_no_answer(cfg, monkeypatch, run, t
 def test_an_answer_that_only_mentions_the_tag_stays_whole(cfg, monkeypatch, run, text):
     model(monkeypatch, lambda b, n: sse({"content": text}))
     assert run(llm.LLM(cfg["providers"][0], "m").complete([], []))["content"] == text
+
+
+def test_many_matches_in_one_file_do_not_hide_other_files(ctx, run, monkeypatch):
+    """Without ripgrep: the matches of the other files are found too, or the result says that the search is not complete."""
+    monkeypatch.setattr(shutil, "which", lambda *a, **k: None)
+    (ctx.workspace / "a.log").write_text("ERROR x\n" * 500, encoding="utf-8")
+    (ctx.workspace / "b.py").write_text("ERROR in b\n", encoding="utf-8")
+    assert "b.py" in run(fs.grep(ctx, "ERROR"))
+
+
+@pytest.mark.parametrize("rg", [None, pytest.param(str(RG), marks=pytest.mark.skipif(not RG.exists(), reason="no ripgrep here"))])
+def test_a_file_searched_alone_shows_more_than_fifty_matches(ctx, run, monkeypatch, rg):
+    """The advice "search it alone" leads to the other matches."""
+    monkeypatch.setattr(shutil, "which", lambda *a, **k: rg)
+    (ctx.workspace / "a.log").write_text("".join(f"ERROR {i}\n" for i in range(120)), encoding="utf-8")
+    assert "ERROR 119" in run(fs.grep(ctx, "ERROR", path="a.log"))
+
+
+def test_a_search_that_did_not_reach_every_file_says_so(ctx, run, monkeypatch):
+    """Without ripgrep: each file shows at most 50 matches, and a search that ends early is not taken for a complete one."""
+    monkeypatch.setattr(shutil, "which", lambda *a, **k: None)
+    for i in range(8):
+        (ctx.workspace / f"{i}.log").write_text("ERROR x\n" * 90, encoding="utf-8")
+    out = run(fs.grep(ctx, "ERROR"))
+    assert out.count("more matches in this file") >= 5 and "use a narrower pattern or folder" in out
+    assert out.count("0.log:") == 51
+    few = run(fs.grep(ctx, "ERROR", glob="1.log"))
+    assert few.count("ERROR") == 50 and "use a narrower pattern or folder" not in few

@@ -273,9 +273,11 @@ def _without_secrets(lines: list[str], root) -> tuple[list[str], int]:
                       "ignore_case": {"type": "boolean"}}, "required": ["pattern"]})
 async def grep(ctx: ToolContext, pattern: str, path: str = ".", glob: str = "", ignore_case: bool = False):
     root = ctx.resolve(path)
+    most = 301 if root.is_file() else PER_FILE + 1  # of one file; more than 300 lines are never shown
+    cut = False
     rg = shutil.which("rg")
     if rg:
-        args = [rg, "-n", "--no-heading", "-M", "300", "--max-count", str(PER_FILE + 1)]
+        args = [rg, "-n", "--no-heading", "-M", "300", "--max-count", str(most)]
         if ignore_case:
             args.append("-i")
         if glob:
@@ -304,7 +306,8 @@ async def grep(ctx: ToolContext, pattern: str, path: str = ".", glob: str = "", 
 
         wanted = _globs(glob)
 
-        def scan():
+        def scan() -> bool:
+            """False: it ended before all files were read."""
             files = [root] if root.is_file() else None
             if files is None:
                 files = []
@@ -320,19 +323,25 @@ async def grep(ctx: ToolContext, pattern: str, path: str = ".", glob: str = "", 
                     continue
                 if b"\0" in raw[:4096] and raw[:2] not in (b"\xff\xfe", b"\xfe\xff"):
                     continue
+                n = 0
                 for i, line in enumerate(decode(raw)[0].splitlines(), 1):
                     if rx.search(line):
                         lines.append(f"{f}:{i}: {line.rstrip()[:300]}")
+                        n += 1
                         if len(lines) > 300:
-                            return
+                            return False
+                        if n >= most:
+                            break
+            return True
 
-        await asyncio.to_thread(scan)
+        cut = not await asyncio.to_thread(scan)
     lines, left = _without_secrets(lines, root)
-    lines = _first(lines)
+    if not root.is_file():
+        lines = _first(lines)
     if left:
         left = (f"\n[{left} matches left out: they are in files that hold keys or private data. To search one, name the file; "
                 "the user is asked.]")
     if not lines:
         return "No matches." + (left or "")
-    more = "\n… (more matches; use a narrower pattern or folder)" if len(lines) > 300 else ""
+    more = "\n… (more matches; use a narrower pattern or folder)" if len(lines) > 300 or cut else ""
     return "\n".join(lines[:300]) + more + (left or "")
