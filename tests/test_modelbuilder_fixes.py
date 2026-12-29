@@ -766,3 +766,33 @@ def test_judge_right_after_stop_waits_for_the_last_answer(run, llm, monkeypatch)
     r = run(go())
     scores = [o["scores"].get("judge") for x in r["results"] for o in x["outputs"].values()]
     assert scores and set(scores) == {.8} and r.get("judged") and r["status"] == "stopped"
+
+
+def test_an_ollama_model_with_capitals_is_not_replaced(run, monkeypatch, tmp_path):
+    """Ollama takes "support" and the user's own "Support" for one model: the new one needs another name, and keeps it."""
+    d = train.JOBS / "capitals"
+    (d / "out").mkdir(parents=True)
+    gguf = d / "out" / "m.gguf"
+    gguf.write_bytes(b"GGUF")
+    (d / "job.json").write_text(json.dumps({"id": "capitals", "kind": "train", "status": "done", "started": 1.0, "ended": 1.0,
+                                            "cfg": {"name": "Support", "base_model": "org/base", "gguf": str(gguf)}}), encoding="utf-8")
+    real, listed, made = subprocess.run, ["Support:latest"], []
+
+    def sub(cmd, *a, **k):
+        if cmd[0] == "ollama":
+            return subprocess.CompletedProcess(cmd, 0, "NAME  ID  SIZE  MODIFIED\n" + "".join(f"{x}  abc  1 GB  2 days ago\n" for x in listed), "")
+        return real(cmd, *a, **k)
+
+    async def cmds(self, cs):
+        made.append(cs[0][2])
+        self.status = "done"
+    monkeypatch.setattr(train.shutil, "which", lambda n: "ollama" if n == "ollama" else None)
+    monkeypatch.setattr(subprocess, "run", sub)
+    monkeypatch.setattr(train.Job, "run_cmds", cmds)
+
+    async def go():
+        await train.start_ollama_import("capitals").task
+    run(go())
+    listed.append(made[0])
+    run(go())  # set up again: its own model is the one that is replaced
+    assert [m.removesuffix(":latest") for m in made] == ["support-2"] * 2

@@ -845,20 +845,20 @@ def _free_ollama_name(jid: str, name: str, exe: str) -> str:
     taken = set()
     try:
         out = subprocess.run([exe, "list"], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=15, **_NOWIN).stdout
-        taken = {x.split()[0].removesuffix(":latest") for x in out.splitlines()[1:] if x.strip()}
+        taken = {x.split()[0].lower().removesuffix(":latest") for x in out.splitlines()[1:] if x.strip()}
     except (OSError, subprocess.SubprocessError):
         pass  # then at least the other runs count
     if job_cfg(jid).get("ollama_model"):
-        taken.discard(job_cfg(jid)["ollama_model"].removesuffix(":latest"))  # its own: set up again
+        taken.discard(job_cfg(jid)["ollama_model"].lower().removesuffix(":latest"))  # its own: set up again
     for d in JOBS.iterdir() if JOBS.exists() else []:
         if d.name != jid and (meta := read_meta(d)):
-            taken |= {str(meta["cfg"].get("ollama_model") or "").removesuffix(":latest")}
-    taken |= {j.cfg["model"].removesuffix(":latest") for j in JOBS_LIVE.values()
+            taken |= {str(meta["cfg"].get("ollama_model") or "").lower().removesuffix(":latest")}
+    taken |= {j.cfg["model"].lower().removesuffix(":latest") for j in JOBS_LIVE.values()
               if j.kind == "ollama" and j.status == "running" and j.cfg.get("source") != jid and j.cfg.get("model")}
     base, colon, tag = name.partition(":")
     for i in range(1, 1000):
         new = (base if i == 1 else f"{base}-{i}") + colon + tag
-        if new.removesuffix(":latest") not in taken:
+        if new.lower().removesuffix(":latest") not in taken:  # "Support" and "support" are one model for Ollama
             return new
     return name
 
