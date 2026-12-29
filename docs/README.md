@@ -12,6 +12,7 @@ with screenshots and worked examples. The guides below are the reference: how ea
 | [Model Builder › Results](model-builder-results.md) | Output files, My models, test bench, insight |
 | [Flintbox engine](engine.md) | llama-server discovery, deployment modes, launch flags, the memory planner (VRAM / RAM), GGUF export, Ollama |
 | [Speed test](speed-test.md) | Five models bigger than the graphics card with Flintbox's engine and PolyStrata: speed and right answers in Flintbox and Flintbox RAG on an RTX 3060 laptop |
+| [Search test](search-test.md) | How often Flintbox RAG finds the passage with the answer and how often a model answers right: ranking model, passage sizes, versions |
 | [Stability test](stability-test.md) | The finished program under load with a real model: what is checked, and the results |
 | [Security](security.md) | Prompt-injection guard, access token, keys at rest, audit log, organization policy, a checklist for company use |
 | [Flintbox Data Prep](data-prep.md) | Sources, training types, cleaning, example writing and its checks, the output folder format |

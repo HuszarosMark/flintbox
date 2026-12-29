@@ -151,42 +151,10 @@ fails, the order of step 4 is used.
 
 ### How good is it?
 
-`scripts/rag_eval/run.py` asks questions about invented Hungarian and English company documents, tables and Flintbox's own documentation,
-and checks whether the passage with the answer is found. For this version, 135 more questions about longer documents were added, which
-had not been used to choose the settings. With `bge-m3` and the ranking model, on an Intel i7-11800H:
-
-| | Questions | 1.1.0: in the 8 excerpts | now: in the 8 excerpts | now: with their surroundings |
-|---|---|---|---|---|
-| Documents of the benchmark | 90 | 87 % | 96 % | **96 %** |
-| Longer documents, new questions | 135 | 93 % | 96 % | **97 %** |
-| Search time | | 2.7 s | 3.1 s | 3.1 s |
-
-What was tried and not taken:
-
-- **More passages for the ranking model:** 36 or 48 instead of 24 gave 93 % on the first set and 96 to 97 % on the second, and took up to
-  twice as long.
-- **Several searches per question,** with two rewordings written by the chat model: 98 % and 96 % in the 8 excerpts instead of 96 % and 96 %,
-  for a second more with a fast model. The research chat already words its question anew when the first excerpts do not answer it.
-- **Chunks of 1,600 characters** find as much in the first excerpts, but fewer different places fit into what the model gets.
-
-One question more or less is about 1 %, so small differences mean little; try your own questions. That the answer is among the excerpts does
-not mean that every model uses it well.
-
-The benchmark has 96 questions: also Hungarian questions typed without accents, English questions about invented
-English documents, Hungarian questions about English documents, and six questions that no document answers. With
-`--answer <chat server> --chat <model>` the script also lets a model answer from the results and checks the answer; for the
-unanswerable questions it has to say that the answer is not in the knowledge base. Keyword search alone (no model) on the
-documents that never change:
-
-| Group | Questions | Among the first 5 |
-|---|---|---|
-| Hungarian, worded differently from the document | 34 | 47 % |
-| Tables and identifiers | 12 | 100 % |
-| Hungarian without accents | 8 | 100 % |
-| English | 14 | 93 % |
-
-Keyword search finds little when the question uses other words than the document; that is what search by meaning is
-for. `tests/test_rag_eval.py` runs this on every change and fails when a group falls below its limit.
+With `bge-m3` and the ranking model, the text that the chat model gets held the answer for **97 %** of 225 test questions; with 1.1.0 it
+was 91 %. Without the ranking model it is 90 %, and a search takes under 0.1 instead of about 3 seconds. The [search test](search-test.md)
+has all measurements: by kind of question and language, passage sizes, how many passages the ranking model should read, and what was tried and
+not taken. `tests/test_rag_eval.py` runs the search by words on every change and fails when a group of questions falls below its limit.
 
 The results go to the model with:
 - the knowledge base, the document title and path;
@@ -334,7 +302,7 @@ Both recommended models can be pulled from Flintbox RAG with one click, or found
 
 ## Choosing a chat model
 
-[Speed test](speed-test.md) compares five models on the same questions: speed, right answers and how long they search. Give the
+The [search test](search-test.md) shows how often the passages hold the answer. [Speed test](speed-test.md) compares five models on the same questions: speed, right answers and how long they search. Give the
 model 32k of context when it fits: with 16k a long search has to be summarized on the way.
 
 ## Limits

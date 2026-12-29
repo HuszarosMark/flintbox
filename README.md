@@ -184,6 +184,7 @@ settings. You choose whether it may change files only in the open folder or anyw
 | [Flintbox Data Prep](docs/data-prep.md) | Sources, training types, cleaning, example writing and its checks, the output folder format |
 | [Flintbox Serve](docs/serve.md) | Setting up a model server, access keys, waiting line, HTTPS, start without sign-in, usage, monitoring, API |
 | [Speed test](docs/speed-test.md) | How fast different models run with each engine on an RTX 3060 laptop, and how well they answer from documents |
+| [Search test](docs/search-test.md) | How often Flintbox RAG finds the right passage and how often a model answers right from it |
 | [Stability test](docs/stability-test.md) | The finished program under load with real models: what is checked, and the results |
 | [Model Builder › New model](docs/new-model.md) | Start modes, architectures, size advisor, training data, speed optimizer, output, model inspector |
 | [VS Code](docs/vscode.md) | The VS Code extension: install, settings, file access, how it works |
