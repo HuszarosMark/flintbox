@@ -291,9 +291,9 @@ without a restart. Every key is optional:
 |---|---|
 | `message` | Shown to users as the reason for the limits |
 | `permission_modes` | The modes users may use; a session in another mode runs in the closest allowed one that is not more permissive (YOLO → Auto-edit → Ask → Plan) |
-| `file_scope` | `"workspace"`: the agent writes only inside the working folder |
+| `file_scope` | `"workspace"`: the agent writes only inside the working folder; `"full"`: no limit |
 | `web_access` | `false`: `web_search` and `web_fetch` are removed in every program |
-| `injection_guard` | The lowest guard level (`standard` or `strict`) |
+| `injection_guard` | The lowest guard level (`standard` or `strict`; `off` sets none) |
 | `require_token` | `true`: the access token cannot be switched off |
 | `allowed_providers` | Model endpoints allowed, as URL prefixes (chat and embeddings); Flintbox's own engine models are always allowed |
 | `mcp` | `false`: no MCP servers; `{"allowed": [names]}`: only these |
@@ -304,7 +304,7 @@ without a restart. Every key is optional:
 | `incognito` | `false`: no incognito conversations (also when the audit log is mandatory) |
 | `audit` | `{"enabled": true}` makes the audit log mandatory; `dir` writes it to another folder (users need write access there) |
 
-A policy file that cannot be read, or that has a rule of the wrong kind, does not open everything: Flintbox runs restricted
+A policy file that cannot be read, or that has a rule of the wrong kind or an unknown word, does not open everything: Flintbox runs restricted
 (Plan and Ask modes, working folder only, strict guard, token, no plugins, no MCP servers, audit on) and says why. `GET /api/security` shows the guard level, token,
 audit and policy in force.
 

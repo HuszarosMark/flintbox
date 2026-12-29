@@ -353,3 +353,15 @@ def test_a_disk_that_fills_up_in_the_middle_of_an_entry_leaves_no_half_line(tmp_
     audit.STATE["again"] = 0.0
     audit.log("three")
     assert [json.loads(x)["event"] for x in f.read_text("utf-8").splitlines()] == ["one", "two", "three"] and audit.verify(f)["ok"]
+
+
+def test_an_unknown_word_in_the_policy_does_not_switch_the_rule_off(org):
+    """Capitals do not matter in the policy file, and a word that does not exist restricts and is reported."""
+    org({"injection_guard": "Strict", "file_scope": " Workspace"})
+    assert (policy.guard_level("off"), policy.file_scope("full"), policy.get().get("_error")) == ("strict", "workspace", None)
+    for wrong in ({"injection_guard": "high"}, {"file_scope": "folder"}):
+        org({**wrong, "message": "Managed by IT"})
+        assert (policy.guard_level("off"), policy.file_scope("full")) == ("strict", "workspace")
+        assert next(iter(wrong)) in policy.get()["_error"]
+    org({"injection_guard": "off", "file_scope": "full"})  # allowed words that limit nothing
+    assert (policy.guard_level("standard"), policy.file_scope("full"), policy.get().get("_error")) == ("standard", "full", None)
