@@ -99,7 +99,9 @@ class FakeLLM:
     async def simple(self, *a, **k):
         FakeLLM.calls += 1
         if FakeLLM.hook:
-            FakeLLM.hook()
+            r = FakeLLM.hook()
+            if r is not None:  # a hook that waits
+                await r
         await asyncio.sleep(0)
         return '{"A": 8}'
 
@@ -111,6 +113,7 @@ def llm(monkeypatch):
     monkeypatch.setattr(config, "get_provider", lambda cfg, pid=None: {"id": "p", "name": "P", "base_url": "http://127.0.0.1:9/v1"})
     return FakeLLM
 ITEMS = [{"prompt": f"question {i}", "reference": "Budapest"} for i in range(6)]
+ENDPOINT = [{"kind": "endpoint", "provider": "p", "model": "m"}]
 
 
 def test_two_runs_of_one_name_do_not_share_one_ollama_model(run, monkeypatch):
@@ -655,3 +658,23 @@ def test_only_a_build_stopped_in_its_training_is_called_unfinished(run, monkeypa
     run(go())
     m = train.my_models()[0]
     assert m["status"] == "done" and (m["error"] or "") == ("" if ended else note)
+
+
+def test_a_stopped_test_run_can_be_judged(run, llm):
+    """"Judge" on a test run that was stopped scores the answers it has."""
+    evals.save_set("s", ITEMS)
+
+    async def go():
+        r = evals.start_run("s", ENDPOINT, use_judge=True)
+
+        async def stop():
+            evals.stop_run(r["id"])
+        llm.hook = stop
+        await train.JOBS_LIVE[r["id"]].task
+        llm.calls, llm.hook = 0, None
+        await evals.judge(r["id"])
+        return evals.live_partial(r["id"])
+    r = run(go())
+    assert r["status"] == "stopped"
+    scored = sum("judge" in o.get("scores", {}) for x in r["results"] for o in x["outputs"].values())
+    assert (llm.calls > 0, scored, bool(r.get("judged"))) == (True, len(ITEMS), True)

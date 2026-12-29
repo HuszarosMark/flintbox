@@ -281,8 +281,9 @@ def run_items(run: dict) -> list[dict]:
     return items
 
 
-async def judge(run_id: str):
-    """Score every answer with the active model (answers are shuffled and anonymised per item)."""
+async def judge(run_id: str, part: bool = False):
+    """Score every answer with the active model (answers are shuffled and anonymised per item). part: of the run itself, whose Stop
+    counts here too; a run that was stopped earlier can still be judged."""
     from .llm import LLM
     run = get_run(run_id)
     items = run_items(run)
@@ -291,7 +292,7 @@ async def judge(run_id: str):
     cfg = config.load()
     llm = LLM(config.get_provider(cfg), cfg["active"]["model"], timeout=300)
     rng = random.Random(run_id)
-    stopped = lambda: run_id in JOBS_LIVE and JOBS_LIVE[run_id].status == "stopped"  # noqa: E731
+    stopped = lambda: part and run_id in JOBS_LIVE and JOBS_LIVE[run_id].status == "stopped"  # noqa: E731
     for res in run["results"]:
         if stopped():  # every question to the judge may cost money
             break
@@ -481,7 +482,7 @@ def start_run(set_name: str, variants: list[dict], max_new_tokens: int = 256, us
                 raise RuntimeError(f"{', '.join(dead)} did not answer a single question: {why}")
             if use_judge and job.status == "running":  # part of the run: the page keeps asking until it is done
                 job.phase("judging")
-                await judge(run["id"])
+                await judge(run["id"], part=True)
                 run.update(get_run(run["id"]))
                 run.pop("log", None)
             if job.status == "running":
