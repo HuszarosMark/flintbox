@@ -1,0 +1,2821 @@
+{
+"0.14.0": {
+"ids": {
+"eid": "f31a25ca",
+"sid": "07f23b84990a",
+"cid": "demo-mill"
+},
+"files": {
+"config.json": {
+"providers": [
+{
+"id": "demo",
+"name": "Demo server",
+"base_url": "http://127.0.0.1:9/v1",
+"api_key": "demo-key-1",
+"models": [
+"demo-model"
+],
+"context_length": 16384
+},
+{
+"id": "flintbox-engine-f31a25ca",
+"name": "llama.cpp · Demo model",
+"type": "openai",
+"base_url": "http://127.0.0.1:8190/v1",
+"api_key": "demo-key-3",
+"models": [
+"demo-model"
+],
+"context_length": 8192,
+"engine": "f31a25ca"
+}
+],
+"active": {
+"provider": "demo",
+"model": "demo-model"
+},
+"subagent": {
+"provider": "",
+"model": ""
+},
+"permission_mode": "ask",
+"temperature": 0.6,
+"max_tokens": 4096,
+"max_iterations": 60,
+"auto_verify": false,
+"verify_rounds": 2,
+"max_parallel_subagents": 2,
+"deferred_tools_threshold": 12,
+"tool_output_limit": 12000,
+"compact_at": 0.78,
+"default_workspace": "@P1@\\user",
+"secrets": {
+"GITHUB_TOKEN": "",
+"BRAVE_API_KEY": "",
+"TAVILY_API_KEY": "",
+"HF_TOKEN": "",
+"DEMO_TOKEN": "demo-key-2"
+},
+"rag": {
+"k": 5,
+"max_chars": 9000
+},
+"web": {
+"engine": "auto",
+"searxng_url": ""
+},
+"skill_dirs": [
+"@P1@\\user\\.claude\\skills"
+],
+"marketplaces": [
+{
+"name": "claude-plugins-official",
+"repo": "anthropics/claude-plugins-official"
+},
+{
+"name": "anthropic-agent-skills",
+"repo": "anthropics/skills"
+}
+],
+"plugins": {},
+"theme": "dark",
+"train": {
+"llama_cpp_dir": ""
+},
+"mcpServers": {
+"demo": {
+"type": "stdio",
+"command": "demo",
+"args": [
+"x"
+],
+"enabled": false
+}
+},
+"engines": [
+{
+"id": "f31a25ca",
+"port": 8190,
+"created": 1798510475.6910386,
+"name": "Demo model",
+"gguf": "@P1@\\ws\\demo.gguf",
+"ctx": 8192,
+"loras": [],
+"kv": "f16",
+"listed": true,
+"alias": "demo-model",
+"key": "demo-key-3"
+}
+]
+},
+"train/jobs/20260101-000000-abcd/job.json": {
+"id": "20260101-000000-abcd",
+"kind": "train",
+"status": "done",
+"started": 1.0,
+"ended": 2.0,
+"cfg": {
+"name": "Demo training",
+"base_model": "org/base",
+"out_dir": "@P1@\\home\\train\\jobs\\20260101-000000-abcd\\out"
+}
+}
+},
+"sql": {
+"flintbox.db": {
+"version": 0,
+"schema": [
+"CREATE TABLE sessions(\n  id TEXT PRIMARY KEY, title TEXT, workspace TEXT, created REAL, updated REAL,\n  meta TEXT DEFAULT '{}'\n)",
+"CREATE TABLE messages(\n  id INTEGER PRIMARY KEY AUTOINCREMENT, session_id TEXT, role TEXT, data TEXT, turn INTEGER, created REAL\n)",
+"CREATE INDEX ix_msg_session ON messages(session_id, id)",
+"CREATE VIRTUAL TABLE messages_fts USING fts5(content, session_id UNINDEXED, message_id UNINDEXED)",
+"CREATE TABLE checkpoints(\n  id INTEGER PRIMARY KEY AUTOINCREMENT, session_id TEXT, turn INTEGER, path TEXT, existed INTEGER, content BLOB\n)"
+],
+"tables": {
+"sessions": {
+"cols": [
+"id",
+"title",
+"workspace",
+"created",
+"updated",
+"meta"
+],
+"rows": [
+[
+"07f23b84990a",
+"Árvíztűrő plan",
+"@P1@\\ws",
+1798510475.5773258,
+1798510475.6140883,
+"{\"instructions\": \"\", \"notes\": \"\", \"knowledge\": [], \"collections\": [], \"rag_auto\": true, \"persona\": \"\", \"compact_from\": 0, \"summary\": \"\", \"loaded_tools\": [], \"always_allow\": [], \"todos\": [], \"model\": null, \"permission_mode\": null, \"auto_verify\": null, \"turn\": 0, \"mode\": \"plan\"}"
+]
+]
+},
+"messages": {
+"cols": [
+"id",
+"session_id",
+"role",
+"data",
+"turn",
+"created"
+],
+"rows": [
+[
+1,
+"07f23b84990a",
+"user",
+"{\"role\": \"user\", \"content\": \"Where is the pumphouse?\"}",
+1,
+1798510475.6140883
+],
+[
+2,
+"07f23b84990a",
+"assistant",
+"{\"role\": \"assistant\", \"content\": \"Behind the mill.\", \"tool_calls\": [{\"id\": \"c1\", \"type\": \"function\", \"function\": {\"name\": \"read_file\", \"arguments\": \"{\\\"path\\\": \\\"plan.txt\\\"}\"}}]}",
+1,
+1798510475.6140883
+],
+[
+3,
+"07f23b84990a",
+"tool",
+"{\"role\": \"tool\", \"tool_call_id\": \"c1\", \"name\": \"read_file\", \"content\": \"second\"}",
+1,
+1798510475.6140883
+]
+]
+},
+"messages_fts": {
+"cols": [
+"rowid",
+"content",
+"session_id",
+"message_id"
+],
+"rows": [
+[
+1,
+"Where is the pumphouse?",
+"07f23b84990a",
+1
+],
+[
+2,
+"Behind the mill.\nread_file {\"path\": \"plan.txt\"}",
+"07f23b84990a",
+2
+]
+]
+},
+"checkpoints": {
+"cols": [
+"id",
+"session_id",
+"turn",
+"path",
+"existed",
+"content"
+],
+"rows": [
+[
+1,
+"07f23b84990a",
+1,
+"@P1@\\ws\\plan.txt",
+1,
+{
+"hex": "66697273740d0a"
+}
+]
+]
+}
+}
+},
+"rag/rag.db": {
+"version": 0,
+"schema": [
+"CREATE TABLE collections(id TEXT PRIMARY KEY, name TEXT, description TEXT,\n              embed_provider TEXT DEFAULT '', embed_model TEXT DEFAULT '', sources TEXT DEFAULT '[]',\n              chunk_chars INTEGER DEFAULT 1600, created REAL, indexed REAL, web TEXT DEFAULT '{}', watch INTEGER DEFAULT 0)",
+"CREATE TABLE docs(id INTEGER PRIMARY KEY, coll TEXT, path TEXT, title TEXT, mtime REAL,\n              size INTEGER, n_chunks INTEGER, hash TEXT DEFAULT '', UNIQUE(coll, path))",
+"CREATE TABLE chunks(id INTEGER PRIMARY KEY, coll TEXT, doc INTEGER, ord INTEGER, text TEXT,\n              vec BLOB)",
+"CREATE INDEX chunks_coll ON chunks(coll)",
+"CREATE INDEX chunks_doc ON chunks(doc)",
+"CREATE VIRTUAL TABLE chunks_fts USING fts5(text, content='chunks', content_rowid='id',\n              tokenize='unicode61 remove_diacritics 2')",
+"CREATE TRIGGER chunks_ai AFTER INSERT ON chunks BEGIN\n              INSERT INTO chunks_fts(rowid, text) VALUES (new.id, new.text); END",
+"CREATE TRIGGER chunks_ad AFTER DELETE ON chunks BEGIN\n              INSERT INTO chunks_fts(chunks_fts, rowid, text) VALUES('delete', old.id, old.text); END"
+],
+"tables": {
+"collections": {
+"cols": [
+"id",
+"name",
+"description",
+"embed_provider",
+"embed_model",
+"sources",
+"chunk_chars",
+"created",
+"indexed",
+"web",
+"watch"
+],
+"rows": [
+[
+"demo-mill",
+"Demo mill",
+"",
+"",
+"",
+"[\"@P2@\\\\ws\\\\docs\"]",
+1600,
+1798510475.6559718,
+1798510475.6640167,
+"{}",
+0
+]
+]
+},
+"docs": {
+"cols": [
+"id",
+"coll",
+"path",
+"title",
+"mtime",
+"size",
+"n_chunks",
+"hash"
+],
+"rows": [
+[
+1,
+"demo-mill",
+"@P1@\\ws\\docs\\mill.txt",
+"mill.txt",
+1798510475.624639,
+249,
+1,
+""
+]
+]
+},
+"chunks": {
+"cols": [
+"id",
+"coll",
+"doc",
+"ord",
+"text",
+"vec"
+],
+"rows": [
+[
+1,
+"demo-mill",
+1,
+0,
+"The mill was built in 1872. Its wheel has forty paddles and turns the old stones.\nThe mill was built in 1872. Its wheel has forty paddles and turns the old stones.\nThe mill was built in 1872. Its wheel has forty paddles and turns the old stones.",
+null
+]
+]
+},
+"chunks_fts": {
+"cols": [
+"rowid",
+"text"
+],
+"rows": [
+[
+1,
+"The mill was built in 1872. Its wheel has forty paddles and turns the old stones.\nThe mill was built in 1872. Its wheel has forty paddles and turns the old stones.\nThe mill was built in 1872. Its wheel has forty paddles and turns the old stones."
+]
+]
+}
+}
+}
+}
+},
+"0.16.0": {
+"ids": {
+"eid": "50803cfe",
+"sid": "ea160247ad43",
+"cid": "demo-mill"
+},
+"files": {
+"config.json": {
+"providers": [
+{
+"id": "demo",
+"name": "Demo server",
+"base_url": "http://127.0.0.1:9/v1",
+"api_key": "demo-key-1",
+"models": [
+"demo-model"
+],
+"context_length": 16384
+},
+{
+"id": "flintbox-engine-50803cfe",
+"name": "llama.cpp · Demo model",
+"type": "openai",
+"base_url": "http://127.0.0.1:8190/v1",
+"api_key": "demo-key-3",
+"models": [
+"demo-model"
+],
+"context_length": 8192,
+"engine": "50803cfe"
+}
+],
+"active": {
+"provider": "demo",
+"model": "demo-model"
+},
+"subagent": {
+"provider": "",
+"model": ""
+},
+"permission_mode": "ask",
+"temperature": 0.6,
+"max_tokens": 4096,
+"max_iterations": 60,
+"auto_verify": false,
+"verify_rounds": 2,
+"max_parallel_subagents": 2,
+"deferred_tools_threshold": 12,
+"tool_output_limit": 12000,
+"compact_at": 0.78,
+"default_workspace": "@P1@\\user",
+"secrets": {
+"GITHUB_TOKEN": "",
+"BRAVE_API_KEY": "",
+"TAVILY_API_KEY": "",
+"HF_TOKEN": "",
+"DEMO_TOKEN": "demo-key-2"
+},
+"rag": {
+"k": 5,
+"max_chars": 9000
+},
+"web": {
+"engine": "auto",
+"searxng_url": ""
+},
+"skill_dirs": [
+"@P1@\\user\\.claude\\skills"
+],
+"marketplaces": [
+{
+"name": "claude-plugins-official",
+"repo": "anthropics/claude-plugins-official"
+},
+{
+"name": "anthropic-agent-skills",
+"repo": "anthropics/skills"
+}
+],
+"plugins": {},
+"theme": "dark",
+"train": {
+"llama_cpp_dir": ""
+},
+"mcpServers": {
+"demo": {
+"type": "stdio",
+"command": "demo",
+"args": [
+"x"
+],
+"enabled": false
+}
+},
+"engines": [
+{
+"id": "50803cfe",
+"port": 8190,
+"created": 1798510475.6910386,
+"name": "Demo model",
+"gguf": "@P1@\\ws\\demo.gguf",
+"ctx": 8192,
+"loras": [],
+"kv": "f16",
+"listed": true,
+"alias": "demo-model",
+"key": "demo-key-3"
+}
+]
+},
+"train/jobs/20260101-000000-abcd/job.json": {
+"id": "20260101-000000-abcd",
+"kind": "train",
+"status": "done",
+"started": 1.0,
+"ended": 2.0,
+"cfg": {
+"name": "Demo training",
+"base_model": "org/base",
+"out_dir": "@P1@\\home\\train\\jobs\\20260101-000000-abcd\\out"
+}
+}
+},
+"sql": {
+"flintbox.db": {
+"version": 0,
+"schema": [
+"CREATE TABLE sessions(\n  id TEXT PRIMARY KEY, title TEXT, workspace TEXT, created REAL, updated REAL,\n  meta TEXT DEFAULT '{}'\n)",
+"CREATE TABLE messages(\n  id INTEGER PRIMARY KEY AUTOINCREMENT, session_id TEXT, role TEXT, data TEXT, turn INTEGER, created REAL\n)",
+"CREATE INDEX ix_msg_session ON messages(session_id, id)",
+"CREATE VIRTUAL TABLE messages_fts USING fts5(content, session_id UNINDEXED, message_id UNINDEXED)",
+"CREATE TABLE checkpoints(\n  id INTEGER PRIMARY KEY AUTOINCREMENT, session_id TEXT, turn INTEGER, path TEXT, existed INTEGER, content BLOB\n)"
+],
+"tables": {
+"sessions": {
+"cols": [
+"id",
+"title",
+"workspace",
+"created",
+"updated",
+"meta"
+],
+"rows": [
+[
+"ea160247ad43",
+"Árvíztűrő plan",
+"@P1@\\ws",
+1798510475.5878055,
+1798510475.624639,
+"{\"instructions\": \"\", \"notes\": \"\", \"knowledge\": [], \"collections\": [], \"rag_auto\": true, \"persona\": \"\", \"compact_from\": 0, \"summary\": \"\", \"loaded_tools\": [], \"always_allow\": [], \"todos\": [], \"model\": null, \"permission_mode\": null, \"auto_verify\": null, \"turn\": 0, \"mode\": \"plan\"}"
+]
+]
+},
+"messages": {
+"cols": [
+"id",
+"session_id",
+"role",
+"data",
+"turn",
+"created"
+],
+"rows": [
+[
+1,
+"ea160247ad43",
+"user",
+"{\"role\": \"user\", \"content\": \"Where is the pumphouse?\"}",
+1,
+1798510475.6140883
+],
+[
+2,
+"ea160247ad43",
+"assistant",
+"{\"role\": \"assistant\", \"content\": \"Behind the mill.\", \"tool_calls\": [{\"id\": \"c1\", \"type\": \"function\", \"function\": {\"name\": \"read_file\", \"arguments\": \"{\\\"path\\\": \\\"plan.txt\\\"}\"}}]}",
+1,
+1798510475.6140883
+],
+[
+3,
+"ea160247ad43",
+"tool",
+"{\"role\": \"tool\", \"tool_call_id\": \"c1\", \"name\": \"read_file\", \"content\": \"second\"}",
+1,
+1798510475.624639
+]
+]
+},
+"messages_fts": {
+"cols": [
+"rowid",
+"content",
+"session_id",
+"message_id"
+],
+"rows": [
+[
+1,
+"Where is the pumphouse?",
+"ea160247ad43",
+1
+],
+[
+2,
+"Behind the mill.\nread_file {\"path\": \"plan.txt\"}",
+"ea160247ad43",
+2
+]
+]
+},
+"checkpoints": {
+"cols": [
+"id",
+"session_id",
+"turn",
+"path",
+"existed",
+"content"
+],
+"rows": [
+[
+1,
+"ea160247ad43",
+1,
+"@P1@\\ws\\plan.txt",
+1,
+{
+"hex": "66697273740d0a"
+}
+]
+]
+}
+}
+},
+"rag/rag.db": {
+"version": 0,
+"schema": [
+"CREATE TABLE collections(id TEXT PRIMARY KEY, name TEXT, description TEXT,\n              embed_provider TEXT DEFAULT '', embed_model TEXT DEFAULT '', sources TEXT DEFAULT '[]',\n              chunk_chars INTEGER DEFAULT 1600, created REAL, indexed REAL, web TEXT DEFAULT '{}', watch INTEGER DEFAULT 0)",
+"CREATE TABLE docs(id INTEGER PRIMARY KEY, coll TEXT, path TEXT, title TEXT, mtime REAL,\n              size INTEGER, n_chunks INTEGER, hash TEXT DEFAULT '', UNIQUE(coll, path))",
+"CREATE TABLE chunks(id INTEGER PRIMARY KEY, coll TEXT, doc INTEGER, ord INTEGER, text TEXT,\n              vec BLOB)",
+"CREATE INDEX chunks_coll ON chunks(coll)",
+"CREATE INDEX chunks_doc ON chunks(doc)",
+"CREATE VIRTUAL TABLE chunks_fts USING fts5(text, content='chunks', content_rowid='id',\n              tokenize='unicode61 remove_diacritics 2')",
+"CREATE TRIGGER chunks_ai AFTER INSERT ON chunks BEGIN\n              INSERT INTO chunks_fts(rowid, text) VALUES (new.id, new.text); END",
+"CREATE TRIGGER chunks_ad AFTER DELETE ON chunks BEGIN\n              INSERT INTO chunks_fts(chunks_fts, rowid, text) VALUES('delete', old.id, old.text); END"
+],
+"tables": {
+"collections": {
+"cols": [
+"id",
+"name",
+"description",
+"embed_provider",
+"embed_model",
+"sources",
+"chunk_chars",
+"created",
+"indexed",
+"web",
+"watch"
+],
+"rows": [
+[
+"demo-mill",
+"Demo mill",
+"",
+"",
+"",
+"[\"@P2@\\\\ws\\\\docs\"]",
+1600,
+1798510475.6640167,
+1798510475.6716027,
+"{}",
+0
+]
+]
+},
+"docs": {
+"cols": [
+"id",
+"coll",
+"path",
+"title",
+"mtime",
+"size",
+"n_chunks",
+"hash"
+],
+"rows": [
+[
+1,
+"demo-mill",
+"@P1@\\ws\\docs\\mill.txt",
+"mill.txt",
+1798510475.624639,
+249,
+1,
+""
+]
+]
+},
+"chunks": {
+"cols": [
+"id",
+"coll",
+"doc",
+"ord",
+"text",
+"vec"
+],
+"rows": [
+[
+1,
+"demo-mill",
+1,
+0,
+"The mill was built in 1872. Its wheel has forty paddles and turns the old stones.\nThe mill was built in 1872. Its wheel has forty paddles and turns the old stones.\nThe mill was built in 1872. Its wheel has forty paddles and turns the old stones.",
+null
+]
+]
+},
+"chunks_fts": {
+"cols": [
+"rowid",
+"text"
+],
+"rows": [
+[
+1,
+"The mill was built in 1872. Its wheel has forty paddles and turns the old stones.\nThe mill was built in 1872. Its wheel has forty paddles and turns the old stones.\nThe mill was built in 1872. Its wheel has forty paddles and turns the old stones."
+]
+]
+}
+}
+}
+}
+},
+"0.17.0": {
+"ids": {
+"eid": "b6b2f5de",
+"sid": "77aa1f5d149f",
+"cid": "demo-mill"
+},
+"files": {
+"config.json": {
+"providers": [
+{
+"id": "demo",
+"name": "Demo server",
+"base_url": "http://127.0.0.1:9/v1",
+"api_key": "demo-key-1",
+"models": [
+"demo-model"
+],
+"context_length": 16384
+},
+{
+"id": "flintbox-engine-b6b2f5de",
+"name": "llama.cpp · Demo model",
+"type": "openai",
+"base_url": "http://127.0.0.1:8190/v1",
+"api_key": "demo-key-3",
+"models": [
+"demo-model"
+],
+"context_length": 8192,
+"engine": "b6b2f5de"
+}
+],
+"active": {
+"provider": "demo",
+"model": "demo-model"
+},
+"subagent": {
+"provider": "",
+"model": ""
+},
+"permission_mode": "ask",
+"temperature": 0.6,
+"max_tokens": 4096,
+"max_iterations": 60,
+"auto_verify": false,
+"verify_rounds": 2,
+"max_parallel_subagents": 2,
+"deferred_tools_threshold": 12,
+"tool_output_limit": 12000,
+"compact_at": 0.78,
+"default_workspace": "@P1@\\user",
+"secrets": {
+"GITHUB_TOKEN": "",
+"BRAVE_API_KEY": "",
+"TAVILY_API_KEY": "",
+"HF_TOKEN": "",
+"DEMO_TOKEN": "demo-key-2"
+},
+"rag": {
+"k": 5,
+"max_chars": 9000
+},
+"security": {
+"injection_guard": "strict",
+"require_token": true,
+"audit": true,
+"protect_secrets": true
+},
+"web": {
+"engine": "auto",
+"searxng_url": ""
+},
+"skill_dirs": [
+"@P1@\\user\\.claude\\skills"
+],
+"marketplaces": [
+{
+"name": "claude-plugins-official",
+"repo": "anthropics/claude-plugins-official"
+},
+{
+"name": "anthropic-agent-skills",
+"repo": "anthropics/skills"
+}
+],
+"plugins": {},
+"theme": "dark",
+"train": {
+"llama_cpp_dir": ""
+},
+"mcpServers": {
+"demo": {
+"type": "stdio",
+"command": "demo",
+"args": [
+"x"
+],
+"enabled": false
+}
+},
+"engines": [
+{
+"id": "b6b2f5de",
+"port": 8190,
+"created": 1798510475.6821532,
+"name": "Demo model",
+"gguf": "@P1@\\ws\\demo.gguf",
+"ctx": 8192,
+"loras": [],
+"kv": "auto",
+"mem": "auto",
+"listed": true,
+"key": "demo-key-3",
+"alias": "demo-model"
+}
+]
+},
+"train/jobs/20260101-000000-abcd/job.json": {
+"id": "20260101-000000-abcd",
+"kind": "train",
+"status": "done",
+"started": 1.0,
+"ended": 2.0,
+"cfg": {
+"name": "Demo training",
+"base_model": "org/base",
+"out_dir": "@P1@\\home\\train\\jobs\\20260101-000000-abcd\\out"
+}
+}
+},
+"sql": {
+"flintbox.db": {
+"version": 0,
+"schema": [
+"CREATE TABLE sessions(\n  id TEXT PRIMARY KEY, title TEXT, workspace TEXT, created REAL, updated REAL,\n  meta TEXT DEFAULT '{}'\n)",
+"CREATE TABLE messages(\n  id INTEGER PRIMARY KEY AUTOINCREMENT, session_id TEXT, role TEXT, data TEXT, turn INTEGER, created REAL\n)",
+"CREATE INDEX ix_msg_session ON messages(session_id, id)",
+"CREATE VIRTUAL TABLE messages_fts USING fts5(content, session_id UNINDEXED, message_id UNINDEXED)",
+"CREATE TABLE checkpoints(\n  id INTEGER PRIMARY KEY AUTOINCREMENT, session_id TEXT, turn INTEGER, path TEXT, existed INTEGER, content BLOB\n)"
+],
+"tables": {
+"sessions": {
+"cols": [
+"id",
+"title",
+"workspace",
+"created",
+"updated",
+"meta"
+],
+"rows": [
+[
+"77aa1f5d149f",
+"Árvíztűrő plan",
+"@P1@\\ws",
+1798510475.5773258,
+1798510475.6089187,
+"{\"instructions\": \"\", \"notes\": \"\", \"knowledge\": [], \"collections\": [], \"rag_auto\": true, \"persona\": \"\", \"compact_from\": 0, \"summary\": \"\", \"loaded_tools\": [], \"always_allow\": [], \"todos\": [], \"model\": null, \"permission_mode\": null, \"auto_verify\": null, \"turn\": 0, \"mode\": \"plan\"}"
+]
+]
+},
+"messages": {
+"cols": [
+"id",
+"session_id",
+"role",
+"data",
+"turn",
+"created"
+],
+"rows": [
+[
+1,
+"77aa1f5d149f",
+"user",
+"{\"role\": \"user\", \"content\": \"Where is the pumphouse?\"}",
+1,
+1798510475.6014004
+],
+[
+2,
+"77aa1f5d149f",
+"assistant",
+"{\"role\": \"assistant\", \"content\": \"Behind the mill.\", \"tool_calls\": [{\"id\": \"c1\", \"type\": \"function\", \"function\": {\"name\": \"read_file\", \"arguments\": \"{\\\"path\\\": \\\"plan.txt\\\"}\"}}]}",
+1,
+1798510475.6014004
+],
+[
+3,
+"77aa1f5d149f",
+"tool",
+"{\"role\": \"tool\", \"tool_call_id\": \"c1\", \"name\": \"read_file\", \"content\": \"second\"}",
+1,
+1798510475.6089187
+]
+]
+},
+"messages_fts": {
+"cols": [
+"rowid",
+"content",
+"session_id",
+"message_id"
+],
+"rows": [
+[
+1,
+"Where is the pumphouse?",
+"77aa1f5d149f",
+1
+],
+[
+2,
+"Behind the mill.\nread_file {\"path\": \"plan.txt\"}",
+"77aa1f5d149f",
+2
+]
+]
+},
+"checkpoints": {
+"cols": [
+"id",
+"session_id",
+"turn",
+"path",
+"existed",
+"content"
+],
+"rows": [
+[
+1,
+"77aa1f5d149f",
+1,
+"@P1@\\ws\\plan.txt",
+1,
+{
+"hex": "66697273740d0a"
+}
+]
+]
+}
+}
+},
+"rag/rag.db": {
+"version": 0,
+"schema": [
+"CREATE TABLE collections(id TEXT PRIMARY KEY, name TEXT, description TEXT,\n              embed_provider TEXT DEFAULT '', embed_model TEXT DEFAULT '', sources TEXT DEFAULT '[]',\n              chunk_chars INTEGER DEFAULT 1600, created REAL, indexed REAL, web TEXT DEFAULT '{}', watch INTEGER DEFAULT 0)",
+"CREATE TABLE docs(id INTEGER PRIMARY KEY, coll TEXT, path TEXT, title TEXT, mtime REAL,\n              size INTEGER, n_chunks INTEGER, hash TEXT DEFAULT '', UNIQUE(coll, path))",
+"CREATE TABLE chunks(id INTEGER PRIMARY KEY, coll TEXT, doc INTEGER, ord INTEGER, text TEXT,\n              vec BLOB)",
+"CREATE INDEX chunks_coll ON chunks(coll)",
+"CREATE INDEX chunks_doc ON chunks(doc)",
+"CREATE VIRTUAL TABLE chunks_fts USING fts5(text, content='chunks', content_rowid='id',\n              tokenize='unicode61 remove_diacritics 2')",
+"CREATE TRIGGER chunks_ai AFTER INSERT ON chunks BEGIN\n              INSERT INTO chunks_fts(rowid, text) VALUES (new.id, new.text); END",
+"CREATE TRIGGER chunks_ad AFTER DELETE ON chunks BEGIN\n              INSERT INTO chunks_fts(chunks_fts, rowid, text) VALUES('delete', old.id, old.text); END"
+],
+"tables": {
+"collections": {
+"cols": [
+"id",
+"name",
+"description",
+"embed_provider",
+"embed_model",
+"sources",
+"chunk_chars",
+"created",
+"indexed",
+"web",
+"watch"
+],
+"rows": [
+[
+"demo-mill",
+"Demo mill",
+"",
+"",
+"",
+"[\"@P2@\\\\ws\\\\docs\"]",
+1600,
+1798510475.6402843,
+1798510475.6402843,
+"{}",
+0
+]
+]
+},
+"docs": {
+"cols": [
+"id",
+"coll",
+"path",
+"title",
+"mtime",
+"size",
+"n_chunks",
+"hash"
+],
+"rows": [
+[
+1,
+"demo-mill",
+"@P1@\\ws\\docs\\mill.txt",
+"mill.txt",
+1798510475.6089187,
+249,
+1,
+""
+]
+]
+},
+"chunks": {
+"cols": [
+"id",
+"coll",
+"doc",
+"ord",
+"text",
+"vec"
+],
+"rows": [
+[
+1,
+"demo-mill",
+1,
+0,
+"The mill was built in 1872. Its wheel has forty paddles and turns the old stones.\nThe mill was built in 1872. Its wheel has forty paddles and turns the old stones.\nThe mill was built in 1872. Its wheel has forty paddles and turns the old stones.",
+null
+]
+]
+},
+"chunks_fts": {
+"cols": [
+"rowid",
+"text"
+],
+"rows": [
+[
+1,
+"The mill was built in 1872. Its wheel has forty paddles and turns the old stones.\nThe mill was built in 1872. Its wheel has forty paddles and turns the old stones.\nThe mill was built in 1872. Its wheel has forty paddles and turns the old stones."
+]
+]
+}
+}
+}
+}
+},
+"0.17.3": {
+"ids": {
+"eid": "ae90fb69",
+"sid": "28fd812d49c1",
+"cid": "demo-mill"
+},
+"files": {
+"config.json": {
+"providers": [
+{
+"id": "demo",
+"name": "Demo server",
+"base_url": "http://127.0.0.1:9/v1",
+"api_key": "demo-key-1",
+"models": [
+"demo-model"
+],
+"context_length": 16384
+},
+{
+"id": "flintbox-engine-ae90fb69",
+"name": "llama.cpp · Demo model",
+"type": "openai",
+"base_url": "http://127.0.0.1:8190/v1",
+"api_key": "demo-key-3",
+"models": [
+"demo-model"
+],
+"context_length": 8192,
+"engine": "ae90fb69"
+}
+],
+"active": {
+"provider": "demo",
+"model": "demo-model"
+},
+"subagent": {
+"provider": "",
+"model": ""
+},
+"permission_mode": "ask",
+"temperature": 0.6,
+"max_tokens": 4096,
+"max_iterations": 60,
+"auto_verify": false,
+"verify_rounds": 2,
+"max_parallel_subagents": 2,
+"deferred_tools_threshold": 12,
+"tool_output_limit": 12000,
+"compact_at": 0.78,
+"default_workspace": "@P1@\\user",
+"secrets": {
+"GITHUB_TOKEN": "",
+"BRAVE_API_KEY": "",
+"TAVILY_API_KEY": "",
+"HF_TOKEN": "",
+"DEMO_TOKEN": "demo-key-2"
+},
+"rag": {
+"k": 5,
+"max_chars": 9000
+},
+"security": {
+"injection_guard": "strict",
+"require_token": true,
+"audit": true,
+"protect_secrets": true
+},
+"share": {
+"enabled": false,
+"port": 7850,
+"key": "",
+"require_key": true,
+"providers": null
+},
+"web": {
+"engine": "auto",
+"searxng_url": ""
+},
+"skill_dirs": [
+"@P1@\\user\\.claude\\skills"
+],
+"marketplaces": [
+{
+"name": "claude-plugins-official",
+"repo": "anthropics/claude-plugins-official"
+},
+{
+"name": "anthropic-agent-skills",
+"repo": "anthropics/skills"
+}
+],
+"plugins": {},
+"theme": "dark",
+"train": {
+"llama_cpp_dir": ""
+},
+"mcpServers": {
+"demo": {
+"type": "stdio",
+"command": "demo",
+"args": [
+"x"
+],
+"enabled": false
+}
+},
+"engines": [
+{
+"id": "ae90fb69",
+"port": 8190,
+"created": 1798510475.7056096,
+"name": "Demo model",
+"gguf": "@P1@\\ws\\demo.gguf",
+"ctx": 8192,
+"loras": [],
+"kv": "auto",
+"mem": "auto",
+"listed": true,
+"key": "demo-key-3",
+"alias": "demo-model"
+}
+]
+},
+"train/jobs/20260101-000000-abcd/job.json": {
+"id": "20260101-000000-abcd",
+"kind": "train",
+"status": "done",
+"started": 1.0,
+"ended": 2.0,
+"cfg": {
+"name": "Demo training",
+"base_model": "org/base",
+"out_dir": "@P1@\\home\\train\\jobs\\20260101-000000-abcd\\out"
+}
+}
+},
+"sql": {
+"flintbox.db": {
+"version": 0,
+"schema": [
+"CREATE TABLE sessions(\n  id TEXT PRIMARY KEY, title TEXT, workspace TEXT, created REAL, updated REAL,\n  meta TEXT DEFAULT '{}'\n)",
+"CREATE TABLE messages(\n  id INTEGER PRIMARY KEY AUTOINCREMENT, session_id TEXT, role TEXT, data TEXT, turn INTEGER, created REAL\n)",
+"CREATE INDEX ix_msg_session ON messages(session_id, id)",
+"CREATE VIRTUAL TABLE messages_fts USING fts5(content, session_id UNINDEXED, message_id UNINDEXED)",
+"CREATE TABLE checkpoints(\n  id INTEGER PRIMARY KEY AUTOINCREMENT, session_id TEXT, turn INTEGER, path TEXT, existed INTEGER, content BLOB\n)"
+],
+"tables": {
+"sessions": {
+"cols": [
+"id",
+"title",
+"workspace",
+"created",
+"updated",
+"meta"
+],
+"rows": [
+[
+"28fd812d49c1",
+"Árvíztűrő plan",
+"@P1@\\ws",
+1798510475.5878055,
+1798510475.624639,
+"{\"instructions\": \"\", \"notes\": \"\", \"knowledge\": [], \"collections\": [], \"rag_auto\": true, \"persona\": \"\", \"compact_from\": 0, \"summary\": \"\", \"loaded_tools\": [], \"always_allow\": [], \"todos\": [], \"model\": null, \"permission_mode\": null, \"auto_verify\": null, \"turn\": 0, \"mode\": \"plan\"}"
+]
+]
+},
+"messages": {
+"cols": [
+"id",
+"session_id",
+"role",
+"data",
+"turn",
+"created"
+],
+"rows": [
+[
+1,
+"28fd812d49c1",
+"user",
+"{\"role\": \"user\", \"content\": \"Where is the pumphouse?\"}",
+1,
+1798510475.6140883
+],
+[
+2,
+"28fd812d49c1",
+"assistant",
+"{\"role\": \"assistant\", \"content\": \"Behind the mill.\", \"tool_calls\": [{\"id\": \"c1\", \"type\": \"function\", \"function\": {\"name\": \"read_file\", \"arguments\": \"{\\\"path\\\": \\\"plan.txt\\\"}\"}}]}",
+1,
+1798510475.6140883
+],
+[
+3,
+"28fd812d49c1",
+"tool",
+"{\"role\": \"tool\", \"tool_call_id\": \"c1\", \"name\": \"read_file\", \"content\": \"second\"}",
+1,
+1798510475.6140883
+]
+]
+},
+"messages_fts": {
+"cols": [
+"rowid",
+"content",
+"session_id",
+"message_id"
+],
+"rows": [
+[
+1,
+"Where is the pumphouse?",
+"28fd812d49c1",
+1
+],
+[
+2,
+"Behind the mill.\nread_file {\"path\": \"plan.txt\"}",
+"28fd812d49c1",
+2
+]
+]
+},
+"checkpoints": {
+"cols": [
+"id",
+"session_id",
+"turn",
+"path",
+"existed",
+"content"
+],
+"rows": [
+[
+1,
+"28fd812d49c1",
+1,
+"@P1@\\ws\\plan.txt",
+1,
+{
+"hex": "66697273740d0a"
+}
+]
+]
+}
+}
+},
+"rag/rag.db": {
+"version": 0,
+"schema": [
+"CREATE TABLE collections(id TEXT PRIMARY KEY, name TEXT, description TEXT,\n              embed_provider TEXT DEFAULT '', embed_model TEXT DEFAULT '', sources TEXT DEFAULT '[]',\n              chunk_chars INTEGER DEFAULT 1600, created REAL, indexed REAL, web TEXT DEFAULT '{}', watch INTEGER DEFAULT 0)",
+"CREATE TABLE docs(id INTEGER PRIMARY KEY, coll TEXT, path TEXT, title TEXT, mtime REAL,\n              size INTEGER, n_chunks INTEGER, hash TEXT DEFAULT '', UNIQUE(coll, path))",
+"CREATE TABLE chunks(id INTEGER PRIMARY KEY, coll TEXT, doc INTEGER, ord INTEGER, text TEXT,\n              vec BLOB)",
+"CREATE INDEX chunks_coll ON chunks(coll)",
+"CREATE INDEX chunks_doc ON chunks(doc)",
+"CREATE VIRTUAL TABLE chunks_fts USING fts5(text, content='chunks', content_rowid='id',\n              tokenize='unicode61 remove_diacritics 2')",
+"CREATE TRIGGER chunks_ai AFTER INSERT ON chunks BEGIN\n              INSERT INTO chunks_fts(rowid, text) VALUES (new.id, new.text); END",
+"CREATE TRIGGER chunks_ad AFTER DELETE ON chunks BEGIN\n              INSERT INTO chunks_fts(chunks_fts, rowid, text) VALUES('delete', old.id, old.text); END"
+],
+"tables": {
+"collections": {
+"cols": [
+"id",
+"name",
+"description",
+"embed_provider",
+"embed_model",
+"sources",
+"chunk_chars",
+"created",
+"indexed",
+"web",
+"watch"
+],
+"rows": [
+[
+"demo-mill",
+"Demo mill",
+"",
+"",
+"",
+"[\"@P2@\\\\ws\\\\docs\"]",
+1600,
+1798510475.6640167,
+1798510475.6741145,
+"{}",
+0
+]
+]
+},
+"docs": {
+"cols": [
+"id",
+"coll",
+"path",
+"title",
+"mtime",
+"size",
+"n_chunks",
+"hash"
+],
+"rows": [
+[
+1,
+"demo-mill",
+"@P1@\\ws\\docs\\mill.txt",
+"mill.txt",
+1798510475.624639,
+249,
+1,
+""
+]
+]
+},
+"chunks": {
+"cols": [
+"id",
+"coll",
+"doc",
+"ord",
+"text",
+"vec"
+],
+"rows": [
+[
+1,
+"demo-mill",
+1,
+0,
+"The mill was built in 1872. Its wheel has forty paddles and turns the old stones.\nThe mill was built in 1872. Its wheel has forty paddles and turns the old stones.\nThe mill was built in 1872. Its wheel has forty paddles and turns the old stones.",
+null
+]
+]
+},
+"chunks_fts": {
+"cols": [
+"rowid",
+"text"
+],
+"rows": [
+[
+1,
+"The mill was built in 1872. Its wheel has forty paddles and turns the old stones.\nThe mill was built in 1872. Its wheel has forty paddles and turns the old stones.\nThe mill was built in 1872. Its wheel has forty paddles and turns the old stones."
+]
+]
+}
+}
+}
+}
+},
+"0.19.0": {
+"ids": {
+"eid": "05c19141",
+"sid": "b4e90cbb854f",
+"cid": "demo-mill"
+},
+"files": {
+"config.json": {
+"providers": [
+{
+"id": "demo",
+"name": "Demo server",
+"base_url": "http://127.0.0.1:9/v1",
+"api_key": "demo-key-1",
+"models": [
+"demo-model"
+],
+"context_length": 16384
+},
+{
+"id": "flintbox-engine-05c19141",
+"name": "llama.cpp · Demo model",
+"type": "openai",
+"base_url": "http://127.0.0.1:8190/v1",
+"api_key": "demo-key-3",
+"models": [
+"demo-model"
+],
+"context_length": 8192,
+"engine": "05c19141"
+}
+],
+"active": {
+"provider": "demo",
+"model": "demo-model"
+},
+"subagent": {
+"provider": "",
+"model": ""
+},
+"permission_mode": "ask",
+"temperature": 0.6,
+"max_tokens": 4096,
+"max_iterations": 60,
+"auto_verify": false,
+"verify_rounds": 2,
+"max_parallel_subagents": 2,
+"deferred_tools_threshold": 12,
+"tool_output_limit": 12000,
+"compact_at": 0.78,
+"default_workspace": "@P1@\\user",
+"secrets": {
+"GITHUB_TOKEN": "",
+"BRAVE_API_KEY": "",
+"TAVILY_API_KEY": "",
+"HF_TOKEN": "",
+"DEMO_TOKEN": "demo-key-2"
+},
+"rag": {
+"k": 8,
+"max_chars": 9000,
+"rerank": true
+},
+"security": {
+"injection_guard": "strict",
+"require_token": true,
+"audit": true,
+"protect_secrets": true
+},
+"share": {
+"enabled": false,
+"port": 7850,
+"key": "",
+"require_key": true,
+"providers": null
+},
+"web": {
+"engine": "auto",
+"searxng_url": ""
+},
+"skill_dirs": [
+"@P1@\\user\\.claude\\skills"
+],
+"marketplaces": [
+{
+"name": "claude-plugins-official",
+"repo": "anthropics/claude-plugins-official"
+},
+{
+"name": "anthropic-agent-skills",
+"repo": "anthropics/skills"
+}
+],
+"plugins": {},
+"theme": "dark",
+"train": {
+"llama_cpp_dir": ""
+},
+"mcpServers": {
+"demo": {
+"type": "stdio",
+"command": "demo",
+"args": [
+"x"
+],
+"enabled": false
+}
+},
+"engines": [
+{
+"id": "05c19141",
+"port": 8190,
+"created": 1798510476.3182614,
+"name": "Demo model",
+"gguf": "@P1@\\ws\\demo.gguf",
+"ctx": 8192,
+"loras": [],
+"kv": "auto",
+"mem": "auto",
+"listed": true,
+"key": "demo-key-3",
+"alias": "demo-model"
+}
+]
+},
+"train/jobs/20260101-000000-abcd/job.json": {
+"id": "20260101-000000-abcd",
+"kind": "train",
+"status": "done",
+"started": 1.0,
+"ended": 2.0,
+"cfg": {
+"name": "Demo training",
+"base_model": "org/base",
+"out_dir": "@P1@\\home\\train\\jobs\\20260101-000000-abcd\\out"
+}
+}
+},
+"sql": {
+"flintbox.db": {
+"version": 0,
+"schema": [
+"CREATE TABLE sessions(\n  id TEXT PRIMARY KEY, title TEXT, workspace TEXT, created REAL, updated REAL,\n  meta TEXT DEFAULT '{}'\n)",
+"CREATE TABLE messages(\n  id INTEGER PRIMARY KEY AUTOINCREMENT, session_id TEXT, role TEXT, data TEXT, turn INTEGER, created REAL\n)",
+"CREATE INDEX ix_msg_session ON messages(session_id, id)",
+"CREATE VIRTUAL TABLE messages_fts USING fts5(content, session_id UNINDEXED, message_id UNINDEXED)",
+"CREATE TABLE checkpoints(\n  id INTEGER PRIMARY KEY AUTOINCREMENT, session_id TEXT, turn INTEGER, path TEXT, existed INTEGER, content BLOB\n)"
+],
+"tables": {
+"sessions": {
+"cols": [
+"id",
+"title",
+"workspace",
+"created",
+"updated",
+"meta"
+],
+"rows": [
+[
+"b4e90cbb854f",
+"Árvíztűrő plan",
+"@P1@\\ws",
+1798510476.2013493,
+1798510476.2292037,
+"{\"instructions\": \"\", \"notes\": \"\", \"knowledge\": [], \"collections\": [], \"rag_auto\": true, \"persona\": \"\", \"compact_from\": 0, \"summary\": \"\", \"loaded_tools\": [], \"always_allow\": [], \"todos\": [], \"model\": null, \"permission_mode\": null, \"auto_verify\": null, \"turn\": 0, \"mode\": \"plan\"}"
+]
+]
+},
+"messages": {
+"cols": [
+"id",
+"session_id",
+"role",
+"data",
+"turn",
+"created"
+],
+"rows": [
+[
+1,
+"b4e90cbb854f",
+"user",
+"{\"role\": \"user\", \"content\": \"Where is the pumphouse?\"}",
+1,
+1798510476.228199
+],
+[
+2,
+"b4e90cbb854f",
+"assistant",
+"{\"role\": \"assistant\", \"content\": \"Behind the mill.\", \"tool_calls\": [{\"id\": \"c1\", \"type\": \"function\", \"function\": {\"name\": \"read_file\", \"arguments\": \"{\\\"path\\\": \\\"plan.txt\\\"}\"}}]}",
+1,
+1798510476.2292037
+],
+[
+3,
+"b4e90cbb854f",
+"tool",
+"{\"role\": \"tool\", \"tool_call_id\": \"c1\", \"name\": \"read_file\", \"content\": \"second\"}",
+1,
+1798510476.2292037
+]
+]
+},
+"messages_fts": {
+"cols": [
+"rowid",
+"content",
+"session_id",
+"message_id"
+],
+"rows": [
+[
+1,
+"Where is the pumphouse?",
+"b4e90cbb854f",
+1
+],
+[
+2,
+"Behind the mill.\nread_file {\"path\": \"plan.txt\"}",
+"b4e90cbb854f",
+2
+]
+]
+},
+"checkpoints": {
+"cols": [
+"id",
+"session_id",
+"turn",
+"path",
+"existed",
+"content"
+],
+"rows": [
+[
+1,
+"b4e90cbb854f",
+1,
+"@P1@\\ws\\plan.txt",
+1,
+{
+"hex": "66697273740d0a"
+}
+]
+]
+}
+}
+},
+"rag/rag.db": {
+"version": 0,
+"schema": [
+"CREATE TABLE collections(id TEXT PRIMARY KEY, name TEXT, description TEXT,\n              embed_provider TEXT DEFAULT '', embed_model TEXT DEFAULT '', sources TEXT DEFAULT '[]',\n              chunk_chars INTEGER DEFAULT 1600, created REAL, indexed REAL, web TEXT DEFAULT '{}', watch INTEGER DEFAULT 0, rev INTEGER DEFAULT 0, format INTEGER DEFAULT 1)",
+"CREATE TABLE docs(id INTEGER PRIMARY KEY, coll TEXT, path TEXT, title TEXT, mtime REAL,\n              size INTEGER, n_chunks INTEGER, hash TEXT DEFAULT '', UNIQUE(coll, path))",
+"CREATE TABLE chunks(id INTEGER PRIMARY KEY, coll TEXT, doc INTEGER, ord INTEGER, text TEXT,\n              vec BLOB)",
+"CREATE INDEX chunks_coll ON chunks(coll)",
+"CREATE INDEX chunks_doc ON chunks(doc)",
+"CREATE VIRTUAL TABLE chunks_fts USING fts5(text, content='chunks', content_rowid='id',\n              tokenize='unicode61 remove_diacritics 2')",
+"CREATE TRIGGER chunks_ai AFTER INSERT ON chunks BEGIN\n              INSERT INTO chunks_fts(rowid, text) VALUES (new.id, new.text); END",
+"CREATE TRIGGER chunks_ad AFTER DELETE ON chunks BEGIN\n              INSERT INTO chunks_fts(chunks_fts, rowid, text) VALUES('delete', old.id, old.text); END"
+],
+"tables": {
+"collections": {
+"cols": [
+"id",
+"name",
+"description",
+"embed_provider",
+"embed_model",
+"sources",
+"chunk_chars",
+"created",
+"indexed",
+"web",
+"watch",
+"rev",
+"format"
+],
+"rows": [
+[
+"demo-mill",
+"Demo mill",
+"",
+"",
+"",
+"[\"@P2@\\\\ws\\\\docs\"]",
+800,
+1798510476.2732944,
+1798510476.2909293,
+"{}",
+0,
+2,
+2
+]
+]
+},
+"docs": {
+"cols": [
+"id",
+"coll",
+"path",
+"title",
+"mtime",
+"size",
+"n_chunks",
+"hash"
+],
+"rows": [
+[
+1,
+"demo-mill",
+"@P1@\\ws\\docs\\mill.txt",
+"mill.txt",
+1798510476.2292037,
+249,
+1,
+""
+]
+]
+},
+"chunks": {
+"cols": [
+"id",
+"coll",
+"doc",
+"ord",
+"text",
+"vec"
+],
+"rows": [
+[
+1,
+"demo-mill",
+1,
+0,
+"The mill was built in 1872. Its wheel has forty paddles and turns the old stones.\nThe mill was built in 1872. Its wheel has forty paddles and turns the old stones.\nThe mill was built in 1872. Its wheel has forty paddles and turns the old stones.",
+null
+]
+]
+},
+"chunks_fts": {
+"cols": [
+"rowid",
+"text"
+],
+"rows": [
+[
+1,
+"The mill was built in 1872. Its wheel has forty paddles and turns the old stones.\nThe mill was built in 1872. Its wheel has forty paddles and turns the old stones.\nThe mill was built in 1872. Its wheel has forty paddles and turns the old stones."
+]
+]
+}
+}
+}
+}
+},
+"0.20.3": {
+"ids": {
+"eid": "781b1b5b",
+"sid": "3b968fc3e3ba",
+"cid": "demo-mill"
+},
+"files": {
+"config.json": {
+"providers": [
+{
+"id": "demo",
+"name": "Demo server",
+"base_url": "http://127.0.0.1:9/v1",
+"api_key": "demo-key-1",
+"models": [
+"demo-model"
+],
+"context_length": 16384
+},
+{
+"id": "flintbox-engine-781b1b5b",
+"name": "llama.cpp · Demo model",
+"type": "openai",
+"base_url": "http://127.0.0.1:8190/v1",
+"api_key": "demo-key-3",
+"models": [
+"demo-model"
+],
+"context_length": 8192,
+"engine": "781b1b5b"
+}
+],
+"active": {
+"provider": "demo",
+"model": "demo-model"
+},
+"subagent": {
+"provider": "",
+"model": ""
+},
+"permission_mode": "ask",
+"temperature": 0.6,
+"max_tokens": 4096,
+"max_iterations": 60,
+"auto_verify": false,
+"verify_rounds": 2,
+"max_parallel_subagents": 2,
+"deferred_tools_threshold": 12,
+"tool_output_limit": 12000,
+"compact_at": 0.78,
+"default_workspace": "@P1@\\user",
+"secrets": {
+"GITHUB_TOKEN": "",
+"BRAVE_API_KEY": "",
+"TAVILY_API_KEY": "",
+"HF_TOKEN": "",
+"DEMO_TOKEN": "demo-key-2"
+},
+"rag": {
+"k": 8,
+"max_chars": 9000,
+"rerank": true
+},
+"security": {
+"injection_guard": "strict",
+"require_token": true,
+"audit": true,
+"protect_secrets": true
+},
+"share": {
+"enabled": false,
+"port": 7850,
+"key": "",
+"require_key": true,
+"providers": null
+},
+"web": {
+"engine": "auto",
+"searxng_url": ""
+},
+"skill_dirs": [
+"@P1@\\user\\.claude\\skills"
+],
+"marketplaces": [
+{
+"name": "claude-plugins-official",
+"repo": "anthropics/claude-plugins-official"
+},
+{
+"name": "anthropic-agent-skills",
+"repo": "anthropics/skills"
+}
+],
+"plugins": {},
+"theme": "dark",
+"perf_bar": true,
+"train": {
+"llama_cpp_dir": ""
+},
+"mcpServers": {
+"demo": {
+"type": "stdio",
+"command": "demo",
+"args": [
+"x"
+],
+"enabled": false
+}
+},
+"engines": [
+{
+"id": "781b1b5b",
+"port": 8190,
+"created": 1798510476.3366277,
+"name": "Demo model",
+"gguf": "@P1@\\ws\\demo.gguf",
+"ctx": 8192,
+"loras": [],
+"kv": "auto",
+"mem": "auto",
+"listed": true,
+"key": "demo-key-3",
+"alias": "demo-model"
+}
+]
+},
+"train/jobs/20260101-000000-abcd/job.json": {
+"id": "20260101-000000-abcd",
+"kind": "train",
+"status": "done",
+"started": 1.0,
+"ended": 2.0,
+"cfg": {
+"name": "Demo training",
+"base_model": "org/base",
+"out_dir": "@P1@\\home\\train\\jobs\\20260101-000000-abcd\\out"
+}
+}
+},
+"sql": {
+"flintbox.db": {
+"version": 0,
+"schema": [
+"CREATE TABLE sessions(\n  id TEXT PRIMARY KEY, title TEXT, workspace TEXT, created REAL, updated REAL,\n  meta TEXT DEFAULT '{}'\n)",
+"CREATE TABLE messages(\n  id INTEGER PRIMARY KEY AUTOINCREMENT, session_id TEXT, role TEXT, data TEXT, turn INTEGER, created REAL\n)",
+"CREATE INDEX ix_msg_session ON messages(session_id, id)",
+"CREATE VIRTUAL TABLE messages_fts USING fts5(content, session_id UNINDEXED, message_id UNINDEXED)",
+"CREATE TABLE checkpoints(\n  id INTEGER PRIMARY KEY AUTOINCREMENT, session_id TEXT, turn INTEGER, path TEXT, existed INTEGER, content BLOB\n)"
+],
+"tables": {
+"sessions": {
+"cols": [
+"id",
+"title",
+"workspace",
+"created",
+"updated",
+"meta"
+],
+"rows": [
+[
+"3b968fc3e3ba",
+"Árvíztűrő plan",
+"@P1@\\ws",
+1798510476.2188132,
+1798510476.241554,
+"{\"instructions\": \"\", \"notes\": \"\", \"knowledge\": [], \"collections\": [], \"rag_auto\": true, \"persona\": \"\", \"compact_from\": 0, \"summary\": \"\", \"loaded_tools\": [], \"always_allow\": [], \"todos\": [], \"model\": null, \"permission_mode\": null, \"auto_verify\": null, \"turn\": 0, \"mode\": \"plan\"}"
+]
+]
+},
+"messages": {
+"cols": [
+"id",
+"session_id",
+"role",
+"data",
+"turn",
+"created"
+],
+"rows": [
+[
+1,
+"3b968fc3e3ba",
+"user",
+"{\"role\": \"user\", \"content\": \"Where is the pumphouse?\"}",
+1,
+1798510476.241554
+],
+[
+2,
+"3b968fc3e3ba",
+"assistant",
+"{\"role\": \"assistant\", \"content\": \"Behind the mill.\", \"tool_calls\": [{\"id\": \"c1\", \"type\": \"function\", \"function\": {\"name\": \"read_file\", \"arguments\": \"{\\\"path\\\": \\\"plan.txt\\\"}\"}}]}",
+1,
+1798510476.241554
+],
+[
+3,
+"3b968fc3e3ba",
+"tool",
+"{\"role\": \"tool\", \"tool_call_id\": \"c1\", \"name\": \"read_file\", \"content\": \"second\"}",
+1,
+1798510476.241554
+]
+]
+},
+"messages_fts": {
+"cols": [
+"rowid",
+"content",
+"session_id",
+"message_id"
+],
+"rows": [
+[
+1,
+"Where is the pumphouse?",
+"3b968fc3e3ba",
+1
+],
+[
+2,
+"Behind the mill.\nread_file {\"path\": \"plan.txt\"}",
+"3b968fc3e3ba",
+2
+]
+]
+},
+"checkpoints": {
+"cols": [
+"id",
+"session_id",
+"turn",
+"path",
+"existed",
+"content"
+],
+"rows": [
+[
+1,
+"3b968fc3e3ba",
+1,
+"@P1@\\ws\\plan.txt",
+1,
+{
+"hex": "66697273740d0a"
+}
+]
+]
+}
+}
+},
+"rag/rag.db": {
+"version": 0,
+"schema": [
+"CREATE TABLE collections(id TEXT PRIMARY KEY, name TEXT, description TEXT,\n              embed_provider TEXT DEFAULT '', embed_model TEXT DEFAULT '', sources TEXT DEFAULT '[]',\n              chunk_chars INTEGER DEFAULT 1600, created REAL, indexed REAL, web TEXT DEFAULT '{}', watch INTEGER DEFAULT 0, rev INTEGER DEFAULT 0, format INTEGER DEFAULT 1)",
+"CREATE TABLE docs(id INTEGER PRIMARY KEY, coll TEXT, path TEXT, title TEXT, mtime REAL,\n              size INTEGER, n_chunks INTEGER, hash TEXT DEFAULT '', UNIQUE(coll, path))",
+"CREATE TABLE chunks(id INTEGER PRIMARY KEY, coll TEXT, doc INTEGER, ord INTEGER, text TEXT,\n              vec BLOB)",
+"CREATE INDEX chunks_coll ON chunks(coll)",
+"CREATE INDEX chunks_doc ON chunks(doc)",
+"CREATE VIRTUAL TABLE chunks_fts USING fts5(text, content='chunks', content_rowid='id',\n              tokenize='unicode61 remove_diacritics 2')",
+"CREATE TRIGGER chunks_ai AFTER INSERT ON chunks BEGIN\n              INSERT INTO chunks_fts(rowid, text) VALUES (new.id, new.text); END",
+"CREATE TRIGGER chunks_ad AFTER DELETE ON chunks BEGIN\n              INSERT INTO chunks_fts(chunks_fts, rowid, text) VALUES('delete', old.id, old.text); END"
+],
+"tables": {
+"collections": {
+"cols": [
+"id",
+"name",
+"description",
+"embed_provider",
+"embed_model",
+"sources",
+"chunk_chars",
+"created",
+"indexed",
+"web",
+"watch",
+"rev",
+"format"
+],
+"rows": [
+[
+"demo-mill",
+"Demo mill",
+"",
+"",
+"",
+"[\"@P2@\\\\ws\\\\docs\"]",
+800,
+1798510476.2909293,
+1798510476.2989504,
+"{}",
+0,
+2,
+2
+]
+]
+},
+"docs": {
+"cols": [
+"id",
+"coll",
+"path",
+"title",
+"mtime",
+"size",
+"n_chunks",
+"hash"
+],
+"rows": [
+[
+1,
+"demo-mill",
+"@P1@\\ws\\docs\\mill.txt",
+"mill.txt",
+1798510476.2415538,
+249,
+1,
+""
+]
+]
+},
+"chunks": {
+"cols": [
+"id",
+"coll",
+"doc",
+"ord",
+"text",
+"vec"
+],
+"rows": [
+[
+1,
+"demo-mill",
+1,
+0,
+"The mill was built in 1872. Its wheel has forty paddles and turns the old stones.\nThe mill was built in 1872. Its wheel has forty paddles and turns the old stones.\nThe mill was built in 1872. Its wheel has forty paddles and turns the old stones.",
+null
+]
+]
+},
+"chunks_fts": {
+"cols": [
+"rowid",
+"text"
+],
+"rows": [
+[
+1,
+"The mill was built in 1872. Its wheel has forty paddles and turns the old stones.\nThe mill was built in 1872. Its wheel has forty paddles and turns the old stones.\nThe mill was built in 1872. Its wheel has forty paddles and turns the old stones."
+]
+]
+}
+}
+}
+}
+},
+"0.24.13": {
+"ids": {
+"eid": "b3cf6541",
+"sid": "26ce0441caaa",
+"cid": "demo-mill"
+},
+"files": {
+"config.json": {
+"providers": [
+{
+"id": "demo",
+"name": "Demo server",
+"base_url": "http://127.0.0.1:9/v1",
+"api_key": "demo-key-1",
+"models": [
+"demo-model"
+],
+"context_length": 16384
+},
+{
+"id": "flintbox-engine-b3cf6541",
+"name": "llama.cpp · Demo model",
+"type": "openai",
+"base_url": "http://127.0.0.1:8190/v1",
+"api_key": "demo-key-3",
+"models": [
+"demo-model"
+],
+"context_length": 8192,
+"engine": "b3cf6541"
+}
+],
+"active": {
+"provider": "demo",
+"model": "demo-model"
+},
+"subagent": {
+"provider": "",
+"model": ""
+},
+"permission_mode": "ask",
+"temperature": 0.6,
+"max_tokens": 4096,
+"max_iterations": 60,
+"auto_verify": false,
+"verify_rounds": 2,
+"max_parallel_subagents": 2,
+"deferred_tools_threshold": 12,
+"tool_output_limit": 12000,
+"compact_at": 0.78,
+"default_workspace": "@P1@\\user",
+"secrets": {
+"GITHUB_TOKEN": "",
+"BRAVE_API_KEY": "",
+"TAVILY_API_KEY": "",
+"HF_TOKEN": "",
+"DEMO_TOKEN": "demo-key-2"
+},
+"rag": {
+"k": 8,
+"max_chars": 9000,
+"rerank": true
+},
+"security": {
+"injection_guard": "strict",
+"require_token": true,
+"audit": true,
+"protect_secrets": true
+},
+"share": {
+"enabled": false,
+"port": 7850,
+"key": "",
+"require_key": true,
+"providers": null
+},
+"web": {
+"engine": "auto",
+"searxng_url": ""
+},
+"skill_dirs": [
+"@P1@\\user\\.claude\\skills"
+],
+"marketplaces": [
+{
+"name": "claude-plugins-official",
+"repo": "anthropics/claude-plugins-official"
+},
+{
+"name": "anthropic-agent-skills",
+"repo": "anthropics/skills"
+}
+],
+"plugins": {},
+"theme": "dark",
+"backups": {
+"daily": true
+},
+"perf_bar": true,
+"train": {
+"llama_cpp_dir": ""
+},
+"mcpServers": {
+"demo": {
+"type": "stdio",
+"command": "demo",
+"args": [
+"x"
+],
+"enabled": false
+}
+},
+"engines": [
+{
+"id": "b3cf6541",
+"port": 8190,
+"created": 1798510478.1025436,
+"name": "Demo model",
+"gguf": "@P1@\\ws\\demo.gguf",
+"ctx": 8192,
+"loras": [],
+"kv": "auto",
+"mem": "auto",
+"listed": true,
+"key": "demo-key-3",
+"alias": "demo-model"
+}
+]
+},
+"train/jobs/20260101-000000-abcd/job.json": {
+"id": "20260101-000000-abcd",
+"kind": "train",
+"status": "done",
+"started": 1.0,
+"ended": 2.0,
+"cfg": {
+"name": "Demo training",
+"base_model": "org/base",
+"out_dir": "@P1@\\home\\train\\jobs\\20260101-000000-abcd\\out"
+}
+}
+},
+"sql": {
+"flintbox.db": {
+"version": 1,
+"schema": [
+"CREATE TABLE sessions(\n  id TEXT PRIMARY KEY, title TEXT, workspace TEXT, created REAL, updated REAL,\n  meta TEXT DEFAULT '{}'\n)",
+"CREATE TABLE messages(\n  id INTEGER PRIMARY KEY AUTOINCREMENT, session_id TEXT, role TEXT, data TEXT, turn INTEGER, created REAL\n)",
+"CREATE INDEX ix_msg_session ON messages(session_id, id)",
+"CREATE VIRTUAL TABLE messages_fts USING fts5(content, session_id UNINDEXED, message_id UNINDEXED)",
+"CREATE TABLE checkpoints(\n  id INTEGER PRIMARY KEY AUTOINCREMENT, session_id TEXT, turn INTEGER, path TEXT, existed INTEGER, content BLOB\n)"
+],
+"tables": {
+"sessions": {
+"cols": [
+"id",
+"title",
+"workspace",
+"created",
+"updated",
+"meta"
+],
+"rows": [
+[
+"26ce0441caaa",
+"Árvíztűrő plan",
+"@P1@\\ws",
+1798510478.033846,
+1798510478.0539594,
+"{\"instructions\": \"\", \"notes\": \"\", \"knowledge\": [], \"collections\": [], \"rag_auto\": true, \"persona\": \"\", \"compact_from\": 0, \"summary\": \"\", \"loaded_tools\": [], \"always_allow\": [], \"todos\": [], \"model\": null, \"permission_mode\": null, \"auto_verify\": null, \"turn\": 0, \"mode\": \"plan\"}"
+]
+]
+},
+"messages": {
+"cols": [
+"id",
+"session_id",
+"role",
+"data",
+"turn",
+"created"
+],
+"rows": [
+[
+1,
+"26ce0441caaa",
+"user",
+"{\"role\": \"user\", \"content\": \"Where is the pumphouse?\"}",
+1,
+1798510478.0391967
+],
+[
+2,
+"26ce0441caaa",
+"assistant",
+"{\"role\": \"assistant\", \"content\": \"Behind the mill.\", \"tool_calls\": [{\"id\": \"c1\", \"type\": \"function\", \"function\": {\"name\": \"read_file\", \"arguments\": \"{\\\"path\\\": \\\"plan.txt\\\"}\"}}]}",
+1,
+1798510478.0391967
+],
+[
+3,
+"26ce0441caaa",
+"tool",
+"{\"role\": \"tool\", \"tool_call_id\": \"c1\", \"name\": \"read_file\", \"content\": \"second\"}",
+1,
+1798510478.0391967
+]
+]
+},
+"messages_fts": {
+"cols": [
+"rowid",
+"content",
+"session_id",
+"message_id"
+],
+"rows": [
+[
+1,
+"Where is the pumphouse?",
+"26ce0441caaa",
+1
+],
+[
+2,
+"Behind the mill.\nread_file {\"path\": \"plan.txt\"}",
+"26ce0441caaa",
+2
+]
+]
+},
+"checkpoints": {
+"cols": [
+"id",
+"session_id",
+"turn",
+"path",
+"existed",
+"content"
+],
+"rows": [
+[
+1,
+"26ce0441caaa",
+1,
+"@P1@\\ws\\plan.txt",
+1,
+{
+"hex": "66697273740d0a"
+}
+]
+]
+}
+}
+},
+"rag/rag.db": {
+"version": 1,
+"schema": [
+"CREATE TABLE collections(id TEXT PRIMARY KEY, name TEXT, description TEXT,\n                   embed_provider TEXT DEFAULT '', embed_model TEXT DEFAULT '', sources TEXT DEFAULT '[]',\n                   chunk_chars INTEGER DEFAULT 1600, created REAL, indexed REAL, web TEXT DEFAULT '{}', watch INTEGER DEFAULT 0, rev INTEGER DEFAULT 0, format INTEGER DEFAULT 1)",
+"CREATE TABLE docs(id INTEGER PRIMARY KEY, coll TEXT, path TEXT, title TEXT, mtime REAL,\n                   size INTEGER, n_chunks INTEGER, hash TEXT DEFAULT '', UNIQUE(coll, path))",
+"CREATE TABLE chunks(id INTEGER PRIMARY KEY, coll TEXT, doc INTEGER, ord INTEGER, text TEXT, vec BLOB)",
+"CREATE INDEX chunks_coll ON chunks(coll)",
+"CREATE INDEX chunks_doc ON chunks(doc)",
+"CREATE VIRTUAL TABLE chunks_fts USING fts5(text, content='chunks', content_rowid='id',\n                   tokenize='unicode61 remove_diacritics 2')",
+"CREATE TRIGGER chunks_ai AFTER INSERT ON chunks BEGIN\n                   INSERT INTO chunks_fts(rowid, text) VALUES (new.id, new.text); END",
+"CREATE TRIGGER chunks_ad AFTER DELETE ON chunks BEGIN\n                   INSERT INTO chunks_fts(chunks_fts, rowid, text) VALUES('delete', old.id, old.text); END"
+],
+"tables": {
+"collections": {
+"cols": [
+"id",
+"name",
+"description",
+"embed_provider",
+"embed_model",
+"sources",
+"chunk_chars",
+"created",
+"indexed",
+"web",
+"watch",
+"rev",
+"format"
+],
+"rows": [
+[
+"demo-mill",
+"Demo mill",
+"",
+"",
+"",
+"[\"@P2@\\\\ws\\\\docs\"]",
+800,
+1798510478.0666013,
+1798510478.071039,
+"{}",
+0,
+2,
+2
+]
+]
+},
+"docs": {
+"cols": [
+"id",
+"coll",
+"path",
+"title",
+"mtime",
+"size",
+"n_chunks",
+"hash"
+],
+"rows": [
+[
+1,
+"demo-mill",
+"@P1@\\ws\\docs\\mill.txt",
+"mill.txt",
+1798510478.0549624,
+249,
+1,
+""
+]
+]
+},
+"chunks": {
+"cols": [
+"id",
+"coll",
+"doc",
+"ord",
+"text",
+"vec"
+],
+"rows": [
+[
+1,
+"demo-mill",
+1,
+0,
+"The mill was built in 1872. Its wheel has forty paddles and turns the old stones.\nThe mill was built in 1872. Its wheel has forty paddles and turns the old stones.\nThe mill was built in 1872. Its wheel has forty paddles and turns the old stones.",
+null
+]
+]
+},
+"chunks_fts": {
+"cols": [
+"rowid",
+"text"
+],
+"rows": [
+[
+1,
+"The mill was built in 1872. Its wheel has forty paddles and turns the old stones.\nThe mill was built in 1872. Its wheel has forty paddles and turns the old stones.\nThe mill was built in 1872. Its wheel has forty paddles and turns the old stones."
+]
+]
+}
+}
+}
+}
+},
+"1.0.1": {
+"ids": {
+"eid": "91822a2f",
+"sid": "3c61db740a88",
+"cid": "demo-mill"
+},
+"files": {
+"config.json": {
+"providers": [
+{
+"id": "demo",
+"name": "Demo server",
+"base_url": "http://127.0.0.1:9/v1",
+"api_key": "demo-key-1",
+"models": [
+"demo-model"
+],
+"context_length": 16384
+},
+{
+"id": "flintbox-engine-91822a2f",
+"name": "llama.cpp · Demo model",
+"type": "openai",
+"base_url": "http://127.0.0.1:8190/v1",
+"api_key": "demo-key-3",
+"models": [
+"demo-model"
+],
+"context_length": 8192,
+"engine": "91822a2f"
+}
+],
+"active": {
+"provider": "demo",
+"model": "demo-model"
+},
+"subagent": {
+"provider": "",
+"model": ""
+},
+"permission_mode": "ask",
+"temperature": 0.6,
+"max_tokens": 4096,
+"max_iterations": 60,
+"auto_verify": false,
+"verify_rounds": 2,
+"max_parallel_subagents": 2,
+"deferred_tools_threshold": 12,
+"tool_output_limit": 12000,
+"compact_at": 0.78,
+"default_workspace": "@P1@\\user",
+"secrets": {
+"GITHUB_TOKEN": "",
+"BRAVE_API_KEY": "",
+"TAVILY_API_KEY": "",
+"HF_TOKEN": "",
+"DEMO_TOKEN": "demo-key-2"
+},
+"rag": {
+"k": 8,
+"max_chars": 9000,
+"rerank": true
+},
+"security": {
+"injection_guard": "strict",
+"require_token": true,
+"audit": true,
+"protect_secrets": true,
+"command_env": []
+},
+"share": {
+"enabled": false,
+"port": 7850,
+"key": "",
+"require_key": true,
+"providers": null
+},
+"web": {
+"engine": "auto",
+"searxng_url": ""
+},
+"skill_dirs": [
+"@P1@\\user\\.claude\\skills"
+],
+"marketplaces": [
+{
+"name": "claude-plugins-official",
+"repo": "anthropics/claude-plugins-official"
+},
+{
+"name": "anthropic-agent-skills",
+"repo": "anthropics/skills"
+}
+],
+"plugins": {},
+"theme": "dark",
+"backups": {
+"daily": true
+},
+"perf_bar": true,
+"train": {
+"llama_cpp_dir": ""
+},
+"mcpServers": {
+"demo": {
+"type": "stdio",
+"command": "demo",
+"args": [
+"x"
+],
+"enabled": false
+}
+},
+"engines": [
+{
+"id": "91822a2f",
+"port": 8190,
+"created": 1798510478.6164746,
+"name": "Demo model",
+"gguf": "@P1@\\ws\\demo.gguf",
+"ctx": 8192,
+"loras": [],
+"kv": "auto",
+"mem": "auto",
+"listed": true,
+"key": "demo-key-3",
+"alias": "demo-model"
+}
+]
+},
+"train/jobs/20260101-000000-abcd/job.json": {
+"id": "20260101-000000-abcd",
+"kind": "train",
+"status": "done",
+"started": 1.0,
+"ended": 2.0,
+"cfg": {
+"name": "Demo training",
+"base_model": "org/base",
+"out_dir": "@P1@\\home\\train\\jobs\\20260101-000000-abcd\\out"
+}
+}
+},
+"sql": {
+"flintbox.db": {
+"version": 2,
+"schema": [
+"CREATE TABLE sessions(\n  id TEXT PRIMARY KEY, title TEXT, workspace TEXT, created REAL, updated REAL,\n  meta TEXT DEFAULT '{}'\n)",
+"CREATE TABLE messages(\n  id INTEGER PRIMARY KEY AUTOINCREMENT, session_id TEXT, role TEXT, data TEXT, turn INTEGER, created REAL\n)",
+"CREATE INDEX ix_msg_session ON messages(session_id, id)",
+"CREATE VIRTUAL TABLE messages_fts USING fts5(content, session_id UNINDEXED, message_id UNINDEXED)",
+"CREATE TABLE checkpoints(\n  id INTEGER PRIMARY KEY AUTOINCREMENT, session_id TEXT, turn INTEGER, path TEXT, existed INTEGER, content BLOB\n)"
+],
+"tables": {
+"sessions": {
+"cols": [
+"id",
+"title",
+"workspace",
+"created",
+"updated",
+"meta"
+],
+"rows": [
+[
+"3c61db740a88",
+"Árvíztűrő plan",
+"@P1@\\ws",
+1798510478.5641131,
+1798510478.5692384,
+"{\"instructions\": \"\", \"notes\": \"\", \"knowledge\": [], \"collections\": [], \"rag_auto\": true, \"persona\": \"\", \"compact_from\": 0, \"summary\": \"\", \"loaded_tools\": [], \"always_allow\": [], \"todos\": [], \"model\": null, \"permission_mode\": null, \"auto_verify\": null, \"turn\": 0, \"mode\": \"plan\"}"
+]
+]
+},
+"messages": {
+"cols": [
+"id",
+"session_id",
+"role",
+"data",
+"turn",
+"created"
+],
+"rows": [
+[
+1,
+"3c61db740a88",
+"user",
+"{\"role\": \"user\", \"content\": \"Where is the pumphouse?\"}",
+1,
+1798510478.5692384
+],
+[
+2,
+"3c61db740a88",
+"assistant",
+"{\"role\": \"assistant\", \"content\": \"Behind the mill.\", \"tool_calls\": [{\"id\": \"c1\", \"type\": \"function\", \"function\": {\"name\": \"read_file\", \"arguments\": \"{\\\"path\\\": \\\"plan.txt\\\"}\"}}]}",
+1,
+1798510478.5692384
+],
+[
+3,
+"3c61db740a88",
+"tool",
+"{\"role\": \"tool\", \"tool_call_id\": \"c1\", \"name\": \"read_file\", \"content\": \"second\"}",
+1,
+1798510478.5692384
+]
+]
+},
+"messages_fts": {
+"cols": [
+"rowid",
+"content",
+"session_id",
+"message_id"
+],
+"rows": [
+[
+1,
+"Where is the pumphouse?",
+"3c61db740a88",
+1
+],
+[
+2,
+"Behind the mill.\nread_file {\"path\": \"plan.txt\"}",
+"3c61db740a88",
+2
+]
+]
+},
+"checkpoints": {
+"cols": [
+"id",
+"session_id",
+"turn",
+"path",
+"existed",
+"content"
+],
+"rows": [
+[
+1,
+"3c61db740a88",
+1,
+"@P1@\\ws\\plan.txt",
+1,
+{
+"hex": "66697273740d0a"
+}
+]
+]
+}
+}
+},
+"rag/rag.db": {
+"version": 1,
+"schema": [
+"CREATE TABLE collections(id TEXT PRIMARY KEY, name TEXT, description TEXT,\n                   embed_provider TEXT DEFAULT '', embed_model TEXT DEFAULT '', sources TEXT DEFAULT '[]',\n                   chunk_chars INTEGER DEFAULT 1600, created REAL, indexed REAL, web TEXT DEFAULT '{}', watch INTEGER DEFAULT 0, rev INTEGER DEFAULT 0, format INTEGER DEFAULT 1)",
+"CREATE TABLE docs(id INTEGER PRIMARY KEY, coll TEXT, path TEXT, title TEXT, mtime REAL,\n                   size INTEGER, n_chunks INTEGER, hash TEXT DEFAULT '', UNIQUE(coll, path))",
+"CREATE TABLE chunks(id INTEGER PRIMARY KEY, coll TEXT, doc INTEGER, ord INTEGER, text TEXT, vec BLOB)",
+"CREATE INDEX chunks_coll ON chunks(coll)",
+"CREATE INDEX chunks_doc ON chunks(doc)",
+"CREATE VIRTUAL TABLE chunks_fts USING fts5(text, content='chunks', content_rowid='id',\n                   tokenize='unicode61 remove_diacritics 2')",
+"CREATE TRIGGER chunks_ai AFTER INSERT ON chunks BEGIN\n                   INSERT INTO chunks_fts(rowid, text) VALUES (new.id, new.text); END",
+"CREATE TRIGGER chunks_ad AFTER DELETE ON chunks BEGIN\n                   INSERT INTO chunks_fts(chunks_fts, rowid, text) VALUES('delete', old.id, old.text); END"
+],
+"tables": {
+"collections": {
+"cols": [
+"id",
+"name",
+"description",
+"embed_provider",
+"embed_model",
+"sources",
+"chunk_chars",
+"created",
+"indexed",
+"web",
+"watch",
+"rev",
+"format"
+],
+"rows": [
+[
+"demo-mill",
+"Demo mill",
+"",
+"",
+"",
+"[\"@P2@\\\\ws\\\\docs\"]",
+800,
+1798510478.5849283,
+1798510478.5849283,
+"{}",
+0,
+2,
+3
+]
+]
+},
+"docs": {
+"cols": [
+"id",
+"coll",
+"path",
+"title",
+"mtime",
+"size",
+"n_chunks",
+"hash"
+],
+"rows": [
+[
+1,
+"demo-mill",
+"@P1@\\ws\\docs\\mill.txt",
+"mill.txt",
+1798510478.5692387,
+249,
+1,
+""
+]
+]
+},
+"chunks": {
+"cols": [
+"id",
+"coll",
+"doc",
+"ord",
+"text",
+"vec"
+],
+"rows": [
+[
+1,
+"demo-mill",
+1,
+0,
+"The mill was built in 1872. Its wheel has forty paddles and turns the old stones.\nThe mill was built in 1872. Its wheel has forty paddles and turns the old stones.\nThe mill was built in 1872. Its wheel has forty paddles and turns the old stones.",
+null
+]
+]
+},
+"chunks_fts": {
+"cols": [
+"rowid",
+"text"
+],
+"rows": [
+[
+1,
+"The mill was built in 1872. Its wheel has forty paddles and turns the old stones.\nThe mill was built in 1872. Its wheel has forty paddles and turns the old stones.\nThe mill was built in 1872. Its wheel has forty paddles and turns the old stones."
+]
+]
+}
+}
+}
+}
+}
+}
