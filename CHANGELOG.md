@@ -4,7 +4,7 @@ Versions follow [Semantic Versioning](https://semver.org) from 1.0.0 on: PATCH c
 something you rely on. The [versioning policy](VERSIONING.md) has the details. Before 1.0.0, patch builds were often not published
 separately; their changes are listed under the version they belong to.
 
-## Unreleased
+## 1.3.0 – 2026-12-30
 
 - **Folders on a NAS** can be entered directly as a source of a knowledge base: `\\NAS\documents`. Flintbox checks the folder at once and says
   what is wrong when it cannot be read, such as a refused sign-in or a wrong name.
