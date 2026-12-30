@@ -13,7 +13,7 @@ Follow the arrows. The shape and the colour of a box say what it is; a dashed ar
 | **Structure-aware chunking** | Passages follow headings and pages, and a table keeps its column names in every part | *How a question is answered* |
 | **Hybrid search** | BM25 word search and embedding vectors, plus a search for codes and numbers | *Search modes and embeddings* |
 | **Reciprocal rank fusion** | Joins the lists by rank, so that scores which cannot be compared do not have to be | *How a question is answered* |
-| **Cross-encoder reranking** | A small model reads question and passage together. In our test the right passage came first in 67 % of the questions instead of 55 % | *Search modes and embeddings* |
+| **Cross-encoder reranking** | A small model reads question and passage together. In our test the text for the model held the answer for 97 % of 225 questions with it, for 90 % without | *Search modes and embeddings* |
 | **1-bit vectors** | Large knowledge bases are searched roughly first, then exactly, and need far less memory | *Search modes and embeddings* |
 | **Agentic retrieval** | The research chat rewords the question and searches again when the first passages do not answer it | *Asking questions* |
 | **Knowledge graph** | Word statistics (NPMI) and community detection (Louvain) show topics, without a language model | *The knowledge graph* |
@@ -364,8 +364,8 @@ in both, wins. The best eight passages go to the model (up to about 9000 charact
 ## The ranking model
 
 A small extra model can check the first results: it reads the question together with each passage and puts the best
-answers on top. In Flintbox's own test the answer was the first result for 67 % of the questions with it and for 55 %
-without it.
+answers on top. In Flintbox's own test with 225 questions, the text for the model
+held the answer for 97 % of them with it and for 90 % without.
 
 1. Open **Knowledge bases**. Above the list, press **Download** (438 MB) in the note about more accurate answers.
 2. When it has arrived, a switch takes the place of the note: *Rank the results again with a small model*.

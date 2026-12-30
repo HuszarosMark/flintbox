@@ -47,7 +47,7 @@ The agent also works **in VS Code**, as a chat panel for the open folder ([guide
 
 | Area | What is in it |
 |---|---|
-| **Retrieval** | Structure-aware chunking · BM25 (SQLite FTS5) + embeddings + exact identifiers · reciprocal rank fusion · cross-encoder reranking on the processor · 1-bit vector pre-search · agentic retrieval with citations · knowledge graph with NPMI and Louvain communities |
+| **Retrieval** | Structure-aware chunking · small passages for the search, with their surroundings for the model · BM25 (SQLite FTS5) + embeddings + exact identifiers · reciprocal rank fusion · cross-encoder reranking on the processor · 1-bit vector pre-search · agentic retrieval with citations · knowledge graph with NPMI and Louvain communities |
 | **Agent** | Native tool calls with a Hermes/Qwen fallback parser · MCP (stdio, HTTP, SSE) with browser sign-in · context compaction · tools loaded on demand · parallel subagents · independent verifier · file checkpoints and rewind |
 | **Security** | Prompt-injection guard with taint tracking · secret filter · keys encrypted with Windows DPAPI · hash-chained audit log · organization policy · chats kept in memory only |
 | **Training data** | Boilerplate detection · cleaning by a language model · synthetic examples with a grounding check · preference pairs chosen by a judge · held-out split |
@@ -57,8 +57,22 @@ The agent also works **in VS Code**, as a chat panel for the open folder ([guide
 | **Looking inside** | Logit lens · attention maps · neuron activations · LoRA ΔW spectra and effective rank |
 
 **Measured, not promised.** A 35B mixture-of-experts model (Qwen4-35B-A3B, about 3 bits, 16k context) writes 37–42 tokens per second on a laptop RTX 3060 with
-6 GB ([how](docs/engine.md#measured-speeds)). In our retrieval test the right passage came first for 67 % of the questions with reranking and 55 % without
-([how](docs/rag.md#how-good-is-it)).
+6 GB ([how](docs/engine.md#measured-speeds)).
+
+Flintbox RAG on 225 questions about Hungarian and English documents, 135 of them new and not used to choose the settings
+([how, and every other measurement](docs/search-test.md)):
+
+| | The text for the model holds the answer | The model answers right ¹ | Time per search ² |
+|---|---|---|---|
+| Version 1.1.0 | 91 % | 89 % | about 3 s |
+| Now, without the ranking model | 90 % | not measured | under 0.1 s |
+| **Now, with the ranking model** | **97 %** | **94 %** | about 3 s |
+
+¹ Qwen4-35B-A3B, marked by the same model against the document. When the passage was there, 96 % of the answers were right. ² On a laptop
+processor, so the graphics card stays free for the chat model.
+
+What a training changes: Qwen 3.5 4B, fine-tuned with Flintbox on PCB knowledge, answered 48 of 80 new questions right, its base model 38
+([by topic](docs/model-builder-results.md#an-example-what-a-training-on-pcb-knowledge-changed)).
 
 Processes, ports, the shared data folder and the security model are described in [docs/architecture.md](docs/architecture.md).
 
