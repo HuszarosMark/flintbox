@@ -68,7 +68,7 @@ Flintbox RAG on 225 questions about Hungarian and English documents, 135 of them
 | Now, without the ranking model | 90 % | not measured | under 0.1 s |
 | **Now, with the ranking model** | **97 %** | **94 %** | about 3 s |
 
-¹ Qwen4-35B-A3B, marked by the same model against the document. When the passage was there, 96 % of the answers were right. ² On a laptop
+¹ Qwen4-35B-A3B, marked by the same model against the document. Without thinking; with thinking it is 96 %. ² On a laptop
 processor, so the graphics card stays free for the chat model.
 
 What a training changes: Qwen 3.5 4B, fine-tuned with Flintbox on PCB knowledge, answered 48 of 80 new questions right, its base model 38

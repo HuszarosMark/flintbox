@@ -51,6 +51,22 @@ answer against the passage of the document that holds the truth.
 - The 14 answers of the new version that did not count as right were read by hand. At least two of them were right; the marks are rather
   too strict than too kind. Of 14 answers picked at random among the right ones, one was debatable.
 
+### With thinking
+
+The same model, the same texts, but it thinks before it answers. This is what it does by itself in the research chat (*Thinking: auto*):
+
+| Right answers, present version | Without thinking | With thinking |
+|---|---|---|
+| Benchmark, 90 questions | 82 (91 %) | **86 (96 %)** |
+| New questions, 135 | 129 (96 %) | **131 (97 %)** |
+| **Together, 225** | **211 (94 %)** | **217 (96 %)** |
+| When the passage was there, 218 | 210 (96 %) | **215 (99 %)** |
+| No document has the answer, 6 questions: the model says so | 6 | 6 |
+| Time per answer, asked one after the other (median of 12) | 3.0 s | 4.6 s |
+
+8 answers became right and 2 were no longer counted as right; one of those two was in fact right. A difference this small can partly be chance. Thinking does not bring back a passage
+that the search missed (2 of 7 right instead of 1). Other models can think much longer.
+
 ## By kind of question
 
 Found with the ranking model, among the 8 passages of 1.1.0, and now with their surroundings:
