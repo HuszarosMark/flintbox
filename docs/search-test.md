@@ -25,6 +25,14 @@ document, is in the text that the chat model gets.
 | Now, without the ranking model | 87 % | 93 % | under 0.1 s |
 | **Now, with the ranking model** | **97 %** | **97 %** | 3.1 to 3.4 s |
 
+Where the passage stands in the list, with the ranking model and before its surroundings are added:
+
+| The right passage is | 1.1.0: benchmark | 1.1.0: new questions | Now: benchmark | Now: new questions |
+|---|---|---|---|---|
+| the first result | 67 % | 83 % | 66 % | 85 % |
+| among the first 5 | 84 % | 92 % | **89 %** | **96 %** |
+| among the first 8 (these go to the model) | 87 % | 93 % | **96 %** | **96 %** |
+
 ## Are the answers right?
 
 Qwen4-35B-A3B answered every question from the text of the search, without thinking and without a second search. The same model then marked each
