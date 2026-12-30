@@ -6,6 +6,7 @@ them (right panel › Context), and Flintbox Data Prep can turn them into traini
 
 - [Pipeline](#pipeline)
 - [Sources](#sources)
+- [Folders on a NAS](#folders-on-a-nas)
 - [Website crawler](#website-crawler)
 - [Chunking](#chunking)
 - [Embeddings](#embeddings)
@@ -38,6 +39,7 @@ A knowledge base has any number of sources:
 |---|---|
 | File | One file of a supported type, up to 30 MB (PDF: 200 MB) |
 | Folder | Every supported file below it, recursively. These folders are skipped: `.git`, `node_modules`, `.venv`, `venv`, `__pycache__`, `.idea`, `.vscode`, `dist`, `build`, `.next`, `.cache`, `target`, `site-packages` |
+| Network folder | A folder on a NAS or another computer, see [below](#folders-on-a-nas) |
 | Single file | Any file with text in it, also of a type that is not in the list below. Other files (an old `.doc`, a picture, a zip) are refused with a message |
 | Upload | Files dropped into the window, stored in the knowledge base's upload folder |
 | Website | Every page below an address, see [Website crawler](#website-crawler) |
@@ -61,6 +63,20 @@ How the text is extracted (`doctext.py`):
 - **CSV / TSV** as tables. **HTML** is reduced to its readable text, without scripts, styles and navigation markup.
 - Text files that are not UTF-8 are read as UTF-16 (with a byte order mark) or Windows-1250; web pages in the encoding they
   name.
+
+## Folders on a NAS
+
+*network folder (NAS)* takes the address of a shared folder: `\\NAS\documents`. `//NAS/documents`, `smb://NAS/documents` and a connected drive such as
+`Z:\documents` work too. Flintbox checks at once whether it can read the folder and says what is wrong when it cannot: the computer does not
+answer, there is no such folder, the sign-in is refused.
+
+- **Sign-in:** Flintbox uses the one that Windows has for that computer and stores no password. Open the folder in the Windows Explorer once, sign in
+  and tick *Remember my credentials*. Add only computers you trust: Windows offers them its sign-in.
+- **Reading only:** the files stay on the NAS and are never changed.
+- **When the NAS is switched off,** or lost in the middle of a run, its documents stay in the knowledge base and can be searched. What was not
+  read yet follows with the next run. The rest of Flintbox goes on meanwhile.
+- **Changes** are noticed with [*Watch for changes*](#watching-folders); a NAS that does not report them is looked through every 20 seconds.
+- NFS, FTP and WebDAV are not read directly. Connect such a folder in Windows, and add it as a folder.
 
 ## Website crawler
 

@@ -508,7 +508,7 @@ def rag(ctx):
     shot(p, "rag-kb-panel", "#kbDetail")
     step("kb search", lambda: (p.fill("#kQ", "restart after dry run"), p.click("#kGo"), p.wait_for_timeout(1500)))
     shot(p, "rag-kb-search", "#kbDetail")
-    step("kb watch", lambda: (p.locator("#kWatch").evaluate("e => e.click()"), p.wait_for_timeout(7000),
+    step("kb watch", lambda: (p.locator("#kWatch").evaluate("e => e.click()"), p.wait_for_timeout(11000),
                               p.locator("#kbList").get_by_text("Pump station handbook").first.click(),
                               p.wait_for_timeout(1500)))
     shot(p, "rag-kb-watch", "#kbDetail")

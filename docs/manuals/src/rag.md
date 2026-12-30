@@ -116,7 +116,7 @@ clicking a card opens its details on the right.]]
 |---|---|
 | **Description** | Editable; the model sees it. |
 | **Search mode** | The embedding model. Changing it re-indexes the knowledge base. |
-| **Sources** | Every folder, file and website, with **×** to remove one. Drop files onto the box below to upload them, or use *choose files*, *folder* or *website*. A file without text in it, such as a picture, is refused. |
+| **Sources** | Every folder, file and website, with **×** to remove one. Drop files onto the box below to upload them, or use *choose files*, *folder*, *network folder (NAS)* or *website*. A file without text in it, such as a picture, is refused. |
 | **Refresh** | Indexes what changed since the last run: new, changed and deleted files. |
 | **Full re-index** | Processes every document again. Rarely needed. Knowledge bases made with 1.1.0 or older offer it once as **Rebuild this knowledge base**: documents are then read in the new, better way. |
 | **Watch for changes…** | Keeps the index current by itself (see *Keeping knowledge bases current*). |
@@ -415,6 +415,9 @@ approximate. *Explained by the 2D view* says how much of the variation the pictu
 | File | its modification time is different |
 | Web page | its text is different |
 | Deleted file or page | it is removed from the index |
+
+For a folder on a NAS or another computer, click **network folder (NAS)** and enter its address, such as `\\NAS\documents`. If the NAS
+needs a password, open the folder in the Windows Explorer once, sign in and tick *Remember my credentials*: Flintbox uses that sign-in.
 
 If a source is not available during a refresh – an unplugged USB drive, an unreachable network share or website –
 its documents **stay** in the index, and the result says *not found*. Remove the source to drop its documents.

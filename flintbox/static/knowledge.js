@@ -19,6 +19,18 @@ window.KB = (() => {
     try { return new URL(s).hostname ? s : ""; } catch { return ""; }
   }
 
+  // The path of a folder in the network that was typed, "" while it cannot be used. The reason stays below the field.
+  async function netFolder(field, button, out) {
+    if (button.disabled) return "";
+    button.disabled = true; out.className = "faint"; out.textContent = "Asking the computer… this can take some seconds.";
+    try {
+      const r = await api("/api/rag/folder", { method: "POST", body: { path: field.value } });
+      out.textContent = ""; return r.path;
+    } catch (e) {
+      out.className = "errbox"; out.textContent = e.message; return "";
+    } finally { button.disabled = false; }
+  }
+
   async function render() {
     const r = root();
     if (!r.dataset.init) {
@@ -70,6 +82,9 @@ window.KB = (() => {
       if (t && t.status !== "running") { S.cfg = await api("/api/config"); renderModels(); drawEmbHint(); toast(t.status === "done" ? "Embedding model ready" : `Error: ${t.error}`, 4000); if (K.sel) detail(K.sel); return; }
     }
   }
+
+  // After a change of the sources: the details are not drawn anew while the cursor is in one of their fields.
+  const changed = () => { document.activeElement?.blur?.(); return load(); };
 
   async function load() {
     K.list = await api("/api/rag/collections");
@@ -140,7 +155,10 @@ window.KB = (() => {
       <div class="field"><label>Description (the model sees it too)</label><input class="inp" id="kDesc" value="${esc(c.description || "")}" placeholder="e.g. Company policies, 2025"></div>
       <div class="field"><label>Search mode</label><select class="inp" id="kEmb">${embOptions(emb)}</select></div>
       <div class="sec"><h4>Sources</h4><div id="kSrc" class="srclist"></div>
-        <div class="drop" id="kDrop">Drop files here, or <a href="#" id="kFiles">choose files</a> · <a href="#" id="kFolder">folder</a> · <a href="#" id="kUrl">website</a></div>
+        <div class="drop" id="kDrop">Drop files here, or <a href="#" id="kFiles">choose files</a> · <a href="#" id="kFolder">folder</a> · <a href="#" id="kNas">network folder (NAS)</a> · <a href="#" id="kUrl">website</a></div>
+        <div id="kNet" class="box" style="display:none;margin-top:8px"><div class="field"><label for="kNp">Folder on a NAS or another computer</label><input class="inp mono" id="kNp" placeholder="\\\\NAS\\documents" spellcheck="false"></div>
+          <div class="faint" style="font-size:12px;margin-bottom:8px">The files stay there; Flintbox only reads them, with the sign-in that Windows has for that computer. If it needs a password, open the folder in the Windows Explorer once and let it remember the password.</div>
+          <div class="btns"><button class="btn sm pri" id="kNgo">Add and index</button><button class="btn sm ghost" id="kNx">Cancel</button></div><div id="kNo" class="faint" role="status" style="margin-top:6px"></div></div>
         <div id="kWeb" class="box" style="display:none;margin-top:8px"><div class="field"><label>Website address</label><input class="inp mono" id="kWu" placeholder="https://example.com/docs/"></div>
           <div class="grid2"><div class="field"><label>Depth</label><select class="inp" id="kWd"><option value="-1" selected>Whole site – every subpage, down to the deepest level</option><option value="0">Only this page</option><option value="1">1 level (pages linked from here)</option><option value="2">2 levels</option><option value="3">3 levels</option><option value="5">5 levels</option></select></div>
           <div class="field"><label>Maximum pages</label><input class="inp" id="kWm" type="number" min="1" step="100" value="3000"></div></div>
@@ -170,16 +188,21 @@ window.KB = (() => {
       row.querySelector("button").onclick = async () => { await api(`/api/rag/collections/${id}/sources`, { method: "POST", body: { remove: [s] } }); load(); };
       src.append(row);
     }
-    const addSrc = async paths => { if (!paths.length) return; await api(`/api/rag/collections/${id}/sources`, { method: "POST", body: { add: paths } }); toast("Added – indexing starts"); load(); };
+    const addSrc = async paths => { if (!paths.length) return; await api(`/api/rag/collections/${id}/sources`, { method: "POST", body: { add: paths } }); toast("Added – indexing starts"); changed(); };
     d.querySelector("#kFiles").onclick = async e => { e.preventDefault(); const r = await api("/api/pick-files", { method: "POST", body: {} }); addSrc(r.paths || []); };
     d.querySelector("#kFolder").onclick = async e => { e.preventDefault(); const r = await api("/api/pick-folder", { method: "POST", body: {} }); if (r.path) addSrc([r.path]); };
+    d.querySelector("#kNas").onclick = e => { e.preventDefault(); d.querySelector("#kNet").style.display = ""; d.querySelector("#kNp").focus(); };
+    d.querySelector("#kNx").onclick = () => { d.querySelector("#kNet").style.display = "none"; };
+    const addNas = async () => { const p = await netFolder(d.querySelector("#kNp"), d.querySelector("#kNgo"), d.querySelector("#kNo")); if (p) { d.querySelector("#kNp").value = ""; await addSrc([p]); } };
+    d.querySelector("#kNgo").onclick = addNas;
+    d.querySelector("#kNp").onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); addNas(); } };
     d.querySelector("#kUrl").onclick = e => { e.preventDefault(); d.querySelector("#kWeb").style.display = ""; d.querySelector("#kWu").focus(); };
     d.querySelector("#kWx").onclick = () => d.querySelector("#kWeb").style.display = "none";
     d.querySelector("#kWgo").onclick = async () => {
       if (!d.querySelector("#kWu").value.trim()) return;
       const u = webAddress(d.querySelector("#kWu").value); if (!u) return toast("This is not a web address");
       await api(`/api/rag/collections/${id}/sources`, { method: "POST", body: { add: [u], web: { depth: +d.querySelector("#kWd").value, max: Math.max(1, +d.querySelector("#kWm").value || 3000) } } });
-      toast("Crawling the website"); load();
+      toast("Crawling the website"); changed();
     };
     const drop = d.querySelector("#kDrop");
     drop.ondragover = e => { e.preventDefault(); drop.classList.add("on"); };
@@ -248,7 +271,8 @@ window.KB = (() => {
       <div class="field"><label>Description (optional)</label><input class="inp" id="nDesc"></div>
       <div class="field"><label>Search mode</label><select class="inp" id="nEmb">${embOptions((() => { for (const p of S.cfg.providers) for (const m of p.models || []) if (EMB_RE.test(m)) return `${p.id}::${m}`; return ""; })())}</select></div>
       <div class="field"><label>Sources</label><div id="nSrc" class="srclist"><span class="faint">You can add them later too.</span></div>
-        <div class="btns"><button class="btn sm" id="nFolder">${icon("folder", 14)} Folder…</button><button class="btn sm" id="nFiles">${icon("file", 14)} Files…</button><input class="inp mono" id="nUrl" placeholder="or a website: https://… (with every subpage)" style="flex:1;min-width:200px"><button class="btn sm" id="nUrlAdd">${icon("globe", 14)} Add</button></div></div>
+        <div class="btns"><button class="btn sm" id="nFolder">${icon("folder", 14)} Folder…</button><button class="btn sm" id="nFiles">${icon("file", 14)} Files…</button><input class="inp mono" id="nUrl" placeholder="or a website: https://… (with every subpage)" style="flex:1;min-width:200px"><button class="btn sm" id="nUrlAdd">${icon("globe", 14)} Add</button></div>
+        <div class="btns"><input class="inp mono" id="nNet" aria-label="Folder on a NAS or another computer" placeholder="or a folder on a NAS: \\\\NAS\\documents" spellcheck="false" style="flex:1;min-width:200px"><button class="btn sm" id="nNetAdd">${icon("server", 14)} Add</button></div><div id="nNetOut" class="faint" role="status"></div></div>
       <button class="btn pri" id="nGo">Create and index</button>`, null, true);
     const srcs = [];
     const draw = () => { const b = body.querySelector("#nSrc"); b.innerHTML = srcs.length ? "" : '<span class="faint">You can add them later too.</span>'; srcs.forEach(s => b.append(el("div", "kitem", `<span title="${esc(s)}">${esc(s)}</span>`))); };
@@ -260,9 +284,17 @@ window.KB = (() => {
       srcs.push(u); f.value = ""; draw(); return true;
     };
     body.querySelector("#nUrlAdd").onclick = addUrl;
+    const addNet = async () => {  // the same for a folder in the network
+      const f = body.querySelector("#nNet"); if (!f.value.trim()) return true;
+      const p = await netFolder(f, body.querySelector("#nNetAdd"), body.querySelector("#nNetOut")); if (!p) return false;
+      if (!srcs.includes(p)) srcs.push(p);
+      f.value = ""; draw(); return true;
+    };
+    body.querySelector("#nNetAdd").onclick = addNet;
+    body.querySelector("#nNet").onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); addNet(); } };
     body.querySelector("#nGo").onclick = async () => {
       const name = body.querySelector("#nName").value.trim(); if (!name) return toast("Give it a name");
-      if (!addUrl()) return;  // an address that was typed but not added
+      if (!addUrl() || !await addNet()) return;  // an address that was typed but not added
       const [p, m] = body.querySelector("#nEmb").value ? body.querySelector("#nEmb").value.split("::") : ["", ""];
       const c = await api("/api/rag/collections", { method: "POST", body: { name, description: body.querySelector("#nDesc").value, embed_provider: p, embed_model: m, sources: srcs } });
       close(); K.sel = c.id; load();

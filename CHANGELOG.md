@@ -4,6 +4,15 @@ Versions follow [Semantic Versioning](https://semver.org) from 1.0.0 on: PATCH c
 something you rely on. The [versioning policy](VERSIONING.md) has the details. Before 1.0.0, patch builds were often not published
 separately; their changes are listed under the version they belong to.
 
+## Unreleased
+
+- **Folders on a NAS** can be entered directly as a source of a knowledge base: `\\NAS\documents`. Flintbox checks the folder at once and says
+  what is wrong when it cannot be read, such as a refused sign-in or a wrong name.
+- Knowledge bases: when a NAS or a network drive was lost in the middle of a run, or while it was watched, its documents could be taken out of the
+  knowledge base as if they had been deleted. They stay now. The files themselves were never touched. If documents are missing, press *Refresh*.
+- Flintbox no longer stands still for up to 45 seconds, again and again, while a watched network folder is switched off.
+- One folder in two spellings (`\\NAS\Docs`, `\\nas\docs\`) is one source. A source that was added appears in the list at once.
+
 ## 1.2.0 – 2026-12-30
 
 - **Knowledge bases find more.** With an embedding model, documents are now cut into passages of about 400 characters instead of 800; the

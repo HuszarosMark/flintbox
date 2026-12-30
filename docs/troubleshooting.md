@@ -63,6 +63,8 @@ which is also shown in the job view. Start there.
 |---|---|---|
 | Badge says *keyword* | No embedding model on the knowledge base | Choose one (e.g. `bge-m3`) in the knowledge base's settings and index |
 | Semantic search finds nothing after changing the model | Old index run | Run *Full re-index*. Vectors of different models are not comparable |
+| *does not accept the sign-in* or *may not read* for a folder on a NAS | Windows has no password for that computer, or an old one | Open the folder in the Windows Explorer, sign in and tick *Remember my credentials*. For an old password: Windows' *Credential Manager* › *Windows Credentials*, remove the entry of the NAS first |
+| *does not answer* for a NAS | It is asleep or switched off, or its name is not known in this network | Try once more after some seconds; use its IP address: `\\192.168.0.20\documents` |
 | A website gives few pages | `robots.txt`, `noindex`, pages outside the start path, or content rendered by JavaScript | Start from a higher path; check the site's sitemap; JavaScript-only sites are not supported |
 | Text from a web page or a wide table is not found | Knowledge bases made before version 0.24.19 may lack a part of long table rows | **Rebuild this knowledge base** once |
 | A PDF gives no text | Scanned PDF without a text layer | Run OCR first (e.g. OCRmyPDF), then index the result |

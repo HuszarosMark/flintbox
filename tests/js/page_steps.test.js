@@ -67,7 +67,7 @@ function dom() {
     addEventListener(t, f) { (this.on[t] ||= []).push(f); }
     async click() { const e = { target: this, preventDefault() {}, stopPropagation() {} }; await this.onclick?.(e); for (const f of this.on.click || []) await f(e); }
     async change(v) { if (v !== undefined) typeof v === "boolean" ? this.checked = v : this.value = v; const e = { target: this }; await this.onchange?.(e); for (const f of this.on.change || []) await f(e); }
-    insertAdjacentHTML() {} focus() {}
+    insertAdjacentHTML() {} focus() {} blur() { if (document.activeElement === this) document.activeElement = document.body; } contains(x) { return x === this || this.all().includes(x); } get tagName() { return this.tag.toUpperCase(); }
   }
   const body = new El("body");
   // an element of index.html that no script draws exists from the start
@@ -190,4 +190,56 @@ test("a deleted conversation leaves the list with a text in the search box", asy
   assert.deepEqual(titles(), ["one", "two"]);
   await p.byId("sessions").children[0].querySelector(".del").onclick(); await settle();
   assert.deepEqual(titles(), ["two"]);
+});
+
+// A folder on a NAS: what is typed is checked by the server; it is added only when it can be read, and once.
+const KB = { id: "k1", name: "K", description: "", sources: [], web: {}, docs: [], n_docs: 0, n_chunks: 0, embed_provider: "", embed_model: "", last: null };
+function knowledge(folder) {
+  return page((m, u, b) => u === "/api/rag/folder" ? folder(b.path) : u === "/api/rag/collections" ? (m === "POST" ? KB : [KB]) : u === "/api/rag/collections/k1" ? KB : u === "/api/rag/collections/k1/sources" ? KB : u === "/api/rag/rerank" ? { installed: true, enabled: true } : undefined, ["knowledge.js"]);
+}
+const added = p => p.calls.filter(c => c.path.endsWith("/sources")).map(c => c.body.add);
+async function opened(p) {
+  p.S.view = "knowledge"; await p.ctx.window.KB.render(); await settle();
+  p.byId("kbList").querySelectorAll(".li")[0].onclick(); await settle();
+  p.byId("kNas").onclick({ preventDefault() {} });
+}
+test("a network folder is added after the server has read it", async () => {
+  const p = knowledge(x => ({ path: x.trim() })); await opened(p);
+  p.byId("kNp").value = " \\\\nas\\docs ";
+  await p.byId("kNgo").onclick(); await settle();
+  assert.deepEqual(added(p), [["\\\\nas\\docs"]]);
+  assert.equal(p.byId("kNp").value, "");
+});
+for (const [what, link, field, button, typed] of [["network folder", "kNas", "kNp", "kNgo", "\\\\nas\\docs"], ["website", "kUrl", "kWu", "kWgo", "https://a.test/docs/"]])
+  test(`a ${what} is in the list of sources as soon as it was added, with the cursor still in the field`, async () => {
+    const kb = { ...KB, sources: [] };
+    const p = page((m, u, b) => { if (u.endsWith("/sources")) kb.sources = [...kb.sources, ...b.add]; return u === "/api/rag/folder" ? { path: b.path } : u === "/api/rag/collections" ? [kb] : u.startsWith("/api/rag/collections/k1") ? kb : undefined; }, ["knowledge.js"]);
+    await opened(p); p.byId(link).onclick({ preventDefault() {} });
+    p.byId(field).value = typed; p.document.activeElement = p.byId(field);
+    await p.byId(button).onclick(); await settle(50);
+    assert.match(p.byId("kSrc").innerHTML || p.byId("kSrc").children.map(x => x.textContent).join(), /docs/);
+  });
+test("a network folder that cannot be read is not added; the reason and what was typed stay", async () => {
+  const p = knowledge(() => new Error("nas does not answer.")); await opened(p);
+  p.byId("kNp").value = "\\\\nas\\docs";
+  await p.byId("kNgo").onclick(); await settle();
+  assert.deepEqual(added(p), []);
+  assert.deepEqual([p.byId("kNo").textContent, p.byId("kNp").value, p.byId("kNgo").disabled], ["nas does not answer.", "\\\\nas\\docs", false]);
+});
+test("pressing Add again while the NAS is asked does not add it twice", async () => {
+  const [wait, go] = later(); const p = knowledge(x => wait.then(() => ({ path: x }))); await opened(p);
+  p.byId("kNp").value = "\\\\nas\\docs";
+  const all = [p.byId("kNgo").onclick(), p.byId("kNgo").onclick()]; go(); await Promise.all(all); await settle();
+  assert.deepEqual(added(p), [["\\\\nas\\docs"]]);
+});
+test("a new knowledge base takes a network folder that was typed but not added, and waits while it is wrong", async () => {
+  let ok = false; const p = knowledge(x => ok ? { path: x } : new Error("nas has no shared folder called docs."));
+  p.S.view = "knowledge"; await p.ctx.window.KB.render(); await settle();
+  p.byId("kbNew").onclick(); await settle();
+  p.byId("nName").value = "N"; p.byId("nNet").value = "\\\\nas\\docs";
+  const made = () => p.calls.filter(c => c.method === "POST" && c.path === "/api/rag/collections").map(c => c.body.sources);
+  await p.byId("nGo").onclick(); await settle();
+  assert.deepEqual([made(), p.byId("nNetOut").textContent], [[], "nas has no shared folder called docs."]);
+  ok = true; await p.byId("nGo").onclick(); await settle();
+  assert.deepEqual(made(), [["\\\\nas\\docs"]]);
 });
