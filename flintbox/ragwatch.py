@@ -17,7 +17,7 @@ import os
 import time
 from pathlib import Path
 
-from . import rag, tasks
+from . import netfolder, rag, tasks
 
 log = logging.getLogger("flintbox.ragwatch")
 
@@ -73,7 +73,7 @@ def _filter(roots: list[str]):
     was moved or deleted). Skips Flintbox's own data, VCS and dependency folders, Office lock files."""
     from watchfiles import Change, DefaultFilter
 
-    files = {os.path.normcase(r) for r in roots if Path(r).is_file()}
+    files = {os.path.normcase(r) for r in roots if os.path.isfile(r)}
     dirs = [os.path.normcase(r).rstrip("\\/") for r in roots if os.path.normcase(r) not in files]
     data = os.path.normcase(str(rag.RAG_DIR))
 
@@ -165,13 +165,14 @@ async def _watch(cid: str, roots: list[str], stop: asyncio.Event):
     from watchfiles import awatch
 
     w = _watchers[cid]
-    targets = sorted({str(Path(r).parent) if Path(r).is_file() else r for r in roots})
+    targets = await asyncio.to_thread(lambda: sorted({str(Path(r).parent) if os.path.isfile(r) else r for r in roots}))
+    wanted = await asyncio.to_thread(_filter, roots)
     poll = False
     while not stop.is_set():
         try:
             w["state"], w["error"] = ("polling" if poll else "watching"), w.get("missing", "")
             _write_state()
-            async for changes in awatch(*targets, watch_filter=_filter(roots), debounce=DEBOUNCE_MS, step=200,
+            async for changes in awatch(*targets, watch_filter=wanted, debounce=DEBOUNCE_MS, step=200,
                                         stop_event=stop, recursive=True, force_polling=poll,
                                         poll_delay_ms=POLL_MS, ignore_permission_denied=True):
                 _queue(cid, {p for _, p in changes})
@@ -181,7 +182,7 @@ async def _watch(cid: str, roots: list[str], stop: asyncio.Event):
             raise
         except Exception as e:  # noqa: BLE001 — e.g. notifications unsupported on this share, or the drive went away
             log.warning("watcher %s: %s", cid, e)
-            if not all(Path(t).exists() for t in targets):
+            if len(await _live(targets)) < len(targets):
                 w["state"], w["error"] = "waiting", "a source is not available"
                 _write_state()
                 return  # the sync loop restarts it when the drive is back
@@ -201,9 +202,23 @@ def _stop(cid: str):
             w["catch_up"].cancel()
 
 
-def _live(roots: list[str]) -> list[str]:
-    """The sources that are there now; an unplugged drive must not stop the watching of the others."""
-    return [r for r in roots if Path(r).exists()]
+ANSWER = 10              # s: how long a source may take to answer; a NAS that is switched off takes up to 45
+_asked: dict[str, object] = {}  # source -> the question that Windows has not answered yet
+
+
+async def _live(roots: list[str]) -> list[str]:
+    """The sources that are there now; an unplugged drive must not stop the watching of the others. A NAS that does not answer is not
+    waited for, and not asked again before Windows has given up the last question."""
+    async def one(r: str) -> bool:
+        f = _asked.get(r)
+        if f is not None and not f.done():
+            return False
+        f = _asked[r] = netfolder.ask(netfolder.exists, r)
+        try:
+            return await asyncio.wait_for(asyncio.shield(asyncio.wrap_future(f)), ANSWER)
+        except asyncio.TimeoutError:
+            return False
+    return [r for r, there in zip(roots, await asyncio.gather(*map(one, roots))) if there]
 
 
 async def _sync():
@@ -212,9 +227,10 @@ async def _sync():
         if c["watch"]:
             # uploaded files are Flintbox's own copies: nothing to watch there
             wanted[c["id"]] = sorted(s for s in rag.local_sources(c) if not rag._under(s, str(rag.RAG_DIR)))
+    now = set(await _live(sorted({r for roots in wanted.values() for r in roots})))
     for cid in list(_watchers):
         w = _watchers[cid]
-        if wanted.get(cid) != w["roots"] or w["task"].done() or _live(w["roots"]) != w.get("live", w["roots"]):
+        if wanted.get(cid) != w["roots"] or w["task"].done() or [r for r in w["roots"] if r in now] != w.get("live", w["roots"]):
             _stop(cid)
     for cid, roots in wanted.items():
         if cid in _watchers:
@@ -223,7 +239,7 @@ async def _sync():
             _watchers[cid] = {"roots": roots, "task": asyncio.create_task(asyncio.sleep(0)), "stop": asyncio.Event(),
                               "state": "idle", "error": "no folder or file sources (web pages are not watched)"}
             continue
-        live = _live(roots)
+        live = [r for r in roots if r in now]
         if not live:
             _watchers[cid] = {"roots": roots, "live": live, "task": asyncio.create_task(asyncio.sleep(0)), "stop": asyncio.Event(),
                               "state": "waiting", "error": "a source is not available"}

@@ -21,7 +21,7 @@ from pathlib import Path
 
 import httpx
 
-from . import datafiles, doctext, rerank, tasks
+from . import datafiles, doctext, netfolder, rerank, tasks
 from .config import DATA_DIR, get_provider, load
 
 log = logging.getLogger("flintbox.rag")
@@ -235,11 +235,12 @@ def _set_sources(cid: str, add, remove, web) -> dict:
     remove = set(remove)
     src = [s for s in c["sources"] if s not in remove]
     wopts = {k: v for k, v in (c.get("web") or {}).items() if k not in remove}
+    same = lambda s: s if s.startswith(("http://", "https://")) else os.path.normcase(s).rstrip("\\/")  # \\NAS\Docs is \\nas\docs\
     for s in add:
         s = s.strip()
         if s.startswith(("http://", "https://")):
             s = check_url(s)
-        if s and s not in src:
+        if s and same(s) not in map(same, src):
             src.append(s)
         if s.startswith(("http://", "https://")):
             wopts[s] = {"depth": int((web or {}).get("depth", -1)), "max": int((web or {}).get("max", WEB_MAX))}
@@ -524,10 +525,10 @@ def watch_state(cid: str) -> dict | None:
 def _iter_files(src: str, unread: list[str] | None = None):
     """The files of a source. `unread` collects the folders that cannot be read now."""
     p = Path(src).expanduser()
-    if p.is_file():
+    if os.path.isfile(p):  # not p.is_file(): that raises some errors of a network and hides others
         if not _refused(p):
             yield p
-    elif p.is_dir():
+    elif os.path.isdir(p):
         for folder, dirs, files in os.walk(p, onerror=lambda e: unread.append(str(e.filename)) if unread is not None else None):
             dirs[:] = sorted(d for d in dirs if d.lower() not in SKIP_DIRS)
             for f in sorted(files):
@@ -933,9 +934,49 @@ def _store_doc(cid: str, path: str, title: str, mtime: float, size: int, chunks:
         _changed(cid)
 
 
+def _gone(path: str, root: Path) -> bool:
+    """Is an indexed file no longer there, or no longer one to index? "No" when only the connection to it is broken: Windows calls
+    that "file not found" as well."""
+    try:
+        os.stat(path)
+    except OSError as e:
+        code = getattr(e, "winerror", None)
+        return code in (2, 3, 267) if code else isinstance(e, (FileNotFoundError, NotADirectoryError))
+    return bool(_refused(Path(path))) if str(root) == path else not _wanted(Path(path), root)
+
+
+def _missing(root: Path, known: list[str], found: set[str]) -> tuple[set[str], bool]:
+    """(what is gone of the indexed files below a source, is the source itself there?). Asked in this order: a NAS that is lost
+    while its files are listed looks like a folder without files."""
+    gone = {p for p in known if p not in found and _under(p, str(root)) and _gone(p, root)}
+    return gone, netfolder.exists(root)
+
+
+def _look_at(files: list[Path], known: dict[str, dict], full: bool, sources: list[str], stopped) -> tuple[list, set[str]]:
+    """([(file, its state or the error)] of those to read, the sources that are lost)."""
+    out, lost = [], set()
+    for f in files:
+        if stopped():
+            break
+        path = str(f)
+        if any(_under(path, r) for r in lost):
+            continue
+        try:
+            st = os.stat(f)
+            if full or path not in known or abs(known[path]["mtime"] - st.st_mtime) >= 1:
+                out.append((f, st))
+        except OSError as e:
+            root = next((r for r in sources if _under(path, r)), None)
+            if root and not netfolder.exists(root):
+                lost.add(root)
+            else:
+                out.append((f, e))
+    return out, lost
+
+
 def _changed_files(coll: dict, paths: set[str]) -> tuple[list[Path], set[str]]:
     """For a watcher run: the files to (re)index among the changed paths, and the indexed paths that are gone."""
-    roots = [s for s in local_sources(coll) if Path(s).exists()]  # a vanished source keeps its index
+    roots = [s for s in local_sources(coll) if netfolder.exists(s)]  # a vanished source keeps its index
     files: dict[str, Path] = {}
     gone: set[str] = set()
     known = [d["path"] for d in docs(coll["id"])]
@@ -944,16 +985,17 @@ def _changed_files(coll: dict, paths: set[str]) -> tuple[list[Path], set[str]]:
         if root is None:
             continue
         f = Path(p)
-        if f.is_dir():
+        if os.path.isdir(f):
             files.update((str(x), x) for x in _iter_files(p))
             r = Path(root)
             if r != f and any(part.lower() in SKIP_DIRS for part in f.relative_to(r).parts):
                 files = {k: v for k, v in files.items() if not _under(k, p)}
-        elif _wanted(f, Path(root)) if Path(root).is_dir() else f.is_file() and not _refused(f):
+        elif _wanted(f, Path(root)) if os.path.isdir(root) else os.path.isfile(f) and not _refused(f):
             files[str(f)] = f
-        if not f.exists():
-            gone.update(k for k in known if _under(k, p))
-    return list(files.values()), gone
+        if not netfolder.exists(f):
+            gone.update(k for k in known if _under(k, p) and _gone(k, Path(root)))
+    there = [r for r in roots if netfolder.exists(r)]  # asked last: when a NAS goes, all its files seem to be deleted
+    return [f for f in files.values() if any(_under(str(f), r) for r in there)], {g for g in gone if any(_under(g, r) for r in there)}
 
 
 def start_index(cid: str, full: bool = False, paths: set[str] | None = None, local: bool = False) -> tasks.Task:
@@ -984,6 +1026,8 @@ def start_index(cid: str, full: bool = False, paths: set[str] | None = None, loc
         keep: list[str] = []  # local sources that are not there now: their documents stay indexed
         gone_paths: set[str] = set()
         unread: list[str] = []  # folders below them that cannot be read now
+        here: list[tuple[str, set[str]]] = []  # the others, with the files found in them
+        NOT_THERE = "not found (drive or folder not available) – kept its previous index"
         if paths is not None:
             files, gone_paths = await asyncio.to_thread(_changed_files, coll, paths)
         else:
@@ -991,18 +1035,27 @@ def start_index(cid: str, full: bool = False, paths: set[str] | None = None, loc
                 if s.startswith(("http://", "https://")):
                     if not local:
                         webs.append(s)
-                elif not Path(s).expanduser().exists():
+                elif not await netfolder.there(Path(s).expanduser()):
                     keep.append(s)
-                    errors.append(f"{s}: not found (drive or folder not available) – kept its previous index")
+                    errors.append(f"{s}: {NOT_THERE}")
                 else:
-                    files += await asyncio.to_thread(lambda s=s: list(_iter_files(s, unread)))
-                    if Path(s).expanduser().is_file() and (why := await asyncio.to_thread(_refused, Path(s).expanduser())):
+                    found = await asyncio.to_thread(lambda s=s: list(_iter_files(s, unread)))
+                    here.append((s, {str(f) for f in found}))
+                    files += found
+                    if why := await asyncio.to_thread(lambda p=Path(s).expanduser(): _refused(p) if os.path.isfile(p) else ""):
                         errors.append(f"{Path(s).name}: not indexed, {why}")
         known = {d["path"]: d for d in docs(cid)}
         for u in unread:
             if any(_under(p, u) for p in known):
                 keep.append(u)
                 errors.append(f"{u}: the folder cannot be read now – kept its previous index")
+        really_gone: set[str] = set()
+        for s, found in here:
+            gone, there = await asyncio.to_thread(_missing, Path(s).expanduser(), list(known), found)
+            really_gone |= gone
+            if not there:
+                keep.append(s)
+                errors.append(f"{s}: {NOT_THERE}")
         with _lock:  # stored without their text by Flintbox 0.24 or older: read them again
             for r in db().execute("SELECT path FROM docs d WHERE coll=? AND n_chunks>0 AND NOT EXISTS "
                                   "(SELECT 1 FROM chunks k WHERE k.doc=d.id)", (cid,)).fetchall():
@@ -1070,17 +1123,27 @@ def start_index(cid: str, full: bool = False, paths: set[str] | None = None, loc
                 retry.append(path)
 
         task.progress(0, len(files))
-        for i, f in enumerate(files):
+        roots = [str(Path(s).expanduser()) for s in local_sources(coll)]
+        lost: set[str] = set()
+        seen.update(map(str, files))
+        to_read, off = await asyncio.to_thread(_look_at, files, known, full, roots, lambda: task.cancelled)
+        done = len(files) - len(to_read)
+
+        def connection_lost(root: str):
+            lost.add(root)
+            if root not in keep:
+                errors.append(f"{root}: not available any more – what was not read yet follows with the next run")
+        for r in off:
+            connection_lost(r)
+        for i, (f, st) in enumerate(to_read, done):
             task.check()
             path = str(f)
-            if removed(path):
+            if removed(path) or any(_under(path, r) for r in lost):
                 continue
-            seen.add(path)
             task.progress(i, detail=f.name)
             try:
-                st = f.stat()
-                if not full and path in known and abs(known[path]["mtime"] - st.st_mtime) < 1:
-                    continue
+                if isinstance(st, OSError):
+                    raise st
                 text, missing = await asyncio.to_thread(doctext.extract, f, lambda: task.cancelled)
                 task.check()
                 if missing:
@@ -1089,7 +1152,11 @@ def start_index(cid: str, full: bool = False, paths: set[str] | None = None, loc
             except (asyncio.CancelledError, Superseded):
                 raise
             except Exception as e:  # noqa: BLE001
-                await failed(f.name, e, path)
+                root = next((r for r in roots if _under(path, r)), None)
+                if root and not isinstance(e, EmbedError) and not await netfolder.there(root):
+                    connection_lost(root)  # not one long wait and one error for every file
+                else:
+                    await failed(f.name, e, path)
 
         base = len(files)
         for w in webs:
@@ -1140,7 +1207,8 @@ def start_index(cid: str, full: bool = False, paths: set[str] | None = None, loc
         if paths is not None:
             gone_all = gone_paths & set(known)
         else:
-            gone_all = {p for p in set(known) - seen if not any(_under(p, k) for k in keep)}
+            gone_all = {p for p in set(known) - seen if not any(_under(p, k) for k in keep)
+                        and (p in really_gone or not any(_under(p, str(Path(s).expanduser())) for s, _ in here))}
         with _write():
             if _state(cid) != state:
                 raise Superseded

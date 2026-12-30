@@ -1180,6 +1180,20 @@ async def rag_sources(cid: str, body: dict = Body(...)):
     return c
 
 
+@app.post("/api/rag/folder")
+async def rag_folder(body: dict = Body(...)):
+    """A folder in the network as the user typed it -> its path, when Flintbox can read it; else the reason."""
+    from . import netfolder
+    try:
+        if not isinstance(body.get("path"), str):
+            raise ValueError(f"Enter the address of the folder, for example {netfolder.EXAMPLE}")
+        path = netfolder.clean(body["path"])
+        await netfolder.check(path)
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from None
+    return {"path": path}
+
+
 @app.post("/api/rag/collections/{cid}/upload")
 async def rag_upload(cid: str, body: dict = Body(...)):
     _collection(cid)

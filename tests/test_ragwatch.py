@@ -118,7 +118,7 @@ def test_only_one_process_watches(data_home):
     assert r.stdout.strip() == "False", r.stderr
 
 
-def test_a_missing_drive_does_not_stop_the_other_folders(tmp_path):
+def test_a_missing_drive_does_not_stop_the_other_folders(tmp_path, run):
     there = tmp_path / "there"
     there.mkdir()
-    assert ragwatch._live([str(there), str(tmp_path / "unplugged")]) == [str(there)]
+    assert run(ragwatch._live([str(there), str(tmp_path / "unplugged")])) == [str(there)]
