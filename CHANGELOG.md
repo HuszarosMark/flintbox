@@ -4,7 +4,7 @@ Versions follow [Semantic Versioning](https://semver.org) from 1.0.0 on: PATCH c
 something you rely on. The [versioning policy](VERSIONING.md) has the details. Before 1.0.0, patch builds were often not published
 separately; their changes are listed under the version they belong to.
 
-## Unreleased
+## 1.2.0 – 2026-12-30
 
 - **Knowledge bases find more.** With an embedding model, documents are now cut into passages of about 400 characters instead of 800; the
   chat model also gets the passage before and after each one it is given. The ranking model reads up to 24 passages instead of 12. In a
