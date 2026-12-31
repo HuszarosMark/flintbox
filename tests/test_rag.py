@@ -240,6 +240,7 @@ def kb(tmp_path):
     (src / "node_modules" / "skip.txt").write_text(LONG.format("ignored dependency") * 3, encoding="utf-8")
     (src / "image.png").write_bytes(b"\x89PNG")
     c = rag.create_collection(f"KB {tmp_path.name}", "test collection")
+    rag.update_collection(c["id"], pictures="")  # as in knowledge bases of older versions; test_pictures.py has the others
     rag.set_sources(c["id"], add=[str(src)])
     yield c["id"], src
     rag.delete_collection(c["id"])

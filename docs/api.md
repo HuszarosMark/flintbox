@@ -90,6 +90,7 @@ print(api.get(f"/api/sessions/{sid}").json()["messages"][-1]["content"])
 | `GET /api/rag/collections` | | the knowledge bases |
 | `POST /api/rag/collections` | `name`, `sources` (folders, files, web addresses), `embed_provider`, `embed_model` | the new knowledge base; indexing starts |
 | `POST /api/rag/folder` | `path` as typed, such as `smb://nas/docs` | `path` to use as a source, when the folder can be read; else an error with the reason |
+| `PATCH /api/rag/collections/{id}` | `pictures` (`""`, `"text"`, `"describe"`), `vision_provider`, `vision_model`, `vision_lang`, `description`, `embed_provider`, `embed_model`, `watch` | the knowledge base; index it afterwards |
 | `GET /api/rag/collections/{id}` | | the knowledge base with its `docs` |
 | `POST /api/rag/collections/{id}/index` | `full` | the indexing task |
 | `POST /api/rag/search` | `query`, `collections` (ids), `k` | excerpts: `text`, `title`, `path`, `part`, `score` |

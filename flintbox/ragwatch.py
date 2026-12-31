@@ -68,7 +68,7 @@ def _write_state():
         pass
 
 
-def _filter(roots: list[str]):
+def _filter(roots: list[str], cid: str = ""):
     """Only changes the indexer cares about: known document types, or paths without an extension (a folder that
     was moved or deleted). Skips Flintbox's own data, VCS and dependency folders, Office lock files."""
     from watchfiles import Change, DefaultFilter
@@ -94,7 +94,8 @@ def _filter(roots: list[str]):
                 return False
             if change == Change.deleted:
                 return True  # may have been a folder, whatever its name: the update drops what was under it
-            return n in files or p.suffix.lower() in rag.TEXT_EXT or not p.suffix or p.is_dir()  # "2025.12.01" is a folder
+            return n in files or p.suffix.lower() in rag.TEXT_EXT or not p.suffix or p.is_dir() \
+                or rag._is_picture(p) and rag.with_pictures(cid)  # "2025.12.01" is a folder
 
     return F(ignore_dirs=())  # it would also look at the folders above the source
 
@@ -166,7 +167,7 @@ async def _watch(cid: str, roots: list[str], stop: asyncio.Event):
 
     w = _watchers[cid]
     targets = await asyncio.to_thread(lambda: sorted({str(Path(r).parent) if os.path.isfile(r) else r for r in roots}))
-    wanted = await asyncio.to_thread(_filter, roots)
+    wanted = await asyncio.to_thread(_filter, roots, cid)
     poll = False
     while not stop.is_set():
         try:

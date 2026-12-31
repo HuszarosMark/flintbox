@@ -262,7 +262,8 @@ flintbox/
   tls.py            certificates of HTTPS model servers
   share.py          network sharing: this computer's models at http://<IP>:<port>/v1 for others
   rag.py            knowledge bases: chunking, crawler, FTS5 + vector search
-  doctext.py        text of PDF, Office and other documents; winocr.py reads scanned pages with Windows' OCR
+  doctext.py        text of PDF, Office and other documents; winocr.py reads scanned pages and pictures with Windows' OCR
+  pictures.py       pictures in knowledge bases: their text and descriptions
   rerank.py         the ranking model that sorts search results again
   graph.py          the knowledge graph: terms, connections and topics of a knowledge base
   hub.py            Hugging Face browser, Ollama pull, GGUF download

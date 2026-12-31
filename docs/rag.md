@@ -40,7 +40,7 @@ A knowledge base has any number of sources:
 | File | One file of a supported type, up to 30 MB (PDF: 200 MB) |
 | Folder | Every supported file below it, recursively. These folders are skipped: `.git`, `node_modules`, `.venv`, `venv`, `__pycache__`, `.idea`, `.vscode`, `dist`, `build`, `.next`, `.cache`, `target`, `site-packages` |
 | Network folder | A folder on a NAS or another computer, see [below](#folders-on-a-nas) |
-| Single file | Any file with text in it, also of a type that is not in the list below. Other files (an old `.doc`, a picture, a zip) are refused with a message |
+| Single file | Any file with text in it, also of a type that is not in the list below. Other files (an old `.doc`, a zip) are refused with a message |
 | Upload | Files dropped into the window, stored in the knowledge base's upload folder |
 | Website | Every page below an address, see [Website crawler](#website-crawler) |
 
@@ -50,6 +50,7 @@ A knowledge base has any number of sources:
 - web: `.html .htm .css .scss .vue .svelte`;
 - documents: `.pdf .docx .pptx .xlsx .odt`;
 - notebooks: `.ipynb`;
+- pictures, when the knowledge base takes them: `.jpg .jpeg .png .webp .bmp .gif .tif .tiff .heic .heif`, see [below](#pictures);
 - source code: `.py .js .ts .tsx .jsx .java .kt .c .h .cpp .hpp .cs .go .rs .rb .php .swift .scala .sql .sh .ps1 .bat .lua .r .m`.
 
 How the text is extracted (`doctext.py`):
@@ -63,6 +64,30 @@ How the text is extracted (`doctext.py`):
 - **CSV / TSV** as tables. **HTML** is reduced to its readable text, without scripts, styles and navigation markup.
 - Text files that are not UTF-8 are read as UTF-16 (with a byte order mark) or Windows-1250; web pages in the encoding they
   name.
+
+## Pictures
+
+*Pictures in the folders* in the details of a knowledge base has three settings:
+
+| Setting | What is indexed | Needs |
+|---|---|---|
+| **Leave them out** | Nothing | |
+| **Read the text in them** (new knowledge bases) | The printed text: receipts, signs, labels, screenshots | Windows; no model |
+| **Read and describe them** | The text and a description of 2 to 4 sentences | A model that can see pictures, from any connection |
+
+- Knowledge bases made with 1.3.0 or older leave pictures out until you choose something else.
+- **Text** is read by the text recognition built into Windows, on this computer, about 5 pictures a second. HEIC and WebP need the codec that Windows
+  offers in the Microsoft Store. Pictures below 50 pixels are skipped.
+- **Descriptions:** choose the model and the *Description language*, which should be the one you ask in. A GGUF model needs its `mmproj` file to see.
+  Flintbox sends each picture once, made smaller (768 pixels), and keeps the result: a rebuild or another search mode does not ask the model again.
+  If the model cannot be reached, documents are indexed as usual and the pictures follow with the next run.
+- **Privacy:** a model on this computer keeps the pictures here. A cloud service gets every picture in the folders.
+- Photos are found by what the description says. A small model gets things wrong, so check the picture itself. Faces, places and dates are not
+  recognised.
+
+**How well does it work?** With 400 pictures, pictures with text were among the first five results for nearly every question, photos for 86 %.
+Among 3,600 pictures it was only about 6 of 10 photos: [the measurement](search-test.md#pictures). For a whole photo library use a photo program such as
+Immich or PhotoPrism, for films a media server such as Jellyfin. Films are not read, but their subtitles (`.srt`, `.vtt`) are.
 
 ## Folders on a NAS
 
@@ -265,8 +290,8 @@ All knowledge bases live in one SQLite database: `~/.flintbox/rag/rag.db` (WAL m
 
 | Table | Columns | Meaning |
 |---|---|---|
-| `collections` | `id, name, description, embed_provider, embed_model, sources (JSON), web (JSON: per-site depth and limit), chunk_chars, created, indexed, rev, format` | One row per knowledge base |
-| `docs` | `id, coll, path, title, mtime, size, n_chunks, hash` | One row per file or web page; `path` is the file path or URL; `hash` is set for web pages |
+| `collections` | `id, name, description, embed_provider, embed_model, pictures, vision_provider, vision_model, vision_lang, sources (JSON), web (JSON: per-site depth and limit), chunk_chars, created, indexed, rev, format` | One row per knowledge base |
+| `docs` | `id, coll, path, title, mtime, size, n_chunks, hash, picture` | One row per file or web page; `path` is the file path or URL; `hash` is set for web pages, `picture` keeps what was read from a picture (JSON) |
 | `chunks` | `id, coll, doc, ord, text, vec` | One row per chunk; `ord` is its position in the document; `vec` is the normalised float32 vector (NULL without an embedding model) |
 | `chunks_fts` | `text` | FTS5 index over `chunks.text`, kept in sync by triggers |
 
@@ -325,5 +350,5 @@ model 32k of context when it fits: with 16k a long search has to be summarized o
 
 - Text recognition needs Windows. It reads printed text; handwriting and poor scans give errors, and tables in scans or
   PDFs lose their columns.
-- Scanned PDFs: images inside otherwise readable pages are not read.
+- Pictures inside PDF and Office documents are not read, except pages that are scans.
 - Pages that render their content only with JavaScript give little or no text.

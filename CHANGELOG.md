@@ -4,6 +4,14 @@ Versions follow [Semantic Versioning](https://semver.org) from 1.0.0 on: PATCH c
 something you rely on. The [versioning policy](VERSIONING.md) has the details. Before 1.0.0, patch builds were often not published
 separately; their changes are listed under the version they belong to.
 
+## Unreleased
+
+- **Knowledge bases read pictures.** The printed text in photos of receipts, signs and labels and in screenshots is read by Windows, without a
+  model; new knowledge bases do this by themselves. On request a model that can see also describes every picture, in the language you choose, so
+  photos are found by what is in them. Existing knowledge bases leave pictures out until you change *Pictures in the folders*.
+- The [search test](docs/search-test.md#pictures) shows how well that works: very well for pictures with text, well for some hundred photos, and
+  not well enough for a library of thousands.
+
 ## 1.3.0 – 2026-12-30
 
 - **Folders on a NAS** can be entered directly as a source of a knowledge base: `\\NAS\documents`. Flintbox checks the folder at once and says

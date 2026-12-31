@@ -98,12 +98,25 @@ the vectors (in `%USERPROFILE%\.flintbox\rag`).
 | Text and markup | `.txt`, `.md`, `.rst`, `.tex`, `.log`, subtitles (`.srt`, `.vtt`) and more |
 | Data | `.csv`, `.tsv`, `.json`, `.jsonl`, `.yaml`, `.toml`, `.ini`, `.xml` |
 | Web and notebooks | `.html`, `.css`, `.ipynb` and more |
+| Pictures | `.jpg`, `.png`, `.webp`, `.heic` and more, see *Pictures* below |
 | Source code | Python, JavaScript/TypeScript, Java, C/C++, C#, Go, Rust, PHP, SQL, PowerShell and about twenty more languages |
 
 In folders, everything is indexed recursively, except folders that hold tools rather than content: `.git`,
 `node_modules`, `.venv`, `__pycache__`, `build`, `dist` and similar. Files over 30 MB (PDF: 200 MB) are skipped. Scanned
 PDF pages are read with the text recognition built into Windows, offline, in the languages whose Windows language pack
 includes it.
+
+## Pictures
+
+*Pictures in the folders*, in the details of a knowledge base, says what happens with photos, receipts and screenshots:
+
+- **Leave them out:** only documents are indexed. Knowledge bases made with 1.3.0 or older start with this.
+- **Read the text in them:** Windows reads the printed text, on this computer and without a model. This is the setting of new knowledge bases.
+- **Read and describe them:** choose a model that can see pictures and the language you ask in, then press *Save and index*.
+  It takes one to three seconds per picture on a graphics card, and only once per picture.
+
+Pictures with text are found very well. Photos are found well among some hundred pictures and only moderately among thousands; for a whole photo
+library a photo program is the better choice. With a cloud model, every picture in the folders is sent to that service.
 
 ## The knowledge base list and details
 
@@ -116,7 +129,8 @@ clicking a card opens its details on the right.]]
 |---|---|
 | **Description** | Editable; the model sees it. |
 | **Search mode** | The embedding model. Changing it re-indexes the knowledge base. |
-| **Sources** | Every folder, file and website, with **×** to remove one. Drop files onto the box below to upload them, or use *choose files*, *folder*, *network folder (NAS)* or *website*. A file without text in it, such as a picture, is refused. |
+| **Sources** | Every folder, file and website, with **×** to remove one. Drop files onto the box below to upload them, or use *choose files*, *folder*, *network folder (NAS)* or *website*. A file that cannot be read, such as a zip, is refused. |
+| **Pictures in the folders** | What happens with pictures, see *Pictures* above. |
 | **Refresh** | Indexes what changed since the last run: new, changed and deleted files. |
 | **Full re-index** | Processes every document again. Rarely needed. Knowledge bases made with 1.1.0 or older offer it once as **Rebuild this knowledge base**: documents are then read in the new, better way. |
 | **Watch for changes…** | Keeps the index current by itself (see *Keeping knowledge bases current*). |
@@ -564,6 +578,9 @@ rephrase with the document's words, add an embedding model, or download the rank
 **Can I index scanned PDFs?**
 Yes. Pages without text are read with the text recognition built into Windows; nothing is installed or sent anywhere.
 Printed text works well. Handwriting and poor scans give errors, and tables in scans lose their columns.
+
+**Can I search my photos?**
+Yes, up to some hundred pictures: let a model that can see describe them (see *Pictures*). For text in pictures no model is needed.
 
 **Can two people use the same knowledge base?**
 Each Flintbox installation has its own index. Point both at the same shared folder with *Watch for changes*: each keeps

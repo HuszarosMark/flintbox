@@ -146,6 +146,31 @@ The first 66 questions of the benchmark, as measured then:
 | 0.18, without the ranking model | 55 % | 71 % | 80 % | 100 % | 0.3 s |
 | 0.18, with the ranking model | 67 % | 83 % | 88 % | 100 % | 2.9 s |
 
+## Pictures
+
+Can a photo be found with a Hungarian question? 400 pictures were indexed: 360 photos of [Crossmodal-3600](https://google.github.io/crossmodal-3600/)
+and 40 made-up ones with printed Hungarian text (receipts, signs, labels, notes), slightly turned and blurred. The questions: the shorter of two
+Hungarian captions that people wrote for each photo, 58 short searches such as "yellow bus", and one question for each picture with text. The short
+ones were written before any description was seen. Only the one picture that a question was made for counts. Search with `bge-m3` and the ranking
+model. The table shows how often the picture was **among the first five**:
+
+| What was indexed | Photos, by a caption | Photos, by a few words | Pictures with text | Time per picture |
+|---|---|---|---|---|
+| **Flintbox: text by Windows, description by Qwen3.5 4B in Hungarian** | **86 %** | **86 %** | **100 %** | 1.3 s |
+| Text by Windows only | – | – | 85 % | 0.2 s |
+| Qwen3.5 4B, instruction in Hungarian | 88 % | 83 % | 100 % | 1.3 s |
+| Qwen3.5 4B, descriptions in English | 75 % | 78 % | 98 % | 0.9 s |
+| Qwen3.5 2B, instruction in Hungarian | 76 % | 69 % | 98 % | 0.6 s |
+| Qwen3.5 2B, descriptions in English | 75 % | 67 % | 95 % | 0.4 s |
+| *For comparison: the other caption, written by a person* | *86 %* | *90 %* | | |
+
+- **Descriptions in the language of the questions** are found better. That is why the page asks for the language.
+- **Many pictures:** with 3,240 more photos in the index (these with captions by people instead of descriptions), the third row fell to 64 %,
+  57 % and 98 %. Many photos of a big library fit the same few words.
+- Most misses are wrong descriptions: the 4B model took tadpoles for insect eggs and did not recognise a ferret.
+- The descriptions were made on a laptop's RTX 3060 with 6 GB, two at a time. The made-up pictures have clean print; crumpled or handwritten paper is
+  harder. With 58 and 40 questions, one is about 2 %.
+
 ## How far to trust it
 
 - With 90 and 135 questions, one question is about 1 %. Differences of 2 or 3 % can be chance.

@@ -12,6 +12,17 @@ window.KB = (() => {
   }
   const hasEmb = () => S.cfg.providers.some(p => (p.models || []).some(m => EMB_RE.test(m)));
 
+  // pictures: which model describes them, in which language
+  function eyeOptions(cur) {
+    const opts = [];
+    for (const p of S.cfg.providers) for (const m of p.models || []) if (!EMB_RE.test(m)) opts.push([`${p.id}::${m}`, `${m} · ${p.name}`]);
+    if (cur && !opts.some(o => o[0] === cur)) opts.push([cur, cur.split("::")[1]]);
+    return '<option value="">Choose a model that can see pictures</option>' + opts.map(([v, t]) => `<option value="${esc(v)}" ${v === cur ? "selected" : ""}>${esc(t)}</option>`).join("");
+  }
+  function myLanguage() {
+    try { return new Intl.DisplayNames(["en"], { type: "language" }).of(navigator.language.split("-")[0]) || "English"; } catch { return "English"; }
+  }
+
   // "example.com/docs" -> "https://example.com/docs"; "" when it cannot be an address
   function webAddress(s) {
     s = s.trim(); if (!s || /\s/.test(s)) return "";
@@ -146,7 +157,7 @@ window.KB = (() => {
     const d = $("#kbDetail"); d.style.display = "";
     const c = await api(`/api/rag/collections/${id}`).catch(() => null);
     if (!c) { d.style.display = "none"; return; }
-    const drawnFrom = JSON.stringify([id, c.name, c.description, c.embed_provider, c.embed_model, c.sources, c.web, c.watch, !!c.n_chunks, c.outdated && !c.task]);
+    const drawnFrom = JSON.stringify([id, c.name, c.description, c.embed_provider, c.embed_model, c.pictures, c.vision_provider, c.vision_model, c.vision_lang, c.sources, c.web, c.watch, !!c.n_chunks, c.outdated && !c.task]);
     if (quiet && d.dataset.from === drawnFrom) return live(d, c);  // what is typed, open or found below stays
     if (quiet && d.dataset.id === id && d.contains(document.activeElement) && /INPUT|SELECT/.test(document.activeElement.tagName)) return live(d, c);
     d.dataset.id = id; d.dataset.from = drawnFrom;
@@ -154,6 +165,11 @@ window.KB = (() => {
     d.innerHTML = `<div class="row"><h3 class="grow">${esc(c.name)}</h3>${c.n_chunks ? `<button class="btn sm" id="kGraph">${icon("graph", 14)} Graph</button>` : ""}<button class="ibtn" id="kDel" title="Delete">${icon("trash", 15)}</button></div>
       <div class="field"><label>Description (the model sees it too)</label><input class="inp" id="kDesc" value="${esc(c.description || "")}" placeholder="e.g. Company policies, 2025"></div>
       <div class="field"><label>Search mode</label><select class="inp" id="kEmb">${embOptions(emb)}</select></div>
+      <div class="field"><label for="kPic">Pictures in the folders</label><select class="inp" id="kPic">${[["", "Leave them out"], ["text", "Read the text in them"], ["describe", "Read and describe them (needs a model)"]].map(([v, t]) => `<option value="${v}" ${v === (c.pictures || "") ? "selected" : ""}>${t}</option>`).join("")}</select></div>
+      <div id="kEye" class="box" style="margin-bottom:12px${c.pictures === "describe" ? "" : ";display:none"}"><div class="grid2"><div class="field"><label for="kEyeM">Model</label><select class="inp" id="kEyeM">${eyeOptions(c.vision_model ? `${c.vision_provider}::${c.vision_model}` : "")}</select></div>
+        <div class="field"><label for="kEyeL">Description language</label><input class="inp" id="kEyeL" maxlength="40" value="${esc(c.vision_lang || myLanguage())}"></div></div>
+        <div class="faint" style="font-size:12px;margin-bottom:8px">Choose the language you ask in. Every picture is sent to this model once, which takes about 1 to 3 seconds each on a graphics card. With a cloud service the pictures leave this computer. Good for some hundred pictures between documents; for a whole photo library a photo program is the better choice.</div>
+        <div class="btns"><button class="btn sm pri" id="kEyeGo">Save and index</button></div></div>
       <div class="sec"><h4>Sources</h4><div id="kSrc" class="srclist"></div>
         <div class="drop" id="kDrop">Drop files here, or <a href="#" id="kFiles">choose files</a> · <a href="#" id="kFolder">folder</a> · <a href="#" id="kNas">network folder (NAS)</a> · <a href="#" id="kUrl">website</a></div>
         <div id="kNet" class="box" style="display:none;margin-top:8px"><div class="field"><label for="kNp">Folder on a NAS or another computer</label><input class="inp mono" id="kNp" placeholder="\\\\NAS\\documents" spellcheck="false"></div>
@@ -236,6 +252,20 @@ window.KB = (() => {
       await api(`/api/rag/collections/${id}`, { method: "PATCH", body: { embed_provider: p, embed_model: m } });
       if (c.sources.length) { await api(`/api/rag/collections/${id}/index`, { method: "POST" }); toast("Search mode changed – re-indexing"); }
       load();
+    };
+    const pictures = async set => {
+      try { await api(`/api/rag/collections/${id}`, { method: "PATCH", body: set }); } catch (e) { toast(e.message); return; }
+      if (c.sources.length) { await api(`/api/rag/collections/${id}/index`, { method: "POST" }); toast("Changed – re-indexing"); }
+      changed();
+    };
+    d.querySelector("#kPic").onchange = e => {
+      d.querySelector("#kEye").style.display = e.target.value === "describe" ? "" : "none";
+      if (e.target.value !== "describe") return pictures({ pictures: e.target.value });  // describing starts with its own button
+    };
+    d.querySelector("#kEyeGo").onclick = () => {
+      const [p, m] = d.querySelector("#kEyeM").value.split("::");
+      if (!m) return toast("Choose the model that describes the pictures");
+      return pictures({ pictures: "describe", vision_provider: p, vision_model: m, vision_lang: d.querySelector("#kEyeL").value });
     };
     const hitsHtml = hits => hits.map((h, i) => `<div class="hit"><div class="faint">[${i + 1}] <b>${esc(h.title)}</b> · part ${h.part}/${h.parts}</div><div class="txt">${esc(h.text.slice(0, 420))}${h.text.length > 420 ? "…" : ""}</div></div>`).join("");
     const ask = async () => {

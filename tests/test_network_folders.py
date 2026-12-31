@@ -213,11 +213,11 @@ def test_documents_stay_when_the_nas_is_lost_while_its_files_are_listed(nas, run
     run(index(cid))
     real, seen = rag._wanted, []
 
-    def wanted(f, root=None):
+    def wanted(f, *a):
         seen.append(f)
         if len(seen) == after:
             off(src)
-        return real(f, root)
+        return real(f, *a)
     monkeypatch.setattr(rag, "_wanted", wanted)
     t = run(index(cid))
     monkeypatch.undo()

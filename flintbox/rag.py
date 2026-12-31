@@ -21,7 +21,7 @@ from pathlib import Path
 
 import httpx
 
-from . import datafiles, doctext, netfolder, rerank, tasks
+from . import datafiles, doctext, netfolder, pictures, rerank, tasks, winocr
 from .config import DATA_DIR, get_provider, load
 
 log = logging.getLogger("flintbox.rag")
@@ -67,7 +67,14 @@ def _baseline(c: sqlite3.Connection):
     datafiles.add_columns(c, "docs", {"hash": "TEXT DEFAULT ''"})
 
 
-MIGRATIONS = [_baseline]  # append only: a database remembers how many of them it has
+def _pictures(c: sqlite3.Connection):
+    """Migration 2: pictures as documents. `docs.picture` keeps what was read from one, see pictures.py."""
+    datafiles.add_columns(c, "collections", {"pictures": "TEXT DEFAULT ''", "vision_provider": "TEXT DEFAULT ''",
+                                             "vision_model": "TEXT DEFAULT ''", "vision_lang": "TEXT DEFAULT ''"})
+    datafiles.add_columns(c, "docs", {"picture": "TEXT DEFAULT ''"})
+
+
+MIGRATIONS = [_baseline, _pictures]  # append only: a database remembers how many of them it has
 
 
 def db() -> sqlite3.Connection:
@@ -161,20 +168,30 @@ def create_collection(name: str, description: str = "", embed_provider: str = ""
         cid = _slug(name)
         for t in ("chunks", "docs"):  # left by a run that went on after a knowledge base of this name was deleted
             db().execute(f"DELETE FROM {t} WHERE coll=?", (cid,))
-        db().execute("INSERT INTO collections(id,name,description,embed_provider,embed_model,created,chunk_chars,format) "
-                     "VALUES(?,?,?,?,?,?,?,?)",
-                     (cid, name.strip() or cid, description, embed_provider, embed_model, time.time(), _size(embed_model), FORMAT))
+        db().execute("INSERT INTO collections(id,name,description,embed_provider,embed_model,created,chunk_chars,format,pictures) "
+                     "VALUES(?,?,?,?,?,?,?,?,?)",
+                     (cid, name.strip() or cid, description, embed_provider, embed_model, time.time(), _size(embed_model), FORMAT,
+                      "text" if winocr.IS_WIN else ""))
     return get_collection(cid)
 
 
+PICTURES = ("pictures", "vision_provider", "vision_model", "vision_lang")  # the settings for pictures
+
+
 def update_collection(cid: str, **kw) -> dict:
-    allowed = {"name", "description", "embed_provider", "embed_model", "chunk_chars", "watch"}
+    allowed = {"name", "description", "embed_provider", "embed_model", "chunk_chars", "watch", *PICTURES}
     old = get_collection(cid)
     if not old:
         raise KeyError(cid)
     sets = {k: v for k, v in kw.items() if k in allowed}
     if "watch" in sets:
         sets["watch"] = 1 if sets["watch"] else 0
+    if "vision_lang" in sets:
+        sets["vision_lang"] = pictures.language(sets["vision_lang"])
+    if (mode := sets.get("pictures", old["pictures"])) not in pictures.MODES:
+        raise ValueError("pictures can be \"\", \"text\" or \"describe\"")
+    if mode == "describe" and not sets.get("vision_model", old["vision_model"]):
+        raise ValueError("Choose the model that describes the pictures")
     if bool(sets.get("embed_model", old["embed_model"])) != bool(old["embed_model"]) and old["chunk_chars"] == _size(old["embed_model"]):
         sets.setdefault("chunk_chars", _size(sets["embed_model"]))  # everything is read again below; a size of the user's own stays
     if sets:
@@ -186,6 +203,9 @@ def update_collection(cid: str, **kw) -> dict:
                 _changed(cid)
                 # force re-embed on next index: files by mtime, web pages by content hash
                 db().execute("UPDATE docs SET mtime=0, hash='' WHERE coll=?", (cid,))
+            if any(sets.get(k, old[k]) != old[k] for k in PICTURES):  # read the pictures again with the next index
+                db().executemany("UPDATE docs SET mtime=0 WHERE id=?",
+                                 [(d["id"],) for d in docs(cid) if _is_picture(d["path"])])
     return get_collection(cid)
 
 
@@ -469,9 +489,19 @@ async def embed(provider_id: str, model: str, texts: list[str], kind: str = "doc
 
 
 # ------------------------------------------------------------------ indexing
-def _wanted(f: Path, root: Path | None = None) -> bool:
-    """A file the indexer takes: a known text/document type, not too big, not an Office lock or temp file."""
-    if f.name.startswith(("~$", ".~lock")) or f.suffix.lower() not in TEXT_EXT:
+def _is_picture(path: str | Path) -> bool:
+    return not str(path).startswith(("http://", "https://")) and Path(path).suffix.lower() in pictures.EXT
+
+
+def with_pictures(cid: str) -> bool:
+    with _lock:
+        r = db().execute("SELECT pictures FROM collections WHERE id=?", (cid,)).fetchone()
+    return bool(r and r["pictures"])
+
+
+def _wanted(f: Path, root: Path | None = None, pics: bool = False) -> bool:
+    """A file the indexer takes: a known text/document type (`pics`: or a picture), not too big, not an Office lock or temp file."""
+    if f.name.startswith(("~$", ".~lock")) or f.suffix.lower() not in TEXT_EXT and not (pics and _is_picture(f)):
         return False
     if root is not None and root != f and any(part.lower() in SKIP_DIRS for part in f.relative_to(root).parts[:-1]):
         return False
@@ -481,13 +511,15 @@ def _wanted(f: Path, root: Path | None = None) -> bool:
         return False
 
 
-def _refused(f: Path) -> str:
+def _refused(f: Path, pics: bool = False) -> str:
     """Why a file the user chose is not taken; "" when it is. Unlike in a folder, any plain text will do."""
-    if _wanted(f):
+    if _wanted(f, None, pics):
         return ""
     try:
         if f.stat().st_size > MAX_FILE and f.suffix.lower() != ".pdf" or f.stat().st_size > MAX_PDF:
             return "too large"
+        if _is_picture(f):
+            return "pictures are switched off for this knowledge base"
         with open(f, "rb") as fh:
             return "this type of file cannot be read" if f.suffix.lower() in TEXT_EXT or doctext.binary(fh.read(4096)) else ""
     except OSError as e:
@@ -522,17 +554,17 @@ def watch_state(cid: str) -> dict | None:
     return (st.get("collections") or {}).get(cid)
 
 
-def _iter_files(src: str, unread: list[str] | None = None):
+def _iter_files(src: str, unread: list[str] | None = None, pics: bool = False):
     """The files of a source. `unread` collects the folders that cannot be read now."""
     p = Path(src).expanduser()
     if os.path.isfile(p):  # not p.is_file(): that raises some errors of a network and hides others
-        if not _refused(p):
+        if not _refused(p, pics):
             yield p
     elif os.path.isdir(p):
         for folder, dirs, files in os.walk(p, onerror=lambda e: unread.append(str(e.filename)) if unread is not None else None):
             dirs[:] = sorted(d for d in dirs if d.lower() not in SKIP_DIRS)
             for f in sorted(files):
-                if _wanted(Path(folder, f)):
+                if _wanted(Path(folder, f), None, pics):
                     yield Path(folder, f)
 
 
@@ -903,13 +935,13 @@ class Superseded(Exception):
 
 
 def _state(cid: str) -> tuple | None:
-    """What a run depends on: when the knowledge base was made and how it is embedded. None: it is gone."""
-    r = db().execute("SELECT created, embed_provider, embed_model FROM collections WHERE id=?", (cid,)).fetchone()
+    """What a run depends on: when the knowledge base was made, how it is embedded and how pictures are read. None: it is gone."""
+    r = db().execute(f"SELECT created, embed_provider, embed_model, {', '.join(PICTURES)} FROM collections WHERE id=?", (cid,)).fetchone()
     return tuple(r) if r else None
 
 
 def _store_doc(cid: str, path: str, title: str, mtime: float, size: int, chunks: list[str],
-               vecs: list[list[float]] | None, h: str = "", state: tuple | None = None, removed=lambda path: False):
+               vecs: list[list[float]] | None, h: str = "", state: tuple | None = None, removed=lambda path: False, picture: str = ""):
     if vecs is not None and len(vecs) != len(chunks):
         raise EmbedError(f"Embedding error: {len(vecs)} vectors for {len(chunks)} passages")
     clean = lambda s: s.encode("utf-8", "replace").decode("utf-8")  # half an emoji cannot be stored  # noqa: E731
@@ -923,18 +955,18 @@ def _store_doc(cid: str, path: str, title: str, mtime: float, size: int, chunks:
         old = c.execute("SELECT id FROM docs WHERE coll=? AND path=?", (cid, path)).fetchone()
         if old:
             c.execute("DELETE FROM chunks WHERE doc=?", (old["id"],))
-            c.execute("UPDATE docs SET title=?, mtime=?, size=?, n_chunks=?, hash=? WHERE id=?",
-                      (title, mtime, size, len(chunks), h, old["id"]))
+            c.execute("UPDATE docs SET title=?, mtime=?, size=?, n_chunks=?, hash=?, picture=? WHERE id=?",
+                      (title, mtime, size, len(chunks), h, picture, old["id"]))
             did = old["id"]
         else:
-            did = c.execute("INSERT INTO docs(coll,path,title,mtime,size,n_chunks,hash) VALUES(?,?,?,?,?,?,?)",
-                            (cid, path, title, mtime, size, len(chunks), h)).lastrowid
+            did = c.execute("INSERT INTO docs(coll,path,title,mtime,size,n_chunks,hash,picture) VALUES(?,?,?,?,?,?,?,?)",
+                            (cid, path, title, mtime, size, len(chunks), h, picture)).lastrowid
         c.executemany("INSERT INTO chunks(coll,doc,ord,text,vec) VALUES(?,?,?,?,?)",
                       [(cid, did, *r) for r in rows])
         _changed(cid)
 
 
-def _gone(path: str, root: Path) -> bool:
+def _gone(path: str, root: Path, pics: bool = False) -> bool:
     """Is an indexed file no longer there, or no longer one to index? "No" when only the connection to it is broken: Windows calls
     that "file not found" as well."""
     try:
@@ -942,13 +974,13 @@ def _gone(path: str, root: Path) -> bool:
     except OSError as e:
         code = getattr(e, "winerror", None)
         return code in (2, 3, 267) if code else isinstance(e, (FileNotFoundError, NotADirectoryError))
-    return bool(_refused(Path(path))) if str(root) == path else not _wanted(Path(path), root)
+    return bool(_refused(Path(path), pics)) if str(root) == path else not _wanted(Path(path), root, pics)
 
 
-def _missing(root: Path, known: list[str], found: set[str]) -> tuple[set[str], bool]:
+def _missing(root: Path, known: list[str], found: set[str], pics: bool = False) -> tuple[set[str], bool]:
     """(what is gone of the indexed files below a source, is the source itself there?). Asked in this order: a NAS that is lost
     while its files are listed looks like a folder without files."""
-    gone = {p for p in known if p not in found and _under(p, str(root)) and _gone(p, root)}
+    gone = {p for p in known if p not in found and _under(p, str(root)) and _gone(p, root, pics)}
     return gone, netfolder.exists(root)
 
 
@@ -979,21 +1011,21 @@ def _changed_files(coll: dict, paths: set[str]) -> tuple[list[Path], set[str]]:
     roots = [s for s in local_sources(coll) if netfolder.exists(s)]  # a vanished source keeps its index
     files: dict[str, Path] = {}
     gone: set[str] = set()
-    known = [d["path"] for d in docs(coll["id"])]
+    known, pics = [d["path"] for d in docs(coll["id"])], bool(coll["pictures"])
     for p in paths:
         root = next((r for r in roots if _under(p, r)), None)
         if root is None:
             continue
         f = Path(p)
         if os.path.isdir(f):
-            files.update((str(x), x) for x in _iter_files(p))
+            files.update((str(x), x) for x in _iter_files(p, None, pics))
             r = Path(root)
             if r != f and any(part.lower() in SKIP_DIRS for part in f.relative_to(r).parts):
                 files = {k: v for k, v in files.items() if not _under(k, p)}
-        elif _wanted(f, Path(root)) if os.path.isdir(root) else os.path.isfile(f) and not _refused(f):
+        elif _wanted(f, Path(root), pics) if os.path.isdir(root) else os.path.isfile(f) and not _refused(f, pics):
             files[str(f)] = f
         if not netfolder.exists(f):
-            gone.update(k for k in known if _under(k, p) and _gone(k, Path(root)))
+            gone.update(k for k in known if _under(k, p) and _gone(k, Path(root), pics))
     there = [r for r in roots if netfolder.exists(r)]  # asked last: when a NAS goes, all its files seem to be deleted
     return [f for f in files.values() if any(_under(str(f), r) for r in there)], {g for g in gone if any(_under(g, r) for r in there)}
 
@@ -1021,6 +1053,7 @@ def start_index(cid: str, full: bool = False, paths: set[str] | None = None, loc
         import hashlib
         task.progress(detail="Collecting files…")
         files: list[Path] = []
+        pics = bool(coll["pictures"])
         webs: list[str] = []
         errors: list[str] = []
         keep: list[str] = []  # local sources that are not there now: their documents stay indexed
@@ -1039,10 +1072,10 @@ def start_index(cid: str, full: bool = False, paths: set[str] | None = None, loc
                     keep.append(s)
                     errors.append(f"{s}: {NOT_THERE}")
                 else:
-                    found = await asyncio.to_thread(lambda s=s: list(_iter_files(s, unread)))
+                    found = await asyncio.to_thread(lambda s=s: list(_iter_files(s, unread, pics)))
                     here.append((s, {str(f) for f in found}))
                     files += found
-                    if why := await asyncio.to_thread(lambda p=Path(s).expanduser(): _refused(p) if os.path.isfile(p) else ""):
+                    if why := await asyncio.to_thread(lambda p=Path(s).expanduser(): _refused(p, pics) if os.path.isfile(p) else ""):
                         errors.append(f"{Path(s).name}: not indexed, {why}")
         known = {d["path"]: d for d in docs(cid)}
         for u in unread:
@@ -1051,7 +1084,7 @@ def start_index(cid: str, full: bool = False, paths: set[str] | None = None, loc
                 errors.append(f"{u}: the folder cannot be read now – kept its previous index")
         really_gone: set[str] = set()
         for s, found in here:
-            gone, there = await asyncio.to_thread(_missing, Path(s).expanduser(), list(known), found)
+            gone, there = await asyncio.to_thread(_missing, Path(s).expanduser(), list(known), found, pics)
             really_gone |= gone
             if not there:
                 keep.append(s)
@@ -1087,8 +1120,10 @@ def start_index(cid: str, full: bool = False, paths: set[str] | None = None, loc
             size = _size(coll["embed_model"])
             update_collection(cid, chunk_chars=size)
 
-        async def store(path: str, title: str, text: str, mtime: float, fsize: int, h: str = "", headings: bool = True):
+        async def store(path: str, title: str, text: str, mtime: float, fsize: int, h: str = "", headings: bool = True, picture: str = ""):
             chunks = await asyncio.to_thread(chunk_text, text, size, size // 10, headings)
+            if not chunks and _is_picture(path) and text.strip():  # a label with a part number: too short for a passage of a document, all there is here
+                chunks = [text.strip()]
             vecs = None
             if emb and chunks:
                 vecs = []
@@ -1098,7 +1133,7 @@ def start_index(cid: str, full: bool = False, paths: set[str] | None = None, loc
                         vecs += await embed(emb[0], emb[1], [f"{title}\n{c}" for c in chunks[b:b + 32]])
                     except httpx.TransportError as e:
                         raise EmbedError(f"The embedding model {emb[1]} cannot be reached: {e or type(e).__name__}", down=True) from None
-            await asyncio.to_thread(_store_doc, cid, path, title, mtime, fsize, chunks, vecs, h, state, removed)
+            await asyncio.to_thread(_store_doc, cid, path, title, mtime, fsize, chunks, vecs, h, state, removed, picture)
             stats["chunks"] += len(chunks)
 
         broken = 0  # refused by the embedding model, one after the other
@@ -1128,6 +1163,22 @@ def start_index(cid: str, full: bool = False, paths: set[str] | None = None, loc
         seen.update(map(str, files))
         to_read, off = await asyncio.to_thread(_look_at, files, known, full, roots, lambda: task.cancelled)
         done = len(files) - len(to_read)
+        to_read.sort(key=lambda x: _is_picture(x[0]))  # documents first: pictures take longer
+        look = [f for f, st in to_read if _is_picture(f) and not isinstance(st, OSError)]
+        reader, waiting = pictures.Reader(coll), []
+
+        async def picture(f: Path, st) -> tuple[str, str, str]:
+            """(text, what is missing, what to keep with the document)"""
+            nonlocal look
+            with _lock:
+                r = db().execute("SELECT picture FROM docs WHERE coll=? AND path=?", (cid, str(f))).fetchone()
+            was = json.loads(r["picture"]) if r and r["picture"] else {}
+            if [was.get(k) for k in ("mtime", "size", "how")] == [st.st_mtime, st.st_size, reader.how]:
+                return was["text"], "", r["picture"]
+            look = look[look.index(f):]
+            text, missing = await reader.text(f, look, lambda: task.cancelled)
+            now = {"mtime": st.st_mtime, "size": st.st_size, "how": reader.how, "text": text.encode("utf-8", "replace").decode("utf-8")}
+            return text, missing, "" if missing else json.dumps(now, ensure_ascii=False)
 
         def connection_lost(root: str):
             lost.add(root)
@@ -1144,11 +1195,17 @@ def start_index(cid: str, full: bool = False, paths: set[str] | None = None, loc
             try:
                 if isinstance(st, OSError):
                     raise st
-                text, missing = await asyncio.to_thread(doctext.extract, f, lambda: task.cancelled)
+                keep_text = ""
+                if _is_picture(f):
+                    text, missing, keep_text = await picture(f, st)
+                else:
+                    text, missing = await asyncio.to_thread(doctext.extract, f, lambda: task.cancelled)
                 task.check()
                 if missing:
                     errors.append(f"{f.name}: {missing}")
-                await store(path, f.name, text, st.st_mtime, st.st_size, headings=f.suffix.lower() in doctext.HEADED)
+                await store(path, f.name, text, st.st_mtime, st.st_size, headings=f.suffix.lower() in doctext.HEADED, picture=keep_text)
+            except pictures.Waiting:
+                waiting.append(path)
             except (asyncio.CancelledError, Superseded):
                 raise
             except Exception as e:  # noqa: BLE001
@@ -1158,6 +1215,9 @@ def start_index(cid: str, full: bool = False, paths: set[str] | None = None, loc
                 else:
                     await failed(f.name, e, path)
 
+        if waiting:
+            errors.append(f"{len(waiting)} picture{'s' if len(waiting) > 1 else ''} not read: {reader.stop}. They follow with the next run.")
+            retry += waiting if reader.again else []
         base = len(files)
         for w in webs:
             if removed(w):

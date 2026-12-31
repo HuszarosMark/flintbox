@@ -1159,7 +1159,10 @@ def _collection(cid: str):
 @app.patch("/api/rag/collections/{cid}")
 async def rag_patch(cid: str, body: dict = Body(...)):
     _collection(cid)
-    return rag.update_collection(cid, **body)
+    try:
+        return rag.update_collection(cid, **body)
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from None
 
 
 @app.delete("/api/rag/collections/{cid}")

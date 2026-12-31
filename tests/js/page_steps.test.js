@@ -232,6 +232,32 @@ test("pressing Add again while the NAS is asked does not add it twice", async ()
   const all = [p.byId("kNgo").onclick(), p.byId("kNgo").onclick()]; go(); await Promise.all(all); await settle();
   assert.deepEqual(added(p), [["\\\\nas\\docs"]]);
 });
+
+// Pictures: the setting is sent at once, describing only with a model and its own button.
+async function pics(kb) {
+  const p = page((m, u, b) => { if (m === "PATCH") Object.assign(kb, b); return u === "/api/rag/collections" ? [kb] : u.startsWith("/api/rag/collections/k1") ? kb : u === "/api/rag/rerank" ? { installed: true, enabled: true } : undefined; }, ["knowledge.js"]);
+  p.S.cfg = { ...p.S.cfg, providers: [{ id: "e", name: "Engine", models: ["see-4b", "bge-m3"] }] };
+  await opened(p);
+  return p;
+}
+const sent = p => p.calls.filter(c => c.method === "PATCH").map(c => c.body);
+test("pictures are switched off at once and the knowledge base is indexed again", async () => {
+  const p = await pics({ ...KB, sources: ["C:\\docs"], pictures: "text" });
+  await p.byId("kPic").onchange({ target: { value: "" } }); await settle();
+  assert.deepEqual(sent(p), [{ pictures: "" }]);
+  assert.ok(p.calls.some(c => c.path === "/api/rag/collections/k1/index"));
+});
+test("describing pictures waits for a model and sends the language", async () => {
+  const p = await pics({ ...KB, sources: ["C:\\docs"], pictures: "text" });
+  await p.byId("kPic").onchange({ target: { value: "describe" } }); await settle();
+  assert.equal(p.byId("kEye").style.display, "");
+  p.byId("kEyeM").value = ""; await p.byId("kEyeGo").onclick(); await settle();
+  assert.deepEqual(sent(p), []);
+  const models = p.byId("kEyeM").children.map(o => o.value || ""); assert.deepEqual(models, ["", "e::see-4b"]);
+  p.byId("kEyeM").value = "e::see-4b"; p.byId("kEyeL").value = "Hungarian";
+  await p.byId("kEyeGo").onclick(); await settle();
+  assert.deepEqual(sent(p), [{ pictures: "describe", vision_provider: "e", vision_model: "see-4b", vision_lang: "Hungarian" }]);
+});
 test("a new knowledge base takes a network folder that was typed but not added, and waits while it is wrong", async () => {
   let ok = false; const p = knowledge(x => ok ? { path: x } : new Error("nas has no shared folder called docs."));
   p.S.view = "knowledge"; await p.ctx.window.KB.render(); await settle();
