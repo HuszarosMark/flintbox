@@ -134,6 +134,7 @@ window.ModelSettings = (() => {
           + field("MoE experts on CPU (--n-cpu-moe, manual memory)", num("ncmoe", m.ncmoe || 0, 'min="0"'))
           + field("LoRA scale", num("scale", m.loras?.[0]?.scale ?? 1, `step="0.1" min="0" max="2" ${m.loras?.length ? "" : "disabled"}`))
           + field("Draft model (speculative decoding, GGUF)", `<input class="inp mono" data-k="draft" value="${esc(m.draft || "")}">`)
+          + field("File for seeing pictures (mmproj, GGUF)", `<input class="inp mono" data-k="mmproj" value="${esc(m.mmproj || "")}" placeholder="empty: text only">`)
           + field("Extra flags", `<input class="inp mono" data-k="extra" value="${esc(m.extra || "")}" placeholder="e.g. --temp 0.7">`)}</div>
       <div class="btns"></div><div class="logbox" style="display:none;margin-top:8px"></div>`);
     const draft = M.draft.get(m.id) || {};  // what was typed stays when the list is drawn again
@@ -143,7 +144,7 @@ window.ModelSettings = (() => {
     }
     const v = k => b.querySelector(`[data-k="${k}"]`).value, bar = b.querySelector(".btns"), log = b.querySelector(".logbox"), plan = b.querySelector('[data-a="plan"]');
     bar.append(button("Save", "btn sm pri", x => {
-      const body = poly ? { ctx: +v("ctx"), extra: v("extra").trim() } : { mem: v("mem"), ctx: +v("ctx"), kv: v("kv"), ncmoe: v("mem") === "auto" ? 0 : +v("ncmoe"), draft: v("draft").trim(), extra: v("extra").trim() };
+      const body = poly ? { ctx: +v("ctx"), extra: v("extra").trim() } : { mem: v("mem"), ctx: +v("ctx"), kv: v("kv"), ncmoe: v("mem") === "auto" ? 0 : +v("ncmoe"), draft: v("draft").trim(), mmproj: v("mmproj").trim(), extra: v("extra").trim() };
       if (!poly && m.loras?.length) body.loras = m.loras.map((l, i) => i ? l : { ...l, scale: +v("scale") });
       return change(x, async () => { await api(`/api/engine/models/${m.id}`, { method: "PATCH", body }); M.draft.delete(m.id); toast("Saved"); });
     }));

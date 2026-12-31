@@ -65,6 +65,7 @@ ROOM: dict[str, int] = {}  # engine id -> smaller VRAM reserve (MiB) of the runn
 ROOM_MIB = 512  # PolyStrata refuses a longer context when less than half its reserve would stay free
 FREED = {"t": 0.0}  # when a model that held VRAM was last stopped: the driver gives the memory back a moment later
 CPU_CHECK: dict[str, float] = {}  # engine id -> when a model that runs on the CPU was last checked for a better place
+EYES_WORK_MIB = 300  # what reading a picture needs on the card beside the mmproj file itself
 MIN_FREE_MIB = 192  # less free VRAM than this after a start: Windows starts paging VRAM to RAM (very slow)
 
 
@@ -249,10 +250,14 @@ def upsert(spec: dict) -> dict:
     if not cur:
         cur = {"id": spec.get("id") or uuid.uuid4().hex[:8], "port": _free_port(), "created": time.time()}
         engines.append(cur)
-    for k in ("name", "gguf", "loras", "draft", "ctx", "kv", "ncmoe", "ngl", "extra", "job", "base", "quant", "listed",
+    for k in ("name", "gguf", "loras", "draft", "mmproj", "ctx", "kv", "ncmoe", "ngl", "extra", "job", "base", "quant", "listed",
               "mem", "idle_min", "kind", "strata", "parallel"):
         if k in spec:
             cur[k] = spec[k]
+    if {"mmproj", "extra"} & set(spec):  # whether it sees pictures is asked again
+        from .llm import _VISION
+        for key in [key for key in _VISION if key[2] == cur["id"]]:
+            del _VISION[key]
     cur.setdefault("loras", [])
     cur.setdefault("ctx", 8192)
     cur.setdefault("kv", "auto")
@@ -325,11 +330,25 @@ def _args(m: dict, plan: dict | None = None) -> list[str]:
             a += ["--lora-scaled", f"{lo['path']}:{lo['scale']}"]
     if m.get("draft"):
         a += ["-md", m["draft"]]
+    if eyes(m):
+        a += ["--mmproj", m["mmproj"]]
+        if plan and plan["mode"] == "cpu" and "--no-mmproj-offload" in (f.get("flags") or []):
+            a += ["--no-mmproj-offload"]  # it would go on the card that has no room for the model
     if parallel(m) > 1 and "--kv-unified" in (f.get("flags") or []):
         a += ["--kv-unified"]  # one memory for all: a long conversation may use the whole context while others are short
     if m.get("extra"):
         a += memplan.flags(m["extra"])
     return a
+
+
+def eyes(m: dict) -> int:
+    """Bytes of the file the model sees pictures with (mmproj); 0: it has none, or the extra flags name another one."""
+    if is_poly(m) or not m.get("mmproj") or re.search(r"(^|\s)(--mmproj|-mm)\b", str(m.get("extra") or "")):
+        return 0
+    try:
+        return Path(m["mmproj"]).stat().st_size
+    except OSError:
+        return 0
 
 
 def _engine_cfg() -> dict:
@@ -369,11 +388,13 @@ def make_plan(m: dict, extra_reserve: int = 0, own_mib: int = 0) -> dict | None:
     draft_bytes = Path(m["draft"]).stat().st_size if m.get("draft") and Path(m["draft"]).exists() else 0
     if gpu and (lora_bytes or draft_bytes):  # adapters and a draft model sit on the card too
         reserve += int((lora_bytes + draft_bytes * 1.3) / memplan.MiB)
+    if gpu and eyes(m):
+        reserve += int(eyes(m) / memplan.MiB) + EYES_WORK_MIB
     extra = str(m.get("extra") or "").lower()
     # measured with CUDA only: with the Vulkan build the expert cache is slower than none
     cuda = any(str(d).startswith("CUDA") for d in f.get("devices") or [])
     cache = cuda and "--moe-cache-mib" in fl and bool(ec.get("moe_cache", True)) and "--moe-cache" not in extra
-    own_draft = bool(m.get("draft") or m.get("loras") or "--spec-type" in extra)
+    own_draft = bool(m.get("draft") or m.get("loras") or "--spec-type" in extra or eyes(m))  # drafting beside pictures is untested
     if gpu and prof.get("mtp") and "mtp" in extra:
         reserve += prof["mtp"] // memplan.MiB  # the user drafts with the model's own prediction layers
     def plan(more: int = 0) -> dict:
@@ -802,6 +823,8 @@ async def _ensure(eid: str, timeout: float, waited: bool = False) -> dict:
             return await _wait_up(m, p, max(timeout, POLY_TIMEOUT) if is_poly(m) else timeout, PLANS.get(eid))
         if not Path(m["gguf"]).exists():
             raise RuntimeError(f"The model file does not exist: {m['gguf']}")
+        if m.get("mmproj") and not is_poly(m) and not Path(m["mmproj"]).exists():
+            _note(eid, f"the file for pictures does not exist, the model starts without it: {m['mmproj']}")
         if is_poly(m):
             return await _ensure_poly(m, go_on, end)
         auto = auto_mem(m)
@@ -826,7 +849,7 @@ async def _ensure(eid: str, timeout: float, waited: bool = False) -> dict:
                     need = sum(x.stat().st_size for x in memplan.shards(m["gguf"]) if x.exists()) / memplan.MiB * 1.15 + 1024 * len(cards)
                     if await _evict_for(m, int(need), together=True):
                         await _settle()
-                m = {**m, "_fit_target": 1024 + extra}
+                m = {**m, "_fit_target": 1024 + extra + (int(eyes(m) / memplan.MiB) + EYES_WORK_MIB if eyes(m) else 0)}
             go_on()
             p = _start(m, plan)
             try:
@@ -1173,3 +1196,14 @@ def add_gguf(path: str, name: str = "", ctx: int = 0, draft: str = "", ncmoe: in
         return upsert({"id": cur["id"], "listed": True, **({"name": name} if name else {}), **({"ctx": ctx} if ctx else {})})
     stem = re.sub(r"-00001-of-\d{5}$", "", p.stem)
     return upsert({"name": name or stem, "gguf": str(p), "ctx": ctx or default_ctx(str(p)), "draft": draft, "ncmoe": ncmoe, "kv": kv})
+
+
+async def add_download(path: str, mmproj: str = "") -> dict:
+    """add_gguf for a finished download. With an mmproj file the model sees pictures from its next start; when it runs here and
+    has nothing to do, it is stopped for that."""
+    m = await asyncio.to_thread(add_gguf, path)
+    if mmproj and m.get("mmproj") != mmproj:
+        m = await asyncio.to_thread(upsert, {"id": m["id"], "mmproj": mmproj})
+        if m["id"] in PROCS and not _in_use(m["id"]) and not await _busy(m["id"]):
+            await asyncio.to_thread(stop, m["id"])
+    return m

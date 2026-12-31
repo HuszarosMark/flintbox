@@ -79,7 +79,8 @@ How the text is extracted (`doctext.py`):
 - **Text** is read by the text recognition built into Windows, on this computer, about 5 pictures a second. HEIC and WebP need the codec that Windows
   offers in the Microsoft Store. Pictures below 50 pixels are skipped; of a TIFF with
   several pages the text of up to 50 pages is read.
-- **Descriptions:** choose the model and the *Description language*, which should be the one you ask in. A GGUF model needs its `mmproj` file to see.
+- **Descriptions:** choose the model and the *Description language*, which should be the one you ask in. For the Flintbox engine, download the model with *It should also see pictures* on.
+  Another `llama-server` needs the model's `mmproj` file.
   Flintbox sends each picture once, made smaller (768 pixels), and keeps the result: a rebuild or another search mode does not ask the model again.
   If the model cannot be reached, documents are indexed as usual and the pictures follow with the next run.
 - **Privacy:** a model on this computer keeps the pictures here. A cloud service gets every picture in the folders.

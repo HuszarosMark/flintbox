@@ -44,3 +44,9 @@ test("quick download takes the file of the usual size when there is one", () => 
   const q = window.Hub.pickQuant([{ quant: "Q4_K_M", size_gb: 6.83, files: ["max"], variants }], { gpu: { vram_gb: 6 }, ram_gb: 64 }, 9);
   assert.equal(q.files[0], "plain"); assert.equal(q.size_gb, 5.6);
 });
+test("a model that should see pictures leaves room for the file it sees with", () => {
+  const quants = Object.entries(Q4B).map(([quant, size_gb]) => ({ quant, size_gb, eyes: { path: "mmproj-F16.gguf", size_gb: 0.67 } }));
+  const sys = { gpu: { vram_gb: 6 }, ram_gb: 64 };
+  assert.equal(window.Hub.pickQuant(quants, sys).quant, "Q8_0");
+  assert.equal(window.Hub.pickQuant(quants, sys, 4, true).quant, "Q6_K");
+});

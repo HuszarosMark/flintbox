@@ -9,6 +9,9 @@ separately; their changes are listed under the version they belong to.
 - **Knowledge bases read pictures.** The printed text in photos of receipts, signs and labels and in screenshots is read by Windows, without a
   model; new knowledge bases do this by themselves. On request a model that can see also describes every picture, in the language you choose, so
   photos are found by what is in them. Existing knowledge bases leave pictures out until you change *Pictures in the folders*.
+- **Models of the Flintbox engine can see.** When a model on Hugging Face can, the download has a switch *It should also see pictures*: Flintbox
+  then also fetches the file needed for that and sets it up. A model you have already gets it by downloading it again with the switch on; only
+  the missing file is fetched. Until now the file had to be downloaded and entered by hand.
 - The [search test](docs/search-test.md#pictures) shows how well that works: very well for pictures with text, well for some hundred photos, and
   not well enough for a library of thousands.
 - The database of the knowledge bases gets new columns with this version, after a backup. Flintbox 1.3.0 and older do not open it any more; the

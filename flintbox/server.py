@@ -1436,7 +1436,7 @@ async def engine_update(eid: str, body: dict = Body(...)):
     was = eid in engine.PROCS and set(body) != {"listed"}
     if set(body) != {"listed"}:  # only in or out of the model picker: a running model goes on
         await asyncio.to_thread(engine.stop, eid)
-    m = engine.upsert({**{k: v for k, v in body.items() if k in ("name", "ctx", "kv", "ncmoe", "ngl", "draft", "extra", "loras",
+    m = engine.upsert({**{k: v for k, v in body.items() if k in ("name", "ctx", "kv", "ncmoe", "ngl", "draft", "mmproj", "extra", "loras",
                                                                  "mem", "idle_min", "parallel", "listed")}, "id": eid})
     if was:
         asyncio.create_task(engine.ensure(eid))
@@ -1727,9 +1727,9 @@ def _hub_policy():
 async def hub_download(body: dict = Body(...)):
     _hub_policy()
     from . import audit
-    audit.log("model_download", repo=body.get("repo"), files=body.get("files"))
+    audit.log("model_download", repo=body.get("repo"), files=[*(body.get("files") or []), *([body["eyes"]] if body.get("eyes") else [])])
     try:
-        return hub.start_file_download(body["repo"], body["files"], bool(body.get("engine"))).info()
+        return hub.start_file_download(body["repo"], body["files"], bool(body.get("engine")), str(body.get("eyes") or "")).info()
     except ValueError as e:
         raise HTTPException(400, str(e))
 

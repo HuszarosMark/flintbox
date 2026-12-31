@@ -212,6 +212,35 @@ def gguf_quants(files: list[dict]) -> list[dict]:
     return sorted(out, key=lambda g: g["size"])
 
 
+def _with_eyes(quants: list[dict], files: list[dict]) -> list[dict]:
+    """Adds "eyes" to each quantization whose repository has the file the model needs to see pictures (mmproj):
+    {"path", "size_gb"}. Of several precisions F16: it runs on every card and costs little."""
+    size = lambda f: (f.get("lfs") or {}).get("size") or f.get("size") or 0
+    plain = lambda s: re.sub(r"[^a-z0-9]", "", s.lower())
+    of = {}  # file -> the model it names, "" for a plain mmproj-F16.gguf
+    for f in files:
+        name = Path(f["path"]).name
+        if name.lower().endswith(".gguf") and "mmproj" in name.lower() and size(f) > 1e6:
+            of[f["path"]] = plain(re.sub(r"(?i)mmproj|model|(?<![a-z0-9])(bf16|f16|f32|fp16|i?q\d(_[a-z0-9]+)*)(?![a-z0-9])", "", name[:-5]))
+    sizes = {f["path"]: size(f) for f in files}
+    kinds = ["F16", "BF16", "Q8_0", "F32"]
+
+    def kind(p: str) -> int:
+        m = re.search(r"(?i)(?<![a-z0-9])(bf16|f16|q8_0|f32)(?![a-z0-9])", Path(p).name)
+        return kinds.index(m[1].upper()) if m else len(kinds)
+    for q in quants:
+        model = q["files"][0]
+        mine = [p for p in of if Path(p).parent == Path(model).parent] or list(of)
+        if len({of[p] for p in mine}) > 1:  # models of several sizes in one repository, each with its own
+            named = [p for p in mine if of[p] and of[p] in plain(Path(model).name)]
+            most = max((len(of[p]) for p in named), default=0)
+            mine = [p for p in named if len(of[p]) == most] or [p for p in mine if not of[p]]
+        if mine:
+            best = min(mine, key=lambda p: (kind(p), len(p), p))
+            q["eyes"] = {"path": best, "size_gb": round(sizes[best] / 1e9, 2)}
+    return quants
+
+
 def _matches_quant(q: str, want: str) -> bool:
     q, want = q.upper().replace("UD-", ""), want.upper()
     if want in ("Q2", "Q3", "Q4", "Q5", "Q6", "Q8"):
@@ -323,7 +352,7 @@ async def model_info(repo: str) -> dict:
     st_size = sum((x.get("lfs") or {}).get("size") or x.get("size") or 0 for x in files
                   if x["path"].endswith((".safetensors", ".bin")))
     card = m.get("cardData") or {}
-    quants = gguf_quants(files)
+    quants = _with_eyes(gguf_quants(files), files)
     if quants:  # complete GGUF models inside, whatever the tags say
         f = "gguf"
     return {"id": repo, "format": f, "base": _parent(tags), **pp, "downloads": m.get("downloads", 0), "likes": m.get("likes", 0),
@@ -367,7 +396,8 @@ async def gguf_versions(repo: str, limit: int = 4) -> list[dict]:
         out = []
         for i in ids:
             try:
-                q = gguf_quants(await _tree(c, i))
+                files = await _tree(c, i)
+                q = _with_eyes(gguf_quants(files), files)
             except httpx.HTTPError as e:
                 log.warning("no file list of %s: %s", i, e)
                 continue
@@ -556,18 +586,23 @@ def _sha256(path: Path, t: tasks.Task) -> str:
     return h.hexdigest()
 
 
-def start_file_download(repo: str, files: list[str], to_engine: bool = False) -> tasks.Task:
+def start_file_download(repo: str, files: list[str], to_engine: bool = False, eyes: str = "") -> tasks.Task:
     """Download files of a repository into the model folder. to_engine: the GGUF then becomes a Flintbox engine model,
-    ready in the model picker – done here, not in the page, so it also happens when the window shows something else."""
+    ready in the model picker – done here, not in the page, so it also happens when the window shows something else.
+    eyes: the mmproj file of the repository, with which that model sees pictures."""
     if not files:
         raise ValueError("No files to download")
+    if eyes and not eyes.lower().endswith(".gguf"):
+        raise ValueError(f"Not an mmproj file: {eyes}")
+    again = {"repo": repo, "files": files, "engine": to_engine, **({"eyes": eyes} if eyes else {})}
+    files = [*files, *([eyes] if eyes else [])]
     if not re.fullmatch(r"[\w.-]+/[\w.-]+", repo or "") or ".." in repo:
         raise ValueError(f"Not a Hugging Face repository id: {repo}")
     dest = MODELS_DIR / repo.replace("/", "__")
     for f in files:  # file names come from the repository: keep them inside its folder
         if (dest / f).resolve().parent != dest.resolve() and dest.resolve() not in (dest / f).resolve().parents:
             raise ValueError(f"Unsafe file name: {f}")
-    title = f"Download: {repo.split('/')[-1]} {Path(files[0]).name}"
+    title = f"Download: {repo.split('/')[-1]} {Path(files[0]).name}{' + pictures' if eyes else ''}"
     same = next((t for t in tasks.TASKS.values() if t.kind == "download" and t.status == "running"
                  and t.ref == repo and t.title == title), None)
     if same:  # a second click must not write the same .part file twice
@@ -620,7 +655,7 @@ def start_file_download(repo: str, files: list[str], to_engine: bool = False) ->
         res = {"path": str(dest / files[0]), "dir": str(dest)}
         if t.to_engine and files[0].lower().endswith(".gguf"):
             from . import engine
-            m = await asyncio.to_thread(engine.add_gguf, res["path"])
+            m = await engine.add_download(res["path"], str(dest / eyes) if eyes else "")
             res.update(engine=m["id"], provider=engine.provider_id(m["id"]), alias=m["alias"], name=m["name"])
         return res
 
@@ -628,7 +663,7 @@ def start_file_download(repo: str, files: list[str], to_engine: bool = False) ->
         del tasks.TASKS[k]  # this one takes its place in the list
     t = tasks.start("download", title, run, ref=repo)
     t.to_engine = to_engine
-    t.again = {"repo": repo, "files": files, "engine": to_engine}
+    t.again = again
     return t
 
 

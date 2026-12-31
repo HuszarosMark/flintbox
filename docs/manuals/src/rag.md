@@ -112,7 +112,7 @@ includes it.
 
 - **Leave them out:** only documents are indexed. Knowledge bases made with 1.3.0 or older start with this.
 - **Read the text in them:** Windows reads the printed text, on this computer and without a model. This is the setting of new knowledge bases.
-- **Read and describe them:** choose a model that can see pictures and the language you ask in, then press *Save and index*.
+- **Read and describe them:** choose a model that can see pictures (for the Flintbox engine, one downloaded with *It should also see pictures* on) and the language you ask in, then press *Save and index*.
   It takes one to three seconds per picture on a graphics card, and only once per picture.
 
 Pictures with text are found very well. Photos are found well among some hundred pictures and only moderately among thousands; for a whole photo

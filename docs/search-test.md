@@ -168,7 +168,8 @@ model. The table shows how often the picture was **among the first five**:
 - **Many pictures:** with 3,240 more photos in the index (these with captions by people instead of descriptions), the third row fell to 64 %,
   57 % and 98 %. Many photos of a big library fit the same few words.
 - Most misses are wrong descriptions: the 4B model took tadpoles for insect eggs and did not recognise a ferret.
-- The descriptions were made on a laptop's RTX 3060 with 6 GB, two at a time. The made-up pictures have clean print; crumpled or handwritten paper is
+- The descriptions were made on a laptop's RTX 3060 with 6 GB: with the 4B model two at a time, about 65 tokens per second each, with the 2B model four at a
+  time, about 85 each. The times of the two are therefore not directly comparable. The made-up pictures have clean print; crumpled or handwritten paper is
   harder. With 58 and 40 questions, one is about 2 %.
 
 ## How far to trust it

@@ -658,7 +658,8 @@ Models trained or built in Flintbox Model Builder are added from its *My models*
 | **MoE experts on CPU** | 0 | Only with manual memory: the experts of this many layers stay in main memory |
 | **LoRA scale** | 1 | The strength of an adapter: 0 = the base model, 1 = as trained |
 | **Draft model** | empty | A small GGUF with the same tokenizer that guesses words ahead for the large one |
-| **Extra flags** | empty | Further options of `llama-server`, for example `--mmproj <file>` for a vision model's projector |
+| **File for seeing pictures** | empty | The `mmproj` file of a model that can see; filled in when you download it with *It should also see pictures* |
+| **Extra flags** | empty | Further options of `llama-server`, for example `--temp 0.7` |
 
 **Start** and **Stop** work by hand, and **Log** shows the output of `llama-server`. **Take out of the picker** only hides the model
 where you choose one; it stays in the list, and **Add to the picker** brings it back. **Delete the setup** removes it from
@@ -980,6 +981,10 @@ The button shows the quantization and the size it will download:
 - for a larger model *Q4_K_M*, the usual balance of quality and size, shared between video memory and RAM;
 - a smaller one only when nothing else fits into this computer.
 
+**It should also see pictures** appears for models that can. Switched on, Flintbox also downloads the file the model sees with (often
+0.5 to 1.5 GB, which needs room on the graphics card too) and sets it up. The model can then look at images you attach, and
+describe the pictures in a knowledge base. If you have the model already, download it again with the switch on: only the missing file is fetched.
+
 If the model is not published as GGUF, Flintbox looks for a GGUF version of the same model and shows the repository it
 comes from. These are often made by other people: check the name before you download.
 
@@ -1265,7 +1270,7 @@ No – only the files Flintbox's own tools wrote. Use git for anything a command
 | An engine model is very slow | The runtime is the Vulkan build on an NVIDIA card (press **Get llama.cpp**), the card is overfull (raise *VRAM to keep free*), or the model does not fit into the RAM (choose a smaller file). |
 | The VS Code panel cannot connect | The extension is older than the app. Update it, then run *Flintbox: Restart the Flintbox server*. |
 | A PolyStrata model does not start | Close programs that use the graphics card. The panel's requirements must be met: an RTX card and driver 580 or newer. The installation log is `polystrata-install.log` in the log folder. |
-| The agent does not see a picture from a plugin | The model cannot read images. Choose one that can, run by Ollama or by PolyStrata with *Read images* ticked before the download. The Flintbox engine runs models without their image part. |
+| The agent does not see a picture from a plugin | The model cannot read images. Choose one that can: from Ollama, from PolyStrata with *Read images* ticked, or for the Flintbox engine with *It should also see pictures* ticked before the download. |
 | Plugin tools are missing | Check *Extensions › Installed* – the server must be on. Missing keys (`${GITHUB_TOKEN}`) are set in *Settings › Keys and web*. |
 
 Logs are in `%USERPROFILE%\.flintbox\logs`. For bugs, open an issue on the project's GitHub page; for security problems,
