@@ -151,10 +151,27 @@ def unread_tool_call(text: str) -> bool:
     return bool(re.search(r"(?m)^\s*(?:<tool_call>\s*(?:\{|<function=|\Z)|<function=[\w\-.]+>)", plain))
 
 
+def _example(text: str, m: re.Match) -> bool:
+    """Does this call stand in a code block or `code` of an answer that explains something? A model that puts its whole answer
+    into a code block means the call."""
+    without = lambda s: re.sub(r"</?tool_call>", "", _FN_RE.sub("", _TOOL_RE.sub("", s)))  # the text of a call may hold code blocks of its own  # noqa: E731
+    fence = r"(?m)^[ \t]*(?:```|~~~)"
+    if not re.sub(fence + r"[^\n]*$", "", without(text)).strip("` \t\r\n"):
+        return False
+    before = re.sub(r"<tool_call>\s*$", "", text[:m.start()])
+    after = re.sub(r"^\s*</tool_call>", "", text[m.end():])
+    if len(re.findall(fence, without(before))) % 2:
+        return True
+    return before.rstrip().endswith("`") and after.lstrip().startswith("`")
+
+
 def parse_text_tool_calls(text: str) -> tuple[str, list[dict]]:
-    """Extract Hermes/Qwen style tool calls embedded in plain text."""
+    """Extract Hermes/Qwen style tool calls embedded in plain text. Calls that are only shown as an example stay in the text."""
     calls = []
+    keep = {m.start() for rx in (_TOOL_RE, _FN_RE) for m in rx.finditer(text) if _example(text, m)}
     for m in _TOOL_RE.finditer(text):
+        if m.start() in keep:
+            continue
         raw = m.group(1)
         try:
             d = json.loads(raw, strict=False)  # small models write real line breaks into the strings
@@ -165,11 +182,14 @@ def parse_text_tool_calls(text: str) -> tuple[str, list[dict]]:
                 calls.append(_mk_call(fm.group(1), {k: v for k, v in _PARAM_RE.findall(fm.group(2))}))
     if not calls:  # Qwen3-coder XML format without JSON
         for fm in _FN_RE.finditer(text):
-            calls.append(_mk_call(fm.group(1), dict(_PARAM_RE.findall(fm.group(2)))))
+            if fm.start() not in keep:
+                calls.append(_mk_call(fm.group(1), dict(_PARAM_RE.findall(fm.group(2)))))
         if calls:
-            text = _FN_RE.sub("", text).replace("<tool_call>", "").replace("</tool_call>", "")
+            text = _FN_RE.sub(lambda m: m[0] if m.start() in keep else "", text)
+            if not keep:
+                text = text.replace("<tool_call>", "").replace("</tool_call>", "")
     else:
-        text = _TOOL_RE.sub("", text)
+        text = _TOOL_RE.sub(lambda m: m[0] if m.start() in keep else "", text)
     return text.strip(), calls
 
 
