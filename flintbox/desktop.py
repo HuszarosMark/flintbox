@@ -108,13 +108,16 @@ def _free_port(preferred: int) -> int:
         return s.getsockname()[1]
 
 
+_here = urllib.request.build_opener(urllib.request.ProxyHandler({})).open  # this computer is never asked through the system's proxy
+
+
 def _wait_ready(url: str, timeout: float = 30) -> bool:
     from . import auth
     end = time.time() + timeout
     while time.time() < end:
         try:
             req = urllib.request.Request(url + "/api/config", headers=auth.headers())
-            with urllib.request.urlopen(req, timeout=2) as r:
+            with _here(req, timeout=2) as r:
                 if r.status == 200:
                     return True
         except Exception:
@@ -303,7 +306,7 @@ def serve_stop(timeout: float = 15) -> int:
         return 0
     try:
         req = urllib.request.Request(f"http://127.0.0.1:{st['port']}/api/serve/quit", method="POST", headers=auth.headers())
-        urllib.request.urlopen(req, timeout=5).close()
+        _here(req, timeout=5).close()
     except OSError:
         return 1
     end = time.time() + timeout

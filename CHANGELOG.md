@@ -51,6 +51,8 @@ separately; their changes are listed under the version they belong to.
   oddly named folder. Such a folder is refused with a message before the training starts.
 - Setup: *Install for all users* put the program into the profile of one user, where the other accounts could not start it. It goes to
   `C:\Program Files\Flintbox` now. An existing installation stays where it is.
+- With a proxy in the Windows settings or in `HTTP_PROXY` and no exception for 127.0.0.1, every program said that its server did not start although it ran, and
+  Setup could not stop Flintbox Serve. The request, with the access token of the local server, went to the proxy; it does not any more.
 
 ## 1.5.3 – 2026-12-31
 
