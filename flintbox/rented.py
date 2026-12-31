@@ -234,6 +234,11 @@ def start(job, resume: bool = False, only_attach: bool = False):
     return job
 
 
+def _complete(st: dict) -> bool:
+    """Is the training itself complete and saved on the machine? Also when Stop or the time limit came after it, during the merge."""
+    return st["state"] == "done" or st["state"] != "running" and isinstance(st.get("trained"), dict)
+
+
 async def _train(job, resume: bool, only_attach: bool):
     m = machines.get(job.cfg["machine"])
     say = _say(job)
@@ -244,9 +249,9 @@ async def _train(job, resume: bool, only_attach: bool):
     await link.steady(link.install, patience=60 if only_attach else 300, alive=lambda: job.status == "running")
     st = {"state": "missing"}
     if job.cfg.get("attempt"):
-        st = await link.steady(lambda: link.call("status", {"name": job.cfg["attempt"]}))
+        st = await link.steady(lambda: link.call("status", {"name": job.cfg["attempt"], "out": out}))
     going = st["state"] == "running"  # it never stopped: Flintbox did
-    if only_attach and not going and st["state"] != "done":
+    if only_attach and not going and not _complete(st):
         await _leave(link, job, False)  # after a restart nothing on the machine counts the idle time any more
         raise RuntimeError(f"The run is not going on any more ({st['state']}). Continue goes on from its last checkpoint.")
     await link.begin(job.id, f"training {job.cfg.get('name')}", 0 if going else m["max_hours"] * 3600)
@@ -254,7 +259,7 @@ async def _train(job, resume: bool, only_attach: bool):
     try:
         async with link.signs_of_life(job.id):
             copies = _Checkpoints(link, job, out)
-            if not going and st["state"] != "done":
+            if not going and not _complete(st):
                 info = await link.steady(lambda: link.call("info", {"platform": m["platform"]}))
                 if not info["gpus"]:
                     raise RuntimeError("This machine has no NVIDIA GPU that works (nvidia-smi finds none)")
@@ -268,16 +273,17 @@ async def _train(job, resume: bool, only_attach: bool):
             job.cfg["stop_sent"] = job.cfg["attempt"]  # its work there is over: a Stop from now on concerns this computer only
             job.save()
             await copies.finish()
-            if st["state"] == "done":
+            if _complete(st):
                 show = _Progress(job, "bringing the results home")
                 job.phase("bringing the results home")
-                left = await link.fetch(out, train.job_out(job.id, job.cfg), skip=["checkpoints"], progress=show)
+                half = st["state"] != "done" and not st["trained"].get("merged")  # it was ended during the merge
+                left = await link.fetch(out, train.job_out(job.id, job.cfg), skip=["checkpoints", *(["merged"] if half else [])], progress=show)
                 if left:
                     _log(job, "left on the machine (kinds of files Flintbox does not take from there): " + ", ".join(left[:20]))
                 shutil.rmtree(train.job_out(job.id, job.cfg) / "checkpoints", ignore_errors=True)
                 await link.steady(lambda: link.call("delete", {"path": run}, timeout=600))  # the data does not stay there
                 safe = True
-        if st["state"] != "done":
+        if not _complete(st):
             safe = st["state"] == "limit"  # paid time is over; the checkpoint stays on its disk
             if job.status == "running":
                 raise _ended(st, "The training")
@@ -287,6 +293,12 @@ async def _train(job, resume: bool, only_attach: bool):
         await _leave(link, job, safe)
         raise
     await _leave(link, job, safe)
+    if st["state"] != "done" and _complete(st):  # what was paid for is here; nothing has to be trained again
+        why = {"stopped": "it was stopped", "limit": "the time limit was over"}.get(st["state"], "the work on the machine ended")
+        job.cfg["export_error"] = f"The training is complete, but {why} before the GGUF could be made. Export again makes it on this computer."
+        job.status = "done"
+        job.phase("done")
+        return
     if job.status != "running":
         return
     from . import trainenv

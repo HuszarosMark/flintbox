@@ -5,8 +5,11 @@ something you rely on. The [versioning policy](VERSIONING.md) has the details. B
 separately; their changes are listed under the version they belong to.
 
 ## Unreleased
+
 - Data Prep: two setups with the same name, such as *my-data*, which every new one has at first, used one folder. Preparing the second replaced the
   finished data of the first without a question. Each has a folder of its own now. If two setups of yours shared one, prepare them again.
+- Model Builder, rented machines: when Stop or the time limit came after the training was complete, during the merge, the finished adapter stayed on
+  the machine, and *Continue* trained the last steps again. The adapter comes home now, and *Export again* makes the GGUF on this computer.
 
 ## 1.5.2 – 2026-12-31
 

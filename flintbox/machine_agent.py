@@ -451,6 +451,8 @@ def cmd_status(a):
     out["log"], out["log_at"] = chunk(os.path.join(d, "log.txt"), int(a.get("log_at") or 0), over)
     out["metrics"], out["metrics_at"] = chunk(os.path.join(d, "metrics.jsonl"), int(a.get("metrics_at") or 0), over)
     out["checkpoint"] = newest_checkpoint(inside(a["out"])) if a.get("out") else 0
+    if over and a.get("out"):  # train_script.py: the training is complete and saved, only what comes after it is not
+        out["trained"] = read_json(os.path.join(inside(a["out"]), "trained.json"))
     dl = lease().get("deadline") or 0
     out["left"] = round(dl - time.time()) if dl else 0
     return out

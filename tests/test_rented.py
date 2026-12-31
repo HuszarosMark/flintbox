@@ -406,3 +406,53 @@ def test_a_machine_that_was_restarted_stops_when_it_is_idle(run, pod):
         assert not pod.stops()  # not at once: the idle time is for a look at it, or Continue
         (jd / "state.json").write_text(json.dumps({**st, "state": "stopped"}))
     run(go())
+
+
+# like train_script.py: the adapter is saved, trained.json says so, the checkpoints go, and then comes the merge, which takes long
+MERGING = '''
+import json, os, shutil, sys, time
+from pathlib import Path
+C = json.load(open(sys.argv[1])); OUT = Path(C["output_dir"])
+def log(**k):
+    with open(C["metrics_path"], "a") as f: f.write(json.dumps(k) + "\\n")
+log(event="start", at=0)
+for n in range(1, int(C["max_steps"]) + 1):
+    time.sleep(0.01); log(event="step", step=n, max_steps=int(C["max_steps"]), loss=1 / n)
+a = OUT / "adapter"; a.mkdir(parents=True, exist_ok=True)
+(a / "adapter_model.safetensors").write_bytes(b"w" * 5000); (a / "adapter_config.json").write_text("{}")
+(OUT / "trained.json").write_text(json.dumps({"step": n, "merged": False}))
+shutil.rmtree(OUT / "checkpoints", ignore_errors=True)
+log(event="phase", phase="merging")
+(OUT / "merged").mkdir(exist_ok=True); (OUT / "merged" / "model.safetensors").write_bytes(b"half")
+while not Path(C["finish_file"]).exists():
+    time.sleep(0.05)
+sys.exit(75)
+'''
+
+
+@pytest.mark.parametrize("how", ["stop", "limit", "limit while Flintbox is closed"])
+def test_a_finished_training_comes_home_when_the_merge_was_ended(run, pod, monkeypatch, how):
+    train.SCRIPT.write_text(MERGING, encoding="utf-8")
+
+    async def go():
+        m = add()
+        if how != "stop":
+            real = machines.get
+            monkeypatch.setattr(machines, "get", lambda mid: {**real(mid), "max_hours": 6 / 3600})
+        job = adapt.start(cfg(m, max_steps=20))
+        await until(lambda: any(x.get("phase") == "merging" for x in metrics(job)), "it did not reach the merge", 60)
+        if how == "stop":
+            train.stop_job(job.id)
+        elif how != "limit":
+            await crash(job)
+            sf = pod.root / "jobs" / job.cfg["attempt"] / "state.json"
+            await until(lambda: json.loads(sf.read_text())["state"] == "limit", "the limit did not end it", 30)
+            assert rented.reattach() == 1
+            job = train.JOBS_LIVE[job.id]
+        await asyncio.wait_for(job.task, 60)
+        info, out = train.job_info(job.id), train.job_out(job.id, job.cfg)
+        assert (out / "adapter" / "adapter_model.safetensors").stat().st_size == 5000
+        assert not (out / "merged").exists()  # the half one stays there
+        assert info["status"] == "done" and not info["resumable"] and "training is complete" in info["cfg"]["export_error"]
+        assert [x["at"] for x in metrics(job) if x["event"] == "start"] == [0]
+    run(go())

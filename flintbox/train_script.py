@@ -513,6 +513,8 @@ else:
     model.save_pretrained(adapter)
     tok.save_pretrained(adapter)
     log(event="saved", path=str(adapter))
+# from here on the training itself is complete, whatever happens to the test answer and the merge (see rented.py)
+(OUT / "trained.json").write_text(json.dumps({"step": int(trainer.state.global_step), "merged": FULL}), encoding="utf-8")
 shutil.rmtree(OUT / "checkpoints", ignore_errors=True)  # the result is saved: a finished run needs no checkpoints
 
 # ---------------------------------------------------------------- quick test generation
@@ -544,5 +546,6 @@ if CFG.get("merge") and adapter is not None:  # Flintbox turns the merged weight
     merged.generation_config.eos_token_id = stop_ids(merged, tok) or None  # programs that load this folder read it from there
     merged.save_pretrained(OUT / "merged", safe_serialization=True)
     tok.save_pretrained(OUT / "merged")
+    (OUT / "trained.json").write_text(json.dumps({"step": int(trainer.state.global_step), "merged": True}), encoding="utf-8")
     log(event="saved", path=str(OUT / "merged"))
 log(event="done")
