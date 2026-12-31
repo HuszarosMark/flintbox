@@ -41,6 +41,8 @@ separately; their changes are listed under the version they belong to.
   with a foreign one. They are shown as text, and only numbers are taken where numbers belong.
 - VS Code extension: a chat in which a model had called a tool with `null` as its arguments did not open any more, and the next message went to the chat
   that was open before.
+- Model Builder, *Test bench*: questions that were changed and not saved yet were lost after a look at another page. They stay now, with a note that they are not
+  saved.
 
 ## 1.5.3 – 2026-12-31
 

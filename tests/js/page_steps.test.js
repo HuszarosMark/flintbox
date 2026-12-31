@@ -394,3 +394,35 @@ test("VS Code: one message that cannot be shown does not close the chat", async 
   assert.match(p.log.all().map(e => e._html || "").join(), /noon/); assert.match(p.log.textContent, /cannot be shown/);
   assert.ok(Socket.all.some(w => w.url.includes("/ws/b")));
 });
+
+// ---------------------------------------------------------------- Test bench: questions that are not saved yet
+function bench() {
+  const sets = { t: [q("old")], u: [q("other")] }, puts = [];
+  function q(text) { return { messages: [{ role: "user", content: text }], reference: "", keywords: [] }; }
+  const p = page((m, u, b) => {
+    const name = u.match(/^\/api\/evals\/sets\/(\w+)$/)?.[1];
+    if (name && m === "PUT") { puts.push(name); sets[name] = plain(b.items); }
+    if (name) return { name, items: plain(sets[name]) };
+    return u === "/api/evals/sets" ? Object.keys(sets).map(n => ({ name: n, items: sets[n].length, runs: 0 })) : u === "/api/insight/sources" ? { jobs: [], bases: [] } : undefined;
+  }, ["evals.js"], "modelbuilder");
+  const first = () => p.byId("evItems").querySelector("textarea");
+  return { p, sets, puts, first, look: async () => { await p.ctx.window.Evals.render(); await settle(); }, open: async n => { p.byId("evSets").querySelectorAll(".li").find(l => l.querySelector(".nm").textContent === n).onclick(); await settle(); },
+    type: v => { first().value = v; first().oninput(); } };
+}
+test("Test bench: changed questions stay when another page or set is opened, until they are saved", async () => {
+  const b = bench(); await b.look(); await b.open("t"); assert.equal(b.first().value, "old");
+  b.type("my new question"); assert.equal(b.p.byId("evUnsaved").hidden, false);
+  await b.look(); assert.equal(b.first().value, "my new question");
+  await b.open("u"); assert.equal(b.first().value, "other"); await b.open("t"); assert.equal(b.first().value, "my new question");
+  assert.deepEqual(b.puts, []);  // nothing is saved by itself
+  await b.p.byId("evSave").onclick(); await settle();
+  assert.equal(b.sets.t[0].messages[0].content, "my new question");
+  b.sets.t[0].messages[0].content = "changed in another window"; await b.look();
+  assert.equal(b.first().value, "changed in another window");  // without changes of its own the page shows what is saved
+});
+test("Test bench: added and removed questions count as changes, and can be discarded", async () => {
+  const b = bench(); await b.look(); await b.open("t");
+  b.p.byId("evAdd").onclick(); await b.look(); assert.equal(b.p.byId("evItems").querySelectorAll(".evitem").length, 2);
+  b.p.byId("evDrop").onclick(); await settle(); assert.equal(b.p.byId("evItems").querySelectorAll(".evitem").length, 1);
+  assert.equal(b.first().value, "old");
+});

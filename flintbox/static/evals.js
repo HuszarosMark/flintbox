@@ -1,7 +1,7 @@
 // Flintbox Model Builder – Test bench: the same questions to the base model and to trained adapters (or any connected model),
 // with scores and a word-level diff, so a retraining shows what changed.
 window.Evals = (() => {
-  const E = { sets: [], set: null, runs: [], run: null, timer: null, pendingJobs: null, cmp: null };
+  const E = { drafts: new Map(), sets: [], set: null, runs: [], run: null, timer: null, pendingJobs: null, cmp: null };
   const root = () => $("#evalRoot");
   const pct = v => v == null ? "–" : Math.round(v * 100) + "%";
   const METRICS = [["judge", "Judge", pct, "Score from the active model (1–10) as a percentage"], ["f1", "Match", pct, "Word overlap with the reference answer (token-F1)"],
@@ -44,7 +44,8 @@ window.Evals = (() => {
   // ---------------------------------------------------------------- test set + new run
   async function openSet(name, quiet) {
     if (E.run && E.run.set !== name) E.run = null;  // a test of another set
-    E.set = await api(`/api/evals/sets/${encodeURIComponent(name)}`);
+    const saved = await api(`/api/evals/sets/${encodeURIComponent(name)}`);
+    E.set = E.drafts.get(name) || saved;  // what was changed and not saved yet is still here after a look at another page or set
     $("#evSets").querySelectorAll(".li").forEach(li => li.classList.toggle("on", li.querySelector(".nm")?.textContent === name));
     const m = $("#evMain");
     const [src, cfg] = [await api("/api/insight/sources"), S.cfg];
@@ -56,7 +57,8 @@ window.Evals = (() => {
     m.innerHTML = `<div class="card">
       <div class="row"><h3 class="grow" style="margin:0">${esc(E.set.name)}</h3><button class="ibtn" id="evDel" title="Delete">${icon("trash", 15)}</button></div>
       <div class="faint">${E.set.items.length} questions${E.set.source ? " · " + esc(E.set.source) : ""}</div>
-      <details style="margin-top:8px"><summary class="faint" style="cursor:pointer">Edit questions</summary><div id="evItems" style="margin-top:8px"></div>
+      <div id="evUnsaved" ${E.drafts.has(name) ? "" : "hidden"}><span class="badge warn">changes not saved</span> <span class="faint">A test uses the saved questions.</span> <button class="btn sm ghost" id="evDrop">Discard them</button></div>
+      <details style="margin-top:8px" ${E.drafts.has(name) ? "open" : ""}><summary class="faint" style="cursor:pointer">Edit questions</summary><div id="evItems" style="margin-top:8px"></div>
         <div class="btns"><button class="btn sm" id="evAdd">New question</button><button class="btn sm pri" id="evSave">Save</button></div></details>
       <h4 class="evh">New test run</h4>
       <div class="evvars">
@@ -74,6 +76,7 @@ window.Evals = (() => {
       <h2>Runs</h2><div id="evRuns"></div><div id="evRun" style="margin-top:12px"></div>`;
     E.pendingJobs = null;
     drawItems();
+    $("#evDrop").onclick = () => { E.drafts.delete(name); openSet(name, true); };
     const syncBase = () => {
       const sel = [...document.querySelectorAll("#evJobs input:checked")].map(i => i.dataset.base);
       const uniq = [...new Set(sel)];
@@ -82,7 +85,7 @@ window.Evals = (() => {
     };
     document.querySelectorAll("#evJobs input").forEach(i => i.onchange = syncBase);
     syncBase();
-    $("#evDel").onclick = async () => { if (!confirm(`Delete the test set “${E.set.name}”? Its runs are kept.`)) return; await api(`/api/evals/sets/${encodeURIComponent(E.set.name)}`, { method: "DELETE" }); E.set = null; m.innerHTML = ""; loadSets(); };
+    $("#evDel").onclick = async () => { if (!confirm(`Delete the test set “${E.set.name}”? Its runs are kept.`)) return; await api(`/api/evals/sets/${encodeURIComponent(E.set.name)}`, { method: "DELETE" }); E.drafts.delete(E.set.name); E.set = null; m.innerHTML = ""; loadSets(); };
     $("#evGo").onclick = async () => {
       const variants = [...document.querySelectorAll("#evJobs input:checked")].map(i => ({ kind: "adapter", job: i.value }));
       if ($("#evBase").checked && (variants.length || $("#evBaseModel").value.trim())) variants.unshift({ kind: "base", base_model: $("#evBaseModel").value.trim() });
@@ -96,6 +99,7 @@ window.Evals = (() => {
     await drawRuns();
     if (!quiet && E.runs[0]) openRun(E.runs[0].id, true);
   }
+  function changed() { E.drafts.set(E.set.name, E.set); if ($("#evUnsaved")) $("#evUnsaved").hidden = false; }
   function drawItems() {
     const box = $("#evItems"); box.innerHTML = "";
     E.set.items.forEach((it, i) => {
@@ -105,16 +109,17 @@ window.Evals = (() => {
         <textarea class="inp" rows="2" data-k="q" placeholder="Question">${esc(q)}</textarea>
         <textarea class="inp" rows="2" data-k="ref" placeholder="Reference answer (optional)">${esc(it.reference || "")}</textarea>
         <input class="inp" data-k="kw" placeholder="Required keywords, comma separated (optional)" value="${esc((it.keywords || []).join(", "))}">`);
-      d.querySelector("button").onclick = () => { E.set.items.splice(i, 1); drawItems(); };
+      d.querySelector("button").onclick = () => { E.set.items.splice(i, 1); changed(); drawItems(); };
       d.querySelectorAll("[data-k]").forEach(inp => inp.oninput = () => {
         if (inp.dataset.k === "q") { const u = [...it.messages].reverse().find(m => m.role === "user"); if (u) u.content = inp.value; else it.messages.push({ role: "user", content: inp.value }); }
         if (inp.dataset.k === "ref") it.reference = inp.value;
         if (inp.dataset.k === "kw") it.keywords = inp.value.split(",").map(s => s.trim()).filter(Boolean);
+        changed();
       });
       box.append(d);
     });
-    $("#evAdd").onclick = () => { E.set.items.push({ messages: [{ role: "user", content: "" }], reference: "", keywords: [] }); drawItems(); };
-    $("#evSave").onclick = async () => { try { E.set = await api(`/api/evals/sets/${encodeURIComponent(E.set.name)}`, { method: "PUT", body: { items: E.set.items, source: E.set.source } }); toast("Saved"); loadSets(); } catch (e) { toast(e.message, 5000); } };
+    $("#evAdd").onclick = () => { E.set.items.push({ messages: [{ role: "user", content: "" }], reference: "", keywords: [] }); changed(); drawItems(); };
+    $("#evSave").onclick = async () => { try { E.set = await api(`/api/evals/sets/${encodeURIComponent(E.set.name)}`, { method: "PUT", body: { items: E.set.items, source: E.set.source } }); E.drafts.delete(E.set.name); toast("Saved"); loadSets(); } catch (e) { toast(e.message, 5000); } };
   }
   // a test set is never replaced by a new one
   function freeName(name) {
