@@ -122,6 +122,7 @@ Filename: "{app}\Flintbox.exe"; Description: "{cm:LaunchProgram,Flintbox}"; Comp
 Filename: "{app}\Flintbox RAG.exe"; Description: "{cm:LaunchProgram,Flintbox RAG}"; Components: rag; Flags: nowait postinstall skipifsilent unchecked
 Filename: "{app}\Flintbox Data Prep.exe"; Description: "{cm:LaunchProgram,Flintbox Data Prep}"; Components: dataprep; Flags: nowait postinstall skipifsilent unchecked
 Filename: "{app}\Flintbox Model Builder.exe"; Description: "{cm:LaunchProgram,Flintbox Model Builder}"; Components: modelbuilder; Flags: nowait postinstall skipifsilent unchecked
+Filename: "{app}\Flintbox Serve.exe"; Description: "{cm:LaunchProgram,Flintbox Serve}"; Components: serve and core; Flags: nowait postinstall skipifsilent unchecked
 Filename: "{app}\Flintbox Serve.exe"; Description: "{cm:LaunchProgram,Flintbox Serve}"; Components: serve and not core; Flags: nowait postinstall skipifsilent
 
 [Code]

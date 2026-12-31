@@ -45,3 +45,16 @@ def test_a_program_taken_out_on_reinstall_loses_its_shortcuts():
     deleted = iss.split("[InstallDelete]")[1].split("[Icons]")[0]
     for name in re.findall(r'^Name: "\{autoprograms\}\\([^"]+)"', iss, re.M):
         assert f"{{autoprograms}}\\{name}.lnk" in deleted, f"the Start menu entry of {name} stays and leads nowhere"
+
+
+def test_the_last_page_of_the_setup_offers_every_installed_program():
+    iss = (ROOT / "packaging" / "flintbox.iss").read_text("utf-8-sig")
+    run = re.findall(r'^Filename: "\{app\}\\([^"]+)\.exe".*?Components: ([^;]+); Flags: ([^\r\n]+)', iss.split("[Run]")[1].split("[Code]")[0], re.M)
+    programs = dict(re.findall(r'\\([^"\\]+)\.exe"; DestDir: "\{app\}"; Components: (\w+)', iss))
+    assert len(programs) == 5
+    for chosen in ({"core", "rag", "dataprep", "modelbuilder", "serve"}, {"core", "rag"}, {"serve"}, {"core", "serve"}, {"rag", "serve"}):
+        shown = [(name, "unchecked" in flags) for name, when, flags in run
+                 if all((part.removeprefix("not ") in chosen) != part.startswith("not ") for part in when.split(" and "))]
+        assert sorted(n for n, _ in shown) == sorted(n for n, c in programs.items() if c in chosen)  # each of them, once
+        first = "Flintbox" if "core" in chosen else "Flintbox Serve"
+        assert [n for n, unchecked in shown if not unchecked] == [first]  # one starts unless the user changes it
