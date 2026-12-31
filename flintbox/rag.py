@@ -980,8 +980,33 @@ def _gone(path: str, root: Path, pics: bool = False) -> bool:
 def _missing(root: Path, known: list[str], found: set[str], pics: bool = False) -> tuple[set[str], bool]:
     """(what is gone of the indexed files below a source, is the source itself there?). Asked in this order: a NAS that is lost
     while its files are listed looks like a folder without files."""
-    gone = {p for p in known if p not in found and _under(p, str(root)) and _gone(p, root, pics)}
+    cased = _renamed(known, found)
+    gone = {p for p in known if p not in found and _under(p, str(root)) and (p in cased or _gone(p, root, pics))}
     return gone, netfolder.exists(root)
+
+
+def _renamed(known, found) -> set[str]:
+    """Indexed paths of files whose name changed in upper and lower case only: Windows finds them under the old name as well."""
+    now = {os.path.normcase(f) for f in found}
+    return {p for p in known if p not in found and os.path.normcase(p) in now}
+
+
+def _spelled(path: str, root: str, seen: dict[str, list[str]]) -> str:
+    """A path below `root` as the names are written on the disk now. seen: the folders that were listed already."""
+    if os.path.normcase("A") == "A" or not _under(path, root):
+        return path
+    at = root.rstrip("\\/")
+    for part in Path(path[len(at):].lstrip("\\/")).parts:
+        if at not in seen:
+            try:
+                seen[at] = os.listdir(at + os.sep)
+            except OSError:
+                return path
+        name = part if part in seen[at] else next((n for n in seen[at] if n.lower() == part.lower()), "")
+        if not name:
+            return path
+        at = os.path.join(at + os.sep, name)
+    return at
 
 
 def _look_at(files: list[Path], known: dict[str, dict], full: bool, sources: list[str], stopped) -> tuple[list, set[str]]:
@@ -1012,10 +1037,14 @@ def _changed_files(coll: dict, paths: set[str]) -> tuple[list[Path], set[str]]:
     files: dict[str, Path] = {}
     gone: set[str] = set()
     known, pics = [d["path"] for d in docs(coll["id"])], bool(coll["pictures"])
+    listed: dict[str, list[str]] = {}
     for p in paths:
         root = next((r for r in roots if _under(p, r)), None)
         if root is None:
             continue
+        if (now := _spelled(p, root, listed)) != p:
+            gone.update(k for k in known if _under(k, p))
+            p = now
         f = Path(p)
         if os.path.isdir(f):
             files.update((str(x), x) for x in _iter_files(p, None, pics))
@@ -1026,6 +1055,7 @@ def _changed_files(coll: dict, paths: set[str]) -> tuple[list[Path], set[str]]:
             files[str(f)] = f
         if not netfolder.exists(f):
             gone.update(k for k in known if _under(k, p) and _gone(k, Path(root), pics))
+    gone |= _renamed(known, set(files))
     there = [r for r in roots if netfolder.exists(r)]  # asked last: when a NAS goes, all its files seem to be deleted
     return [f for f in files.values() if any(_under(str(f), r) for r in there)], {g for g in gone if any(_under(g, r) for r in there)}
 

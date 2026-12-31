@@ -12,6 +12,8 @@ separately; their changes are listed under the version they belong to.
   the machine, and *Continue* trained the last steps again. The adapter comes home now, and *Export again* makes the GGUF on this computer.
 - Knowledge bases: taking out a source while documents were being indexed could delete documents that had just been added, also in another knowledge
   base. Your files were never touched. If documents are missing, press *Refresh*.
+- Knowledge bases on Windows: a file or folder whose name was changed in upper and lower case only (`report.md` to `Report.md`) stayed in the index
+  under its old name too, and answers could come from the old text. The next *Refresh* takes the old one out.
 
 ## 1.5.2 – 2026-12-31
 

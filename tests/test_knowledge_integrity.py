@@ -464,3 +464,26 @@ def test_removing_a_source_during_a_run_deletes_nothing_new(kb, run, tmp_path):
         assert _names(other) == ["contract.md"] and _names(cid) == [n for n in before if n != "o.md"]
     finally:
         rag.delete_collection(other)
+
+
+@pytest.mark.skipif(os.name != "nt", reason="names that differ in case only are one file on Windows")
+@pytest.mark.parametrize("watched", [False, True])
+@pytest.mark.parametrize("what", ["file", "folder"])
+def test_a_name_changed_in_case_only_is_one_document(kb, run, what, watched):
+    """report.md becomes Report.md, or its folder is renamed: the old text was found for ever, also after a rebuild."""
+    cid, src = kb
+    (src / "sub").mkdir()
+    (src / "sub" / "deep.md").write_text(LONG.format("the old price") * 3, encoding="utf-8")
+    run(_index(cid))
+    before = _names(cid)
+    old, new = (src / "sub" / "deep.md", src / "sub" / "Deep.md") if what == "file" else (src / "sub", src / "Sub")
+    os.rename(old, new)
+    f = new if what == "file" else new / "deep.md"
+    f.write_text(LONG.format("the new price") * 3, encoding="utf-8")
+    os.utime(f, (time.time() + 5,) * 2)
+    for paths in ([{str(old), str(new)}, {str(old)}, {str(new)}] if watched else [None]):
+        run(_index(cid, paths=paths))
+        paths_now = [d["path"] for d in rag.docs(cid)]
+        assert str(f) in paths_now and len(paths_now) == len(before)
+    text = " ".join(r["text"] for r in rag.db().execute("SELECT text FROM chunks WHERE coll=?", (cid,)))
+    assert "the new price" in text and "the old price" not in text
