@@ -376,8 +376,8 @@ class Agent:
         if mode == "plan" and self.depth == 0:
             parts.append("# PLAN MODE\nYou may only read and research: commands, file changes and MCP tools are switched "
                          "off, and no tool or subagent can do them. If the user asks you to run or change something, say "
-                         "in one sentence that Plan mode prevents it and that they can switch the mode (Ask, Auto-edit or "
-                         "YOLO), then offer a plan. Do not search for other tools. For a change request, investigate, "
+                         "in one sentence that Plan mode prevents it and that they can switch the mode (Ask before "
+                         "changes, Edit files freely or Fully automatic), then offer a plan. Do not search for other tools. For a change request, investigate, "
                          "then present a concrete step-by-step plan for the user to approve. Questions are answered "
                          "normally.")
         pc = project_context(self.workspace)

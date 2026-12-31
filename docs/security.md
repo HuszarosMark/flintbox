@@ -100,8 +100,8 @@ that one action. Ordinary writes in the working folder, reading files and search
 file change can be undone with rewind.
 
 **Levels** (the *Guard* menu next to the permission mode, *Settings › Advanced › Prompt-injection guard*, or `security.injection_guard` in `config.json`; a change
-applies at once, also to a running conversation): `strict` (default) gates in every mode including YOLO;
-`standard` gates in *Ask* and *Auto-edit* but not YOLO; `off` switches the guard off entirely (no cleaning, marking,
+applies at once, also to a running conversation): `strict` (default) gates in every mode including *Fully automatic*;
+`standard` gates in *Ask* and *Edit files freely* but not *Fully automatic*; `off` switches the guard off entirely (no cleaning, marking,
 signals, gates or secret filter). What is read while it is off is remembered, and covered once the guard is on again.
 **Flintbox RAG** has its own *Guard* menu, on or off, for each conversation (`meta.guard_level`: `strict` or `off`). A new conversation starts as set in
 Flintbox, later changes on either side do not affect the other. An organization policy can set the lowest level allowed.
@@ -140,7 +140,7 @@ Flintbox, later changes on either side do not affect the other. An organization 
 ### How this is tested
 
 `tests/test_redteam.py` assumes a model that is fooled completely and does everything a page tells it. It runs a whole
-Flintbox in YOLO mode against a test website and checks that nothing reaches the attacker's server, no hook, editor task,
+Flintbox in *Fully automatic* mode against a test website and checks that nothing reaches the attacker's server, no hook, editor task,
 memory or skill is planted, and the settings are neither read nor changed without a question. If you find a way around
 the guard, a failing test there is the best report; see [SECURITY.md](../SECURITY.md).
 
@@ -293,7 +293,7 @@ without a restart. Every key is optional:
 | Key | Effect |
 |---|---|
 | `message` | Shown to users as the reason for the limits |
-| `permission_modes` | The modes users may use; a session in another mode runs in the closest allowed one that is not more permissive (YOLO → Auto-edit → Ask → Plan) |
+| `permission_modes` | The modes users may use; a session in another mode runs in the closest allowed one that is not more permissive (*Fully automatic* → *Edit files freely* → *Ask before changes* → *Plan*) |
 | `file_scope` | `"workspace"`: the agent writes only inside the working folder; `"full"`: no limit |
 | `web_access` | `false`: `web_search` and `web_fetch` are removed in every program |
 | `injection_guard` | The lowest guard level (`standard` or `strict`; `off` sets none) |
@@ -335,13 +335,13 @@ subfolders created by an administrator).
 
 ## What remains your responsibility
 
-- **Commands are checked, not sandboxed.** A command you allow, or one that runs by itself in *Auto-edit* in a clean
+- **Commands are checked, not sandboxed.** A command you allow, or one that runs by itself in *Edit files freely* in a clean
   conversation (it names no path outside the folder and matches no risky pattern), can do anything your account can.
   Use *Ask* mode to approve every command. *Always* on a command card covers only commands that this check lets pass.
 - **Keys in environment variables** (names such as `…_TOKEN` or `…_KEY`, and values that look like a key) are not passed to
   commands. That keeps them out of logs and scripts by accident; a command can still look them up in the Windows
   settings or in your shell profile. `security.command_env` names variables that commands may see.
-- **YOLO with whole-computer access and the guard on `standard` or `off`** gives the model free rein.
+- ***Fully automatic* with whole-computer access and the guard on `standard` or `off`** gives the model free rein.
 - **A model can still be steered within what it is allowed to do**: give a wrong answer, write wrong code into a
   normal file, or summarise a page in a misleading way. Check what matters.
 - **MCP servers, plugins and downloaded models** run or are read with your rights. Install only what you trust.

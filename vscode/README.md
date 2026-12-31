@@ -56,9 +56,9 @@ The model, permission mode, file access and web switch are also in the panel's t
 The server enforces the file-access setting, not the panel:
 
 - A file write or edit outside the folder is refused before it runs. It is not offered for approval.
-- **Commands are checked, not sandboxed.** In *Auto-edit*, and in YOLO with `workspace`, a command runs without asking if it stays in the folder: it names no path outside it (absolute, `..`, `~`, `$env:`/`%VAR%`) and is not risky (recursive delete, package install or removal, download, `git push`/`reset --hard`/`clean`, stopping processes, registry, system or environment settings, administrator rights). Other commands ask, and the card says why. The check reads the command text; it cannot see what a script it starts will do. Use *Ask* mode to approve every command.
+- **Commands are checked, not sandboxed.** In *Edit files freely*, and in *Fully automatic* with `workspace`, a command runs without asking if it stays in the folder: it names no path outside it (absolute, `..`, `~`, `$env:`/`%VAR%`) and is not risky (recursive delete, package install or removal, download, `git push`/`reset --hard`/`clean`, stopping processes, registry, system or environment settings, administrator rights). Other commands ask, and the card says why. The check reads the command text; it cannot see what a script it starts will do. Use *Ask* mode to approve every command.
 - Reading is not limited, except files with passwords or keys (`.env`, SSH keys, cloud credentials…), which always ask: Flintbox may read files outside the folder (for example a library's source) in every mode.
-- **Prompt-injection guard.** After the chat has read a web page or an MCP result, commands, writes to files that run code, MCP tools that change things, saving memory and unknown web addresses ask first, also in YOLO. See the [security guide](https://github.com/HuszarosMark/flintbox/blob/main/docs/security.md).
+- **Prompt-injection guard.** After the chat has read a web page or an MCP result, commands, writes to files that run code, MCP tools that change things, saving memory and unknown web addresses ask first, also in *Fully automatic*. See the [security guide](https://github.com/HuszarosMark/flintbox/blob/main/docs/security.md).
 - **A folder cannot change these settings.** Permission mode, file access, web access and the server settings are read from your user settings only, so a repository's `.vscode/settings.json` cannot loosen them or run a program. The extension stays off in untrusted (Restricted Mode) workspaces.
 
 `machine` mode with `yolo` gives the model free rein over your account. Use it only with a model and a task you trust.
@@ -90,5 +90,5 @@ The server accepts browser requests only from VS Code webviews (`vscode-webview:
 | No models in the list | Set up a provider or an engine model in the Flintbox app first. |
 | The chat uses a different model than the Flintbox app | The chat has its own model chosen in the list. Pick *Same as Flintbox app*. |
 | The model ignores images or says it cannot see them | The model has no vision. Use a vision model with its `mmproj`. |
-| A command asks in *Auto-edit* or YOLO | The command leaves the folder or is risky; the card says which. Such a command asks every time. |
+| A command asks in *Edit files freely* or *Fully automatic* | The command leaves the folder or is risky; the card says which. Such a command asks every time. |
 | Flintbox says it changed a file, but the editor shows the old text | The editor had unsaved changes, so VS Code did not reload it. Keep `flintbox.saveBeforeSend` on, or use *File: Revert File* to load the version on disk. |

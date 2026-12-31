@@ -56,8 +56,8 @@
           "scope": "application",
           "enum": ["workspace", "machine"],
           "enumDescriptions": [
-            "Files can be created and changed only inside the open folder. Commands that leave the folder or are risky ask, even in YOLO.",
-            "Files anywhere on this computer (changes outside the folder still ask unless the permission mode is YOLO)."
+            "Files can be created and changed only inside the open folder. Commands that leave the folder or are risky ask, even in Fully automatic.",
+            "Files anywhere on this computer (changes outside the folder still ask unless the permission mode is Fully automatic)."
           ],
           "default": "workspace",
           "description": "Where Flintbox may create and change files."
@@ -66,11 +66,12 @@
           "type": "string",
           "scope": "application",
           "enum": ["plan", "ask", "auto_edit", "yolo"],
+          "enumItemLabels": ["Plan – read only", "Ask before changes", "Edit files freely", "Fully automatic"],
           "enumDescriptions": [
             "Read only: Flintbox makes a plan for you to approve.",
             "Every file change and command waits for your approval (shown as a diff).",
             "File changes and commands that stay inside the folder run; risky commands and anything outside ask.",
-            "Everything runs without asking (still limited by File access)."
+            "Runs without asking, except what the Flintbox guard asks about and, with File access limited to the folder, commands that leave it or are risky."
           ],
           "default": "ask",
           "description": "How much Flintbox may do without asking."

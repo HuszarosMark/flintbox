@@ -48,14 +48,14 @@ The full description, the settings and a checklist for company use are in [docs/
 
 ## What it does not protect against
 
-- **Commands are checked, not sandboxed.** In *Auto-edit* (and YOLO with *This folder only*) a command in a
+- **Commands are checked, not sandboxed.** In *Edit files freely* (and *Fully automatic* with *This folder only*) a command in a
   conversation that has read no outside content runs without asking if its text names no path outside the folder and
   matches no risky pattern (`flintbox/cmdcheck.py`). The check reads the command text only: a script it starts can do
   anything your account can. Use *Ask* mode to approve every command.
 - **A steered model within its permissions.** The guard limits what an injection can make the agent *do*; it cannot
   stop a model from giving a wrong or misleading answer, or writing wrong code into an ordinary file. Injection signals
   are a warning light: a well-made injection may not trigger them.
-- **YOLO with whole-computer access** and the guard on *standard* or *off* gives the model free rein over your account.
+- ***Fully automatic* with whole-computer access** and the guard on *standard* or *off* gives the model free rein over your account.
 - **Programs running as you.** They can read your files, the token file and the DPAPI-protected keys.
 - **MCP servers and plugins are programs.** Installing one runs its code with your rights. Install only what you
   trust. MCP tool descriptions are checked for injected instructions and marked, not removed.

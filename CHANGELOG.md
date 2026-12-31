@@ -8,6 +8,8 @@ separately; their changes are listed under the version they belong to.
 
 - VS Code extension: a new chat took the permission mode, file access and web switch of the earlier chat that was open before, so it could start in *Fully automatic*
   with access to the whole computer although the settings said *Ask*. It starts with your settings now.
+- VS Code extension: the permission modes have the names they have in Flintbox. *YOLO* is *Fully automatic* and *Auto-edit in folder* is *Edit files freely*; what they do and the
+  values in `settings.json` stay the same.
 
 ## 1.5.4 – 2026-12-31
 

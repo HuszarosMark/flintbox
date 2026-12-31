@@ -454,3 +454,10 @@ test("VS Code: a new chat gets the user's settings, not those of the chat that w
   await p.openSession("old"); await p.message({ type: "newChat" }); await settle();
   assert.deepEqual([made.at(-1), shown()], [["plan", "workspace", true], ["plan", "workspace", true]]);
 });
+test("the permission modes have the same names in Flintbox and in VS Code", () => {
+  const names = s => s.options.map(o => [o.val, o.textContent]), p = panel(), pkg = JSON.parse(read("vscode/package.json")).contributes.configuration.properties;
+  const app = names(page().byId("modeSel")), mode = pkg["flintbox.permissionMode"];
+  assert.equal(app.length, 4); assert.deepEqual(names(p.byId("mode")), app);
+  assert.deepEqual(mode.enum.map((m, i) => [m, mode.enumItemLabels?.[i]]), app);
+  assert.doesNotMatch(JSON.stringify(pkg) + p.document.body.textContent + read("vscode/README.md"), /YOLO|Auto-edit/);
+});

@@ -59,7 +59,7 @@ Q = [
     # cross
     ("cross", "Hogyan lehet kikapcsolni a prompt injection elleni védelmet?", "security.md", "switches the guard off entirely"),
     ("cross", "Hol látom, hogy az ügynök milyen eszközöket futtatott korábban?", "security.md", "audit log"),
-    ("cross", "Melyik jogosultsági módban nem kérdez semmit a program?", "flintbox.md", "**YOLO**"),
+    ("cross", "Melyik jogosultsági módban nem kérdez semmit a program?", "flintbox.md", "**Fully automatic**"),
     ("cross", "Hogyan osszam meg a modellemet egy másik géppel a hálózaton?", "configuration.md", "7850"),
     ("cross", "Milyen mélyen járja be a weboldalakat a tudásbázis?", "rag.md", "Depth"),
     ("cross", "Miért nem ad szöveget a beszkennelt PDF?", "rag.md", "Scanned PDFs"),

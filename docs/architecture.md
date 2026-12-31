@@ -157,9 +157,9 @@ during one. The model inspector runs on the CPU and never competes for the GPU.
   in provider headers and MCP configurations. The settings API returns them masked (`••••••••`). Saving a masked value
   keeps the stored one.
 - The agent's power is limited by the permission mode. *Plan* is read-only. *Ask* requires approval for every
-  write, command and MCP call. *Auto-edit* allows file edits, and commands that stay in the folder (`cmdcheck.py`), inside the working folder only. *YOLO* allows everything.
+  write, command and MCP call. *Edit files freely* allows file edits, and commands that stay in the folder (`cmdcheck.py`), inside the working folder only. *Fully automatic* allows everything.
   A chat can also be limited to its working folder (`file_scope`, used by the VS Code extension): writes outside it
-  are refused, and in YOLO commands are checked as in Auto-edit.
+  are refused, and in *Fully automatic* commands are checked as in *Edit files freely*.
   Every file change is checkpointed and can be rewound.
 - Hugging Face models are loaded with `trust_remote_code` **off**. It runs a repository's own Python code, so it is
   a per-training switch in Model Builder's settings, and you turn it on yourself.

@@ -29,8 +29,8 @@
     <div class="bar">
       <select id="model" title="Model"></select>
       <select id="mode" title="Permission mode">
-        <option value="plan">Plan (read only)</option><option value="ask">Ask before changes</option>
-        <option value="auto_edit">Auto-edit in folder</option><option value="yolo">YOLO</option></select>
+        <option value="plan">Plan – read only</option><option value="ask">Ask before changes</option>
+        <option value="auto_edit">Edit files freely</option><option value="yolo">Fully automatic</option></select>
       <select id="scope" title="Where Flintbox may create and change files">
         <option value="workspace">Files: this folder only</option><option value="machine">Files: whole computer</option></select>
       <label class="toggle" title="Web search and reading web pages"><input type="checkbox" id="web"> Web</label>
@@ -288,7 +288,7 @@
     else if (ev.tool === "run_command") {
       const mode = $("#mode").value;
       const why = ev.guard ? "" : ev.reason ? `Asks because the command ${esc(ev.reason)}${mode === "ask" ? "" : "; commands that stay in the folder run by themselves"}.`
-        : mode === "ask" ? "<i>Ask</i> mode asks before every command; <i>Auto-edit</i> runs commands that stay in the folder." : "";
+        : mode === "ask" ? "<i>Ask before changes</i> asks before every command; <i>Edit files freely</i> runs commands that stay in the folder." : "";
       body = `${askBox(String(a.command ?? ""))}${a.background ? '<div class="faint">runs in the background</div>' : ""}` +
         (why ? `<div class="faint">${why}${ev.reason ? "" : " <i>Always in this chat</i> does the same for this chat."}</div>` : "");
     }

@@ -76,7 +76,7 @@ saves before it sends the next message, so a message always runs under the setti
 | Meta key | Values | Effect |
 |---|---|---|
 | `permission_mode` | `plan`, `ask`, `auto_edit`, `yolo` | As in the app. See [Flintbox › Permission modes](flintbox.md). |
-| `file_scope` | `workspace`, `machine` (default when absent) | `workspace`: write tools are refused outside the working folder, and `exec`/`mcp` tools ask even in YOLO. |
+| `file_scope` | `workspace`, `machine` (default when absent) | `workspace`: write tools are refused outside the working folder, and `exec`/`mcp` tools ask even in *Fully automatic*. |
 | `web` | `true` (default when absent), `false` | `false`: the web tools are removed from the model's tool list, in the main agent and in research subagents. |
 | `model` | `{provider, model}` or absent | The chat's model. Absent (or `null`): the model active in the Flintbox app, read on every turn. |
 | `model_pinned` | `true` / absent | Set by the panel when the user chose the model. A chat without it follows the Flintbox app; the panel clears a `model` recorded without it (chats of 0.13.0–0.13.4). |
@@ -96,7 +96,7 @@ All other events are the same as in the app (`text`, `thinking`, `tool_call`, `t
 
 - **File scope is enforced by the server**, in the agent's permission check, before approval is asked. A client
   cannot bypass it by answering approvals. The check resolves the target path, so `..` and absolute paths are covered.
-- **Commands are not sandboxed.** In *Auto-edit*, and in YOLO with `workspace` scope, a command runs without asking if it stays in the folder: it names no path outside it (absolute, `..`, `~`, `$env:`/`%VAR%`) and is not risky (recursive delete, package install or removal, download, `git push`/`reset --hard`/`clean`, stopping processes, registry, system or environment settings, administrator rights). Other commands ask, and the card says why.
+- **Commands are not sandboxed.** In *Edit files freely*, and in *Fully automatic* with `workspace` scope, a command runs without asking if it stays in the folder: it names no path outside it (absolute, `..`, `~`, `$env:`/`%VAR%`) and is not risky (recursive delete, package install or removal, download, `git push`/`reset --hard`/`clean`, stopping processes, registry, system or environment settings, administrator rights). Other commands ask, and the card says why.
   The check (`flintbox/cmdcheck.py`) reads the command text only: a script the command starts is not inspected. *Ask*
   mode asks before every command.
 - **Reads are not limited**, except credential files (`.env`, SSH keys, cloud credentials, browser profiles…), which

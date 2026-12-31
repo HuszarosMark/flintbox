@@ -140,9 +140,9 @@ a note of how many characters were left out in between.
 | Mode | Read, web and meta tools | File edits | Commands and MCP tools |
 |---|---|---|---|
 | **Plan** | yes | no: the agent presents a plan for approval | no |
-| **Ask** (default) | yes | approval card with a diff preview | approval card |
-| **Auto-edit** | yes | allowed inside the working folder; outside it, approval card | commands that stay in the folder run; others and MCP tools ask |
-| **YOLO** | yes | yes | yes |
+| **Ask before changes** (default) | yes | approval card with a diff preview | approval card |
+| **Edit files freely** | yes | allowed inside the working folder; outside it, approval card | commands that stay in the folder run; others and MCP tools ask |
+| **Fully automatic** | yes | yes | yes |
 
 Read tools, the web tools (`web_search`, `web_fetch`) and meta tools (memory, plan, skills…) never need approval. An
 approval card offers *Allow*, *Always* (that tool, for the rest of the session; for commands only those that stay in the folder and are not risky) and *Reject*. You can write a
@@ -150,20 +150,20 @@ note on a rejection, and the agent gets it as feedback. Subagents ask through th
 The mode can be changed while the agent works: it applies from the next action on, and cards that are already waiting
 close by themselves if the new mode allows their action. Cards of the prompt-injection guard (below) stay.
 
-**Which commands run without asking.** In Auto-edit (and YOLO with `file_scope` `workspace`), a command runs without asking if it stays in the folder: it names no path outside it (absolute, `..`, `~`, `$env:`/`%VAR%`) and is not risky (recursive delete, package install or removal, download, `git push`/`reset --hard`/`clean`, stopping processes, registry, system or environment settings, administrator rights). Other commands ask, and the card says why. *Always* on a command card does the same in Ask mode; risky commands still ask. The check reads the command text only, so it is a guard against mistakes, not a sandbox.
+**Which commands run without asking.** In *Edit files freely* (and *Fully automatic* with `file_scope` `workspace`), a command runs without asking if it stays in the folder: it names no path outside it (absolute, `..`, `~`, `$env:`/`%VAR%`) and is not risky (recursive delete, package install or removal, download, `git push`/`reset --hard`/`clean`, stopping processes, registry, system or environment settings, administrator rights). Other commands ask, and the card says why. *Always* on a command card does the same in Ask mode; risky commands still ask. The check reads the command text only, so it is a guard against mistakes, not a sandbox.
 
 Commands do not get the environment variables that hold keys, tokens or passwords ([exceptions](configuration.md): `security.command_env`).
 
 Two per-chat settings narrow these modes. The VS Code extension sets them, and the API accepts them as session meta:
 
 - **File access** (`file_scope`). With `workspace`, a file write or edit outside the working folder is refused
-  before any approval card, in every mode. In YOLO, MCP tools ask, and commands are checked as in Auto-edit. `machine` (the default) applies the table as it stands.
+  before any approval card, in every mode. In *Fully automatic*, MCP tools ask, and commands are checked as in *Edit files freely*. `machine` (the default) applies the table as it stands.
 - **Web access** (`web`). With `false`, the web tools are removed from the model's tool list.
 
 **The prompt-injection guard comes before the mode.** Once a conversation has read a web page, search results or an
 MCP result (or a file with text aimed at an AI), commands, writes to files that run code, MCP tools that change
 things, saving memory or skills and unknown web addresses ask first, in every mode (guard level *strict*; *standard*
-leaves YOLO alone, *off* switches the guard off; choose in the menu next to the permission mode or in
+leaves *Fully automatic* alone, *off* switches the guard off; choose in the menu next to the permission mode or in
 *Settings › Advanced*; the level is one setting for all conversations). Credential files and writes to files that run by themselves (git hooks, editor tasks, shell profiles…) ask in every conversation, and web or MCP calls carrying a key are refused. The approval card
 says *Flintbox guard* and why. Details: [Security](security.md#prompt-injection-guard). An organization policy can
 also limit the modes and the guard level: see [Security › Organization policy](security.md#organization-policy).
