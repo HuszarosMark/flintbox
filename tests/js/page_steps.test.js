@@ -461,3 +461,11 @@ test("the permission modes have the same names in Flintbox and in VS Code", () =
   assert.deepEqual(mode.enum.map((m, i) => [m, mode.enumItemLabels?.[i]]), app);
   assert.doesNotMatch(JSON.stringify(pkg) + p.document.body.textContent + read("vscode/README.md"), /YOLO|Auto-edit/);
 });
+test("VS Code: a running chat that is opened again shows the diff of the open question only", () => {
+  const p = panel(), ask = id => ({ type: "approval", id, tool: "edit_file", args: { path: id + ".txt", old_text: "x", new_text: "y" } });
+  const diffs = () => p.told.splice(0).filter(x => x.type === "diff").map(x => x.args.path);
+  p.connect(); Socket.all.at(-1).onmessage({ data: JSON.stringify({ type: "replay", events: [{ type: "turn_start" }, ask("a"), { type: "approval_done", id: "a", decision: "allow" }, ask("b"), { type: "approval_done", id: "b", decision: "deny" }, ask("c")] }) });
+  assert.deepEqual(diffs(), ["c.txt"]);
+  assert.equal(p.log.querySelectorAll(".approval").length, 1);
+  p.handle(ask("d")); assert.deepEqual(diffs(), ["d.txt"]);  // a new question as before
+});

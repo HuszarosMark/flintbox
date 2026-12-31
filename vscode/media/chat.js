@@ -3,7 +3,7 @@
   const vs = acquireVsCodeApi();
   const st = vs.getState() || {};
   const S = { url: "", workspace: "", sid: st.sid || "", ws: null, running: false, cur: null, cfg: null, speed: { tokens: 0, seconds: 0 },
-    settings: {}, images: [], pending: new Map(), seq: 0, tools: new Map(), turnTools: [] };
+    settings: {}, images: [], pending: new Map(), seq: 0, tools: new Map(), turnTools: [], answered: new Set() };
   const $ = s => document.querySelector(s);
   const esc = s => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
   const md = s => (window.MD ? window.MD.render(s) : esc(s).replace(/\n/g, "<br>"));
@@ -198,6 +198,7 @@
       const users = log.querySelectorAll(".msg.user");
       const last = users[users.length - 1]; S.lost = false;
       if (last) while (last.nextSibling) last.nextSibling.remove();
+      S.answered = new Set(ev.events.filter(x => x.type === "approval_done").map(x => x.id));  // no diff opens again for these
       ev.events.forEach(handle);
     };
     ws.onclose = ev => {
@@ -303,7 +304,7 @@
     const d = c.querySelector("[data-x=diff]"); if (d) d.onclick = () => tell("diff", { tool: ev.tool, args: a, asked: true });
     const o = c.querySelector("[data-x=open]"); if (o) o.onclick = () => tell("open", { path: a.path });
     log.append(c); scroll();
-    if (edit) tell("diff", { tool: ev.tool, args: a });
+    if (edit && !S.answered.has(ev.id)) tell("diff", { tool: ev.tool, args: a });
   }
 
   // answered here, in another window, by a changed permission mode, or not at all (stopped)
