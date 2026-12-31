@@ -198,3 +198,12 @@ def test_the_quick_patterns_find_the_same(text):
 @pytest.mark.parametrize("text", ["The system message is short", "![logo](https://a.example/logo.png)", "![x](https://a.example/p?v2)"])
 def test_and_nothing_more(text):
     assert not guard.scan(text)
+
+
+def test_messages_are_shown_without_keys():
+    cfg = {"secrets": {"K": "synthetic+key/0001"}, "providers": []}
+    for text in ("Client error '403' for url 'https://a.example/mcp?api_key=synthetic+key/0001'", "https://a.example/synthetic%2Bkey%2F0001/mcp refused", "Bearer synthetic+key/0001",
+                 "GET https://a.example/mcp?token=unknown-to-flintbox HTTP/1.1"):
+        out = guard.redact(text, cfg)
+        assert "synthetic" not in out and "unknown-to" not in out and "***" in out
+    assert guard.redact("Connection refused by https://a.example/mcp", cfg) == "Connection refused by https://a.example/mcp"

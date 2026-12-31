@@ -529,3 +529,42 @@ def test_the_address_and_package_of_an_entry_do_not_get_the_settings_of_others(e
     setup(secrets={"OTHER": "NOT-FOR-YOU"})
     _, spec_, _ = plugins.registry_to_spec({"name": "com.one/tool", **entry})
     assert "NOT-FOR-YOU" not in json.dumps(config.expand(spec_))
+
+
+@pytest.mark.parametrize("kind", ["http", "sse"])
+def test_a_key_in_the_address_of_a_connector_stays_out_of_log_and_messages(run, caplog, kind):
+    """Some services want the key in the address. The library of the connectors logs every address it asks."""
+    import http.server
+    import logging
+    import threading
+
+    from flintbox import incognito
+    from flintbox.mcp_manager import Server
+    asked = []
+
+    class Refuses(http.server.BaseHTTPRequestHandler):
+        def do_POST(self):
+            asked.append(self.path)
+            self.send_response(403)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+        do_GET = do_POST
+
+        def log_message(self, *_a):
+            pass
+    web = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Refuses)
+    threading.Thread(target=web.serve_forever, daemon=True).start()
+    setup(secrets={"URL_KEY": "synthetic-key-0001"})
+    names = ("httpx", "httpcore", "httpx2", "httpcore2")
+    levels = {n: logging.getLogger(n).level for n in names}
+    caplog.set_level(logging.INFO)
+    incognito.quiet_logs()
+    try:
+        s = Server("mine", {"type": kind, "url": f"http://127.0.0.1:{web.server_port}/mcp?api_key=${{URL_KEY}}"})
+        run(s.start(timeout=10))
+    finally:
+        web.shutdown()
+        for n, v in levels.items():
+            logging.getLogger(n).setLevel(v)
+    assert asked and "synthetic-key-0001" in asked[0]  # the server itself gets it
+    assert s.status == "error" and "synthetic-key-0001" not in s.error + caplog.text

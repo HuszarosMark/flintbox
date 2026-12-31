@@ -17,6 +17,9 @@ separately; their changes are listed under the version they belong to.
   that was steered by such a page could open an address of its own making without a question.
 - *Edit files freely*: commands with `/Users/…`, `> /tmp/…`, `cd /`, `cd \`, another drive (`D:`), `${HOME}`, `${env:…}` or a looked-up folder such
   as the desktop ask now, like the other ways to name a place outside the working folder.
+- **A key in the address of a connector** (`https://…/mcp?api_key=…`) was written to the program log with every request, and could be in the message
+  on the page when the connection failed. It is left out now. If you have such a connector, delete the old `flintbox*.log` files in
+  `%USERPROFILE%\.flintbox\logs`; if you sent a log to somebody, replace the key.
 
 ## 1.5.1 – 2026-12-31
 

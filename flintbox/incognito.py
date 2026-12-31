@@ -129,7 +129,7 @@ class _Quiet(logging.Filter):
 
 def quiet_logs():
     """Web addresses (with what was searched for) never belong into the log; while an incognito request runs, nothing does."""
-    for name in ("httpx", "httpcore", "urllib3", "primp", "ddgs", "hpack"):
+    for name in ("httpx", "httpcore", "httpx2", "httpcore2", "urllib3", "primp", "ddgs", "hpack"):
         logging.getLogger(name).setLevel(logging.WARNING)
     for h in logging.getLogger().handlers:
         if not any(isinstance(f, _Quiet) for f in h.filters):

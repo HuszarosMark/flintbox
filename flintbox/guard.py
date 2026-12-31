@@ -30,7 +30,7 @@ import re
 import secrets as _secrets
 import socket
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import quote, quote_plus, urlsplit
 
 # ------------------------------------------------------------------ 1. cleaning
 _CTRL = re.compile(
@@ -237,6 +237,15 @@ def known_secrets(cfg: dict) -> list[str]:
     from . import auth
     vals.append(auth.token(create=False) or "")
     return [v for v in vals if isinstance(v, str) and len(v) >= 12]
+
+
+def redact(text: str, cfg: dict) -> str:
+    """A message for the page, the log or the model, without the keys that Flintbox knows and without the questions in web
+    addresses, where some services want the key."""
+    text = str(text)
+    for v in sorted({w for v in known_secrets(cfg) for w in (v, quote(v, safe=""), quote_plus(v))}, key=len, reverse=True):
+        text = text.replace(v, "***")
+    return re.sub(r"(https?://[^\s'\"<>?]+\?)[^\s'\"<>]+", r"\1***", text)
 
 
 _SECRET_NAME = re.compile(r"(?:TOKEN|SECRET|PASSWORD|PASSWD|PASSPHRASE|API_?KEY|ACCESS_?KEY(?:_ID)?|_KEY|_PAT)$", re.I)

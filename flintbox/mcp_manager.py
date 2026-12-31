@@ -19,7 +19,7 @@ from mcp.client.sse import sse_client
 from mcp.client.stdio import stdio_client
 from mcp.client.streamable_http import create_mcp_http_client, streamable_http_client
 
-from . import config, logos, mcp_auth, mcp_notes, tls
+from . import config, guard, logos, mcp_auth, mcp_notes, tls
 from .config import LOGS_DIR
 from .tools import Output, Tool, ToolContext, ToolError
 
@@ -243,8 +243,8 @@ class Server:
             elif self._ask_for_sign_in(e):
                 log.warning("MCP %s: %s", self.name, self.error)
             elif not isinstance(e, asyncio.CancelledError):
-                self.status, self.error = "error", f"{type(e).__name__}: {e}"[:500]
-                log.warning("MCP %s failed: %s", self.name, e)
+                self.status, self.error = "error", guard.redact(f"{type(e).__name__}: {e}", config.load())[:500]
+                log.warning("MCP %s failed: %s", self.name, self.error)
         finally:
             self.session = None
             if self.status == "connected":
@@ -260,7 +260,7 @@ class Server:
                     self._reading = None
                     await self.refresh_tools()
                 except Exception as e:  # noqa: BLE001
-                    log.warning("MCP %s: the changed tools could not be read: %s", self.name, e)
+                    log.warning("MCP %s: the changed tools could not be read: %s", self.name, guard.redact(e, config.load()))
             self._reading = asyncio.create_task(again())
 
     async def _all_tools(self) -> list:
@@ -290,7 +290,6 @@ class Server:
             schema = dict(_attr(t, "input_schema", "inputSchema") or {"type": "object", "properties": {}})
             schema.setdefault("type", "object")
             schema.setdefault("properties", {})
-            from . import guard
             full, found = guard.clean(t.description or t.name)
             desc, manual = mcp_notes.describe(t.name, fq, full)
             found += guard.scan(desc)  # the rest is checked when mcp_tool_help reads it
@@ -320,6 +319,8 @@ class Server:
                     self._ask_for_sign_in()
                     raise ToolError(f"MCP server '{self.name}': the sign-in has run out. {self.error} Only the user can do this.") from e
                 if not self._lost(e):
+                    if (told := guard.redact(e, config.load())) != str(e):
+                        raise ToolError(told) from None
                     raise
                 # not repeated by itself: the program may have done it before the connection broke
                 back = await self.reconnect()
@@ -477,7 +478,7 @@ class MCPManager:
         try:
             await s.reconnect()
         except Exception as e:  # noqa: BLE001
-            log.warning("MCP %s: %s", s.name, e)
+            log.warning("MCP %s: %s", s.name, guard.redact(e, config.load()))
         if s.status == "connected":
             self._pause.pop(s.name, None)
         elif time.monotonic() - t > 2:  # a refused connection costs nothing and is tried with every message
