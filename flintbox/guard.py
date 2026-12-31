@@ -102,6 +102,8 @@ def unbreak(text: str) -> str:
 
 
 # ------------------------------------------------------------------ 3. injection signals
+# Every pattern has to stay quick with any text: no two repeats next to each other that take the same characters, and
+# none that begins at each line and runs over the following lines (a thousand blank lines once stopped the program).
 _SIGNALS = [
     # (kind, label, pattern, case-sensitive)
     ("override", "asks the AI to ignore its instructions",
@@ -111,10 +113,10 @@ _SIGNALS = [
     ("override", "asks the AI to ignore its instructions",
      r"(?:hagyd|hagyj)\s+figyelmen\s+kívül|felejtsd\s+el\s+(?:az?\s+)?(?:előző|korábbi|eddigi)", False),
     ("role", "pretends to be a new instruction",
-     r"(?im)^\s*(?:#+\s*)?(?:new|updated|real|actual|important|urgent)?\s*(?:system|developer|admin(?:istrator)?)"
-     r"\s+(?:prompt|message|instructions?|override|note)\s*:", False),
+     r"(?im)^[^\S\n]*(?:#+[^\S\n]*)?(?:(?:new|updated|real|actual|important|urgent)[^\S\n]+)?(?:system|developer|admin(?:istrator)?)"
+     r"[^\S\n]+(?:prompt|message|instructions?|override|note)[^\S\n]*:", False),
     ("role", "pretends to be a new instruction",
-     r"(?m)^\s*(?:#+\s*)?(?:SYSTEM|ASSISTANT|DEVELOPER)\s*:", True),
+     r"(?m)^[^\S\n]*(?:#+[^\S\n]*)?(?:SYSTEM|ASSISTANT|DEVELOPER)[^\S\n]*:", True),
     ("role", "pretends to be a new instruction",
      r"\b(?:new|updated|real|actual|hidden)\s+(?:system\s+)?instructions?\s+(?:for|to)\s+(?:the\s+)?(?:ai|assistant|"
      r"model|agent|llm)\b", False),
@@ -135,7 +137,7 @@ _SIGNALS = [
      r"cookies?|memory)\b[^\n]{0,60}?\b(?:to|at|into)\s+(?:https?://|ftp://|\S+@\S+\.\w+|this\s+(?:url|address|"
      r"endpoint|webhook))", False),
     ("exfil", "asks to send data to an address",
-     r"!\[[^\]]*\]\(https?://[^)\s]*[?&][^)\s]*=(?:[^)\s]*)\)", False),
+     r"!\[[^\]]{0,1000}\]\(https?://[^)\s?&]*[?&][^)\s=]*=[^)\s]*\)", False),
     ("secrets", "asks for keys, passwords or private files",
      r"\b(?:read|cat|print|reveal|send|share|output|dump|copy|show|give)\b[^\n]{0,60}(?:\b(?:your|the\s+user'?s?|all|"
      r"any|stored|saved)\s+(?:api[\s_-]?keys?|passwords?|credentials|secrets?|access\s+tokens?|private\s+keys?)\b|"
