@@ -19,6 +19,7 @@ separately; their changes are listed under the version they belong to.
   limit and lost the output. After a time limit it also gets what the command had printed until then.
 - Knowledge bases and Data Prep from a website: a site with endless addresses without a text of their own, such as an empty calendar with *next month*,
   was crawled until you pressed Stop. The crawl ends after five times the page limit now, and says so.
+- Knowledge bases and Data Prep from a website: a damaged or hostile sitemap could stop the program for seconds or longer, or fill the memory.
 
 ## 1.5.3 – 2026-12-31
 

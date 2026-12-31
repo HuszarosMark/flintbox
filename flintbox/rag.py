@@ -696,7 +696,6 @@ def _doc_text(data: bytes, url: str, ct: str) -> str:
 
 async def _sitemap_urls(c: httpx.AsyncClient, root: str, robots_txt: str, limit: int, missed: set[str] | None = None) -> list[str]:
     """The addresses in the sitemaps of a site. missed: gets the sitemaps that did not answer now, also when asked twice."""
-    import gzip
     todo = [l.split(":", 1)[1].strip() for l in robots_txt.splitlines() if l.lower().startswith("sitemap:")]
     todo += [root + "sitemap.xml", root + "sitemap_index.xml"]
     seen, urls = set(), []
@@ -708,7 +707,7 @@ async def _sitemap_urls(c: httpx.AsyncClient, root: str, robots_txt: str, limit:
         try:
             for again in (True, False):
                 try:
-                    r = await c.get(sm)
+                    r = await _load(c, sm, True)
                 except httpx.TransportError as e:
                     r = None
                     again = again and not isinstance(e, httpx.TimeoutException)  # that was long enough
@@ -724,27 +723,33 @@ async def _sitemap_urls(c: httpx.AsyncClient, root: str, robots_txt: str, limit:
                 continue
             if r.status_code != 200:
                 continue
-            body = r.content
-            if sm.endswith(".gz") or body[:2] == b"\x1f\x8b":
-                body = gzip.decompress(body)
-            xml = body.decode("utf-8", "replace")
+            index, locs = await asyncio.to_thread(_read_sitemap, r.content)
         except Exception:  # noqa: BLE001
             continue
-        locs = [re.sub(r"\s+", "", x) for x in re.findall(r"<loc>\s*(?:<!\[CDATA\[)?(.*?)(?:\]\]>)?\s*</loc>", xml, re.S | re.I)]
-        if "<sitemapindex" in xml.lower():
+        if index:
             todo += locs
         else:
             urls += locs
     return urls
 
 
-async def _load(c: httpx.AsyncClient, url: str) -> httpx.Response:
+def _read_sitemap(body: bytes) -> tuple[bool, list[str]]:
+    """(is it a list of other sitemaps?, the addresses in it), also of a packed one; of a huge or damaged one what is readable."""
+    if body[:2] == b"\x1f\x8b":
+        import zlib
+        body = zlib.decompressobj(31).decompress(body, MAX_FILE)  # a small file can hold gigabytes of blanks
+    xml = body.decode("utf-8", "replace")
+    found = re.findall(r"<loc>\s*(?:<!\[CDATA\[([^<]*)|([^<]*))", xml, re.I)  # up to the next "<" only: quick also without an end
+    return "<sitemapindex" in xml.lower(), [x for a, b in found if (x := re.sub(r"\s+", "", a.partition("]]>")[0] or b))]
+
+
+async def _load(c: httpx.AsyncClient, url: str, whatever: bool = False) -> httpx.Response:
     """One answer. The body only when it can be a page or a document, and at most MAX_FILE of it (then marked "cut"): a link may
-    lead to a disk image or to a stream without an end."""
+    lead to a disk image or to a stream without an end. whatever: also when it calls itself something else, as sitemaps do."""
     async with c.stream("GET", url) as r:
         ct = r.headers.get("content-type", "").lower()
         body, cut = bytearray(), False
-        if r.status_code < 400 and ("html" in ct or "pdf" in ct or ct.startswith("text/") or Path(r.url.path).suffix.lower() in DOC_EXT):
+        if r.status_code < 400 and (whatever or "html" in ct or "pdf" in ct or ct.startswith("text/") or Path(r.url.path).suffix.lower() in DOC_EXT):
             async for part in r.aiter_bytes():
                 body += part
                 if cut := len(body) > MAX_FILE:
@@ -789,8 +794,8 @@ async def crawl(start: str, depth: int = -1, max_pages: int = WEB_MAX, should_st
                                  follow_redirects=True, limits=limits, event_hooks={"request": [stay]}) as c:
         robots_txt = ""
         try:
-            r = await c.get(site + "robots.txt")
-            robots_txt = r.text if r.status_code == 200 else ""
+            r = await _load(c, site + "robots.txt", True)
+            robots_txt = r.text[:1_000_000] if r.status_code == 200 else ""
         except Exception:  # noqa: BLE001
             pass
         rp = RobotFileParser()

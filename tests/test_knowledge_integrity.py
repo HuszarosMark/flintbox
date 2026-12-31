@@ -613,3 +613,25 @@ def test_a_site_with_many_equal_pages_is_read_to_its_end(web, run):
     site["/last"] = _html("last")
     t = run(_index(cid))
     assert "last" in _names(cid) and not t.result["errors"]
+
+
+def test_a_sitemap_is_read_with_a_limit(monkeypatch):
+    """300 kB of a packed sitemap became 300 MB, and one full of beginnings without an end kept the program busy for seconds."""
+    import gzip
+    t = time.perf_counter()
+    assert rag._read_sitemap(gzip.compress(b"<loc>http://a.test/x</loc>" + b" " * 100_000_000)) == (False, ["http://a.test/x"])
+    assert time.perf_counter() - t < 5
+    t = time.perf_counter()
+    rag._read_sitemap(b"<loc>" * 400_000)
+    rag._read_sitemap(b"<loc><![CDATA[" * 100_000)
+    assert time.perf_counter() - t < 5
+
+
+@pytest.mark.parametrize("xml, want", [
+    ("<urlset><url><loc>http://a.test/1</loc></url><url><LOC> http://a.test/2 \n</LOC></url></urlset>", (False, ["http://a.test/1", "http://a.test/2"])),
+    ("<urlset><url><loc><![CDATA[http://a.test/1?a=1&b=[2]]]></loc></url><url><loc>\n<![CDATA[ http://a.test/2 ]]>\n</loc></url></urlset>", (False, ["http://a.test/1?a=1&b=[2]", "http://a.test/2"])),
+    ("<SitemapIndex><sitemap><loc>http://a.test/s.xml</loc></sitemap></SitemapIndex>", (True, ["http://a.test/s.xml"])),
+    ("<html>no sitemap</html>", (False, []))])
+def test_the_addresses_of_a_sitemap(xml, want):
+    import gzip
+    assert rag._read_sitemap(xml.encode()) == want and rag._read_sitemap(gzip.compress(xml.encode())) == want
