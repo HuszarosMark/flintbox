@@ -1,13 +1,15 @@
 """share: the model server for other computers on the network."""
 import asyncio
 import copy
+import http.server
 import json
 import socket
+import threading
 
 import httpx
 import pytest
 
-from flintbox import config, connect, engine, policy, share
+from flintbox import config, connect, engine, policy, serve, share
 from flintbox.llm import LLM
 
 KEY = "fb-test-key-0123456789"
@@ -248,3 +250,95 @@ def test_port_in_use(cfg):
             assert "used by another program" in (await share.status())["error"]
         await share.shutdown()
     asyncio.run(go())
+
+
+class _Model(http.server.BaseHTTPRequestHandler):
+    """A model server that writes as many pieces as the request asks for."""
+    ended = []
+
+    def do_POST(self):
+        n = json.loads(self.rfile.read(int(self.headers["Content-Length"]))).get("n_ev", 3)
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.end_headers()
+        try:
+            for i in range(n):
+                self.wfile.write(b'data: {"choices": [{"delta": {"content": "' + b"x" * 200 + b'"}}]}\n\n')
+            self.wfile.write(b"data: [DONE]\n\n")
+            self.ended.append("done")
+        except OSError:
+            self.ended.append("cut off")
+
+    def log_message(self, *_a):
+        pass
+
+
+def _free():
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+@pytest.mark.parametrize("slow", [False, True], ids=["reads nothing", "reads slowly"])
+def test_a_client_that_does_not_read_gives_its_place_back(run, monkeypatch, tmp_path, slow):
+    """A stopped or hung program with an open connection kept the only place at the model for ever. One that reads slowly gets it all."""
+    from flintbox import apps
+    web = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _Model)
+    web.daemon_threads = True
+    threading.Thread(target=web.serve_forever, daemon=True).start()
+    monkeypatch.setattr(apps, "APP", "serve")
+    monkeypatch.setattr(share, "HOST", "127.0.0.1")
+    monkeypatch.setattr(share, "STALLED", 1.0)
+    monkeypatch.setattr(serve, "DIR", tmp_path / "serve")
+    before, port = copy.deepcopy(config.load()), _free()
+    c = config.load()
+    c["providers"] = [{"id": "a", "name": "A", "base_url": f"http://127.0.0.1:{web.server_port}/v1", "models": ["m"]}]
+    c["share"] = {"enabled": True, "port": port, "key": "", "require_key": True}
+    c["serve"] = {"max_parallel": 1, "queue_s": 20}
+    config.save(c)
+
+    async def models(p):
+        return ["m"]
+    monkeypatch.setattr(share, "_provider_models", models)
+    share._routes.update(t=0.0, v={})
+    for d in (serve.LINES, serve.LIVE, serve._rate, _Model.ended):
+        d.clear()
+
+    async def go():
+        assert serve.take_lock()
+        await share.apply()
+        assert share.running(), share._state["error"]
+        (_, one), (_, two) = serve.new_key({"name": "one"}), serve.new_key({"name": "two"})
+        body = json.dumps({"model": "m", "stream": True, "n_ev": 20000}).encode()
+        r, w = await asyncio.open_connection("127.0.0.1", port, limit=1 << 12)
+        try:
+            w.write(f"POST /v1/chat/completions HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer {one}\r\nContent-Length: {len(body)}\r\n\r\n".encode() + body)
+            if slow:
+                got = 0
+                while b := await asyncio.wait_for(r.read(1 << 17), 10):
+                    got += len(b)
+                    if got % 7 == 0:
+                        await asyncio.sleep(0.2)
+                    if b"[DONE]" in b:
+                        break
+                assert got > 20000 * 200
+            async with httpx.AsyncClient(timeout=30, trust_env=False) as cl:
+                a = await cl.post(f"http://127.0.0.1:{port}/v1/chat/completions", headers={"Authorization": f"Bearer {two}"}, json={"model": "m", "stream": True})
+            assert a.status_code == 200 and "[DONE]" in a.text
+            for _ in range(50):
+                if not serve.LIVE:
+                    break
+                await asyncio.sleep(0.1)
+            assert not serve.LIVE
+        finally:
+            w.close()
+            await share.shutdown()
+    try:
+        run(go())
+    finally:
+        config.save(before)
+        serve.close_db()
+        serve.free_lock()
+        serve.LIVE.clear()
+        share._routes.update(t=0.0, v={})
+        web.shutdown()

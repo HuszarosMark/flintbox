@@ -29,6 +29,8 @@ separately; their changes are listed under the version they belong to.
   could come from knowledge bases about something else. The closest passages of all of them win now.
 - Flintbox Serve: one key with many requests at once took every place in the waiting line, and everybody else was refused. A newcomer gets a place now;
   the newest request of whoever has the most waiting is refused instead (429).
+- Flintbox Serve and sharing: a client that stopped reading its answer, such as a hung program, kept its place at the model as long as its connection was
+  open. After 60 seconds without reading anything its answer is ended.
 
 ## 1.5.3 – 2026-12-31
 

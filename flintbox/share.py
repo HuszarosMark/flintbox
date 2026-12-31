@@ -414,6 +414,9 @@ async def forward(request: Request):
             ticket.end(answer.status_code if answer is not None else 499)
 
 
+STALLED = 60.0  # s: a client that takes nothing of its answer for so long is treated as gone
+
+
 class _Answer(StreamingResponse):
     """An answer that is passed on. Whatever happens to it, its place and its connection are given back."""
 
@@ -422,8 +425,21 @@ class _Answer(StreamingResponse):
         self.close = close
 
     async def __call__(self, scope, receive, send):
+        stalled = False
+
+        async def passed_on(message):  # it waits here once the buffers of the connection are full
+            nonlocal stalled
+            try:
+                await asyncio.wait_for(send(message), STALLED)
+            except asyncio.TimeoutError:
+                stalled = True
+                raise OSError("the client does not read its answer") from None
         try:
-            await super().__call__(scope, receive, send)
+            await super().__call__(scope, receive, passed_on)
+        except Exception:
+            if not stalled:
+                raise
+            log.info("an answer was ended: its client read nothing for %d seconds", STALLED)
         finally:
             await asyncio.shield(self.close())
 
