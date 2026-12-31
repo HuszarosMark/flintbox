@@ -72,3 +72,21 @@ def test_absolute_path_inside_the_folder_is_fine():
 def test_working_directory_outside_the_folder_asks():
     ok, why = cmdcheck.check("dir", WS, WS.parent / "other")
     assert not ok and "outside" in why
+
+
+@pytest.mark.skipif(__import__("os").name != "nt", reason="Windows")
+@pytest.mark.parametrize("command", [
+    "Set-Content /Users/Public/x.txt hi", "echo hi > /tmp/x.txt", "echo hi >/tmp/x.txt", 'echo hi >> "/tmp/x.txt"', "cp a.txt /backup/a.txt", "mkdir /data", "cat /Windows/win.ini",
+    "Copy-Item a.txt -Destination /srv/www/a.txt", "cd /; del *.txt", "cd \\; del *.txt", "cd 'Q:'; del *.txt", "cd Q:; del *.txt", "Q:; del *.txt", "Set-Location -Path Q:",
+    "del ${env:USERPROFILE}/x", "type ${HOME}/x", "Set-Content ${HOME}\\x hi", "Set-Content ([Environment]::GetFolderPath('Desktop') + '\\x.txt') hi"])
+def test_other_spellings_of_places_outside_the_folder_ask(command):
+    ok, why = cmdcheck.check(command, WS, WS)
+    assert not ok and why
+
+
+@pytest.mark.parametrize("command", [
+    "findstr /s /i needle *.txt", "cmd /c dir", "msbuild app.sln /p:Configuration=Release /t:Build", "robocopy src dst /e /xd bin", 'rg "/api/users" src', "rg '/v1/chat' -n",
+    "node build.js --base=/app/", "python run.py --route /items/list", "echo 'a / b'", "del /q old.txt", "copy /y a.txt b.txt", "npm run build -- --base /site/", "echo 1/2", "python run.py 2>/dev/null",
+    "git log --format=%H", "dir /b", "Get-ChildItem -Filter *.py | ForEach-Object { $_.Name }", "python -c 'print(4 / 2)'", "echo a: b", "for ($i=0; $i -lt 3; $i++) { echo $i }"])
+def test_options_and_texts_with_slashes_do_not_ask(command):
+    assert cmdcheck.check(command, WS, WS) == (True, "")

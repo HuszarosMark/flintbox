@@ -15,6 +15,8 @@ separately; their changes are listed under the version they belong to.
 - A text with about a thousand blank lines, from a web page, a connector or a command, stopped the whole program. The guard reads it at once now.
 - **Passages of a website in a knowledge base are outside content for the guard**, like a page that the model opens itself. In Flintbox RAG a model
   that was steered by such a page could open an address of its own making without a question.
+- *Edit files freely*: commands with `/Users/…`, `> /tmp/…`, `cd /`, `cd \`, another drive (`D:`), `${HOME}`, `${env:…}` or a looked-up folder such
+  as the desktop ask now, like the other ways to name a place outside the working folder.
 
 ## 1.5.1 – 2026-12-31
 

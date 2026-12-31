@@ -42,6 +42,15 @@ _ABS = re.compile(r"""(?<![\w])(?:[A-Za-z]:[\\/][^\s"'`|;&<>,)]*|\\\\[^\s"'`|;&<
 _QUOTED = re.compile(r"""(["'])([A-Za-z]:[\\/].*?)\1""")  # a path with spaces: the first word alone could look like the folder itself
 _ROOTED = re.compile(r"""(?:^|[\s"'=(])(\\(?![\\\s"'])[^\s"'`|;&<>,)]*)""")  # \Users\Public: from the root of the drive
 _HOME = re.compile(r"(?:^|[\s\"'(=])(~[\\/]|~(?=[\s;|&)\"']|$)|\$home\b|\$profile\b|\$env:\w+|%\w+%)", re.I)
+_BRACED = re.compile(r"\$\{(env:\w+|home|profile)\}", re.I)  # ${HOME} is $HOME
+_LOOKED_UP = re.compile(r"\bgetfolderpath\b|\bspecialfolder\b|\bgettemp(?:path|filename)\b|\bnew-temporaryfile\b|\bgetpathroot\b", re.I)
+# /Users/Public, /tmp/x: Windows takes them from the root of the drive. An option (/c, /p:Name=x) is none, and a text such as
+# "/api/users" only when it is written to or gone to, or when there is such a folder.
+_SLASHED = re.compile(r"""(?:^|[\s"'=(>;|&])(/(?!/)[^\s"'`|;&<>,)/:]+(?:/[^\s"'`|;&<>,)]*)?)""")
+_GOES_TO = re.compile(r"""(?:>|\b(?:cd|chdir|sl|pushd|set-location|push-location|mkdir|md|ni|new-item|sc|set-content|ac|add-content|out-file|tee|cp|copy|copy-item|cpi|mv|move|move-item|mi"""
+                      r"""|del|erase|rm|remove-item|ri|touch)\b[^|;&\n]*?|-(?:path|literalpath|destination|filepath|outfile)\s+)["']?$""", re.I)
+_TOP = re.compile(r"""(?:^|[;|&({\n])\s*(?!echo\b|write-)[A-Za-z][\w-]*(?:\s+-\w+)*\s+["']?([\\/]|[A-Za-z]:)["']?(?=[\s;|&)]|$)""")  # cd /  del \  dir D:
+_DRIVE = re.compile(r"(?:^|[;|&({\n])\s*([A-Za-z]:)(?=\s*(?:[;|&)\n]|$))")  # D:; del *.txt
 
 
 def _inside(p: Path, root: Path) -> bool:
@@ -64,7 +73,22 @@ def check(command: str, workspace: Path, cwd: Path | None = None) -> tuple[bool,
     for m in _QUOTED.finditer(command):
         if not _inside(Path(m.group(2)), workspace):
             return False, f"uses a path outside the working folder ({m.group(2)[:120]})"
+    command = _BRACED.sub(lambda m: "$" + m.group(1), command)
+    if _LOOKED_UP.search(command):
+        return False, "looks up a folder outside the working folder"
     if os.name == "nt":
+        root = workspace.drive + "\\"
+        for m in [*_TOP.finditer(command), *_DRIVE.finditer(command)]:
+            if m.group(1)[0] in "\\/" or m.group(1).lower() != workspace.drive.lower():
+                return False, f"uses a drive or its top folder ({m.group(1)})"
+        for m in _SLASHED.finditer(command):
+            first = m.group(1)[1:].split("/")[0]
+            deep = "/" in m.group(1)[1:]
+            if m.group(1) == "/dev/null":
+                continue
+            if (_GOES_TO.search(command[:m.start(1)]) and (deep or len(first) > 2) or deep and Path(root + first).exists()) \
+                    and not _inside(Path(root + m.group(1)[1:]), workspace):
+                return False, f"uses a path outside the working folder ({m.group(1)[:120]})"
         for m in _ROOTED.finditer(command):
             p = Path(m.group(1))
             if len(p.parts) > 1 and (Path(workspace.drive + "\\") / p.parts[1]).exists() and not _inside(Path(workspace.drive + m.group(1)), workspace):
