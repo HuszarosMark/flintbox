@@ -4,7 +4,7 @@ Versions follow [Semantic Versioning](https://semver.org) from 1.0.0 on: PATCH c
 something you rely on. The [versioning policy](VERSIONING.md) has the details. Before 1.0.0, patch builds were often not published
 separately; their changes are listed under the version they belong to.
 
-## Unreleased
+## 1.5.0 – 2026-12-31
 
 - **Flintbox RAG has a guard switch** next to the box for your question. It counts for the open conversation only and can be changed at any time.
   Flintbox keeps its own setting, and a later change there does not change conversations that exist. Until now Flintbox RAG used the guard as
