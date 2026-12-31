@@ -4,7 +4,7 @@ Versions follow [Semantic Versioning](https://semver.org) from 1.0.0 on: PATCH c
 something you rely on. The [versioning policy](VERSIONING.md) has the details. Before 1.0.0, patch builds were often not published
 separately; their changes are listed under the version they belong to.
 
-## Unreleased
+## 1.6.0 – 2026-12-31
 
 - VS Code extension: *Thinking: auto / on / off* in the panel decides for each chat whether the model thinks before it answers, as in Flintbox.
 - VS Code extension: *Guard: strict / standard / off* in the panel. It is the setting of the Flintbox app, so a change applies to all conversations; VS Code asks before the
