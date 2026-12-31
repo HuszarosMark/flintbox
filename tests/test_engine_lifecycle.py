@@ -479,3 +479,52 @@ def test_a_model_with_missing_parts_is_not_offered(hf):  # noqa: F811
     (d / "Big-Q4_K_M-00001-of-00002.gguf").write_bytes(b"GGUF")
     (d / "Big-Q4_K_M-00002-of-00002.gguf.part").write_bytes(b"x")
     assert hub.local_models() == []
+
+
+@pytest.mark.parametrize("answer", ["404", "nothing"])
+def test_a_model_moves_when_another_program_has_its_port(run, monkeypatch, tmp_path, answer):
+    """Only a program that answered 200 to /health was noticed. Otherwise every start failed with "couldn't bind", for good."""
+    import http.server
+    import socket
+    import threading
+
+    class H(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(404)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+
+        def log_message(self, *_a):
+            pass
+    if answer == "404":
+        web = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
+        threading.Thread(target=web.serve_forever, daemon=True).start()
+        port, close = web.server_port, web.shutdown
+    else:  # bound, but not listening, like a port that Windows has reserved
+        s = socket.socket()
+        s.bind(("127.0.0.1", 0))
+        port, close = s.getsockname()[1], s.close
+    (tmp_path / "x.gguf").write_bytes(b"GGUF")
+    m = engine.upsert({"name": "Mine", "gguf": str(tmp_path / "x.gguf"), "mem": "manual"})
+    c = config.load()
+    next(e for e in c["engines"] if e["id"] == m["id"])["port"] = port
+    config.save(c)
+    started = []
+    monkeypatch.setattr(engine, "_start", lambda m, plan: started.append(m["port"]) or type("P", (), {"poll": lambda self: None, "pid": 0})())
+
+    async def up(m, p, timeout, plan):
+        return {"running": True, "port": m["port"], "started": True, "plan": None}
+    monkeypatch.setattr(engine, "_wait_up", up)
+    try:
+        r = run(engine.ensure(m["id"], timeout=10))
+        now = engine.get(m["id"])["port"]
+        assert now != port and started == [now] and r["port"] == now
+        prov = next(p for p in config.load()["providers"] if p["id"] == engine.provider_id(m["id"]))
+        assert prov["base_url"] == f"http://127.0.0.1:{now}/v1"
+        started.clear()
+        run(engine.ensure(m["id"], timeout=10))  # its port is free now: it stays there
+        assert engine.get(m["id"])["port"] == now and started == [now]
+    finally:
+        close()
+        engine.PROCS.pop(m["id"], None)
+        engine.remove(m["id"])

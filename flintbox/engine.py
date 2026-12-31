@@ -751,6 +751,18 @@ async def _others(m: dict, timeout: float) -> bool:
     return await _healthy(m["port"]) and not await _stranger(m)
 
 
+async def _taken(m: dict) -> bool:
+    """Does something else hold the model's port, whatever it answers, or does Windows keep the port for itself?"""
+    for _ in range(8):  # the port of a server that has just ended is free a moment later
+        with socket.socket() as s:
+            try:
+                s.bind(("127.0.0.1", m["port"]))
+                return False
+            except OSError:
+                await asyncio.sleep(0.25)
+    return not _elsewhere(m)
+
+
 def _new_port(m: dict) -> dict:
     cfg = config.load()
     e = next(e for e in cfg["engines"] if e["id"] == m["id"])
@@ -825,6 +837,10 @@ async def _ensure(eid: str, timeout: float, waited: bool = False) -> dict:
             raise RuntimeError(f"The model file does not exist: {m['gguf']}")
         if m.get("mmproj") and not is_poly(m) and not Path(m["mmproj"]).exists():
             _note(eid, f"the file for pictures does not exist, the model starts without it: {m['mmproj']}")
+        if await _taken(m) and not await _healthy(m["port"]) and not await _loading(m["port"]):
+            _note(eid, f"port {m['port']} is not free: the model gets a new one")
+            m = {**_new_port(m), **({"_waited": True} if waited else {})}
+        go_on()
         if is_poly(m):
             return await _ensure_poly(m, go_on, end)
         auto = auto_mem(m)

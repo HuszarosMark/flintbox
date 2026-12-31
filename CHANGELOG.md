@@ -33,6 +33,8 @@ separately; their changes are listed under the version they belong to.
   open. After 60 seconds without reading anything its answer is ended.
 - A plugin whose marketplace dropped or renamed it was missing on the *Installed* page while it went on working. It is listed now, with its switch and
   *Uninstall*.
+- A model of the Flintbox engine whose port another program uses, or Windows has reserved, moves to a free one. It did so only when that program
+  answered like a model server; otherwise every start failed with *couldn't bind*.
 
 ## 1.5.3 – 2026-12-31
 
