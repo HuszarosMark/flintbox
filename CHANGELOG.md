@@ -22,6 +22,8 @@ separately; their changes are listed under the version they belong to.
   `%USERPROFILE%\.flintbox\logs`; if you sent a log to somebody, replace the key.
 - The question before a write or a connector's action shows everything that is asked for and says how long it is. Flintbox showed the first 60 lines of
   a new file, VS Code the first 1,500 characters of a tool's arguments, without saying that there was more.
+- Model Builder, rented machines: a checkpoint that the machine deleted while it was being copied home was taken for a broken connection and tried
+  again for up to 30 minutes, and the machine was paid for meanwhile.
 
 ## 1.5.1 – 2026-12-31
 

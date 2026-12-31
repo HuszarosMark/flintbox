@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import shutil
 import sys
 import time
 
@@ -351,3 +352,28 @@ def test_the_language_model_uses_all_graphics_cards():
     a = rented.llm_argv(env, "org/model", 1)
     assert a[a.index("--host") + 1] == "127.0.0.1" and "--tensor-parallel-size" not in a and not any("key" in x for x in a)
     assert rented.llm_argv(env, "org/model", 3)[-1] == "2" and rented.llm_argv(env, "org/model", 8)[-1] == "8"
+
+
+def test_a_checkpoint_that_is_gone_does_not_hold_the_run(run, pod, monkeypatch):
+    """The trainer keeps one checkpoint, and the script removes them at the end. A copy home that is going on then meets a file
+    that is gone: that is an answer of the machine and no broken connection, which would be tried again for half an hour."""
+    m = add()
+    job = train.Job("train", cfg(m))
+    ck = pod.root / "runs" / job.id / "out" / "checkpoints" / "checkpoint-20"
+    ck.mkdir(parents=True)
+    (ck / "optimizer.pt").write_bytes(b"o" * 1000)
+    (ck / "trainer_state.json").write_text("{}")
+    real = machines.Link.get
+
+    async def get(self, *a, **kw):
+        shutil.rmtree(ck, ignore_errors=True)
+        return await real(self, *a, **kw)
+    monkeypatch.setattr(machines.Link, "get", get)
+
+    async def go():
+        copies = rented._Checkpoints(machines.Link(m), job, f"runs/{job.id}/out")
+        copies(20)
+        await asyncio.wait_for(copies.finish(), 20)
+        assert "stays on the machine only" in text(job) and "trying again" not in text(job)
+        assert not list(copies.home.glob("*"))  # nothing half copied is left
+    run(go())

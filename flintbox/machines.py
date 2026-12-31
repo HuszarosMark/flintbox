@@ -520,7 +520,12 @@ class Link:
                 err = asyncio.create_task(p.stderr.read())
                 try:
                     p.stdin.close()
-                    await asyncio.wait_for(p.stdout.readuntil(DATA_MARK), 120)
+                    try:
+                        await asyncio.wait_for(p.stdout.readuntil(DATA_MARK), 120)
+                    except asyncio.IncompleteReadError as e:
+                        if MARK.encode() in e.partial:  # the machine answers: the file is gone. Another try would not bring it back
+                            self._answer(e.partial)
+                        raise
                     with open(part, "ab") as f:
                         while at < size and (b := await asyncio.wait_for(p.stdout.read(min(1 << 18, size - at)), 120)):
                             await asyncio.to_thread(f.write, b)
