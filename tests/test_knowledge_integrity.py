@@ -7,7 +7,7 @@ import time
 import zipfile
 import httpx
 import pytest
-from flintbox import doctext, graph, rag, ragwatch, rerank, winocr
+from flintbox import doctext, graph, rag, ragwatch, rerank, tasks, winocr
 LONG = "This sentence is long enough to make a chunk on its own and talks about {}. "
 REAL_CLIENT = httpx.AsyncClient
 
@@ -429,3 +429,38 @@ def test_a_stopped_question_leaves_no_ranking_server_behind(run, monkeypatch):
     run(go())
     rerank.stop()
     assert [p.dead for p in started] in ([True, True], [True]), "the first server is still running and nobody knows it"
+
+
+def test_removing_a_source_during_a_run_deletes_nothing_new(kb, run, tmp_path):
+    """The numbers of removed documents are given to the next new ones, here and in other knowledge bases. The end of the run
+    once deleted by those numbers."""
+    cid, src = kb
+    for i in range(40):
+        (src / f"slow{i:02}.md").write_text(LONG.format(f"slow {i}") * 3, encoding="utf-8")
+    run(_index(cid))
+    for d, f in (("old", "o.md"), ("other", "contract.md")):
+        (tmp_path / d).mkdir()
+        (tmp_path / d / f).write_text(LONG.format(f) * 3, encoding="utf-8")
+    rag.set_sources(cid, add=[str(tmp_path / "old")])
+    run(_index(cid))
+    before = _names(cid)
+    other = rag.create_collection("Contracts")["id"]
+    rag.set_sources(other, add=[str(tmp_path / "other")])
+
+    async def go():
+        t = rag.start_index(cid, full=True)
+        while t.done < 3:
+            await asyncio.sleep(0)
+        rag.set_sources(cid, remove=[str(tmp_path / "old")])
+        await _index(other)
+        assert _names(other) == ["contract.md"]
+        await asyncio.wait({t._task})
+        for _ in range(20):
+            await asyncio.sleep(.02)
+            if t := tasks.running("index", cid):
+                await asyncio.wait({t._task})
+    try:
+        run(go())
+        assert _names(other) == ["contract.md"] and _names(cid) == [n for n in before if n != "o.md"]
+    finally:
+        rag.delete_collection(other)

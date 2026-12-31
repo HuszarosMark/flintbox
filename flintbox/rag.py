@@ -1281,8 +1281,9 @@ def start_index(cid: str, full: bool = False, paths: set[str] | None = None, loc
                 raise Superseded
             out = taken_out()
             for gone in gone_all | {p for p in seen & set(known) if out(p)}:
-                db().execute("DELETE FROM chunks WHERE doc=?", (known[gone]["id"],))
-                db().execute("DELETE FROM docs WHERE id=?", (known[gone]["id"],))
+                # by its path: its number from the beginning of the run may belong to another document by now, also of another knowledge base
+                db().execute("DELETE FROM chunks WHERE doc IN (SELECT id FROM docs WHERE coll=? AND path=?)", (cid, gone))
+                db().execute("DELETE FROM docs WHERE coll=? AND path=?", (cid, gone))
             _changed(cid)
             db().execute("UPDATE collections SET indexed=? WHERE id=?", (time.time(), cid))
             if full and paths is None and not keep:
