@@ -79,3 +79,22 @@ def test_the_usual_names_are_read_as_before():
     two = {"xl/worksheets/sheet2.xml": SHEET.format("two"), "xl/worksheets/sheet10.xml": SHEET.format("ten"), "xl/workbook.xml": '<workbook xmlns:r="r"><sheets><sheet name="T" r:id="r2"/>'
            '<sheet name="Z" r:id="r1"/></sheets></workbook>', "xl/_rels/workbook.xml.rels": rels(("worksheet", "worksheets/sheet10.xml"), ("worksheet", "worksheets/sheet2.xml"))}
     assert doctext.extract_bytes("a.xlsx", packed(two)) == "[sheet T]\n\n| two | 5 |\n\n[sheet Z]\n\n| ten | 5 |"
+
+
+def test_content_controls_in_a_word_table():
+    """Date pickers, drop-downs and repeating rows of forms: their values were missing."""
+    c = lambda t: f"<w:tc><w:p><w:r><w:t>{t}</w:t></w:r></w:p></w:tc>"  # noqa: E731
+    control = lambda x: f"<w:sdt><w:sdtPr><w:alias w:val='hidden'/></w:sdtPr><w:sdtContent>{x}</w:sdtContent></w:sdt>"  # noqa: E731
+    inner = f"<w:tc><w:p>{control('<w:r><w:t>in</w:t></w:r>')}</w:p></w:tc>"
+    table = (f"<w:tbl><w:tr>{c('Name')}{c('Price')}{c('Date')}</w:tr><w:tr>{c('KX')}{control(c('12500'))}{inner}</w:tr>"
+             + control(f"<w:tr>{c('KY')}{c('777')}{c('x')}</w:tr>" + control(f"<w:tr>{c('KZ')}{c('1')}{c('y')}</w:tr>")) + "</w:tbl>")
+    text = doctext.extract_bytes("a.docx", packed({"word/document.xml": f"<w:document {W}><w:body>{table}</w:body></w:document>"}))
+    assert text == "| Name | Price | Date |\n| KX | 12500 | in |\n| KY | 777 | x |\n| KZ | 1 | y |"
+
+
+def test_a_table_in_a_cell_does_not_add_rows_to_the_outer_one():
+    c = lambda t: f"<w:tc>{t}</w:tc>"  # noqa: E731
+    p = lambda t: f"<w:p><w:r><w:t>{t}</w:t></w:r></w:p>"  # noqa: E731
+    inner = f"<w:tbl><w:tr>{c(p('i1'))}{c(p('i2'))}</w:tr></w:tbl>"
+    text = doctext.extract_bytes("a.docx", packed({"word/document.xml": f"<w:document {W}><w:body><w:tbl><w:tr>{c(p('A'))}{c(p('B'))}</w:tr><w:tr>{c(p('1'))}{c(inner)}</w:tr></w:tbl></w:body></w:document>"}))
+    assert text.count("\n") == 1 and "i1" in text and "i2" in text

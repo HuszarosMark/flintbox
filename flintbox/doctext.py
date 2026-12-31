@@ -81,6 +81,18 @@ def _cells(c) -> list[str]:
     return [_run_text(c)] + [""] * (min(int(span), 100) - 1 if span.isdigit() else 0)
 
 
+_WRAPS = ("sdt", "sdtContent", "ins", "customXml", "smartTag")  # content controls of forms, tracked insertions: what is in them counts
+
+
+def _within(e, tag: str):
+    """The rows of a table or the cells of a row, also those inside a content control."""
+    for x in e:
+        if _tag(x) == tag:
+            yield x
+        elif _tag(x) in _WRAPS:
+            yield from _within(x, tag)
+
+
 def _word(body, styles: dict[str, int]) -> list[str]:
     out = []
     for e in body:
@@ -92,8 +104,8 @@ def _word(body, styles: dict[str, int]) -> list[str]:
             if text:
                 out.append("#" * level + " " + text if level else text)
         elif t == "tbl":
-            out.append(table([[x for c in r if _tag(c) == "tc" for x in _cells(c)] for r in e if _tag(r) == "tr"]))
-        elif t in ("sdt", "sdtContent", "ins", "customXml", "smartTag"):
+            out.append(table([[x for c in _within(r, "tc") for x in _cells(c)] for r in _within(e, "tr")]))
+        elif t in _WRAPS:
             out += _word(e, styles)
     return out
 

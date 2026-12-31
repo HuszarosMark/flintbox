@@ -23,6 +23,8 @@ separately; their changes are listed under the version they belong to.
 - A small hostile Word or Excel file in a knowledge base or as an attachment could take all memory. Such a file is refused with a message now.
 - Word, Excel and PowerPoint files whose parts have other names than usual, as Word for the web and some libraries write them, were taken for empty
   without a message. They are read now: rebuild a knowledge base once that has such a file with 0 passages.
+- Values in the form fields of Word tables (drop-downs, date pickers, repeating rows) were missing from knowledge bases. *Refresh* does not read
+  unchanged files again: rebuild a knowledge base with such forms once.
 
 ## 1.5.3 – 2026-12-31
 
