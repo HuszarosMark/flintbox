@@ -511,14 +511,14 @@ def _wanted(f: Path, root: Path | None = None, pics: bool = False) -> bool:
         return False
 
 
-def _refused(f: Path, pics: bool = False) -> str:
+def _refused(f: Path, pics: bool | None = None) -> str:
     """Why a file the user chose is not taken; "" when it is. Unlike in a folder, any plain text will do."""
-    if _wanted(f, None, pics):
+    if _wanted(f, None, bool(pics)):
         return ""
     try:
         if f.stat().st_size > MAX_FILE and f.suffix.lower() != ".pdf" or f.stat().st_size > MAX_PDF:
             return "too large"
-        if _is_picture(f):
+        if pics is False and _is_picture(f):
             return "pictures are switched off for this knowledge base"
         with open(f, "rb") as fh:
             return "this type of file cannot be read" if f.suffix.lower() in TEXT_EXT or doctext.binary(fh.read(4096)) else ""
@@ -1162,23 +1162,30 @@ def start_index(cid: str, full: bool = False, paths: set[str] | None = None, loc
         lost: set[str] = set()
         seen.update(map(str, files))
         to_read, off = await asyncio.to_thread(_look_at, files, known, full, roots, lambda: task.cancelled)
+        to_read = list({str(f): (f, st) for f, st in to_read}.values())  # a folder and one below it can both be sources
         done = len(files) - len(to_read)
         to_read.sort(key=lambda x: _is_picture(x[0]))  # documents first: pictures take longer
-        look = [f for f, st in to_read if _is_picture(f) and not isinstance(st, OSError)]
         reader, waiting = pictures.Reader(coll), []
+        with _lock:
+            kept = dict(db().execute("SELECT path, picture FROM docs WHERE coll=? AND picture<>''", (cid,)).fetchall()) if pics else {}
+
+        def was_read(f: Path, st) -> str | None:
+            """The text that an earlier run got from the same picture with the same settings."""
+            was = json.loads(kept.get(str(f)) or "{}")
+            return was["text"] if [was.get(k) for k in ("mtime", "size", "how")] == [st.st_mtime, st.st_size, reader.how] else None
+        look = [f for f, st in to_read if _is_picture(f) and not isinstance(st, OSError) and was_read(f, st) is None]
 
         async def picture(f: Path, st) -> tuple[str, str, str]:
             """(text, what is missing, what to keep with the document)"""
             nonlocal look
-            with _lock:
-                r = db().execute("SELECT picture FROM docs WHERE coll=? AND path=?", (cid, str(f))).fetchone()
-            was = json.loads(r["picture"]) if r and r["picture"] else {}
-            if [was.get(k) for k in ("mtime", "size", "how")] == [st.st_mtime, st.st_size, reader.how]:
-                return was["text"], "", r["picture"]
+            if (text := was_read(f, st)) is not None:
+                return text, "", kept[str(f)]
             look = look[look.index(f):]
-            text, missing = await reader.text(f, look, lambda: task.cancelled)
+            text, missing, whole = await reader.text(f, look, lambda: task.cancelled)
             now = {"mtime": st.st_mtime, "size": st.st_size, "how": reader.how, "text": text.encode("utf-8", "replace").decode("utf-8")}
-            return text, missing, "" if missing else json.dumps(now, ensure_ascii=False)
+            if whole:
+                kept[str(f)] = json.dumps(now, ensure_ascii=False)  # a file can come twice, from a folder and the one above it
+            return text, missing, kept[str(f)] if whole else ""
 
         def connection_lost(root: str):
             lost.add(root)

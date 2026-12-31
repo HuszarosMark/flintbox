@@ -11,6 +11,8 @@ separately; their changes are listed under the version they belong to.
   photos are found by what is in them. Existing knowledge bases leave pictures out until you change *Pictures in the folders*.
 - The [search test](docs/search-test.md#pictures) shows how well that works: very well for pictures with text, well for some hundred photos, and
   not well enough for a library of thousands.
+- The database of the knowledge bases gets new columns with this version, after a backup. Flintbox 1.3.0 and older do not open it any more; the
+  backup is in the `backups` folder of the data folder.
 
 ## 1.3.0 – 2026-12-30
 

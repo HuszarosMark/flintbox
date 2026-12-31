@@ -12,6 +12,7 @@ from pathlib import Path
 
 IS_WIN = os.name == "nt"
 PAGE_SECONDS = 20
+TIFF_PAGES = 50  # of one picture file
 BATCH = 20  # pages for one PowerShell process: it cannot be stopped in the middle
 # no double quotes in here: it is passed as one command line argument
 COMMON = r"""
@@ -85,9 +86,16 @@ for ($i = 0; $i -lt $job.paths.Count; $i++) {
       }
       $long = [Math]::Max($w, $h)
       if ($engine) {
-        $bmp = Get-Bitmap $dec ([Math]::Min($most, [Math]::Max($long, [Math]::Min(2.6 * $long, 2340))))
-        $r.text = ((Wait-Op ($engine.RecognizeAsync($bmp)) ([Windows.Media.Ocr.OcrResult])).Lines | ForEach-Object { $_.Text }) -join [string][char]10
-        $bmp.Dispose()
+        $pages = 1; if ($job.paths[$i] -match '\.tiff?$') { $pages = $dec.FrameCount }  # a fax or a scan
+        if ($pages -gt $job.pages) { $r.note = 'only the first ' + $job.pages + ' of ' + $pages + ' pages were read'; $pages = $job.pages }
+        $r.text = @(for ($k = 0; $k -lt $pages; $k++) {
+          $from = $dec; if ($k) { $from = Wait-Op ($dec.GetFrameAsync([uint32]$k)) ([Windows.Graphics.Imaging.BitmapFrame]) }
+          $l = [Math]::Max($from.PixelWidth, $from.PixelHeight)
+          $bmp = Get-Bitmap $from ([Math]::Min($most, [Math]::Max($l, [Math]::Min(2.6 * $l, 2340))))
+          $t = ((Wait-Op ($engine.RecognizeAsync($bmp)) ([Windows.Media.Ocr.OcrResult])).Lines | ForEach-Object { $_.Text }) -join [string][char]10
+          $bmp.Dispose()
+          if ($pages -gt 1) { if ($t) { '[page ' + ($k + 1) + ']' + [char]10 + $t } } else { $t }
+        }) -join [string][char]10
       }
       if ($job.jpeg) {
         $bmp = Get-Bitmap $dec ([Math]::Min(768, $long)); $s = New-Object Windows.Storage.Streams.InMemoryRandomAccessStream
@@ -127,7 +135,7 @@ def _run(script: str, job: dict, seconds: float) -> tuple[list[dict], str]:
     try:
         r = subprocess.run([str(exe), "-NoProfile", "-NonInteractive", "-Command", script], capture_output=True,
                            stdin=subprocess.DEVNULL, timeout=seconds,
-                           env={**os.environ, "FLINTBOX_OCR_JOB": base64.b64encode(json.dumps(job).encode()).decode()},
+                           env={**os.environ, "FLINTBOX_OCR_JOB": base64.b64encode(json.dumps(job, ensure_ascii=False).encode("utf-8", "replace")).decode()},
                            creationflags=subprocess.CREATE_NO_WINDOW)
         raw, err = r.stdout, r.stderr.decode("utf-8", "replace").strip()
     except subprocess.TimeoutExpired as e:  # what it has read until then counts
@@ -152,8 +160,15 @@ def pictures(paths: list[Path], jpeg: bool = False) -> list[dict]:
     work here at all. Not more than about 20 at a time: it cannot be stopped in the middle."""
     if not IS_WIN:
         raise RuntimeError("reading pictures is only available on Windows")
-    found, why = _run(PICTURES, {"paths": [str(p) for p in paths], "jpeg": jpeg}, 60 + PAGE_SECONDS * len(paths))
-    if not found:
-        raise RuntimeError(why or "text recognition failed")
-    by = {int(d["i"]): d for d in found if "i" in d}
-    return [by.get(i) or {"error": why or "it could not be read"} for i in range(len(paths))]
+    out: list[dict] = []
+    empty, works = 0, False
+    while len(out) < len(paths):
+        rest = paths[len(out):]
+        found, why = _run(PICTURES, {"paths": [str(p) for p in rest], "jpeg": jpeg, "pages": TIFF_PAGES}, 60 + PAGE_SECONDS * len(rest))
+        out += found
+        works, empty = works or bool(found), 0 if found else empty + 1
+        if len(found) < len(rest):  # it ended at this picture: the next ones get a new start
+            if not works and (empty > 1 or len(paths) == 1):  # it does not work here at all
+                raise RuntimeError(why or "text recognition failed")
+            out.append({"error": why or "Windows gave up on it"})
+    return out

@@ -247,6 +247,15 @@ test("pictures are switched off at once and the knowledge base is indexed again"
   assert.deepEqual(sent(p), [{ pictures: "" }]);
   assert.ok(p.calls.some(c => c.path === "/api/rag/collections/k1/index"));
 });
+test("the descriptions are only given up after a question", async () => {
+  const p = await pics({ ...KB, n_docs: 3, sources: ["C:\\docs"], pictures: "describe", vision_provider: "e", vision_model: "see-4b" });
+  const asked = []; let yes = false; p.ctx.confirm = t => { asked.push(t); return yes; };
+  const target = { value: "text" };
+  await p.byId("kPic").onchange({ target }); await settle();
+  assert.deepEqual([sent(p), target.value, asked.length], [[], "describe", 1]);
+  yes = true; await p.byId("kPic").onchange({ target: { value: "text" } }); await settle();
+  assert.deepEqual(sent(p), [{ pictures: "text" }]);
+});
 test("describing pictures waits for a model and sends the language", async () => {
   const p = await pics({ ...KB, sources: ["C:\\docs"], pictures: "text" });
   await p.byId("kPic").onchange({ target: { value: "describe" } }); await settle();

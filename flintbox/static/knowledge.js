@@ -259,6 +259,9 @@ window.KB = (() => {
       changed();
     };
     d.querySelector("#kPic").onchange = e => {
+      if (e.target.value !== "describe" && c.pictures === "describe" && c.n_docs && !confirm("The descriptions of the pictures are removed from this knowledge base. Describing them again takes as long as the first time.")) {
+        e.target.value = "describe"; return;
+      }
       d.querySelector("#kEye").style.display = e.target.value === "describe" ? "" : "none";
       if (e.target.value !== "describe") return pictures({ pictures: e.target.value });  // describing starts with its own button
     };

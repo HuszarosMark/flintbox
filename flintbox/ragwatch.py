@@ -149,7 +149,7 @@ async def _drain(cid: str):
                     _write_state()
                 if again := set(t.result.get("retry") or ()):  # open in another program: a little later
                     if w:
-                        w["error"] = f"{len(again)} files are in use by another program or could not be embedded yet, trying again"
+                        w["error"] = f"{len(again)} files could not be read or embedded yet (in use, or the model does not answer), trying again"
                     _pending.setdefault(cid, set()).update(again)
                     await asyncio.sleep(RETRY_AFTER)
     finally:

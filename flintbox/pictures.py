@@ -6,10 +6,11 @@ from __future__ import annotations
 
 import asyncio
 import re
+import unicodedata
 from pathlib import Path
 
 from . import winocr
-from .llm import LLM, LLMError
+from .llm import _VISION, LLM, LLMError
 
 EXT = {".jpg", ".jpeg", ".png", ".webp", ".bmp", ".gif", ".tif", ".tiff", ".heic", ".heif"}
 MODES = ("", "text", "describe")
@@ -17,7 +18,6 @@ BATCH = 20        # pictures for one start of the text recognition
 AT_ONCE = 2       # descriptions asked for at the same time
 WORDS = 450       # tokens for one description
 GIVE_UP = 3       # descriptions that failed one after the other: it is the model, not the pictures
-LANGUAGE = re.compile(r"[^\W\d_][^\W\d_ ()\-]*(?:[ ()\-]+[^\W\d_]*)*")
 PROMPT = ("Describe this picture for a search index in 2 to 4 sentences: what is in it, who or what does what, the place, colours, "
           "striking details. If there is text in the picture, copy the important text exactly. Only what can be seen, no introduction.")
 NO_THINK = {"chat_template_kwargs": {"enable_thinking": False}}
@@ -25,7 +25,7 @@ NO_THINK = {"chat_template_kwargs": {"enable_thinking": False}}
 
 def language(name) -> str:
     name = " ".join(str(name or "").split()) or "English"
-    if len(name) > 40 or not LANGUAGE.fullmatch(name):
+    if len(name) > 40 or not name[0].isalpha() or not all(c in " ()-" or unicodedata.category(c)[0] in "LM" for c in name):
         raise ValueError("Enter the name of a language, for example Hungarian")
     return name
 
@@ -52,14 +52,14 @@ class Reader:
         self.lang = coll["vision_lang"] or "English"
         self.how = "\n".join((coll["pictures"], *((coll["vision_provider"], coll["vision_model"], self.lang) if self.describe else ())))
         self.where = coll["vision_provider"], coll["vision_model"]
-        self.got: dict[Path, tuple[str, str] | Exception] = {}
+        self.got: dict[Path, tuple[str, str, bool] | Exception] = {}
         self.llm: LLM | None = None
         self.stop: Waiting | None = None
         self.bad = 0
         self.again = False  # is it worth trying the same pictures again soon?
 
-    async def text(self, p: Path, following: list[Path], stopped=lambda: False) -> tuple[str, str]:
-        """(its text, what is missing from it and why). `following`: the pictures that come next, this one first."""
+    async def text(self, p: Path, following: list[Path], stopped=lambda: False) -> tuple[str, str, bool]:
+        """(its text, what is missing from it and why, is that all there is to get?). `following`: the pictures that come next, this one first."""
         if self.stop:
             raise self.stop
         if p not in self.got:
@@ -85,7 +85,7 @@ class Reader:
                 self.got[p] = ValueError(f"this picture cannot be read: {r['error']}")
                 return
             text = r["text"].strip() if re.search(r"\w{3}", r["text"]) else ""  # specks in a photo look like single letters
-            missing = ""
+            missing, whole = r.get("note") or "", True
             if r["jpeg"]:
                 async with gate:
                     if self.stop or stopped():
@@ -94,22 +94,22 @@ class Reader:
                         about = await self._ask(r["jpeg"])
                         self.bad = 0
                         text = f"{about}\n\n{text}".strip()
-                    except LLMError as e:
-                        self._failed(str(e))
+                    except Exception as e:  # noqa: BLE001
+                        self._failed(e)
                         if self.stop:
                             return
-                        missing = f"not described ({str(e)[:160]})"
-            self.got[p] = text, missing
+                        missing, whole = f"not described ({str(e)[:160]})", False
+            self.got[p] = text, missing, whole
         await asyncio.gather(*(one(p, r) for p, r in zip(batch, read)))
 
     async def _connect(self):
-        from .config import NoConnection, get_provider, load
+        from .config import get_provider, load
         name = self.where[1]
         try:
             self.llm = LLM(get_provider(load(), self.where[0]), name, timeout=300)
+            _VISION.pop(self.llm._vision_key(), None)  # it may have been started again since, now with its mmproj file
             can = await self.llm.vision()
-        except (LLMError, NoConnection) as e:
-            self.llm, self.again = None, not isinstance(e, NoConnection)
+        except (LLMError, RuntimeError) as e:  # RuntimeError: Flintbox's own engine cannot start it, or the connection is gone
             self.stop = Waiting(f"the model {name} cannot be reached: {str(e)[:200]}")
             raise self.stop from None
         if can is False:
@@ -125,8 +125,11 @@ class Reader:
             raise LLMError("the model gave no description")
         return text
 
-    def _failed(self, why: str):
+    def _failed(self, e: Exception):
+        why = str(e) or type(e).__name__
         self.bad += 1
+        if not isinstance(e, LLMError):  # the engine does not start: not another attempt of minutes for every picture
+            self.bad = GIVE_UP
         lost = why.startswith("Connection to model failed") or bool(re.match(r"HTTP (408|425|429|502|503|504)\b", why))
         if (lost or self.bad >= GIVE_UP) and not self.stop:
             self.again = lost

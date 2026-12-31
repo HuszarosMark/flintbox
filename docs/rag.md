@@ -77,7 +77,8 @@ How the text is extracted (`doctext.py`):
 
 - Knowledge bases made with 1.3.0 or older leave pictures out until you choose something else.
 - **Text** is read by the text recognition built into Windows, on this computer, about 5 pictures a second. HEIC and WebP need the codec that Windows
-  offers in the Microsoft Store. Pictures below 50 pixels are skipped.
+  offers in the Microsoft Store. Pictures below 50 pixels are skipped; of a TIFF with
+  several pages the text of up to 50 pages is read.
 - **Descriptions:** choose the model and the *Description language*, which should be the one you ask in. A GGUF model needs its `mmproj` file to see.
   Flintbox sends each picture once, made smaller (768 pixels), and keeps the result: a rebuild or another search mode does not ask the model again.
   If the model cannot be reached, documents are indexed as usual and the pictures follow with the next run.
