@@ -1324,11 +1324,9 @@ def start_index(cid: str, full: bool = False, paths: set[str] | None = None, loc
                 # not everything could be read this time: only what the site says is gone is taken out, the rest stays
                 scope = _scope(w)
                 seen.update(p for p in known if (p == w or _in_scope(p, scope)) and p not in trouble.get("gone", ()))
-                if not errors or not errors[-1].startswith(w):
-                    if n := trouble.get("endless"):
-                        st = {f"{n:,} addresses were asked for, most without a text of their own, such as an empty calendar. The crawl ended there": 0}
-                        errors.append(f"{w}: {next(iter(st))}; what was indexed before stays")
-                        continue
+                if n := trouble.get("endless"):
+                    errors.append(f"{w}: the crawl ended after {n:,} addresses, most without a text of their own, such as an empty calendar; what was indexed before stays")
+                elif not errors or not errors[-1].startswith(w):
                     if trouble.get("sitemaps") and not trouble.get("busy") and not trouble.get("refused"):
                         st = {"sitemap that did not answer": len(trouble["sitemaps"])}
                     why = ", ".join(f"{n} × {k}" for k, n in st.items() if n > 0 and k not in ("robots.txt", "HTTP 404", "HTTP 410", "unreadable document"))
