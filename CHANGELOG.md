@@ -15,6 +15,8 @@ separately; their changes are listed under the version they belong to.
   or Flintbox RAG) had many matches themselves.
 - Half an emoji in a plan or a path, which models send now and then, cut the window off from the running answer, and the conversation could not be
   opened again. Conversations that were locked this way open now.
+- A command that starts another program, such as `Start-Process -NoNewWindow` for a server, is over when it is over. The agent waited until the time
+  limit and lost the output. After a time limit it also gets what the command had printed until then.
 
 ## 1.5.3 – 2026-12-31
 

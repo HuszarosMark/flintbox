@@ -73,31 +73,58 @@ async def run_command(ctx: ToolContext, command: str, timeout: int = 120, cwd: s
     proc = await asyncio.create_subprocess_exec(*_argv(command), cwd=str(wd), env=env, stdout=asyncio.subprocess.PIPE,
                                                 stderr=asyncio.subprocess.PIPE, stdin=subprocess.DEVNULL)
     stop = ctx.extra.get("stop_event")
+    out, err = _Output(proc.stdout), _Output(proc.stderr)
     try:
-        comm = asyncio.ensure_future(proc.communicate())
-        waiters = [comm]
-        if stop is not None:
-            waiters.append(asyncio.ensure_future(stop.wait()))
-        done, _ = await asyncio.wait(waiters, timeout=timeout, return_when=asyncio.FIRST_COMPLETED)
-        for w in waiters[1:]:
-            w.cancel()
-        if comm not in done:
+        end = time.monotonic() + timeout
+        while proc.returncode is None and time.monotonic() < end and not (stop is not None and stop.is_set()):
+            await asyncio.wait({out.task, err.task}, timeout=0.05) if not (out.task.done() and err.task.done()) else await asyncio.sleep(0.05)
+        if proc.returncode is None:
+            by_user = stop is not None and stop.is_set()
             _kill(proc)
-            comm.cancel()
-            reason = "stopped by user" if stop is not None and stop.is_set() else f"timed out after {timeout}s"
-            raise ToolError(f"Command {reason}. Consider background=true for long-running processes.")
-        out, err = comm.result()
+            if not by_user:
+                await asyncio.wait({out.task, err.task}, timeout=1)
+            reason = "stopped by user" if by_user else f"timed out after {timeout}s"
+            raise ToolError(f"Command {reason}. Consider background=true for long-running processes." + _shown(out, err))
+        # the command is over. A program that it started may hold the output open for hours: what is there by now counts
+        while not (out.task.done() and err.task.done()):
+            seen = out.size + err.size
+            await asyncio.wait({out.task, err.task}, timeout=0.5, return_when=asyncio.ALL_COMPLETED)
+            if out.size + err.size == seen or time.monotonic() > end:
+                break
     except asyncio.CancelledError:
         _kill(proc)
         raise
-    o = out.decode("utf-8", "replace").rstrip()
-    e = err.decode("utf-8", "replace").rstrip()
-    res = f"exit code: {proc.returncode}"
-    if o:
-        res += f"\n--- stdout ---\n{o}"
-    if e:
-        res += f"\n--- stderr ---\n{e}"
-    return res
+    left = "" if out.task.done() and err.task.done() else ("\n(A program that the command started goes on running. "
+                                                           "Start servers with background=true, then process_kill can end them.)")
+    return f"exit code: {proc.returncode}{_shown(out, err)}{left}"
+
+
+class _Output:
+    """Collects what a program prints, also after nobody waits for it any more: a program whose output is not read stops."""
+
+    def __init__(self, stream):
+        self.parts, self.size = [], 0
+        self.task = asyncio.ensure_future(self._read(stream))
+        _readers.add(self.task)
+        self.task.add_done_callback(_readers.discard)
+        self.closed = False
+
+    async def _read(self, stream):
+        while data := await stream.read(65536):
+            if not self.closed:
+                self.size += len(data)
+                self.parts.append(data)
+
+    def text(self) -> str:
+        self.closed = True
+        return b"".join(self.parts).decode("utf-8", "replace").rstrip()
+
+
+_readers: set[asyncio.Task] = set()
+
+
+def _shown(out: _Output, err: _Output) -> str:
+    return "".join(f"\n--- {name} ---\n{text}" for name, text in (("stdout", out.text()), ("stderr", err.text())) if text)
 
 
 async def _collect(stream, buf: bytearray, most: int = 2_000_000):
