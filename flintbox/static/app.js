@@ -71,10 +71,27 @@ function showView(v) {
 }
 document.querySelectorAll("#nav [data-view]").forEach(b => b.onclick = () => showView(b.dataset.view));
 
+// ---------------- lists with the keyboard ----------------
+// The entries of the lists are boxes with a click. This makes them reachable with Tab, and Enter or Space opens them. An entry with buttons
+// of its own is a link for a screen reader: what is inside a "button" would be hidden from it.
+const ROWS = ".li, .sitem, .starter, .lrow, .mrow";
+function reachable(node) {
+  if (!node.onclick || node.tabIndex === 0) return;
+  node.tabIndex = 0; node.role = node.querySelector("button, input, select, a") ? "link" : "button"; node.dataset.reach = "1";
+}
+if (window.MutationObserver) new MutationObserver(all => {
+  for (const m of all) for (const n of m.addedNodes) if (n.nodeType === 1) { if (n.matches(ROWS)) reachable(n); n.querySelectorAll(ROWS).forEach(reachable); }
+}).observe(document.body, { childList: true, subtree: true });
+document.addEventListener("keydown", e => {
+  if ((e.key !== "Enter" && e.key !== " ") || !e.target.dataset?.reach || e.ctrlKey || e.altKey || e.metaKey) return;
+  e.preventDefault(); e.target.click();
+});
+
 // ---------------- sessions ----------------
 async function loadSessions() { S.sessions = (await api(`/api/sessions?limit=${S.most ||= 200}`)).map(s => ({ ...s, title: s.title === "Új beszélgetés" ? "New conversation" : s.title === "New session" ? "New conversation" : s.title })); if (!S.found) renderSessions(); }
 function renderSessions(results) {
-  const box = $("#sessions"); box.innerHTML = "";
+  const box = $("#sessions"), had = document.activeElement?.dataset?.sid;
+  box.innerHTML = "";
   S.found = !!results;  // the list shows what was found: loadSessions leaves it alone
   if (results) {
     if (!results.length) box.append(el("div", "faint", "&nbsp;&nbsp;No results"));
@@ -87,7 +104,8 @@ function renderSessions(results) {
   }
   for (const s of S.sessions) {
     const it = el("div", "sitem" + (s.id === S.sid && S.view === "chat" ? " active" : ""),
-      `<span class="t">${s.incognito ? icon("incognito", 14) + " " : ""}${esc(s.title)}</span>${s.running ? '<span class="run"></span>' : ""}<button class="del" title="Delete">${icon("x", 14)}</button>`);
+      `<span class="t">${s.incognito ? icon("incognito", 14) + " " : ""}${esc(s.title)}</span>${s.running ? '<span class="run"></span>' : ""}<button class="del" title="Delete" aria-label="Delete ${esc(s.title)}">${icon("x", 14)}</button>`);
+    it.dataset.sid = s.id;
     it.title = `${s.workspace} · ${ago(s.updated)}`;
     it.onclick = e => { if (e.target.closest(".del")) return; openSession(s.id); };
     if (s.incognito) it.querySelector(".del").title = "End and forget";
@@ -98,7 +116,8 @@ function renderSessions(results) {
       if (s.id === S.sid) leaveSession();
       loadSessions();
     };
-    box.append(it);
+    reachable(it); box.append(it);
+    if (had === s.id) it.focus();  // the list was drawn again under the keyboard
   }
   if (S.sessions.length >= S.most) {
     const b = el("button", "btn ghost sm", "Show older conversations"); b.onclick = () => { S.most *= 4; loadSessions(); };

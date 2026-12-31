@@ -72,7 +72,7 @@ function dom() {
   const body = new El("body");
   // an element of index.html that no script draws exists from the start
   const byId = id => body.all().find(e => e.id === id) || made.get(id) || null;
-  const document = { documentElement: new El("html"), body, hidden: false, createElement: t => new El(t), createTextNode: t => String(t), addEventListener() {},
+  const document = { documentElement: new El("html"), body, hidden: false, createElement: t => new El(t), createTextNode: t => String(t), keys: [], addEventListener(t, f) { if (t === "keydown") this.keys.push(f); },
     querySelector: s => body.querySelector(s), querySelectorAll: s => body.querySelectorAll(s) };
   return { El, body, byId, document, window: { addEventListener() {} } };
 }
@@ -106,7 +106,7 @@ function page(answer, extra = [], app = "") {
   vm.runInContext(src, ctx);
   for (const f of extra) { vm.runInContext(read(`flintbox/static/${f}`), ctx); for (const k of Object.keys(ctx.window)) if (/^[A-Z]/.test(k)) ctx[k] = ctx.window[k]; }
   ctx.T.S.cfg = plain(cfg);
-  return { ...d, ...ctx.T, ctx, calls, toasts };
+  return { ...d, ...ctx.T, ctx, calls, toasts, keys: d.document.keys };
 }
 // The chat panel of the VS Code extension; `slow` is waited for before the editor answers
 function panel(answer) {
@@ -425,4 +425,18 @@ test("Test bench: added and removed questions count as changes, and can be disca
   b.p.byId("evAdd").onclick(); await b.look(); assert.equal(b.p.byId("evItems").querySelectorAll(".evitem").length, 2);
   b.p.byId("evDrop").onclick(); await settle(); assert.equal(b.p.byId("evItems").querySelectorAll(".evitem").length, 1);
   assert.equal(b.first().value, "old");
+});
+
+// ---------------------------------------------------------------- lists with the keyboard
+test("conversations can be opened and deleted with the keyboard", async () => {
+  const p = page((m, u) => u.startsWith("/api/sessions?") ? [session("one"), session("two")] : u === "/api/sessions/two" ? session("two") : undefined);
+  await p.loadSessions();
+  const [one, two] = p.byId("sessions").children;
+  for (const it of [one, two]) { assert.equal(it.tabIndex, 0); assert.equal(it.role, "link"); }
+  assert.equal(two.querySelector(".del").attrs["aria-label"], "Delete two");
+  let stopped = 0; const key = (target, k, more = {}) => p.keys.forEach(f => f({ key: k, target, preventDefault() { stopped++; }, ...more }));
+  key(two, "Enter"); await settle(); assert.equal(p.S.sid, "two"); assert.equal(stopped, 1);
+  p.S.sid = null;
+  key(two.querySelector(".del"), "Enter"); key(two, "a"); key(two, "Enter", { ctrlKey: true }); await settle();
+  assert.equal(p.S.sid, null); assert.equal(stopped, 1);  // a button inside handles its keys itself
 });
