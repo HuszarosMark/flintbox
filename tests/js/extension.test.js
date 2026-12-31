@@ -5,7 +5,7 @@ const assert = require("node:assert/strict");
 const Module = require("node:module");
 const path = require("node:path");
 
-const ROOT = path.resolve(__dirname, "..", "..");
+const ROOT = process.env.FLINTBOX_REPO || path.resolve(__dirname, "..", "..");
 const pkg = require(path.join(ROOT, "vscode", "package.json"));
 
 // A small stand-in for the `vscode` module: enough for activate() to run outside the editor.
@@ -84,7 +84,7 @@ function extension(folder) {
     workspace: { getConfiguration: () => ({ get() {}, inspect: () => ({}) }), registerTextDocumentContentProvider: nothing, textDocuments: [], workspaceFolders: [{ uri: { fsPath: folder } }] },
     window: { createOutputChannel: () => ({ appendLine() {}, append() {} }), registerWebviewViewProvider: (_, x) => { provider = x; }, showErrorMessage() {}, showWarningMessage() {}, showInformationMessage() {} },
     commands: { registerCommand: nothing, executeCommand: async (...a) => { shown.push(a[0]); } } };
-  const load = Module._load, file = path.resolve(__dirname, "../../vscode/extension.js");
+  const load = Module._load, file = path.join(ROOT, "vscode", "extension.js");
   Module._load = function (n, ...r) { return n === "vscode" ? vscode : n === "fs" ? fake : load.call(this, n, ...r); };
   try { delete require.cache[file]; require(file).activate({ subscriptions: [], extensionUri: "x" }); } finally { Module._load = load; delete require.cache[file]; }
   return { looked, shown, diff: (p, asked) => provider.onMessage({ type: "diff", tool: "write_file", args: { path: p, content: "x" }, asked }) };
@@ -101,4 +101,29 @@ test("files of this computer and of an opened folder on a NAS show their diff at
     const x = extension(folder); await x.diff(p); assert.equal(x.shown.length, 1, p);
   }
   const x = extension("\\\\nas\\work\\project"); await x.diff("\\\\nas\\private\\a.txt"); assert.equal(x.looked.length, 0);
+});
+// ---------------------------------------------------------------- the diff shows what Flintbox will really do
+const os = require("node:os");
+function editor(folder) {
+  const said = [], diffs = [], nothing = () => ({ dispose() {} }); let provider, texts;
+  const vscode = { Uri: { from: o => ({ ...o, toString: () => JSON.stringify(o) }), file: f => ({ fsPath: f, toString: () => f }), joinPath: () => "x", parse: x => x }, ConfigurationTarget: { Global: 1 }, env: {}, languages: {},
+    workspace: { getConfiguration: () => ({ get() {}, inspect: () => ({}) }), registerTextDocumentContentProvider: (_, x) => { texts = x; return nothing(); }, textDocuments: [], workspaceFolders: [{ uri: { fsPath: folder } }] },
+    window: { createOutputChannel: () => ({ appendLine() {}, append() {} }), registerWebviewViewProvider: (_, x) => { provider = x; }, showErrorMessage: t => said.push(t), showWarningMessage: t => said.push(t), showInformationMessage() {} },
+    commands: { registerCommand: nothing, executeCommand: async (c, left, right, title) => { const text = u => u.fsPath ? "file " + path.basename(u.fsPath) : texts.provideTextDocumentContent(u); diffs.push([text(left), text(right), title]); } } };
+  const load = Module._load, file = path.join(ROOT, "vscode", "extension.js");
+  Module._load = function (n, ...r) { return n === "vscode" ? vscode : load.call(this, n, ...r); };
+  try { delete require.cache[require.resolve(file)]; require(file).activate({ subscriptions: [], extensionUri: "x" }); } finally { Module._load = load; }
+  return { said, diffs, send: m => provider.onMessage(m), edit: (p, o, n) => provider.onMessage({ type: "diff", tool: "edit_file", args: { path: p, old_text: o, new_text: n } }) };
+}
+test("the diff reads files of older Windows programs as Flintbox does", async t => {
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), "flintbox-js-")); t.after(() => fs.rmSync(d, { recursive: true }));
+  const put = (n, ...b) => fs.writeFileSync(path.join(d, n), Buffer.concat(b.map(x => Buffer.from(x))));
+  const u16 = Buffer.from("alma", "utf16le");
+  put("old.txt", [0x6b, 0xf5, 0x72, 13, 10, 65]); put("le.txt", [0xff, 0xfe], u16); put("be.txt", [0xfe, 0xff], Buffer.from(u16).swap16());
+  put("latin.txt", [0x81, 0xe9]); put("new.txt", "kőr"); put("bom.txt", [0xef, 0xbb, 0xbf], "kőr");
+  const x = editor(d);
+  await x.edit("old.txt", "kőr", "kör"); await x.edit("le.txt", "alma", "körte"); await x.edit("be.txt", "alma", "körte");
+  await x.edit("latin.txt", "é", "e"); await x.edit("new.txt", "kőr", "kör"); await x.edit("bom.txt", "kőr", "kör");
+  assert.deepEqual(x.said, []);
+  assert.deepEqual(x.diffs.map(y => y.slice(0, 2)), [["kőr\r\nA", "kör\r\nA"], ["file le.txt", "körte"], ["file be.txt", "körte"], ["\x81é", "\x81e"], ["file new.txt", "kör"], ["file bom.txt", "kör"]]);
 });

@@ -219,13 +219,28 @@ function elsewhere(file) {
   return /^[\\/]{2}/.test(file) && (rel.startsWith("..") || path.isAbsolute(rel));
 }
 
+// A file's text as Flintbox reads it (fs.py, decode); odd: VS Code would show it with wrong characters.
+function decode(raw) {
+  raw = Buffer.from(raw);
+  if (raw[0] === 0xff && raw[1] === 0xfe) return { text: new TextDecoder("utf-16le").decode(raw) };
+  if (raw[0] === 0xfe && raw[1] === 0xff) return { text: new TextDecoder("utf-16be").decode(raw) };
+  try { return { text: new TextDecoder("utf-8", { fatal: true }).decode(raw) }; } catch (_) { /* an older Windows file */ }
+  const cp1250 = !raw.some(b => [0x81, 0x83, 0x88, 0x90, 0x98].includes(b));  // it has no such characters
+  return { text: cp1250 ? new TextDecoder("windows-1250").decode(raw) : raw.toString("latin1"), odd: true };
+}
+// A side of a diff: the file itself, or its text where VS Code would read it wrongly
+function side(file, { text, odd }) {
+  if (!odd) return vscode.Uri.file(file);
+  const u = vscode.Uri.from({ scheme: "flintbox-proposed", path: "/" + path.basename(file), query: "now" + Date.now() });
+  proposals.set(u.toString(), text);
+  return u;
+}
+
 // asked: the user clicked on "show diff"; otherwise the panel shows it by itself with the question
 async function showDiff(tool, args, asked) {
   const file = resolvePath(String(args.path || ""));
   if (!asked && elsewhere(file)) return;
-  let current = "";
-  const exists = fs.existsSync(file);
-  if (exists) current = fs.readFileSync(file, "utf8");
+  const exists = fs.existsSync(file), now = exists ? decode(fs.readFileSync(file)) : { text: "" }, current = now.text;
   let proposed;
   if (tool === "write_file") proposed = String(args.content ?? "");
   else if (tool === "edit_file") {
@@ -240,7 +255,7 @@ async function showDiff(tool, args, asked) {
   const right = vscode.Uri.from({ scheme: "flintbox-proposed", path: "/" + path.basename(file), query: String(Date.now()) });
   proposals.set(right.toString(), proposed);
   let left;
-  if (exists) left = vscode.Uri.file(file);
+  if (exists) left = side(file, now);
   else {
     left = vscode.Uri.from({ scheme: "flintbox-proposed", path: "/(new file)", query: "empty" + Date.now() });
     proposals.set(left.toString(), "");
@@ -297,7 +312,7 @@ async function showChange(url, sid, turn, file) {
   const before = await r.json();
   const left = vscode.Uri.from({ scheme: "flintbox-proposed", path: "/" + path.basename(file), query: "before" + Date.now() });
   proposals.set(left.toString(), before.content);
-  const right = fs.existsSync(file) ? vscode.Uri.file(file)
+  const right = fs.existsSync(file) ? side(file, decode(fs.readFileSync(file)))
     : vscode.Uri.from({ scheme: "flintbox-proposed", path: "/(deleted)", query: "gone" + Date.now() });
   if (!fs.existsSync(file)) proposals.set(right.toString(), "");
   await vscode.commands.executeCommand("vscode.diff", left, right,

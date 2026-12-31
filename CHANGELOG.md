@@ -12,6 +12,8 @@ separately; their changes are listed under the version they belong to.
   values in `settings.json` stay the same.
 - VS Code extension: opening a chat again while it works opened the diffs of all edits of the running request once more, also of those that were answered long ago, partly
   with the message that the edit would fail. Only an open question shows its diff now.
+- VS Code extension: the diffs of files that are not stored as UTF-8 (Windows-1250, UTF-16) had broken letters or did not open, with the message that the edit would fail.
+  The edit itself was right.
 
 ## 1.5.4 – 2026-12-31
 
