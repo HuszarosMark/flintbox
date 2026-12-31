@@ -115,7 +115,7 @@ function panel(answer) {
   let onMessage = () => {};
   d.window.addEventListener = (t, f) => { if (t === "message") onMessage = f; };
   const ctx = { ...d, console, setTimeout, clearTimeout, WebSocket: Socket, FileReader: Reader,
-    fetch: async (u, o = {}) => { const r = await answer?.(o.method || "GET", u.replace("http://127.0.0.1:1", "")); return r instanceof Error ? { ok: false, statusText: r.message, json: async () => ({ detail: r.message }) } : { ok: true, json: async () => r ?? { providers: [], active: {} } }; },
+    fetch: async (u, o = {}) => { const r = await answer?.(o.method || "GET", u.replace("http://127.0.0.1:1", ""), o.body && JSON.parse(o.body)); return r instanceof Error ? { ok: false, statusText: r.message, json: async () => ({ detail: r.message }) } : { ok: true, json: async () => r ?? { providers: [], active: {} } }; },
     acquireVsCodeApi: () => ({ getState: () => null, setState() {}, postMessage: m => { told.push(m); if (m.type === "context") setTimeout(() => onMessage({ data: { type: "reply", id: m.id, context: null, saved: [] } }), 1); } }) };
   vm.createContext(ctx); vm.runInContext(src, ctx);
   Object.assign(ctx.T.S, { url: "http://127.0.0.1:1", sid: "a", cfg: { providers: [], active: {} } });
@@ -439,4 +439,18 @@ test("conversations can be opened and deleted with the keyboard", async () => {
   p.S.sid = null;
   key(two.querySelector(".del"), "Enter"); key(two, "a"); key(two, "Enter", { ctrlKey: true }); await settle();
   assert.equal(p.S.sid, null); assert.equal(stopped, 1);  // a button inside handles its keys itself
+});
+// ---------------------------------------------------------------- the VS Code panel: settings of new chats
+const init = (settings = {}) => ({ type: "init", url: "http://127.0.0.1:1", token: "", workspace: "C:\\w", hasFolder: true, settings: { permissionMode: "ask", fileAccess: "workspace", webAccess: false, includeEditorContext: true, ...settings } });
+test("VS Code: a new chat gets the user's settings, not those of the chat that was looked at", async () => {
+  const made = [];
+  const p = panel((m, u, b) => m === "POST" ? (made.push([b.permission_mode, b.file_scope, b.web]), session("n" + made.length)) : u === "/api/sessions/old" ? session("old", { meta: { permission_mode: "yolo", file_scope: "machine", web: true } }) : undefined);
+  const shown = () => [p.byId("mode").value, p.byId("scope").value, p.byId("web").checked];
+  p.S.sid = ""; await p.message(init()); await settle();
+  await p.openSession("old"); assert.deepEqual(shown(), ["yolo", "machine", true]);  // the old chat keeps its own
+  await p.message({ type: "newChat" }); await settle();
+  assert.deepEqual([made.at(-1), shown()], [["ask", "workspace", false], ["ask", "workspace", false]]);
+  await p.byId("mode").change("plan"); await p.byId("web").change(true);  // chosen by the user: for new chats too
+  await p.openSession("old"); await p.message({ type: "newChat" }); await settle();
+  assert.deepEqual([made.at(-1), shown()], [["plan", "workspace", true], ["plan", "workspace", true]]);
 });

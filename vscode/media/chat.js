@@ -98,9 +98,11 @@
     if (!S.modelSel) return patchMeta({ model: null, model_pinned: false });
     const [provider, model] = S.modelSel.split("::"); patchMeta({ model: { provider, model }, model_pinned: true });
   };
-  $("#mode").onchange = e => { tell("setting", { key: "permissionMode", value: e.target.value }); patchMeta({ permission_mode: e.target.value }); if ($(".welcome")) welcome(); };
-  $("#scope").onchange = e => { tell("setting", { key: "fileAccess", value: e.target.value }); patchMeta({ file_scope: e.target.value }); if ($(".welcome")) welcome(); };
-  $("#web").onchange = e => { tell("setting", { key: "webAccess", value: e.target.checked }); patchMeta({ web: e.target.checked }); if ($(".welcome")) welcome(); };
+  // A choice made here is also the one for new chats; what an opened chat shows is only its own.
+  const choose = (key, value) => { S.settings[key] = value; tell("setting", { key, value }); };
+  $("#mode").onchange = e => { choose("permissionMode", e.target.value); patchMeta({ permission_mode: e.target.value }); if ($(".welcome")) welcome(); };
+  $("#scope").onchange = e => { choose("fileAccess", e.target.value); patchMeta({ file_scope: e.target.value }); if ($(".welcome")) welcome(); };
+  $("#web").onchange = e => { choose("webAccess", e.target.checked); patchMeta({ web: e.target.checked }); if ($(".welcome")) welcome(); };
   $("#ctx").onchange = e => tell("setting", { key: "includeEditorContext", value: e.target.checked });
 
   // ------------------------------------------------ sessions
@@ -125,11 +127,13 @@
   const openSession = sid => opens(wanted => showSession(sid, wanted));
   async function createSession(wanted) {
     const [provider, model] = ($("#model").value || "").split("::");
+    const { permissionMode = $("#mode").value, fileAccess = $("#scope").value, webAccess = $("#web").checked } = S.settings;
     const s = await api("/api/sessions", { method: "POST", body: {
-      workspace: S.workspace, permission_mode: $("#mode").value, file_scope: $("#scope").value, web: $("#web").checked,
+      workspace: S.workspace, permission_mode: permissionMode, file_scope: fileAccess, web: !!webAccess,
       client: "vscode", ...(model ? { model: { provider, model }, model_pinned: true } : {}) } });
     if (!wanted()) return;  // another chat was chosen meanwhile
     S.sid = s.id; save();
+    $("#mode").value = permissionMode; $("#scope").value = fileAccess; $("#web").checked = !!webAccess;
     welcome();
     connect();
   }
@@ -481,7 +485,7 @@
     }
     if (m.type === "init") {
       S.gone = false;
-      S.url = m.url; S.token = m.token || ""; S.workspace = m.workspace; S.settings = m.settings;
+      S.url = m.url; S.token = m.token || ""; S.workspace = m.workspace; S.settings = { ...m.settings };
       $("#mode").value = m.settings.permissionMode; $("#scope").value = m.settings.fileAccess;
       $("#web").checked = !!m.settings.webAccess; $("#ctx").checked = !!m.settings.includeEditorContext;
       try { S.cfg = await api("/api/config"); fillModels(); } catch (err) { toast(err.message); }
