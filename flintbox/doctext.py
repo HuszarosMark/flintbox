@@ -7,6 +7,7 @@ from __future__ import annotations
 import codecs
 import io
 import json
+import posixpath
 import re
 import zipfile
 from datetime import datetime, timedelta
@@ -97,6 +98,22 @@ def _word(body, styles: dict[str, int]) -> list[str]:
     return out
 
 
+def _targets(z: zipfile.ZipFile, part: str, kind: str) -> list[str]:
+    """The parts that `part` ("" = the file itself) names as its `kind` in its .rels file, in that order."""
+    folder, _, name = part.rpartition("/")
+    file = f"{folder}/_rels/{name}.rels" if folder else f"_rels/{name}.rels"
+    if file not in z.namelist():
+        return []
+    out = []
+    for e in _read(z, file):
+        if _attr(e, "Type").endswith("/" + kind) and _attr(e, "TargetMode") != "External":
+            to = _attr(e, "Target")
+            to = to.lstrip("/") if to.startswith("/") else posixpath.normpath(posixpath.join(folder, to))
+            if to in z.namelist() and to not in out:
+                out.append(to)
+    return out
+
+
 def _docx(z: zipfile.ZipFile) -> str:
     levels = {"Title": 1, **{f"Heading{i}": i for i in range(1, 7)}}
     if "word/styles.xml" in z.namelist():  # other languages name the styles differently ("Cmsor1"): the outline level tells
@@ -109,12 +126,14 @@ def _docx(z: zipfile.ZipFile) -> str:
             if m or lvl.isdigit() and int(lvl) < 6 or name == "title":
                 levels[_attr(s, "styleId")] = min(6, int(m.group(1)) if m else int(lvl) + 1 if lvl.isdigit() else 1)
     out = []
-    for part in ("word/document.xml", "word/footnotes.xml"):
+    main = next(iter(_targets(z, "", "officeDocument")), "word/document.xml")  # Word for the web calls it document2.xml
+    notes = next(iter(_targets(z, main, "footnotes")), "word/footnotes.xml")
+    for part in (main, notes):
         if part in z.namelist():
-            for body in _read(z, part) if part.endswith("document.xml") else [_read(z, part)]:
+            for body in _read(z, part) if part == main else [_read(z, part)]:
                 if _tag(body) == "body":
                     out += _word(body, levels)
-                elif part.endswith("footnotes.xml"):
+                elif part == notes:
                     out += [x for n in body if (x := _run_text(n))]
     return "\n\n".join(filter(None, out))
 
@@ -151,7 +170,9 @@ def _pptx(z: zipfile.ZipFile) -> str:
     number = lambda n: int(re.findall(r"\d+", n)[-1])
     names = z.namelist()
     out = []
-    for i, n in enumerate(sorted((n for n in names if re.fullmatch(r"ppt/slides/slide\d+\.xml", n)), key=number), 1):
+    slides = sorted((n for n in names if re.fullmatch(r"ppt/slides/slide\d+\.xml", n)), key=number)
+    slides += [n for n in _targets(z, "ppt/presentation.xml", "slide") if n not in slides]  # other names are allowed
+    for i, n in enumerate(slides, 1):
         root, parts = _read(z, n), []
         in_table = {id(p) for t in root.iter() if _tag(t) == "tbl" for p in t.iter() if _tag(p) == "p"}
         title = {id(p) for s in root.iter() if _tag(s) == "sp" and any(
@@ -161,7 +182,7 @@ def _pptx(z: zipfile.ZipFile) -> str:
                 parts.append(("## " if id(e) in title else "") + text)
             elif _tag(e) == "tbl":
                 parts.append("\n" + table([[_run_text(c) for c in r if _tag(c) == "tc"] for r in e if _tag(r) == "tr"]) + "\n")
-        rels = f"ppt/slides/_rels/{n.rsplit('/', 1)[-1]}.rels"  # the notes files have numbers of their own
+        rels = f"{n.rpartition('/')[0]}/_rels/{n.rsplit('/', 1)[-1]}.rels"  # the notes files have numbers of their own
         notes = next((_attr(x, "Target").replace("../", "ppt/").lstrip("/") for x in _read(z, rels) if _attr(x, "Type").endswith("/notesSlide")),
                      "") if rels in names else ""
         if notes in names:
@@ -218,6 +239,7 @@ def _xlsx(z: zipfile.ZipFile) -> str:
             target = {_attr(e, "Id"): "xl/" + _attr(e, "Target").removeprefix("/xl/") for e in _read(z, "xl/_rels/workbook.xml.rels")}
         sheets = [e for e in _read(z, "xl/workbook.xml").iter() if _tag(e) == "sheet"]
         titles = {target.get(_attr(e, "id")) or (files[i] if i < len(files) else ""): e.get("name", "") for i, e in enumerate(sheets)}
+        files += [n for n in titles if n in names and n not in files]  # other names than sheet1.xml are allowed
     out, size = [], 0
     for n in files:
         rows = []

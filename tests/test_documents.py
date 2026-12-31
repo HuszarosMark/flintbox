@@ -47,3 +47,35 @@ def test_a_big_ordinary_workbook_is_read():
     text = doctext.extract_bytes("a.xlsx", packed({"xl/sharedStrings.xml": "<sst>" + "".join(f"<si><t>Part {i}</t></si>" for i in range(50)) + "</sst>",
                                                    "xl/worksheets/sheet1.xml": f"<worksheet><sheetData>{rows}</sheetData></worksheet>"}))
     assert text.count("\n") == 99_999 and text.endswith("| Part 0 | 100000 |")
+
+
+DOC = f"<w:document {W}><w:body><w:p><w:r><w:t>Notice period: 60 days</w:t></w:r></w:p></w:body></w:document>"
+SHEET = '<worksheet><sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>{}</t></is></c><c r="B1"><v>5</v></c></row></sheetData></worksheet>'
+SLIDE = '<p:sld xmlns:p="p" xmlns:a="a"><p:sp><a:p><a:r><a:t>{}</a:t></a:r></a:p></p:sp></p:sld>'
+
+
+@pytest.mark.parametrize("target", ["word/document2.xml", "/word/document2.xml"])
+def test_a_word_file_whose_main_part_has_another_name(target):
+    """Allowed, and written by Word for the web: it was indexed as empty, without a message."""
+    notes = f"<w:footnotes {W}><w:footnote><w:p><w:r><w:t>See annex 4</w:t></w:r></w:p></w:footnote></w:footnotes>"
+    text = doctext.extract_bytes("a.docx", packed({"_rels/.rels": rels(("officeDocument", target)), "word/document2.xml": DOC,
+                                                   "word/_rels/document2.xml.rels": rels(("footnotes", "footnotes3.xml")), "word/footnotes3.xml": notes}))
+    assert text == "Notice period: 60 days\n\nSee annex 4"
+
+
+def test_sheets_and_slides_with_other_names():
+    book = packed({"xl/workbook.xml": '<workbook xmlns:r="r"><sheets><sheet name="A" r:id="r1"/><sheet name="B" r:id="r2"/></sheets></workbook>',
+                   "xl/_rels/workbook.xml.rels": rels(("worksheet", "worksheets/sheet.xml"), ("worksheet", "/xl/worksheets/prices.xml"), ("styles", "styles.xml"), ("worksheet", "gone.xml")),
+                   "xl/worksheets/sheet.xml": SHEET.format("Pump"), "xl/worksheets/prices.xml": SHEET.format("Valve")})
+    assert doctext.extract_bytes("a.xlsx", book) == "[sheet A]\n\n| Pump | 5 |\n\n[sheet B]\n\n| Valve | 5 |"
+    show = packed({"ppt/presentation.xml": "<p/>", "ppt/_rels/presentation.xml.rels": rels(("slide", "slides/intro.xml"), ("slideMaster", "m.xml")), "ppt/slides/intro.xml": SLIDE.format("Welcome")})
+    assert doctext.extract_bytes("a.pptx", show) == "[slide 1]\nWelcome"
+
+
+def test_the_usual_names_are_read_as_before():
+    """Also without .rels files, or with broken ones that name parts that are not there."""
+    for extra in ({}, {"_rels/.rels": rels(("officeDocument", "word/none.xml"))}, {"_rels/.rels": rels(("officeDocument", "word/document.xml"))}):
+        assert doctext.extract_bytes("a.docx", packed({"word/document.xml": DOC, **extra})) == "Notice period: 60 days"
+    two = {"xl/worksheets/sheet2.xml": SHEET.format("two"), "xl/worksheets/sheet10.xml": SHEET.format("ten"), "xl/workbook.xml": '<workbook xmlns:r="r"><sheets><sheet name="T" r:id="r2"/>'
+           '<sheet name="Z" r:id="r1"/></sheets></workbook>', "xl/_rels/workbook.xml.rels": rels(("worksheet", "worksheets/sheet10.xml"), ("worksheet", "worksheets/sheet2.xml"))}
+    assert doctext.extract_bytes("a.xlsx", packed(two)) == "[sheet T]\n\n| two | 5 |\n\n[sheet Z]\n\n| ten | 5 |"
