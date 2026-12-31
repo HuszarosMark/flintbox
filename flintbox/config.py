@@ -102,7 +102,28 @@ log = logging.getLogger("flintbox.config")
 _config: dict | None = None
 
 
+def keep_to_user(folder: Path, others_read: bool = False) -> bool:
+    """Only the user, Windows and administrators may change what is in this folder. In folders of a data drive every account can, and
+    Flintbox starts programs and commands from there. others_read: they may still read and run it."""
+    if not IS_WIN:
+        return True
+    import subprocess
+    kw = {"capture_output": True, "timeout": 120, "creationflags": subprocess.CREATE_NO_WINDOW}
+    user, dom = os.environ.get("USERNAME", ""), os.environ.get("USERDOMAIN", "")
+    mine = [f"{dom}\\{user}:(OI)(CI)F" if dom else f"{user}:(OI)(CI)F", "*S-1-5-18:(OI)(CI)F", "*S-1-5-32-544:(OI)(CI)F",
+            *(["*S-1-5-32-545:(OI)(CI)RX"] if others_read else [])]
+    try:  # grant first; what is inherited goes only when that worked, so that nobody is locked out
+        if not user or subprocess.run(["icacls", str(folder), "/grant:r", *mine], **kw).returncode:
+            return False
+        return subprocess.run(["icacls", str(folder), "/inheritance:r"], **kw).returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
 def ensure_dirs() -> None:
+    if not DATA_DIR.exists() and not DATA_DIR.is_relative_to(Path.home()):  # FLINTBOX_HOME on a data drive; one that is there stays as it is
+        DATA_DIR.mkdir(parents=True, exist_ok=True)
+        keep_to_user(DATA_DIR)
     for d in (DATA_DIR, MEMORY_DIR, SKILLS_DIR, PERSONAS_DIR, LOGS_DIR):
         d.mkdir(parents=True, exist_ok=True)
     for name, text in {

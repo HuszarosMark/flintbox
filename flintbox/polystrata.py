@@ -645,6 +645,8 @@ def _unpack(zp: Path, dest: Path, tag: str):
     if dest.exists():  # an interrupted install: nothing of value is in it yet (models are in <home>/data)
         shutil.rmtree(dest)
     tmp.replace(dest)
+    if not config.keep_to_user(dest, others_read=not dest.is_relative_to(Path.home())):  # in the own profile others read nothing anyway
+        log.warning("other accounts of this computer may be able to change %s", dest)
 
 
 async def _run(t: tasks.Task, cmd: list[str], cwd: Path, env: dict, on_line=None) -> tuple[int, str]:

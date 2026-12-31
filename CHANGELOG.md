@@ -58,6 +58,9 @@ separately; their changes are listed under the version they belong to.
 - A policy file for the whole computer counts in full only when it and its folder belong to an administrator. Any account could create it on a computer without one,
   and so loosen the permission mode of the others or read their audit log. **Administrators:** if you use a policy file, check with the page or the log that it
   is not reported as belonging to somebody else.
+- On a computer with several accounts: programs of PolyStrata that Flintbox puts on a data drive can be changed only by you and administrators; every account could, and
+  Flintbox starts them with your rights. It applies from the next installation or update of PolyStrata. A new data folder (`FLINTBOX_HOME`) on such a drive is
+  protected in the same way.
 
 ## 1.5.3 – 2026-12-31
 

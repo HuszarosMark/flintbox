@@ -7,6 +7,7 @@ import copy
 import io
 import json
 import os
+import shutil
 import subprocess
 import sys
 import zipfile
@@ -554,3 +555,29 @@ def test_only_configs_of_an_installation_can_be_run(own, tmp_path):
     evil.write_text(own.read_text())
     with pytest.raises(ValueError):
         polystrata.add(str(evil))
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows")
+@pytest.mark.parametrize("place", ["data drive", "own profile"])
+def test_other_accounts_cannot_change_the_programs(tmp_path, monkeypatch, place):
+    """The suggested place is a data drive, where every account may change every file. Flintbox starts these programs with the user's rights."""
+    home = tmp_path / "D" / "PolyStrata"
+    home.mkdir(parents=True)
+    subprocess.run(["icacls", str(tmp_path / "D"), "/grant", "*S-1-5-11:(OI)(CI)(M)"], capture_output=True, check=True)  # as on a data drive
+    monkeypatch.setattr(polystrata.Path, "home", lambda: tmp_path if place == "own profile" else tmp_path / "me")
+    with zipfile.ZipFile(home / "source.zip", "w") as f:
+        f.writestr("PolyStrata-abc/terminal/setup.py", "print('hello')")
+    dest = home / "PolyStrata-9.9.9"
+    polystrata._unpack(home / "source.zip", dest, "v9.9.9")
+    new = dest / "terminal" / "made-later.exe"  # the Python environment and the engine come afterwards
+    new.write_text("x", encoding="utf-8")
+    rights = lambda p: subprocess.run(["icacls", str(p)], capture_output=True, text=True, errors="replace").stdout  # noqa: E731
+    find = "[System.Security.Principal.SecurityIdentifier]::new('{}').Translate([System.Security.Principal.NTAccount]).Value".format
+    name = lambda sid: subprocess.run(["powershell.exe", "-NoProfile", "-Command", find(sid)], capture_output=True, text=True, errors="replace").stdout.strip()  # noqa: E731
+    everybody, users = name("S-1-5-11"), name("S-1-5-32-545")
+    for f in (dest / "terminal" / "setup.py", new):
+        out = rights(f)
+        assert everybody not in out and (f"{users}:(I)(RX)" in out) is (place == "data drive"), out  # there they can still use it
+        f.write_text("changed by the user", encoding="utf-8")
+    assert everybody in rights(home / "source.zip")  # the folder the user chose keeps its rights
+    shutil.rmtree(dest)
