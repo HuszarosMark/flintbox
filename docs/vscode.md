@@ -90,6 +90,9 @@ Messages are sent over the WebSocket as `{"type": "send", "content", "display", 
 - `display` (optional) is what the chat history shows, the user's own text. Without it, `content` is shown.
 - `images` is a list of `data:` URLs.
 
+The *Guard* menu is not a session setting: it reads `GET /api/security` and changes `security.injection_guard` in the configuration
+(`PUT /api/config`), so it applies to all conversations, also in the Flintbox app. Levels that an organization's policy does not allow cannot be chosen.
+
 All other events are the same as in the app (`text`, `thinking`, `tool_call`, `tool_result`, `approval`, `approval_done` (answered, or allowed by a changed mode), `clarify`,
 `files_changed`, `usage`, `turn_end` and the rest).
 

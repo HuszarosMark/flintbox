@@ -393,6 +393,12 @@ class ChatView {
         case "setting": if (PANEL_SETTINGS.has(m.key)) await cfg().update(m.key, m.value, vscode.ConfigurationTarget.Global); break;
         case "toast": (m.error ? vscode.window.showErrorMessage : vscode.window.showInformationMessage)("Flintbox: " + m.text); break;
         case "restart": stopServer(); this.load(); break;
+        case "guardOff": {
+          const off = "Switch it off";
+          reply({ ok: await vscode.window.showWarningMessage("Switch the prompt-injection guard off?", { modal: true,
+            detail: "A web page, a file or a tool's answer could then steer the agent without a question, and keys are no longer kept from being sent out. It counts for all conversations, also in the Flintbox app." }, off) === off });
+          break;
+        }
         case "download": await vscode.env.openExternal(vscode.Uri.parse(DOWNLOAD_URL)); break;
         case "pickInstall": if (await pickInstallFolder()) { stopServer(); this.load(); } break;
       }

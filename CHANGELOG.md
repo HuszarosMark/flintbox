@@ -7,6 +7,8 @@ separately; their changes are listed under the version they belong to.
 ## Unreleased
 
 - VS Code extension: *Thinking: auto / on / off* in the panel decides for each chat whether the model thinks before it answers, as in Flintbox.
+- VS Code extension: *Guard: strict / standard / off* in the panel. It is the setting of the Flintbox app, so a change applies to all conversations; VS Code asks before the
+  guard is switched off.
 
 ## 1.5.5 – 2026-12-31
 

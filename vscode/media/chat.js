@@ -33,6 +33,7 @@
         <option value="auto_edit">Edit files freely</option><option value="yolo">Fully automatic</option></select>
       <select id="scope" title="Where Flintbox may create and change files">
         <option value="workspace">Files: this folder only</option><option value="machine">Files: whole computer</option></select>
+      <select id="guard" aria-label="Flintbox guard" hidden></select>
       <select id="think" title="Thinking before the answer, for this chat. Auto: as the model does by itself. Off: answers at once. It works with llama.cpp, PolyStrata, vLLM and Flintbox Serve, for models that can think.">
         <option value="auto">Thinking: auto</option><option value="on">Thinking: on</option><option value="off">Thinking: off</option></select>
       <label class="toggle" title="Web search and reading web pages"><input type="checkbox" id="web"> Web</label>
@@ -84,7 +85,7 @@
   // The Flintbox app may switch its model at any time: refresh the list when the panel comes back into view.
   async function refreshCfg() {
     if (!S.url) return;
-    try { S.cfg = await api("/api/config"); fillModels(); drawThink(); } catch (_) { /* server restarting */ }
+    try { S.cfg = await api("/api/config"); fillModels(); drawThink(); await drawGuard(); } catch (_) { /* server restarting */ }
   }
   // As in Flintbox: a choice counts for this chat; without one the default of Flintbox's settings does.
   function drawThink() { $("#think").value = S.thinking || (S.cfg && S.cfg.thinking) || "auto"; }
@@ -107,6 +108,29 @@
   $("#mode").onchange = e => { choose("permissionMode", e.target.value); patchMeta({ permission_mode: e.target.value }); if ($(".welcome")) welcome(); };
   $("#scope").onchange = e => { choose("fileAccess", e.target.value); patchMeta({ file_scope: e.target.value }); if ($(".welcome")) welcome(); };
   $("#web").onchange = e => { choose("webAccess", e.target.checked); patchMeta({ web: e.target.checked }); if ($(".welcome")) welcome(); };
+  // The guard is one setting for all conversations, the same as in Flintbox under Settings › Advanced.
+  const GUARD = [
+    ["strict", "After reading web pages, search results or MCP answers, commands and other risky actions ask first in every permission mode."],
+    ["standard", "The same, but Fully automatic is not interrupted. Only reading credential files, commands with keys and changes to Flintbox's own data still ask there."],
+    ["off", "No guard: outside content is not checked or marked, nothing asks because of it, and keys are not kept from being sent to the web. Only the permission mode decides."],
+  ];
+  async function drawGuard() {
+    const sel = $("#guard"), s = await api("/api/security").catch(() => null);
+    sel.hidden = !s; if (!s) return;
+    const floor = GUARD.findIndex(g => g[0] === s.policy?.injection_guard);  // the organization's lowest level
+    sel.innerHTML = GUARD.map(([l, about], i) => `<option value="${l}" title="${esc(about)}" ${floor >= 0 && i > floor ? "disabled" : ""}>Guard: ${l}</option>`).join("");
+    sel.value = s.injection_guard; sel.classList.toggle("off", s.injection_guard === "off");
+    sel.title = `Flintbox guard, for all conversations, also those of the Flintbox app. ${(GUARD.find(g => g[0] === s.injection_guard) || ["", ""])[1]}`;
+  }
+  $("#guard").onchange = async e => {
+    const level = e.target.value;
+    try {
+      if (level === "off" && !(await ask("guardOff")).ok) return;
+      const cfg = await api("/api/config");  // fresh: another program may have changed it
+      cfg.security = { ...cfg.security, injection_guard: level };
+      S.cfg = await api("/api/config", { method: "PUT", body: cfg });
+    } catch (err) { toast(err.message); } finally { await drawGuard(); }
+  };
   $("#think").onchange = async e => {
     const thinking = e.target.value;  // now: a chat that is still opening draws the menu again with its own
     try { while (S.opening) await S.opening; if (!S.sid) await newSession(); } catch (err) { drawThink(); toast(err.message); return; }
@@ -304,7 +328,7 @@
         (why ? `<div class="faint">${why}${ev.reason ? "" : " <i>Always in this chat</i> does the same for this chat."}</div>` : "");
     }
     else body = askBox(JSON.stringify(a, null, 1));
-    const guardNote = ev.guard && ev.reason ? `<div class="warn">Flintbox guard: ${esc(ev.reason)}${ev.every_mode ? " It asks in every permission mode, also in Fully automatic. You can change that in Flintbox under Settings › Advanced." : ""}</div>` : "";
+    const guardNote = ev.guard && ev.reason ? `<div class="warn">Flintbox guard: ${esc(ev.reason)}${ev.every_mode ? " It asks in every permission mode, also in Fully automatic. You can change that in the Guard menu." : ""}</div>` : "";
     c.innerHTML = `<div class="head">${esc(ev.agent || "Flintbox")} wants to ${verb}</div>${guardNote}${body}
       <div class="row wrap"><button data-d="allow">Allow</button>${ev.guard || ev.reason ? "" : '<button class="ghost" data-d="always">Always in this chat</button>'}<button class="ghost" data-d="deny">Deny</button></div>
       <input class="note" placeholder="Note to Flintbox (optional, e.g. why you deny)">`;
@@ -511,7 +535,7 @@
       S.url = m.url; S.token = m.token || ""; S.workspace = m.workspace; S.settings = { ...m.settings };
       $("#mode").value = m.settings.permissionMode; $("#scope").value = m.settings.fileAccess;
       $("#web").checked = !!m.settings.webAccess; $("#ctx").checked = !!m.settings.includeEditorContext;
-      try { S.cfg = await api("/api/config"); fillModels(); } catch (err) { toast(err.message); }
+      try { S.cfg = await api("/api/config"); fillModels(); drawGuard(); } catch (err) { toast(err.message); }
       S.noFolder = !m.hasFolder;
       const asked = m.commands || [];  // while the server started
       if (S.sid && !asked.includes("newChat")) openSession(S.sid).catch(() => newSession()).catch(e => toast(e.message)); else newSession().catch(e => toast(e.message));

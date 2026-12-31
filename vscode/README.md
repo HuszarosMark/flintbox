@@ -40,6 +40,8 @@ The model, permission mode, file access and web switch are also in the panel's t
 
 **Model.** The default, *Same as Flintbox app*, uses the model chosen in the Flintbox app and follows it when you switch there – for example to a model served by another PC on your network. Choose a model in the list to keep that model for the chat instead.
 
+**Guard.** *Strict*, *standard* or *off*: when commands and other risky actions ask because the chat has read a web page or an MCP result. This is Flintbox's own setting: a change here applies to all conversations, also in the Flintbox app. VS Code asks before the guard is switched off.
+
 **Thinking.** *Auto*, *on* or *off* decides for this chat whether the model thinks before it answers. *Off* is much faster. It works with llama.cpp, PolyStrata, vLLM and Flintbox Serve, for models that can think. New chats start with the default from the Flintbox app (*Settings › Advanced*).
 
 | Setting | Default | |

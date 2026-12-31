@@ -46,6 +46,7 @@ textarea { font: inherit; color: var(--vscode-input-foreground); }
   background: var(--k-surface) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10' viewBox='0 0 10 10'%3E%3Cpath d='M2 3.5l3 3 3-3' fill='none' stroke='%23888' stroke-width='1.4'/%3E%3C/svg%3E") no-repeat right 9px center;
   border: 1px solid transparent; border-radius: 999px; padding: 4px 24px 4px 11px; font-size: .92em; color: var(--k-fg);
   text-overflow: ellipsis; white-space: nowrap; }
+.bar select.off { color: var(--k-red); }
 .bar select:hover { background-color: var(--k-surface-2); }
 .bar select option { background: var(--vscode-dropdown-background); color: var(--vscode-dropdown-foreground); }
 .toggle { display: inline-flex; align-items: center; gap: 7px; padding: 4px 11px 4px 6px; border-radius: 999px;

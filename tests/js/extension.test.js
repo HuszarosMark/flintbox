@@ -105,11 +105,11 @@ test("files of this computer and of an opened folder on a NAS show their diff at
 // ---------------------------------------------------------------- the diff shows what Flintbox will really do
 const os = require("node:os");
 const http = require("node:http");
-function editor(folder, docs = [], save = true) {
+function editor(folder, docs = [], save = true, answer = () => undefined) {
   const said = [], diffs = [], posts = [], nothing = () => ({ dispose() {} }); let provider, texts;
   const vscode = { Uri: { from: o => ({ ...o, toString: () => JSON.stringify(o) }), file: f => ({ fsPath: f, toString: () => f }), joinPath: () => "x", parse: x => x }, ConfigurationTarget: { Global: 1 }, env: {}, languages: {},
     workspace: { getConfiguration: () => ({ get: k => k === "saveBeforeSend" && save, inspect: () => ({}) }), registerTextDocumentContentProvider: (_, x) => { texts = x; return nothing(); }, textDocuments: docs, workspaceFolders: [{ uri: { fsPath: folder } }] },
-    window: { createOutputChannel: () => ({ appendLine() {}, append() {} }), registerWebviewViewProvider: (_, x) => { provider = x; }, showErrorMessage: t => said.push(t), showWarningMessage: t => said.push(t), showInformationMessage() {} },
+    window: { createOutputChannel: () => ({ appendLine() {}, append() {} }), registerWebviewViewProvider: (_, x) => { provider = x; }, showErrorMessage: t => said.push(t), showWarningMessage: (t, o, ...buttons) => { said.push(t); return o?.modal ? answer(buttons) : undefined; }, showInformationMessage() {} },
     commands: { registerCommand: nothing, executeCommand: async (c, left, right, title) => { const text = u => u.fsPath ? "file " + path.basename(u.fsPath) : texts.provideTextDocumentContent(u); diffs.push([text(left), text(right), title]); } } };
   const load = Module._load, file = path.join(ROOT, "vscode", "extension.js");
   Module._load = function (n, ...r) { return n === "vscode" ? vscode : load.call(this, n, ...r); };
@@ -165,4 +165,10 @@ test("files that cannot be saved are reported, and the others are saved all the 
   assert.deepEqual(x.posts, [{ type: "reply", id: 1, context: null, saved: ["c.txt"], unsaved: ["a.txt", "b.txt"] }]);
   const off = editor(ROOT, docs, false); await off.send({ type: "context", id: 2 });
   assert.deepEqual(off.posts, [{ type: "reply", id: 2, context: null, saved: [], unsaved: [] }]);
+});
+test("VS Code asks before the guard is switched off", async () => {
+  for (const [answer, ok] of [[b => b[0], true], [() => undefined, false]]) {  // the button, and Cancel or Escape
+    const x = editor(ROOT, [], true, answer); await x.send({ type: "guardOff", id: 7 });
+    assert.match(x.said[0], /guard off\?/); assert.deepEqual(x.posts, [{ type: "reply", id: 7, ok }]);
+  }
 });

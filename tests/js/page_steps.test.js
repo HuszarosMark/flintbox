@@ -109,14 +109,14 @@ function page(answer, extra = [], app = "") {
   return { ...d, ...ctx.T, ctx, calls, toasts, keys: d.document.keys };
 }
 // The chat panel of the VS Code extension; `slow` is waited for before the editor answers
-function panel(answer, context = { context: null, saved: [] }) {
+function panel(answer, context = { context: null, saved: [] }, editor = () => undefined) {
   const d = dom(), told = []; Socket.all = []; d.body.innerHTML = '<div id="app"></div>';
   const src = read("vscode/media/chat.js").replace(/tell\("ready"\);\s*\}\)\(\);\s*$/, "globalThis.T = { S, submit, handle, connect, input, log, openSession };\n})();");
   let onMessage = () => {};
   d.window.addEventListener = (t, f) => { if (t === "message") onMessage = f; };
   const ctx = { ...d, console, setTimeout, clearTimeout, WebSocket: Socket, FileReader: Reader,
     fetch: async (u, o = {}) => { const r = await answer?.(o.method || "GET", u.replace("http://127.0.0.1:1", ""), o.body && JSON.parse(o.body)); return r instanceof Error ? { ok: false, statusText: r.message, json: async () => ({ detail: r.message }) } : { ok: true, json: async () => r ?? { providers: [], active: {} } }; },
-    acquireVsCodeApi: () => ({ getState: () => null, setState() {}, postMessage: m => { told.push(m); if (m.type === "problems") setTimeout(() => onMessage({ data: { type: "reply", id: m.id, problems: ["a.py:1:1: error: x"] } }), 1); if (m.type === "context") setTimeout(() => onMessage({ data: { type: "reply", id: m.id, ...context } }), 1); } }) };
+    acquireVsCodeApi: () => ({ getState: () => null, setState() {}, postMessage: m => { told.push(m); const r = editor(m); if (r) setTimeout(() => onMessage({ data: { type: "reply", id: m.id, ...r } }), 1); if (m.type === "problems") setTimeout(() => onMessage({ data: { type: "reply", id: m.id, problems: ["a.py:1:1: error: x"] } }), 1); if (m.type === "context") setTimeout(() => onMessage({ data: { type: "reply", id: m.id, ...context } }), 1); } }) };
   vm.createContext(ctx); vm.runInContext(src, ctx);
   Object.assign(ctx.T.S, { url: "http://127.0.0.1:1", sid: "a", cfg: { providers: [], active: {} } });
   return { ...d, ...ctx.T, told, message: m => onMessage({ data: m }) };
@@ -520,4 +520,22 @@ test("VS Code: the choice for thinking is kept with the chat; another one shows 
   await p.message({ type: "newChat" }); await settle(); assert.equal(think.value, "off");
   const opening = p.openSession("b"), choosing = think.change("auto"); go(); await opening; await choosing; await settle();
   assert.deepEqual([patched.at(-1), think.value], [["b", { thinking: "auto" }], "auto"]);  // for the chat that was on its way
+});
+test("VS Code: the guard is Flintbox's own setting, and is switched off only after a question", async () => {
+  let level = "standard", floor, yes = false; const saved = [];
+  const p = panel((m, u, b) => { if (m === "PUT") { saved.push(b); level = b.security.injection_guard; return b; }
+    return u === "/api/config" ? { providers: [], active: {}, theme: "x", security: { injection_guard: level, audit: true } } : u === "/api/security" ? level === "?" ? new Error("no answer") : { injection_guard: level, policy: { injection_guard: floor } } : u === "/api/sessions/a" ? session("a") : undefined; }, undefined, m => m.type === "guardOff" ? { ok: yes } : undefined);
+  const guard = p.byId("guard");
+  await p.message(init()); await settle();
+  assert.deepEqual([guard.hidden, guard.value, guard.options.map(o => o.textContent)], [false, "standard", ["Guard: strict", "Guard: standard", "Guard: off"]]);
+  await guard.change("strict"); assert.deepEqual(saved.splice(0), [{ providers: [], active: {}, theme: "x", security: { injection_guard: "strict", audit: true } }]);  // the other settings stay
+  await guard.change("off"); assert.deepEqual([saved.length, guard.value], [0, "strict"]);  // the user said no
+  yes = true; await guard.change("off"); assert.deepEqual([saved.length, guard.value, guard.classList.contains("off")], [1, "off", true]);
+  level = "strict"; floor = "strict"; await p.message(init()); await settle();
+  assert.deepEqual(guard.options.map(o => o.disabled), [false, true, true]);  // not below the organization's level
+  level = "?"; await p.message(init()); await settle(); assert.equal(guard.hidden, true);  // no wrong level is shown
+});
+test("VS Code: the guard's levels are explained as in Flintbox", () => {
+  const levels = f => [...read(f).match(/const GUARD = \[[\s\S]*?\n\s*\];/)[0].matchAll(/\["(strict|standard|off)",(?: "[^"]*",)? "([^"]+)"\]/g)].map(m => m.slice(1));
+  assert.equal(levels("vscode/media/chat.js").length, 3); assert.deepEqual(levels("vscode/media/chat.js"), levels("flintbox/static/app.js"));
 });
