@@ -14,6 +14,8 @@ from pathlib import Path
 from xml.etree import ElementTree
 
 MAX_PART = 200 * 1024 * 1024  # one unpacked part of an Office file: more is a damaged or hostile file
+MAX_ELEMENTS = 12_000_000  # in one part; each takes about 100 bytes of memory, however short it is in the file
+MAX_TEXT = 50_000_000  # characters of one workbook: its cells can name the same long text again and again
 OCR_PAGES = 300  # per PDF
 HEADED = {".md", ".markdown", ".html", ".htm", ".docx", ".odt", ".pptx"}  # "#" at the start of a line is a heading
 
@@ -24,6 +26,8 @@ def _read(z: zipfile.ZipFile, name: str):
     data = z.read(name)
     if b"<!DOCTYPE" in data[:2000] or b"<!ENTITY" in data[:2000]:  # Office never writes these
         raise ValueError(f"{name} contains a document type definition")
+    if data.count(b"<") - data.count(b"</") > MAX_ELEMENTS:
+        raise ValueError(f"{name} is too large")
     try:
         root = ElementTree.fromstring(data)
         if b"Fallback" in data:  # the same text box once more, for older programs
@@ -214,7 +218,7 @@ def _xlsx(z: zipfile.ZipFile) -> str:
             target = {_attr(e, "Id"): "xl/" + _attr(e, "Target").removeprefix("/xl/") for e in _read(z, "xl/_rels/workbook.xml.rels")}
         sheets = [e for e in _read(z, "xl/workbook.xml").iter() if _tag(e) == "sheet"]
         titles = {target.get(_attr(e, "id")) or (files[i] if i < len(files) else ""): e.get("name", "") for i, e in enumerate(sheets)}
-    out = []
+    out, size = [], 0
     for n in files:
         rows = []
         for row in (e for e in _read(z, n).iter() if _tag(e) == "row"):
@@ -234,6 +238,9 @@ def _xlsx(z: zipfile.ZipFile) -> str:
                 at = _column(c.get("r", ""))
                 cells += [""] * (min(at, 500) - len(cells))
                 cells.append(v)
+                size += len(v)
+            if size > MAX_TEXT:
+                raise ValueError("the workbook holds too much text")
             rows.append(cells)
         if t := table(rows):
             out.append((f"[sheet {titles[n]}]\n\n" if titles.get(n) else "") + t)
