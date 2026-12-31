@@ -108,13 +108,35 @@ def _free_port(preferred: int) -> int:
         return s.getsockname()[1]
 
 
+def _take_port(preferred: int) -> socket.socket:
+    """A port on this computer that is ours from now on. Looking for a free one and taking it a moment later leaves time for a program of
+    another account, which the window would then give the access token to."""
+    for port in [*range(preferred, preferred + 20), 0]:
+        s = socket.socket()
+        try:
+            if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):  # Windows: nobody can share it
+                s.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+            s.bind(("127.0.0.1", port))
+            s.listen(128)
+            return s
+        except OSError:
+            s.close()
+    raise OSError("no free port")
+
+
 _here = urllib.request.build_opener(urllib.request.ProxyHandler({})).open  # this computer is never asked through the system's proxy
 
 
-def _wait_ready(url: str, timeout: float = 30) -> bool:
+def _wait_ready(url: str, timeout: float = 30, server=None) -> bool:
+    """server: the server of this program; only when it runs is anything sent to its port."""
     from . import auth
     end = time.time() + timeout
     while time.time() < end:
+        if server and not server.started:
+            if server.over:
+                return False
+            time.sleep(0.05)
+            continue
         try:
             req = urllib.request.Request(url + "/api/config", headers=auth.headers())
             with _here(req, timeout=2) as r:
@@ -262,13 +284,14 @@ def serve_background():
     from . import serve_api
     from . import server as srv
 
-    port = _free_port(int(os.environ.get("FLINTBOX_PORT", apps.APPS["serve"]["port"])))
+    sock = _take_port(int(os.environ.get("FLINTBOX_PORT", apps.APPS["serve"]["port"])))
+    port = sock.getsockname()[1]
     server = uvicorn.Server(uvicorn.Config(srv.app, host="127.0.0.1", port=port, log_level="warning", log_config=None,
                                            timeout_graceful_shutdown=5))
     serve_api.QUIT = lambda: setattr(server, "should_exit", True)
     serve.write_state(port)
     try:
-        server.run()
+        server.run(sockets=[sock])
     finally:
         os._exit(0)
 
@@ -369,11 +392,19 @@ def main(app: str | None = None):
 
         from . import server as srv
 
-        port = _free_port(int(os.environ.get("FLINTBOX_PORT", spec["port"])))
+        sock = _take_port(int(os.environ.get("FLINTBOX_PORT", spec["port"])))
+        port = sock.getsockname()[1]
         url = f"http://127.0.0.1:{port}"
         server = uvicorn.Server(uvicorn.Config(srv.app, host="127.0.0.1", port=port, log_level="warning", log_config=None,
                                                timeout_graceful_shutdown=1))
-        serving = threading.Thread(target=server.run, daemon=True, name="flintbox-server")
+        server.over = False
+
+        def run():
+            try:
+                server.run(sockets=[sock])
+            finally:
+                server.over, server.started = True, False
+        serving = threading.Thread(target=run, daemon=True, name="flintbox-server")
         serving.start()
 
     splash = SPLASH.replace(">Flintbox<", f">{spec['name']}<")
@@ -399,7 +430,7 @@ def main(app: str | None = None):
                 url = serve_start()
             except OSError:
                 logging.getLogger("flintbox.desktop").exception("the background server could not be started")
-        if url and _wait_ready(url):
+        if url and _wait_ready(url, server=server):
             from urllib.parse import quote
 
             from . import auth

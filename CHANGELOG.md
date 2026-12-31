@@ -53,6 +53,8 @@ separately; their changes are listed under the version they belong to.
   `C:\Program Files\Flintbox` now. An existing installation stays where it is.
 - With a proxy in the Windows settings or in `HTTP_PROXY` and no exception for 127.0.0.1, every program said that its server did not start although it ran, and
   Setup could not stop Flintbox Serve. The request, with the access token of the local server, went to the proxy; it does not any more.
+- The window holds the port of its server from the moment it has found it. On a computer with several accounts, a program of another signed-in user could take
+  the port in between and was given the access token.
 
 ## 1.5.3 – 2026-12-31
 
