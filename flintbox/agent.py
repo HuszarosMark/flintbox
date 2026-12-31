@@ -927,6 +927,8 @@ class Agent:
                 raise ValueError("arguments must be a JSON object")
         except Exception as e:
             return f"Error: invalid JSON arguments ({e}). Resend the call with valid JSON.", True
+        # half an emoji in a path or a plan; the text of a file is refused by the tool itself, which tells the model
+        args = {k: v if t.name in ("write_file", "edit_file") and k != "path" else store.whole(v) for k, v in args.items()}
         args = fit_args(t.params, args)  # before the user is asked: the question shows what will happen
         ok, why = await self.permit(t, args, ctx)
         if not ok:

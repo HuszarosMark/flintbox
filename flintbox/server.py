@@ -41,6 +41,7 @@ class Runner:
         self.buffer: list[dict] = []  # events of the running turn (replayed on reconnect)
 
     async def emit(self, ev: dict):
+        ev = store.whole(ev)  # what cannot be sent would look like a page that is gone
         self.buffer.append(ev)
         dead = []
         for ws in list(self.sockets):

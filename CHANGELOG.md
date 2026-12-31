@@ -13,6 +13,8 @@ separately; their changes are listed under the version they belong to.
 - An error that a connector answers with is treated as outside text by the guard, like its results: cleaned, marked, and commands ask afterwards.
 - The search in past conversations, by the agent and in the sidebar, found nothing when the present conversation or those of the other program (Flintbox
   or Flintbox RAG) had many matches themselves.
+- Half an emoji in a plan or a path, which models send now and then, cut the window off from the running answer, and the conversation could not be
+  opened again. Conversations that were locked this way open now.
 
 ## 1.5.3 – 2026-12-31
 

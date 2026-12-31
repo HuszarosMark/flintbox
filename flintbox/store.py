@@ -5,6 +5,7 @@ session was ended gets an error and never reaches the database on the disk."""
 from __future__ import annotations
 
 import json
+import re
 import sqlite3
 import threading
 import time
@@ -93,10 +94,23 @@ def forget_connection():
         _local.conn = None
 
 
+def whole(x):
+    """The same data without halves of surrogate pairs. Models send half an emoji as "\\ud83d" now and then; it is valid JSON, but no
+    text that can be stored or sent to a page."""
+    if isinstance(x, str):
+        return _HALF.sub("\ufffd", x)
+    if isinstance(x, dict):
+        return {whole(k): whole(v) for k, v in x.items()}
+    return [whole(v) for v in x] if isinstance(x, list) else x
+
+
+_HALF = re.compile("[\ud800-\udfff]")
+
+
 def _row(r) -> dict:
     d = dict(r)
     meta = dict(DEFAULT_META)
-    meta.update(json.loads(d.pop("meta") or "{}"))
+    meta.update(whole(json.loads(d.pop("meta") or "{}")))  # 1.5.3 and older stored such halves here
     d["meta"] = meta
     d["incognito"] = is_private(d["id"])
     return d
@@ -203,7 +217,7 @@ def add_message(sid: str, msg: dict, turn: int) -> int:
     if not _exists(c, sid):  # deleted while its answer was written: nothing of it may be kept
         return 0
     cur = c.execute("INSERT INTO messages(session_id, role, data, turn, created) VALUES(?,?,?,?,?)",
-                    (sid, msg["role"], json.dumps(msg, ensure_ascii=False), turn, time.time()))
+                    (sid, msg["role"], json.dumps(msg := whole(msg), ensure_ascii=False), turn, time.time()))
     mid = cur.lastrowid
     if msg["role"] in ("user", "assistant"):
         txt = _text_of(msg)

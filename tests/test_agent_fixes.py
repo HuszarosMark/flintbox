@@ -486,3 +486,34 @@ def test_a_big_file_in_one_line_is_searched_in_pieces(ctx, run, monkeypatch):
     monkeypatch.setattr(shutil, "which", lambda *a, **k: None)
     (ctx.workspace / "one.json").write_bytes(b"[" + b'"abcdefgh",' * 2_000_000 + b'"NEEDLE"]')
     assert "one.json:1: " in run(fs.grep(ctx, "NEEDLE", path="one.json"))
+
+
+HALF = json.loads('"\\ud83d Test"')
+
+
+def test_half_an_emoji_neither_cuts_off_the_window_nor_locks_the_conversation(workspace, run):
+    """A plan with half an emoji: the window got no more events, and the conversation could never be opened again."""
+    from starlette.responses import JSONResponse
+
+    from flintbox.tools import hermes
+    s = store.create_session(str(workspace), "t")
+
+    class Socket:
+        sent = []
+
+        async def send_json(self, data):  # as starlette and uvicorn do it
+            self.sent.append(json.dumps(data, ensure_ascii=False).encode("utf-8"))
+    r = server.Runner(s["id"])
+    ws = Socket()
+    r.sockets.add(ws)
+    from flintbox.tools import ToolContext
+    ctx = ToolContext(s["id"], workspace, 1, r.emit, None)
+    run(hermes.todo_write(ctx, [{"content": HALF, "status": "pending"}, {"content": "whole \U0001f600", "status": "done"}]))
+    run(r.emit({"type": "turn_end"}))
+    assert r.sockets and len(ws.sent) == 2 and "\U0001f600" in ws.sent[0].decode("utf-8")
+    store.db().execute("UPDATE sessions SET meta=? WHERE id=?", (json.dumps({"todos": [{"content": HALF, "status": "pending"}]}), s["id"]))  # as 1.5.3 left it
+    store.db().commit()
+    store.add_message(s["id"], {"role": "assistant", "content": HALF}, 1)
+    body = JSONResponse(run(server.get_session(s["id"]))).body.decode("utf-8")
+    assert "\ufffd Test" in body and not store.whole({"a": [HALF, 1, None]})["a"][0].startswith("\ud83d")
+    assert store.whole({"a": ["\U0001f600 árvíz", 1, None, True]}) == {"a": ["\U0001f600 árvíz", 1, None, True]}

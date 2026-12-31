@@ -465,3 +465,22 @@ def test_page_assistant_keeps_its_messages_within_the_context(monkeypatch):
     m = Model([answer(calls=[tc("web_fetch", {"url": f"https://example.org/{i}"})]) for i in range(14)])
     ask(m)
     assert max(_est(x["messages"]) for x in m.asked) < m.context_length
+
+
+def test_half_an_emoji_in_a_path_does_not_end_the_turn(workspace, monkeypatch, run):
+    from flintbox import store
+    from flintbox.agent import Agent
+    from flintbox.tools import ToolContext, load_builtin
+    load_builtin()
+
+    async def emit(ev):
+        json.dumps(ev, ensure_ascii=False).encode("utf-8")
+    s = store.create_session(str(workspace), "t")
+    a = Agent(s["id"], emit, workspace=str(workspace))
+    ctx = ToolContext(s["id"], workspace, 1, emit, a)
+    call = lambda name, args: run(a.exec_tool({"id": "c", "function": {"name": name, "arguments": args}}, ctx))  # noqa: E731
+    out, err = call("read_file", '{"path": "a\\ud83d.txt"}')
+    assert err and "a\ufffd.txt" in out
+    store.update_session(s["id"], meta={"permission_mode": "yolo"})
+    out, err = call("write_file", '{"path": "b.txt", "content": "x\\ud83d"}')
+    assert err and "surrogate" in out and not (workspace / "b.txt").exists()  # a file is not changed silently
