@@ -33,6 +33,8 @@
         <option value="auto_edit">Edit files freely</option><option value="yolo">Fully automatic</option></select>
       <select id="scope" title="Where Flintbox may create and change files">
         <option value="workspace">Files: this folder only</option><option value="machine">Files: whole computer</option></select>
+      <select id="think" title="Thinking before the answer, for this chat. Auto: as the model does by itself. Off: answers at once. It works with llama.cpp, PolyStrata, vLLM and Flintbox Serve, for models that can think.">
+        <option value="auto">Thinking: auto</option><option value="on">Thinking: on</option><option value="off">Thinking: off</option></select>
       <label class="toggle" title="Web search and reading web pages"><input type="checkbox" id="web"> Web</label>
     </div>
     <div id="log" class="log"><div class="hint" id="hint">Starting Flintbox…</div></div>
@@ -82,8 +84,10 @@
   // The Flintbox app may switch its model at any time: refresh the list when the panel comes back into view.
   async function refreshCfg() {
     if (!S.url) return;
-    try { S.cfg = await api("/api/config"); fillModels(); } catch (_) { /* server restarting */ }
+    try { S.cfg = await api("/api/config"); fillModels(); drawThink(); } catch (_) { /* server restarting */ }
   }
+  // As in Flintbox: a choice counts for this chat; without one the default of Flintbox's settings does.
+  function drawThink() { $("#think").value = S.thinking || (S.cfg && S.cfg.thinking) || "auto"; }
   window.addEventListener("focus", refreshCfg);
   document.addEventListener("visibilitychange", () => { if (!document.hidden) refreshCfg(); });
   // Settings saves are chained; submit() waits for them so a message never runs under the old setting.
@@ -103,6 +107,11 @@
   $("#mode").onchange = e => { choose("permissionMode", e.target.value); patchMeta({ permission_mode: e.target.value }); if ($(".welcome")) welcome(); };
   $("#scope").onchange = e => { choose("fileAccess", e.target.value); patchMeta({ file_scope: e.target.value }); if ($(".welcome")) welcome(); };
   $("#web").onchange = e => { choose("webAccess", e.target.checked); patchMeta({ web: e.target.checked }); if ($(".welcome")) welcome(); };
+  $("#think").onchange = async e => {
+    const thinking = e.target.value;  // now: a chat that is still opening draws the menu again with its own
+    try { while (S.opening) await S.opening; if (!S.sid) await newSession(); } catch (err) { drawThink(); toast(err.message); return; }
+    S.thinking = thinking; drawThink(); patchMeta({ thinking });
+  };
   $("#ctx").onchange = e => tell("setting", { key: "includeEditorContext", value: e.target.checked });
 
   // ------------------------------------------------ sessions
@@ -132,7 +141,7 @@
       workspace: S.workspace, permission_mode: permissionMode, file_scope: fileAccess, web: !!webAccess,
       client: "vscode", ...(model ? { model: { provider, model }, model_pinned: true } : {}) } });
     if (!wanted()) return;  // another chat was chosen meanwhile
-    S.sid = s.id; save();
+    S.sid = s.id; save(); S.thinking = ""; drawThink();
     $("#mode").value = permissionMode; $("#scope").value = fileAccess; $("#web").checked = !!webAccess;
     welcome();
     connect();
@@ -148,6 +157,7 @@
     $("#mode").value = m.permission_mode || (S.cfg && S.cfg.permission_mode) || "ask";
     $("#scope").value = m.file_scope === "workspace" ? "workspace" : "machine";
     $("#web").checked = m.web !== false;
+    S.thinking = m.thinking || ""; drawThink();
     // A model chosen in the panel stays with the chat. Chats of Flintbox 0.13.0-0.13.4 recorded the default model
     // without being asked to: they now follow the Flintbox app instead.
     if (m.model && m.model.provider && m.model_pinned) S.modelSel = `${m.model.provider}::${m.model.model}`;

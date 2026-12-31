@@ -40,6 +40,8 @@ The model, permission mode, file access and web switch are also in the panel's t
 
 **Model.** The default, *Same as Flintbox app*, uses the model chosen in the Flintbox app and follows it when you switch there – for example to a model served by another PC on your network. Choose a model in the list to keep that model for the chat instead.
 
+**Thinking.** *Auto*, *on* or *off* decides for this chat whether the model thinks before it answers. *Off* is much faster. It works with llama.cpp, PolyStrata, vLLM and Flintbox Serve, for models that can think. New chats start with the default from the Flintbox app (*Settings › Advanced*).
+
 | Setting | Default | |
 |---|---|---|
 | `flintbox.fileAccess` | `workspace` | `workspace`: files are created and changed only inside the working folder. `machine`: anywhere on this computer. |

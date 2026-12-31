@@ -509,3 +509,15 @@ test("VS Code: a long answer is drawn a few times, and to its end", async () => 
   assert.match(a.textContent, /^w0 .* w2999 $/); assert.equal(b.textContent, "second");
   assert.match(think.textContent, /t0 .* t2999 $/); assert.equal(think.hidden, false);
 });
+test("VS Code: the choice for thinking is kept with the chat; another one shows its own", async () => {
+  const patched = [], [wait, go] = later();
+  const p = panel((m, u, b) => { if (m === "PATCH") { patched.push([u.split("/").pop(), b.meta]); return {}; }
+    return m === "POST" ? session("new") : u === "/api/config" ? { providers: [], active: {}, thinking: "off" } : u === "/api/sessions/b" ? wait.then(() => session("b", { meta: { thinking: "on" } })) : u === "/api/sessions/a" ? session("a") : undefined; });
+  const think = p.byId("think"), app = page().byId("thinkSel").options.map(o => [o.val, o.textContent]);
+  assert.deepEqual(think.options.map(o => [o.val, o.textContent]), app);
+  await p.message(init()); await settle(); assert.equal(think.value, "off", "the default of Flintbox's settings");
+  await think.change("on"); await settle(); assert.deepEqual([patched, think.value], [[["a", { thinking: "on" }]], "on"]);
+  await p.message({ type: "newChat" }); await settle(); assert.equal(think.value, "off");
+  const opening = p.openSession("b"), choosing = think.change("auto"); go(); await opening; await choosing; await settle();
+  assert.deepEqual([patched.at(-1), think.value], [["b", { thinking: "auto" }], "auto"]);  // for the chat that was on its way
+});
