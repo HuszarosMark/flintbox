@@ -240,6 +240,7 @@ def cmd_release(a):
     cur.update(owner="", what="", deadline=0)
     touch(inside("beat"))
     write_json(inside("lease.json"), cur)
+    ensure_watch(cur)  # it ended when the machine was restarted
     return {"ok": True, "halted": halt(cur.get("platform")) if a.get("now") and cur.get("stop") else False}
 
 

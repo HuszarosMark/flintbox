@@ -247,6 +247,7 @@ async def _train(job, resume: bool, only_attach: bool):
         st = await link.steady(lambda: link.call("status", {"name": job.cfg["attempt"]}))
     going = st["state"] == "running"  # it never stopped: Flintbox did
     if only_attach and not going and st["state"] != "done":
+        await _leave(link, job, False)  # after a restart nothing on the machine counts the idle time any more
         raise RuntimeError(f"The run is not going on any more ({st['state']}). Continue goes on from its last checkpoint.")
     await link.begin(job.id, f"training {job.cfg.get('name')}", 0 if going else m["max_hours"] * 3600)
     safe = False

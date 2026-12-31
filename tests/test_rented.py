@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import shutil
 import sys
 import time
@@ -376,4 +377,32 @@ def test_a_checkpoint_that_is_gone_does_not_hold_the_run(run, pod, monkeypatch):
         await asyncio.wait_for(copies.finish(), 20)
         assert "stays on the machine only" in text(job) and "trying again" not in text(job)
         assert not list(copies.home.glob("*"))  # nothing half copied is left
+    run(go())
+
+
+def test_a_machine_that_was_restarted_stops_when_it_is_idle(run, pod):
+    """A restart ends the training and the helper that stops the machine. Whoever looks after the run starts the helper again."""
+    async def go():
+        job = adapt.start(cfg(add(), max_steps=4000))
+        await until(lambda: any(x["event"] == "step" for x in metrics(job)), "it did not start", 60)
+        await crash(job)
+        jd, lease = pod.root / "jobs" / job.cfg["attempt"], pod.root / "lease.json"
+        held = lease.read_text(encoding="utf-8")
+        assert json.loads(held)["owner"] == job.id
+        lease.unlink()  # lets the helpers end, as a restart does; their files stay as they were
+        (jd / "stop").touch()
+        await until(lambda: not (pod.root / "watch.alive").exists(), "the watchdog did not end", 30)
+        await until(lambda: json.loads((jd / "state.json").read_text())["state"] != "running", "the run did not end", 30)
+        st = {**json.loads((jd / "state.json").read_text()), "state": "running"}
+        (jd / "state.json").write_text(json.dumps(st))
+        (jd / "stop").unlink()
+        os.utime(jd / "alive", (time.time() - 600,) * 2)
+        lease.write_text(held, encoding="utf-8")
+        assert rented.reattach() == 1
+        await asyncio.wait_for(train.JOBS_LIVE[job.id].task, 60)
+        info = train.job_info(job.id)
+        assert info["status"] == "interrupted" and not json.loads(lease.read_text())["owner"]
+        await until((pod.root / "watch.alive").exists, "nothing would stop the machine", 20)
+        assert not pod.stops()  # not at once: the idle time is for a look at it, or Continue
+        (jd / "state.json").write_text(json.dumps({**st, "state": "stopped"}))
     run(go())

@@ -24,6 +24,8 @@ separately; their changes are listed under the version they belong to.
   a new file, VS Code the first 1,500 characters of a tool's arguments, without saying that there was more.
 - Model Builder, rented machines: a checkpoint that the machine deleted while it was being copied home was taken for a broken connection and tried
   again for up to 30 minutes, and the machine was paid for meanwhile.
+- Model Builder, rented machines: after a restart of the machine during a training nothing stopped it any more, and it went on costing money until you
+  did. Model Builder now starts the watch on the machine again when it looks after the run. While Model Builder is closed it cannot do that.
 
 ## 1.5.1 – 2026-12-31
 

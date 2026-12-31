@@ -102,6 +102,7 @@ time are a good start on a large GPU. Finished pieces are cached on your compute
 |---|---|
 | The work is done | The results are checked and home, then it stops |
 | The connection breaks | The work goes on; Flintbox tries again for 30 minutes and reads on where it was |
+| The machine is restarted while a training runs | The training ends there, and so does the helper that stops the machine when it is idle. When Model Builder looks after the run, at once while it is open or at its next start, it starts the helper again and the machine stops after the idle time. As long as Model Builder is closed, the machine goes on costing money: look at the provider's page after a message about a restart |
 | Flintbox or your computer crashes or is closed | A training goes on until it is done or at its time limit, then the machine stops after the idle time. Start Model Builder again before that, and it brings the result home. A language model ends after the idle time |
 | The run fails, or you press *Stop* | It saves a checkpoint and stops after the idle time, so you can press *Continue* in between |
 | The time limit is reached | It saves a checkpoint (up to 5 minutes), then stops. Whatever still goes on 30 minutes after the limit is cut off |
