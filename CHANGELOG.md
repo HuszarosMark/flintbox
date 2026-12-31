@@ -4,7 +4,7 @@ Versions follow [Semantic Versioning](https://semver.org) from 1.0.0 on: PATCH c
 something you rely on. The [versioning policy](VERSIONING.md) has the details. Before 1.0.0, patch builds were often not published
 separately; their changes are listed under the version they belong to.
 
-## Unreleased
+## 1.4.0 – 2026-12-31
 
 - **Knowledge bases read pictures.** The printed text in photos of receipts, signs and labels and in screenshots is read by Windows, without a
   model; new knowledge bases do this by themselves. On request a model that can see also describes every picture, in the language you choose, so
