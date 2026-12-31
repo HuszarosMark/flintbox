@@ -130,6 +130,7 @@ textarea { font: inherit; color: var(--vscode-input-foreground); }
 .tool.err { --dot: var(--k-red); }
 .tool.guarded { --dot: var(--k-yellow, #c99a00); }
 .bubble.approval .warn { margin: 4px 0 6px; }
+.bubble.approval pre { max-height: 240px; overflow: auto; word-break: break-word; }
 .tool.err .tstat { color: var(--k-red); }
 .tool.running summary::before { animation: k-pulse 1s ease-in-out infinite; }
 @keyframes k-pulse { 50% { opacity: .3; } }

@@ -20,6 +20,8 @@ separately; their changes are listed under the version they belong to.
 - **A key in the address of a connector** (`https://…/mcp?api_key=…`) was written to the program log with every request, and could be in the message
   on the page when the connection failed. It is left out now. If you have such a connector, delete the old `flintbox*.log` files in
   `%USERPROFILE%\.flintbox\logs`; if you sent a log to somebody, replace the key.
+- The question before a write or a connector's action shows everything that is asked for and says how long it is. Flintbox showed the first 60 lines of
+  a new file, VS Code the first 1,500 characters of a tool's arguments, without saying that there was more.
 
 ## 1.5.1 – 2026-12-31
 

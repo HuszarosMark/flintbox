@@ -341,13 +341,18 @@ function handleSub(ev) {
   else if (e.type === "subagent_end") { c.box.querySelector(".st").textContent = "done"; c.box.querySelector(".rep").innerHTML = MD.render(e.result || ""); }
   scroll();
 }
+// everything that is asked for, in a box that scrolls; when it is more than the box shows at once, that is said above it
+const askBox = (html, text, cls = "") => {
+  const lines = text.split("\n").length;
+  return (lines > 14 || text.length > 1200 ? `<div class="faint">${lines.toLocaleString()} line${lines > 1 ? "s" : ""}, ${text.length.toLocaleString()} characters – scroll to see all of it</div>` : "") + `<pre${cls ? ` class="${cls}"` : ""} tabindex="0">${html}</pre>`;
+};
 function approvalCard(ev) {
   const c = el("div", "ask"); c.dataset.ask = ev.id;
   const a = ev.args; let detail;
-  if (ev.tool === "run_command") detail = `<pre>${esc(a.command)}</pre>${a.cwd ? `<div class="faint">folder: ${esc(a.cwd)}</div>` : ""}`;
-  else if (ev.tool === "write_file") detail = `<div class="faint mono">${esc(a.path)}</div><pre>${esc(String(a.content ?? "").split("\n").slice(0, 60).join("\n"))}</pre>`;
-  else if (ev.tool === "edit_file") detail = `<div class="faint mono">${esc(a.path)}</div><pre class="diff">${String(a.old_text ?? "").split("\n").map(l => `<span class="del">- ${esc(l)}</span>`).join("\n")}\n${String(a.new_text ?? "").split("\n").map(l => `<span class="add">+ ${esc(l)}</span>`).join("\n")}</pre>`;
-  else detail = `<pre>${esc(JSON.stringify(a, null, 2))}</pre>`;
+  if (ev.tool === "run_command") detail = `${askBox(esc(a.command), String(a.command ?? ""))}${a.cwd ? `<div class="faint">folder: ${esc(a.cwd)}</div>` : ""}`;
+  else if (ev.tool === "write_file") detail = `<div class="faint mono">${esc(a.path)}</div>${askBox(esc(a.content ?? ""), String(a.content ?? ""))}`;
+  else if (ev.tool === "edit_file") detail = `<div class="faint mono">${esc(a.path)}</div>${askBox(`${String(a.old_text ?? "").split("\n").map(l => `<span class="del">- ${esc(l)}</span>`).join("\n")}\n${String(a.new_text ?? "").split("\n").map(l => `<span class="add">+ ${esc(l)}</span>`).join("\n")}`, `${a.old_text ?? ""}\n${a.new_text ?? ""}`, "diff")}`;
+  else detail = askBox(esc(JSON.stringify(a, null, 2)), JSON.stringify(a, null, 2));
   const label = ev.tool.startsWith("mcp__") ? ev.tool.split("__").slice(1).join(" · ") : (TOOL_LABEL[ev.tool] || ev.tool);
   const why = ev.reason ? `<div class="${ev.guard ? "errbox" : "faint"}" style="margin:6px 0">${ev.guard ? "<b>Flintbox guard:</b> " : "Asks because the command "}${esc(ev.reason)}${!ev.every_mode ? "" : APP === "rag" ? " The Guard menu below the message box is for this conversation." : " It asks in every permission mode, also in Fully automatic. You can change that in Settings › Advanced."}</div>` : "";
   c.innerHTML = `<h4>Approve: ${esc(label)}${ev.agent ? `<span class="badge">${esc(ev.agent)}</span>` : ""}${ev.outside_workspace ? '<span class="badge err">outside the workspace</span>' : ""}${ev.guard ? '<span class="badge warn">guard</span>' : ""}</h4>${why}${detail}

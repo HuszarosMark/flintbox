@@ -262,6 +262,11 @@
     if (ev.guard && ev.guard.signals && ev.guard.signals.length) { c.classList.add("guarded"); c.title = "Flintbox guard: " + ev.guard.signals.join("; "); }
   }
 
+  // everything that is asked for, in a box that scrolls; when it is more than the box shows at once, that is said above it
+  const askBox = text => {
+    const lines = text.split("\n").length;
+    return (lines > 12 || text.length > 700 ? `<div class="faint">${lines} line${lines > 1 ? "s" : ""}, ${text.length} characters – scroll to see all of it</div>` : "") + `<pre tabindex="0">${esc(text)}</pre>`;
+  };
   function approvalCard(ev) {
     const a = ev.args || {};
     const c = el("div", "bubble approval"); c.dataset.ask = ev.id; c.dataset.label = `${ev.tool} ${summary(ev.tool, a)}`;
@@ -274,10 +279,10 @@
       const mode = $("#mode").value;
       const why = ev.guard ? "" : ev.reason ? `Asks because the command ${esc(ev.reason)}${mode === "ask" ? "" : "; commands that stay in the folder run by themselves"}.`
         : mode === "ask" ? "<i>Ask</i> mode asks before every command; <i>Auto-edit</i> runs commands that stay in the folder." : "";
-      body = `<pre>${esc(a.command)}</pre>${a.background ? '<div class="faint">runs in the background</div>' : ""}` +
+      body = `${askBox(String(a.command ?? ""))}${a.background ? '<div class="faint">runs in the background</div>' : ""}` +
         (why ? `<div class="faint">${why}${ev.reason ? "" : " <i>Always in this chat</i> does the same for this chat."}</div>` : "");
     }
-    else body = `<pre>${esc(JSON.stringify(a, null, 1).slice(0, 1500))}</pre>`;
+    else body = askBox(JSON.stringify(a, null, 1));
     const guardNote = ev.guard && ev.reason ? `<div class="warn">Flintbox guard: ${esc(ev.reason)}${ev.every_mode ? " It asks in every permission mode, also in Fully automatic. You can change that in Flintbox under Settings › Advanced." : ""}</div>` : "";
     c.innerHTML = `<div class="head">${esc(ev.agent || "Flintbox")} wants to ${verb}</div>${guardNote}${body}
       <div class="row wrap"><button data-d="allow">Allow</button>${ev.guard || ev.reason ? "" : '<button class="ghost" data-d="always">Always in this chat</button>'}<button class="ghost" data-d="deny">Deny</button></div>

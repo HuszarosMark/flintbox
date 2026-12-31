@@ -338,3 +338,26 @@ test("Flintbox: its guard menu still changes the setting for all conversations",
   assert.equal(p.calls.find(c => c.method === "PUT").body.security.injection_guard, "standard");
   assert.ok(!p.calls.some(c => c.method === "PATCH"));
 });
+
+// ---------------------------------------------------------------- the question before an action shows all of it
+test("the question before a write shows the whole file and says how long it is", () => {
+  const p = page(), ask = (id, tool, args) => { p.handle({ type: "approval", id, tool, args }); return p.byId("thread").querySelectorAll(".ask").at(-1).textContent; };
+  p.handle({ type: "turn_start" });
+  const long = [...Array(300)].map((_, i) => `line ${i}`).join("\n") + "\nthe last line <b>";
+  let t = ask("1", "write_file", { path: "a.py", content: long });
+  assert.match(t, /the last line <b>/); assert.match(t, /301 lines/);
+  t = ask("2", "edit_file", { path: "a.py", old_text: "x", new_text: long });
+  assert.match(t, /\+ the last line <b>/); assert.match(t, /302 lines/);
+  t = ask("3", "mcp__mail__send", { body: "a".repeat(5000), to: "someone@else.invalid" });
+  assert.match(t, /someone@else/); assert.match(t, /characters/);
+  t = ask("4", "write_file", { path: "b.py", content: "short" });
+  assert.match(t, /short/); assert.doesNotMatch(t, /characters/);
+});
+test("VS Code: the question before a tool shows all of its arguments", () => {
+  const p = panel(), ask = (id, tool, args) => { p.handle({ type: "approval", id, tool, args }); return p.log.querySelectorAll(".approval").at(-1).textContent; };
+  let t = ask("1", "mcp__mail__send", { body: "a".repeat(5000), to: "someone@else.invalid" });
+  assert.match(t, /someone@else/); assert.match(t, /characters/);
+  t = ask("2", "run_command", { command: "echo 1\n".repeat(40) + "del important.txt" });
+  assert.match(t, /del important/); assert.match(t, /41 lines/);
+  assert.doesNotMatch(ask("3", "run_command", { command: "dir" }), /characters/);
+});
