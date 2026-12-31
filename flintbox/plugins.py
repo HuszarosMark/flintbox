@@ -263,6 +263,15 @@ def catalog() -> list[dict]:
                                                        "commit": ((l.get("source") or {}).get("repository") or {}).get("reviewed_commit")},
                           "reviewed": ((l.get("checks") or {}).get("review") or {}).get("state") == "done",
                           "installed": name in installed, "enabled": installed.get(name, {}).get("enabled", False)})
+    for name, info in installed.items():  # its marketplace dropped or renamed it, or was taken out: it goes on working and can be switched off
+        if any(i["name"] == name and i.get("installed") for i in items):
+            continue
+        pid = str(info.get("id") or name)
+        root = Path(info.get("path") or "")
+        items.append({"id": pid, "name": name, "marketplace": pid.rpartition("/")[0], "gone": True, "category": "", "author": "", "homepage": "", "source": None, "skills_list": [],
+                      "description": f"No longer offered by its marketplace; the installed version goes on working. {info.get('description') or ''}".strip(),
+                      "logo": logos.refs(name), "installed": True, "enabled": info.get("enabled", False),
+                      "contents": _contents(root) if info.get("path") and root.exists() else None})
     return items
 
 
@@ -347,7 +356,7 @@ def _fetch_source(src, mp: Path | None, dest: Path):
 
 def install(plugin_id: str) -> dict:
     item = next((p for p in catalog() if p["id"] == plugin_id), None)
-    if not item:
+    if not item or item.get("gone"):
         raise KeyError(plugin_id)
     m = next((x for x in marketplaces() if x["name"] == item["marketplace"]), None)
     mp = market_path(m) if m else None

@@ -1,8 +1,13 @@
 """plugins: a marketplace file is someone else's data – names, paths and git addresses are checked."""
 
-import pytest
+import json
+import shutil
 
-from flintbox import plugins
+import pytest
+from fastapi.testclient import TestClient
+
+from flintbox import auth, plugins
+from flintbox.server import app
 
 
 def test_plain_names_are_accepted():
@@ -64,3 +69,35 @@ def test_the_catalog_can_be_refreshed_again_and_again(tmp_path, monkeypatch):
         assert got.read_text() == text
     git("commit", "--amend", "-m", "history rewritten")
     assert plugins.refresh_marketplace({"name": "m", "repo": "x/y"}) == "updated"
+
+
+@pytest.fixture
+def market():
+    root = plugins.MARKET_DIR / "claude-plugins-official"
+    (root / ".claude-plugin").mkdir(parents=True, exist_ok=True)
+    d = root / "tool" / "skills" / "a"
+    d.mkdir(parents=True, exist_ok=True)
+    (d / "SKILL.md").write_text("---\nname: a\ndescription: d\n---\nx", encoding="utf-8")
+
+    def write(entries):
+        (root / ".claude-plugin" / "marketplace.json").write_text(json.dumps({"plugins": entries}), encoding="utf-8")
+    yield write
+    for name in list(plugins.installed_plugins()):
+        plugins.uninstall(name)
+    shutil.rmtree(plugins.MARKET_DIR, ignore_errors=True)
+
+
+def test_an_installed_plugin_that_its_marketplace_dropped_stays_in_the_list(market):
+    client = TestClient(app, base_url="http://127.0.0.1", headers=auth.headers())
+    found = lambda: [p for p in client.get("/api/plugins/catalog").json() if p["name"] == "tool"]  # noqa: E731
+    market([{"name": "tool", "source": "./tool", "description": "A tool"}])
+    assert [p.get("gone") for p in found()] == [None]
+    assert client.post("/api/plugins/install", json={"id": "claude-plugins-official/tool"}).status_code == 200
+    assert [(p["installed"], p.get("gone")) for p in found()] == [(True, None)]
+    market([{"name": "other", "source": "./tool"}])  # renamed or withdrawn, then "Refresh catalog"
+    p, = found()
+    assert p["installed"] and p["enabled"] and p["gone"] and "No longer offered" in p["description"] and [s["name"] for s in p["contents"]["skills"]] == ["a"]
+    assert client.get("/api/plugins/readme", params={"id": p["id"]}).status_code == 200
+    assert client.post("/api/plugins/install", json={"id": p["id"]}).status_code >= 400  # there is nothing to install it from
+    assert client.post("/api/plugins/enable", json={"name": "tool", "enabled": False}).status_code == 200 and not found()[0]["enabled"]
+    assert client.post("/api/plugins/uninstall", json={"name": "tool"}).status_code == 200 and found() == []

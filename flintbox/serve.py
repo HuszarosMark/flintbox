@@ -29,9 +29,8 @@ import socket
 import sqlite3
 import sys
 import time
-from collections import Counter
 import uuid
-from collections import deque
+from collections import Counter, deque
 from pathlib import Path
 
 from . import apps, audit, config

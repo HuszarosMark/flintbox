@@ -31,6 +31,8 @@ separately; their changes are listed under the version they belong to.
   the newest request of whoever has the most waiting is refused instead (429).
 - Flintbox Serve and sharing: a client that stopped reading its answer, such as a hung program, kept its place at the model as long as its connection was
   open. After 60 seconds without reading anything its answer is ended.
+- A plugin whose marketplace dropped or renamed it was missing on the *Installed* page while it went on working. It is listed now, with its switch and
+  *Uninstall*.
 
 ## 1.5.3 – 2026-12-31
 
