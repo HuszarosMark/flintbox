@@ -10,6 +10,7 @@ separately; their changes are listed under the version they belong to.
   text now. A call that is the whole answer still counts when the model puts it into a code block.
 - The guard breaks up the control tokens of Mistral (`[SYSTEM_PROMPT]`, `[/TOOL_RESULTS]`…) and Gemma 4 (`<|turn>`…) in outside text too, so that a page
   cannot begin a turn of its own with these models.
+- An error that a connector answers with is treated as outside text by the guard, like its results: cleaned, marked, and commands ask afterwards.
 
 ## 1.5.3 – 2026-12-31
 

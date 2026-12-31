@@ -319,9 +319,8 @@ class Server:
                     self._ask_for_sign_in()
                     raise ToolError(f"MCP server '{self.name}': the sign-in has run out. {self.error} Only the user can do this.") from e
                 if not self._lost(e):
-                    if (told := guard.redact(e, config.load())) != str(e):
-                        raise ToolError(told) from None
-                    raise
+                    # what the server answered, and so outside text like its results: the agent checks a ToolError, no other error
+                    raise ToolError(guard.redact(e, config.load()) or type(e).__name__) from e
                 # not repeated by itself: the program may have done it before the connection broke
                 back = await self.reconnect()
                 raise ToolError(f"The connection to MCP server '{self.name}' was lost during this call. " + (
