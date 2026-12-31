@@ -216,6 +216,12 @@ class Agent:
         t.update(sources=srcs, since=t.get("since") or time.time(), why=t.get("why") or why)
         store.update_session(root.session_id, meta={"taint": t})
 
+    def read_from_web(self, hits: list[dict]):
+        """Passages of a website in a knowledge base are outside content like a page the agent opened: anybody can have written it."""
+        for h in hits:
+            if re.match(r"https?://", str(h.get("path") or ""), re.I):
+                self.taint(f"website {h['path']}"[:160], "outside content")
+
     def _model(self) -> tuple[dict, str]:
         """(connection, model) this agent uses"""
         cfg = self.cfg
@@ -446,6 +452,7 @@ class Agent:
             umsg["rag"] = rag.format_hits(hits, room)
             umsg["rag_hits"] = [{"title": h["title"], "path": h["path"], "part": h["part"],
                                  "collection": h["collection"]} for h in hits]
+            self.read_from_web(hits)
             keep = getattr(self, "_guard", None)
             self._inspect(Tool("knowledge_search", "", {}, None, "read"), {}, umsg["rag"])  # as if the model had searched itself
             self._guard = keep

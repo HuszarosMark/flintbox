@@ -33,4 +33,6 @@ async def knowledge_search(ctx: ToolContext, query: str, collection: str = "", k
     hits = await rag.search(query, ids, k=max(1, min(int(k or 6), 15)), room=room)
     if not hits:
         return "No matching excerpts. Try different keywords, or collection='*' to search everything."
+    if hasattr(ctx.agent, "read_from_web"):
+        ctx.agent.read_from_web(hits)
     return rag.format_hits(hits, room)

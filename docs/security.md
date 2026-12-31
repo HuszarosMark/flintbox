@@ -78,7 +78,7 @@ not depend on detecting it.
 
 ### 4. Taint and the gated actions
 
-A conversation becomes **tainted** as soon as it reads a web page, search results or an MCP result, or any content
+A conversation becomes **tainted** as soon as it reads a web page (also as a passage of a website in a knowledge base), search results or an MCP result, or any content
 with an injection signal. From then on these actions ask you first, **whatever the permission mode** (in *strict*):
 
 | Action | Why |

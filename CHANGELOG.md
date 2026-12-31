@@ -12,6 +12,9 @@ separately; their changes are listed under the version they belong to.
   connector called `…/openai` could be sent the key stored for OpenAI when it was added. Settings now carry the whole name of the connector
   (`MCP_…`). Connectors you have keep working. If you added a connector of an unknown maker that is named after a service whose key you store,
   remove it and replace that key at the service.
+- A text with about a thousand blank lines, from a web page, a connector or a command, stopped the whole program. The guard reads it at once now.
+- **Passages of a website in a knowledge base are outside content for the guard**, like a page that the model opens itself. In Flintbox RAG a model
+  that was steered by such a page could open an address of its own making without a question.
 
 ## 1.5.1 – 2026-12-31
 

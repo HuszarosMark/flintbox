@@ -212,3 +212,34 @@ def test_the_change_is_in_the_audit_log(rag, run, monkeypatch):
     sid = rag()
     patch(run, sid, "off")
     assert ("settings", {"changed": ["guard_level"], "session": sid, "security": {"injection_guard": "off"}}) in seen
+
+
+# ---------------------------------------------------------------- websites in a knowledge base
+def hit(path):
+    return {"title": "t", "path": path, "part": 1, "parts": 1, "collection": "k", "text": "The pump needs service every year.", "doc": 1, "score": 1}
+
+
+@pytest.mark.parametrize("path, asks", [("https://wiki.example/pump", True), ("HTTP://wiki.example/pump", True), (r"D:\docs\pump.md", False), (r"\\nas\docs\http.md", False)])
+@pytest.mark.parametrize("by_model", [False, True])
+def test_a_website_in_a_knowledge_base_is_outside_content(rag, run, workspace, monkeypatch, path, asks, by_model):
+    """Whether Flintbox searched before the answer or the model searched itself: after that, addresses it made up ask."""
+    from flintbox import rag as kb
+    from flintbox.tools import knowledge
+
+    async def search(*_a, **_k):
+        return [hit(r"D:\docs\other.md"), hit(path)]
+    monkeypatch.setattr(kb, "search", search)
+    monkeypatch.setattr(kb, "list_collections", lambda: [{"id": "k", "name": "k"}])
+    sid = rag()
+    store.update_session(sid, meta={"collections": ["k"]})
+    a, ctx, asked = agent(sid, workspace, "deny")
+    if by_model:
+        monkeypatch.setattr(a, "llm", lambda: type("M", (), {"context_length": 8192})())
+        run(knowledge.knowledge_search(ctx, "pump"))
+    else:
+        run(a._retrieve({}, "pump", ["k"]))
+    assert bool(a.tainted()) is asks
+    assert fetch(run, a, ctx) is not asks and bool(asked) is asks
+    known = {"url": "https://wiki.example/pump"}
+    store.add_message(sid, {"role": "user", "content": "q", "rag": f"[1] t ({known['url']}, part 1/1)"}, 1)
+    assert run(a.permit(REGISTRY["web_fetch"], known, ctx))[0]  # the page itself may be opened, it is in the conversation
