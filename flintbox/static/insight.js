@@ -59,12 +59,12 @@ window.Insight = (() => {
     const facts = [
       ["Architecture", `${esc(a.architecture || "?")}${a.model_type && a.model_type !== a.architecture ? ` <span class="faint">(${esc(a.model_type)})</span>` : ""}`],
       ["Parameters", `${fP(t.core_params ?? t.params)}${t.lookup_params > 0.05 * t.params ? ` <span class="faint">+ ${fP(t.lookup_params)} embedding table</span>` : ""}`],
-      t.moe ? ["Active / token", `${fP(t.active_params)} <span class="faint">(${a.experts_used}/${a.experts} experts)</span>`] : null,
-      ["Layers", `${a.layers ?? R.layers.length}${t.hybrid ? ` <span class="faint">(${R.layers.filter(L => L.mixer === "linear").length} linear + ${R.layers.filter(L => L.mixer === "attn" && L.kind !== "mtp").length} full attention)</span>` : ""}`],
-      ["Hidden size", a.hidden ?? "–"],
-      ["Attention heads", a.heads ? `${a.heads} · KV: ${a.kv_heads ?? "?"}${a.kv_heads && a.heads && a.kv_heads < a.heads ? ` <span class="faint">(GQA ${a.heads / a.kv_heads}:1)</span>` : ""}` : "–"],
-      ["Context", a.context ? a.context.toLocaleString() + " tokens" : "–"],
-      ["Vocabulary", a.vocab ? a.vocab.toLocaleString() : "–"],
+      t.moe ? ["Active / token", `${fP(t.active_params)} <span class="faint">(${esc(a.experts_used)}/${esc(a.experts)} experts)</span>`] : null,
+      ["Layers", `${esc(a.layers ?? R.layers.length)}${t.hybrid ? ` <span class="faint">(${R.layers.filter(L => L.mixer === "linear").length} linear + ${R.layers.filter(L => L.mixer === "attn" && L.kind !== "mtp").length} full attention)</span>` : ""}`],
+      ["Hidden size", esc(a.hidden ?? "–")],
+      ["Attention heads", a.heads ? `${esc(a.heads)} · KV: ${esc(a.kv_heads ?? "?")}${a.kv_heads && a.heads && a.kv_heads < a.heads ? ` <span class="faint">(GQA ${a.heads / a.kv_heads}:1)</span>` : ""}` : "–"],
+      ["Context", a.context ? esc(a.context.toLocaleString()) + " tokens" : "–"],
+      ["Vocabulary", a.vocab ? esc(a.vocab.toLocaleString()) : "–"],
       ["Format", `${R.format === "gguf" ? "GGUF" : "safetensors"} · avg. ${t.bpw} bits/weight`],
       ["Size", fB(t.bytes)],
     ].filter(Boolean);
@@ -104,7 +104,7 @@ window.Insight = (() => {
       return `<g class="lrow ${I.layer === i ? "sel" : ""}" data-i="${i}"><rect x="0" y="${i * rh}" width="${W}" height="${rh}" fill="transparent"/><text x="2" y="${i * rh + rh - 3}" font-size="${Math.min(11, rh - 2)}">${L.index}</text><text x="34" y="${i * rh + rh - 3}" font-size="${Math.min(11, rh - 2)}" class="${L.mixer}"><title>${mx[1]}</title>${mx[0]}</text>${segs}</g>`;
     }).join("");
     const qLegend = R.quant.map(q => `<span><i style="background:${qCol(q.bpw)}"></i>${esc(q.type)} <span class="faint">${q.bpw} bit · ${(q.share * 100).toFixed(1)}%</span></span>`).join("");
-    const globals = R.globals.map(g => `<div class="glob"><b>${esc(g.label)}</b> <span class="faint">${fP(g.params)} · ${fB(g.bytes)} · ${Object.keys(g.quant).join(", ")}</span><div class="faint mono" style="font-size:11px">${g.tensors.slice(0, 4).map(t => `${esc(t.name)} [${t.shape.join("×")}]`).join(" · ")}</div></div>`).join("");
+    const globals = R.globals.map(g => `<div class="glob"><b>${esc(g.label)}</b> <span class="faint">${fP(g.params)} · ${fB(g.bytes)} · ${esc(Object.keys(g.quant).join(", "))}</span><div class="faint mono" style="font-size:11px">${g.tensors.slice(0, 4).map(t => `${esc(t.name)} [${esc(t.shape.join("×"))}]`).join(" · ")}</div></div>`).join("");
     box.innerHTML = `<div class="insgrid"><div class="card"><div class="row" style="gap:6px;margin-bottom:8px"><span class="faint">Color by:</span><button class="chip ${I.colorBy === "comp" ? "on" : ""}" data-c="comp">Component</button><button class="chip ${I.colorBy === "quant" ? "on" : ""}" data-c="quant">Quantization</button>
         <span class="spacer"></span><span class="faint" style="font-size:12px"><b class="attn">A</b> attention · <b class="linear">L</b> linear · <b>M</b> MTP</span></div>
       <svg class="layers" viewBox="0 0 ${W} ${n * rh}" style="width:100%;height:auto">${rows}</svg>
@@ -122,7 +122,7 @@ window.Insight = (() => {
       R.layers.forEach(L => { const k = L.kind === "mtp" ? "MTP" : `${L.kind === "moe" ? "MoE" : "Dense"} · ${L.mixer === "linear" ? "linear" : "attention"}`; kinds[k] = (kinds[k] || 0) + 1; });
       d.innerHTML = `<h4 class="evh" style="margin-top:0">Structure</h4>${Object.entries(kinds).map(([k, v]) => `<div class="it">${v} × ${esc(k)}</div>`).join("")}
         <p class="faint" style="margin-top:10px">Click a layer to see its tensors. The bar length is proportional to the layer's parameter count.</p>
-        ${R.totals.moe ? `<p class="faint">MoE: only ${R.arch.experts_used} of ${R.arch.experts} experts run per token, so compute is ${fP(R.totals.active_params)} parameters while storage is ${fP(R.totals.core_params)}.</p>` : ""}
+        ${R.totals.moe ? `<p class="faint">MoE: only ${esc(R.arch.experts_used)} of ${esc(R.arch.experts)} experts run per token, so compute is ${fP(R.totals.active_params)} parameters while storage is ${fP(R.totals.core_params)}.</p>` : ""}
         ${R.totals.hybrid ? `<p class="faint">Hybrid: the linear layers keep a fixed-size state; only the KV cache of the full-attention layers grows with the context.</p>` : ""}`;
       return;
     }
@@ -130,7 +130,7 @@ window.Insight = (() => {
     d.innerHTML = `<div class="row"><h4 class="evh grow" style="margin:0">Layer ${L.index}</h4><span class="badge">${L.kind === "mtp" ? "MTP" : L.kind === "moe" ? "MoE" : "dense"} · ${L.mixer === "linear" ? "linear" : L.mixer === "attn" ? "attention" : "–"}</span></div>
       <div class="faint">${fP(L.params)} parameters · ${fB(L.bytes)}</div>
       <table class="evtab" style="margin-top:8px"><thead><tr><th>Tensor</th><th>Shape</th><th>Type</th><th>Params</th></tr></thead><tbody>
-      ${L.tensors.map(t => `<tr><td class="mono" style="font-size:11.5px"><i class="sw" style="background:${COMP_COL[t.comp]}"></i>${esc(t.name)}${t.count > 1 ? ` <span class="faint">×${t.count}</span>` : ""}</td><td class="mono" style="font-size:11.5px">${t.shape.join("×")}</td><td>${esc(t.type)}</td><td>${fP(t.params)}</td></tr>`).join("")}</tbody></table>`;
+      ${L.tensors.map(t => `<tr><td class="mono" style="font-size:11.5px"><i class="sw" style="background:${COMP_COL[t.comp]}"></i>${esc(t.name)}${t.count > 1 ? ` <span class="faint">×${t.count}</span>` : ""}</td><td class="mono" style="font-size:11.5px">${esc(t.shape.join("×"))}</td><td>${esc(t.type)}</td><td>${fP(t.params)}</td></tr>`).join("")}</tbody></table>`;
   }
 
   // ---------------------------------------------------------------- quantization

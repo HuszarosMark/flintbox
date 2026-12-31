@@ -361,3 +361,19 @@ test("VS Code: the question before a tool shows all of its arguments", () => {
   assert.match(t, /del important/); assert.match(t, /41 lines/);
   assert.doesNotMatch(ask("3", "run_command", { command: "dir" }), /characters/);
 });
+
+// ---------------------------------------------------------------- Insight shows what a stranger wrote
+test("Insight shows the texts of a model as text", async () => {
+  const x = '<meta http-equiv="refresh" content="0;url=http://a.invalid">', t = { name: x, shape: [x, 2], type: x, params: 1, count: 1, comp: "other" };
+  const rep = { source: { kind: x, ref: x, file: x, variants: [x, x + 1] }, format: "gguf", arch: { architecture: x, name: x, layers: x, hidden: x, heads: x, kv_heads: x, context: x, vocab: x, experts: x, experts_used: x, model_type: x },
+    totals: { params: 1, core_params: 1, lookup_params: 0, active_params: 1, moe: true, bpw: 4, bytes: 1 }, layers: [{ index: 0, kind: "moe", mixer: "attn", params: 1, bytes: 1, comps: { other: 1 }, quant: { [x]: 1 }, tensors: [t] }],
+    globals: [{ label: x, params: 1, bytes: 1, quant: { [x]: 1 }, tensors: [t] }], components: [{ comp: "other", label: x, params: 1, bytes: 1 }], quant: [{ type: x, bpw: 4, share: 1, bytes: 1, tensors: 1 }], alt_quants: [], kv: null };
+  const p = page((m, u) => u.startsWith("/api/insight/analyze") ? rep : u === "/api/insight/sources" ? { jobs: [], ollama: [], local: [], bases: [] } : undefined, ["insight.js"], "modelbuilder");
+  await p.ctx.window.Insight.open("someone/model"); await settle();
+  for (const tab of ["layers", "quant", "memory"]) {
+    p.byId("insTabs")?.querySelectorAll("button").find(b => b.dataset.t === tab)?.onclick(); await settle();
+    p.byId("insTab")?.querySelectorAll(".lrow")[0]?.onclick(); await settle();
+    const html = [p.byId("insBody"), ...p.byId("insBody").all()].map(e => e._html || "").join("");
+    assert.match(html, /&lt;meta/); assert.doesNotMatch(html, /<meta/, tab);
+  }
+});

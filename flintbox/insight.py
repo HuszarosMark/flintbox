@@ -199,6 +199,15 @@ def gguf_header(src: Source) -> tuple[dict, list[dict]]:
 
 
 # ------------------------------------------------------------------ building the report
+TEXTS = ("architecture", "name", "model_type", "torch_dtype", "quantization", "quantized_by")
+
+
+def _checked(arch: dict) -> dict:
+    """What a model says about itself, with numbers only where numbers belong: a stranger wrote it, and pages show it."""
+    number = lambda v: v if isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) else None  # noqa: E731
+    return {k: str(v)[:200] if k in TEXTS and v is not None else v if k in TEXTS else number(v) for k, v in arch.items()}
+
+
 def _arch_from_gguf(meta: dict, tensors: list[dict]) -> dict:
     a = meta.get("general.architecture", "")
     g = lambda k, d=None: meta.get(f"{a}.{k}", d)  # noqa: E731
@@ -210,21 +219,23 @@ def _arch_from_gguf(meta: dict, tensors: list[dict]) -> dict:
     if isinstance(heads, list):
         heads = max(heads) if heads else None
     hidden = g("embedding_length")
-    return {"architecture": a, "name": meta.get("general.name") or meta.get("general.basename") or "",
+    return _checked({"architecture": a, "name": meta.get("general.name") or meta.get("general.basename") or "",
             "layers": g("block_count"), "hidden": hidden, "heads": heads, "kv_heads": kvh,
             "head_dim": g("attention.key_length") or (hidden // heads if hidden and heads else None),
             "ffn": g("feed_forward_length") if not isinstance(g("feed_forward_length"), list) else max(g("feed_forward_length")),
             "experts": g("expert_count"), "experts_used": g("expert_used_count"),
             "context": g("context_length"), "vocab": vocab.get("_array_len") if isinstance(vocab, dict) else (len(vocab) if vocab else None),
             "rope_theta": g("rope.freq_base"), "file_type": meta.get("general.file_type"),
-            "quantized_by": meta.get("general.quantized_by", "")}
+            "quantized_by": meta.get("general.quantized_by", "")})
 
 
 def _arch_from_config(cfg: dict) -> dict:
     tc = cfg.get("text_config") or cfg.get("llm_config") or cfg
     g = lambda *ks: next((tc.get(k) for k in ks if tc.get(k) is not None), None)  # noqa: E731
     hidden, heads = g("hidden_size", "n_embd", "d_model"), g("num_attention_heads", "n_head")
-    return {"architecture": (cfg.get("architectures") or [cfg.get("model_type", "")])[0],
+    if not all(isinstance(x, int) for x in (hidden, heads)):
+        hidden, heads = [x if isinstance(x, int) else None for x in (hidden, heads)]
+    return _checked({"architecture": (cfg.get("architectures") or [cfg.get("model_type", "")])[0],
             "name": cfg.get("_name_or_path", ""), "layers": g("num_hidden_layers", "n_layer", "num_layers"),
             "hidden": hidden, "heads": heads, "kv_heads": g("num_key_value_heads") or heads,
             "head_dim": g("head_dim") or (hidden // heads if hidden and heads else None),
@@ -235,7 +246,7 @@ def _arch_from_config(cfg: dict) -> dict:
             "rope_theta": g("rope_theta"), "model_type": tc.get("model_type") or cfg.get("model_type"),
             "torch_dtype": cfg.get("torch_dtype") or tc.get("torch_dtype"),
             "quantization": (cfg.get("quantization_config") or {}).get("quant_method"),
-            "quant_bits": (cfg.get("quantization_config") or {}).get("bits")}
+            "quant_bits": (cfg.get("quantization_config") or {}).get("bits")})
 
 
 def _st_tensors(header: dict, qcfg: dict) -> list[dict]:
