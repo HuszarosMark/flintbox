@@ -1467,6 +1467,11 @@ def _load_vectors(cid: str, dim: int) -> dict:
 
 
 def _vector(cid: str, qv: list[float], n: int) -> list[int]:
+    return [i for i, _ in _nearest(cid, qv, n)]
+
+
+def _nearest(cid: str, qv: list[float], n: int) -> list[tuple[int, float]]:
+    """The n passages whose vectors are closest to the question's, with their similarity."""
     import numpy as np
     q = np.asarray(qv, dtype=np.float32)
     q = q / (float(np.linalg.norm(q)) or 1.0)
@@ -1485,7 +1490,8 @@ def _vector(cid: str, qv: list[float], n: int) -> list[int]:
             return []
         ids = np.asarray([r["id"] for r in rows], dtype=np.int64)
         m = np.frombuffer(b"".join(r["vec"] for r in rows), dtype=np.float32).reshape(len(rows), -1)
-    return [int(i) for i in ids[np.argsort(-(m @ q))[:n]]]
+    near = m @ q
+    return [(int(ids[i]), float(near[i])) for i in np.argsort(-near)[:n]]
 
 
 def _joined(texts: list[str]) -> str:
@@ -1547,6 +1553,7 @@ async def search(query: str, collections: list[str] | None = None, k: int = 5, r
     add(await asyncio.to_thread(_keyword, cids, _fts_query(query), 40))
     add(await asyncio.to_thread(_keyword, cids, _code_query(query), 10), 2)
     vecs: dict[tuple[str, str], list[float] | None] = {}
+    near: dict[tuple[str, str], list[tuple[int, float]]] = {}
     for c in colls:
         if c["embed_model"]:
             key = (c["embed_provider"], c["embed_model"])
@@ -1555,9 +1562,11 @@ async def search(query: str, collections: list[str] | None = None, k: int = 5, r
                     vecs[key] = None
                     vecs[key] = (await embed(*key, [query], "query"))[0]
                 if vecs[key]:
-                    add(await asyncio.to_thread(_vector, c["id"], vecs[key], 40), 1.5)
+                    near.setdefault(key, []).extend(await asyncio.to_thread(_nearest, c["id"], vecs[key], 40))
             except Exception as e:  # noqa: BLE001 — embedding server down: keyword results still work
                 log.warning("no search by meaning in %s: %s", c["id"], e)
+    for found in near.values():  # one list for all knowledge bases with the same model: the best of each one is not a first place of its own
+        add([i for i, _ in sorted(found, key=lambda x: -x[1])[:40]], 1.5)
     best = sorted(ranks.items(), key=lambda x: -x[1])[:max(k, rerank.FIRST)]
     if not best:
         return []

@@ -418,7 +418,7 @@ Without an embedding model it is the other way round, 800 is best: a search by w
 |---|---|---|
 | **1. By words** | Full-text index, ranked by BM25; at most 16 words joined with OR; the best 40 of all chosen knowledge bases together | Exact, needs no model, and strong with names and technical terms |
 | **2. By identifier** | Up to 8 part numbers, codes and versions from the question, exactly as written; the best 10 | The word search would split `KX-40` into `kx` and `40` and drop both, because they are shorter than three characters |
-| **3. By meaning** | The question's vector is compared with all vectors; the best 40 of **each** knowledge base | Finds other wordings and other languages |
+| **3. By meaning** | The question's vector is compared with all vectors; the best 40 of all chosen knowledge bases with the same embedding model together | Finds other wordings and other languages |
 | **4. Join** | Reciprocal rank fusion | The scores of the lists cannot be compared, their ranks can |
 | **5. Rank again** | The ranking model reads the question with up to 24 chunks | The most accurate judgement, too slow for all chunks |
 | **6. Widen** | The best 8, with the chunk before and after each, up to 9,000 characters | Found by small chunks, answered from larger ones |

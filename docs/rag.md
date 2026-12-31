@@ -175,7 +175,7 @@ with no setup. With one, every chunk gets a vector and search also finds passage
    The top **40** chunks are taken.
 2. **Identifiers:** words with digits, such as `E12`, `KX-40` or `3.11`, are also searched as they are. Their matches count double.
 3. **Vector:** for every selected knowledge base that has an embedding model, the query is embedded and the **40**
-   nearest chunks by cosine similarity are taken.
+   nearest chunks by cosine similarity are taken. Knowledge bases with the same embedding model share one list of 40.
 4. **Fusion:** every chunk scores `Σ weight / (60 + rank)` over the lists it appears in (weight 1, identifiers 2, vectors 1.5).
 5. **Ranking model** (optional, below): reads the first ones again and sorts them: up to 24, of long passages at least 12.
 6. **Surroundings:** what goes to a chat model gets the chunk before and the chunk after each result, best results first, as long as

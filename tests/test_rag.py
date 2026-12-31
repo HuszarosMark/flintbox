@@ -5,6 +5,7 @@ embedding server and is covered by the fusion code path only.
 """
 import asyncio
 import json
+import re
 import zipfile
 
 import pytest
@@ -438,3 +439,48 @@ def test_only_web_addresses_are_accepted_as_websites(address, ok):
     else:
         with pytest.raises(ValueError):
             rag.check_url(address)
+
+
+@pytest.fixture
+def by_similarity(monkeypatch):
+    """Texts "sim83 ..." whose vectors are that similar to the question (0.83)."""
+    import math
+
+    async def embed(_p, _m, texts, kind="doc"):
+        sims = [int(g[1]) / 100 if (g := re.search(r"sim(\d+)", t)) else 1.0 for t in texts]
+        return [[s, math.sqrt(1 - s * s)] for s in sims]
+    monkeypatch.setattr(rag, "embed", embed)
+    if rag.db().in_transaction:  # left open by a test that wrote by hand: vectors are read over another connection
+        rag.db().commit()
+    made = []
+
+    def make(name, sims, model="m"):
+        c = rag.create_collection(name, embed_provider="x", embed_model=model)["id"]
+        made.append(c)
+        for i, s in enumerate(sims):
+            text = f"sim{s} lorem ipsum dolor sit amet"
+            rag._store_doc(c, f"{name}-{i}", f"{name}-{i}", 1, 1, [text], asyncio.run(embed("", "", [text])))
+        return c
+    yield make
+    for c in made:
+        rag.delete_collection(c)
+
+
+def test_the_best_passages_of_all_knowledge_bases_win(by_similarity, run):
+    """The best passage of each knowledge base counted as a first place, however far from the question it was: of eight results
+    seven came from knowledge bases about something else."""
+    ids = [by_similarity(f"other{j}", range(20, 12, -1)) for j in range(7)] + [by_similarity("right", range(90, 82, -1))]
+    hits = [h["title"] for h in run(rag.search("question", ids, k=8))]
+    assert hits == [f"right-{i}" for i in range(8)]
+
+
+def test_one_knowledge_base_is_searched_as_before(by_similarity, run):
+    c = by_similarity("one", [50, 90, 70, 60, 80])
+    assert [h["title"] for h in run(rag.search("question", [c], k=5))] == ["one-1", "one-4", "one-2", "one-3", "one-0"]
+
+
+def test_knowledge_bases_with_different_models_keep_lists_of_their_own(by_similarity, run):
+    """Similarities of two models cannot be compared."""
+    a, b = by_similarity("a", [90, 89, 88]), by_similarity("b", [30, 29, 28], model="other")
+    hits = [h["title"] for h in run(rag.search("question", [a, b], k=4))]
+    assert set(hits) == {"a-0", "b-0", "a-1", "b-1"}

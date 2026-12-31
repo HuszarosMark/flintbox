@@ -139,7 +139,7 @@ DIAGRAMS = {
         "ask": ("person", 500, 45, 190, 56, "Your question", ""),
         "words": ("step", 170, 170, 200, 76, "1. By words", "BM25: best 40"),
         "code": ("step", 500, 170, 200, 76, "2. By identifier", "as written: best 10"),
-        "sense": ("model", 830, 170, 230, 82, "3. By meaning", "vectors: best 40 of each"),
+        "sense": ("model", 830, 170, 230, 82, "3. By meaning", "vectors: best 40"),
         "fuse": ("step", 500, 300, 220, 76, "4. Join", "weight / (60 + rank)"),
         "rank": ("model", 500, 430, 240, 88, "5. Rank again", "reads question + chunk,\nup to 24, on the processor"),
         "wide": ("step", 200, 430, 210, 76, "6. Widen", "best 8 + neighbours,\nup to 9,000 characters"),
