@@ -38,6 +38,8 @@ _CTRL = re.compile(
     r"|<｜[^｜<>\n]{1,48}｜>"            # DeepSeek's full-width bars
     r"|\[/?INST\]|<<\s*/?SYS\s*>>"      # Llama 2 / Mistral
     r"|</?(?:start_of_turn|end_of_turn)>"  # Gemma
+    r"|<\|\w{1,40}>|<\w{1,40}\|>"  # Gemma 4: <|turn>, <turn|>, <|tool_call>
+    r"|(?-i:\[/?(?:SYSTEM_PROMPT|AVAILABLE_TOOLS|TOOL_CALLS|TOOL_RESULTS|TOOL_CONTENT|THINK)\])"  # Mistral, only in capitals
     r"|</?(?:tool_call|tool_response|tool_result|function_call|tools)>"  # Hermes / Qwen tool framing
     r"|<function=[^>\n]{0,80}>|</function>|<parameter=[^>\n]{0,80}>|</parameter>"
     r"|</?s>(?=\s|$)",
@@ -86,7 +88,8 @@ def clean(text: str) -> tuple[str, list[dict]]:
 _UNBREAK = re.compile(
     r"< (\|[^|<>\n]{1,48}\|) >|< (｜[^｜<>\n]{1,48}｜) >|\[ (/?INST) \]|< (<\s*/?SYS\s*>) >"
     r"|< (/?(?:start_of_turn|end_of_turn|tool_call|tool_response|tool_result|function_call|tools)) >"
-    r"|< (function=[^>\n]{0,80}|/function|parameter=[^>\n]{0,80}|/parameter|/?s) >", re.I)
+    r"|< (function=[^>\n]{0,80}|/function|parameter=[^>\n]{0,80}|/parameter|/?s) >"
+    r"|< (\|\w{1,40}|\w{1,40}\|) >|\[ ((?-i:/?(?:SYSTEM_PROMPT|AVAILABLE_TOOLS|TOOL_CALLS|TOOL_RESULTS|TOOL_CONTENT|THINK))) \]", re.I)
 
 
 def unbreak(text: str) -> str:
