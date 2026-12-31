@@ -377,3 +377,20 @@ test("Insight shows the texts of a model as text", async () => {
     assert.match(html, /&lt;meta/); assert.doesNotMatch(html, /<meta/, tab);
   }
 });
+
+// ---------------------------------------------------------------- VS Code: a chat with an odd call opens
+for (const [name, args] of [["null", "null"], ["a list", "[1]"], ["a text", '"x"'], ["nothing", undefined], ["half JSON", '{"path": "a']])
+  test(`VS Code: a chat whose call has ${name} as arguments opens`, async () => {
+    const msgs = [{ role: "user", content: "hi" }, { role: "assistant", content: "", tool_calls: [{ id: "c", function: { name: "read_file", arguments: args } }] },
+      { role: "tool", tool_call_id: "c", content: "ok" }, { role: "assistant", content: "It is noon." }];
+    const p = panel((m, u) => u === "/api/sessions/b" ? session("b", { messages: msgs }) : undefined);
+    await p.openSession("b"); await settle();
+    assert.match(p.log.all().map(e => e._html || "").join(), /noon/);
+    assert.ok(Socket.all.some(w => w.url.includes("/ws/b")), "the panel is not connected to the chat it shows");
+  });
+test("VS Code: one message that cannot be shown does not close the chat", async () => {
+  const p = panel((m, u) => u === "/api/sessions/b" ? session("b", { messages: [{ role: "assistant", content: "", tool_calls: [{ id: "c" }] }, { role: "assistant", content: "It is noon." }] }) : undefined);
+  await p.openSession("b"); await settle();
+  assert.match(p.log.all().map(e => e._html || "").join(), /noon/); assert.match(p.log.textContent, /cannot be shown/);
+  assert.ok(Socket.all.some(w => w.url.includes("/ws/b")));
+});

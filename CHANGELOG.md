@@ -39,6 +39,8 @@ separately; their changes are listed under the version they belong to.
   then signs in with your account. For such a path it opens only when you click *show diff*.
 - Model Builder, *Insight*: the values in a model's `config.json` or GGUF header were put into the page as they were, so a hostile model could replace the page
   with a foreign one. They are shown as text, and only numbers are taken where numbers belong.
+- VS Code extension: a chat in which a model had called a tool with `null` as its arguments did not open any more, and the next message went to the chat
+  that was open before.
 
 ## 1.5.3 – 2026-12-31
 

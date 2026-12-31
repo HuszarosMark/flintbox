@@ -149,7 +149,7 @@
     if (m.model && m.model.provider && m.model_pinned) S.modelSel = `${m.model.provider}::${m.model.model}`;
     else { S.modelSel = ""; if (m.model) patchMeta({ model: null }); }
     if (S.cfg) fillModels();
-    for (const msg of s.messages || []) {
+    for (const msg of s.messages || []) try {
       if (msg.role === "user" && typeof msg.content === "string" && /^\[(Automatic self-check FAILED|Your output was cut off|Your tool call could not be read)/.test(msg.content)) {
         if (msg.content.startsWith("[Automatic")) log.append(el("div", "faint status", "The self-check found a problem; the agent is fixing it."));
       } else if (msg.role === "user") { addUser(msg.display || textOf(msg.content), imagesOf(msg.content)); S.newTurn = true; }
@@ -158,6 +158,8 @@
         if (msg.content) b.text.innerHTML = md(msg.content);
         for (const c of msg.tool_calls || []) toolCard(b, { id: c.id, name: c.function.name, args: c.function.arguments });
       } else if (msg.role === "tool") toolResult({ id: msg.tool_call_id, output: textOf(msg.content), images: msg.images });
+    } catch (e) {  // one message that cannot be shown must not keep the chat closed, or what is typed would go to the chat before
+      log.append(el("div", "faint status", "A message of this chat cannot be shown."));
     }
     if (!(s.messages || []).length) welcome();
     scroll();
@@ -236,7 +238,11 @@
     if (a.pattern) return a.pattern;
     return "";
   }
-  function parseArgs(a) { if (typeof a !== "string") return a || {}; try { return JSON.parse(a); } catch (_) { return {}; } }
+  // the arguments of a call as an object; models also send null, a text or a list
+  function parseArgs(a) {
+    if (typeof a === "string") try { a = JSON.parse(a); } catch (_) { a = null; }
+    return a && typeof a === "object" && !Array.isArray(a) ? a : {};
+  }
   const KIND = { read_file: "read", list_dir: "read", glob: "read", grep: "read", knowledge_search: "read",
     write_file: "write", edit_file: "write", run_command: "exec", web_search: "web", web_fetch: "web" };
   function toolCard(b, ev) {
