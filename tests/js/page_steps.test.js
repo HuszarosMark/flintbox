@@ -116,7 +116,7 @@ function panel(answer) {
   d.window.addEventListener = (t, f) => { if (t === "message") onMessage = f; };
   const ctx = { ...d, console, setTimeout, clearTimeout, WebSocket: Socket, FileReader: Reader,
     fetch: async (u, o = {}) => { const r = await answer?.(o.method || "GET", u.replace("http://127.0.0.1:1", ""), o.body && JSON.parse(o.body)); return r instanceof Error ? { ok: false, statusText: r.message, json: async () => ({ detail: r.message }) } : { ok: true, json: async () => r ?? { providers: [], active: {} } }; },
-    acquireVsCodeApi: () => ({ getState: () => null, setState() {}, postMessage: m => { told.push(m); if (m.type === "context") setTimeout(() => onMessage({ data: { type: "reply", id: m.id, context: null, saved: [] } }), 1); } }) };
+    acquireVsCodeApi: () => ({ getState: () => null, setState() {}, postMessage: m => { told.push(m); if (m.type === "problems") setTimeout(() => onMessage({ data: { type: "reply", id: m.id, problems: ["a.py:1:1: error: x"] } }), 1); if (m.type === "context") setTimeout(() => onMessage({ data: { type: "reply", id: m.id, context: null, saved: [] } }), 1); } }) };
   vm.createContext(ctx); vm.runInContext(src, ctx);
   Object.assign(ctx.T.S, { url: "http://127.0.0.1:1", sid: "a", cfg: { providers: [], active: {} } });
   return { ...d, ...ctx.T, told, message: m => onMessage({ data: m }) };
@@ -468,4 +468,13 @@ test("VS Code: a running chat that is opened again shows the diff of the open qu
   assert.deepEqual(diffs(), ["c.txt"]);
   assert.equal(p.log.querySelectorAll(".approval").length, 1);
   p.handle(ask("d")); assert.deepEqual(diffs(), ["d.txt"]);  // a new question as before
+});
+test("VS Code: commands given while the server started are carried out", async () => {
+  let made = 0;
+  const p = panel((m, u) => m === "POST" ? (made++, session("new")) : u === "/api/sessions" ? [] : u.startsWith("/api/sessions/") ? session("a") : undefined);
+  await p.message({ ...init(), commands: ["newChat", "insertProblems", "history"] }); await settle();
+  assert.deepEqual([made, p.S.sid, p.byId("hist").hidden], [1, "new", false]);  // one new chat, and not the earlier one
+  assert.match(p.input.value, /a\.py:1:1: error/);
+  const q = panel((m, u) => m === "POST" ? session("new") : u === "/api/sessions/a" ? session("a") : undefined); await q.message(init()); await settle();
+  assert.equal(q.S.sid, "a");  // without a command the last chat opens as before
 });

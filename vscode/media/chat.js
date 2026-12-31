@@ -491,14 +491,18 @@
       $("#web").checked = !!m.settings.webAccess; $("#ctx").checked = !!m.settings.includeEditorContext;
       try { S.cfg = await api("/api/config"); fillModels(); } catch (err) { toast(err.message); }
       S.noFolder = !m.hasFolder;
-      if (S.sid) openSession(S.sid).catch(() => newSession()).catch(e => toast(e.message)); else newSession().catch(e => toast(e.message));
+      const asked = m.commands || [];  // while the server started
+      if (S.sid && !asked.includes("newChat")) openSession(S.sid).catch(() => newSession()).catch(e => toast(e.message)); else newSession().catch(e => toast(e.message));
+      for (const type of asked) if (type !== "newChat") command(type);
       return;
     }
-    if (!S.url) return;
-    if (m.type === "newChat") newSession().catch(e => toast(e.message));
-    if (m.type === "history") showHistory();
-    if (m.type === "focusInput") input.focus();
-    if (m.type === "insertProblems") insertProblems();
+    if (S.url) command(m.type);
   });
+  function command(type) {
+    if (type === "newChat") newSession().catch(e => toast(e.message));
+    if (type === "history") showHistory();
+    if (type === "focusInput") input.focus();
+    if (type === "insertProblems") insertProblems();
+  }
   tell("ready");
 })();

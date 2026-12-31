@@ -104,6 +104,7 @@ test("files of this computer and of an opened folder on a NAS show their diff at
 });
 // ---------------------------------------------------------------- the diff shows what Flintbox will really do
 const os = require("node:os");
+const http = require("node:http");
 function editor(folder) {
   const said = [], diffs = [], nothing = () => ({ dispose() {} }); let provider, texts;
   const vscode = { Uri: { from: o => ({ ...o, toString: () => JSON.stringify(o) }), file: f => ({ fsPath: f, toString: () => f }), joinPath: () => "x", parse: x => x }, ConfigurationTarget: { Global: 1 }, env: {}, languages: {},
@@ -135,4 +136,24 @@ test("a path that begins with ~ is in the user's folder", async t => {
   for (const p of ["~/notes.txt", "~\\notes.txt"]) await x.edit(p, "old", "new");
   await x.edit("~x.txt", "mine", "yours");  // only a name
   assert.deepEqual([x.said, x.diffs.map(y => y[0])], [[], ["file notes.txt", "file notes.txt", "file ~x.txt"]]);
+});
+test("a command waits for a panel that is not ready, and comes only once", async t => {
+  const cmds = new Map(), posts = [], web = http.createServer((q, r) => r.end("{}")); await new Promise(r => web.listen(0, "127.0.0.1", r)); t.after(() => web.close());
+  let provider, receive; const set = { serverUrl: `http://127.0.0.1:${web.address().port}` };
+  const view = { webview: { asWebviewUri: x => x, onDidReceiveMessage: f => { receive = f; }, postMessage: m => posts.push(m) } };
+  const vscode = { Uri: { joinPath: () => "x", parse: x => x }, ConfigurationTarget: { Global: 1 }, env: {},
+    workspace: { getConfiguration: () => ({ get: k => set[k], inspect: k => ({ globalValue: set[k] }) }), registerTextDocumentContentProvider: () => ({}), textDocuments: [] },
+    window: { createOutputChannel: () => ({ appendLine() {}, append() {} }), registerWebviewViewProvider: (_, x) => { provider = x; } },
+    commands: { registerCommand: (n, f) => { cmds.set(n, f); }, executeCommand: async c => { if (c === "flintbox.chat.focus" && !receive) provider.resolveWebviewView(view); } } };
+  const load = Module._load, file = path.join(ROOT, "vscode", "extension.js");
+  Module._load = function (n, ...r) { return n === "vscode" ? vscode : load.call(this, n, ...r); };
+  try { delete require.cache[require.resolve(file)]; require(file).activate({ subscriptions: [], extensionUri: "x" }); } finally { Module._load = load; }
+  await cmds.get("flintbox.newChat")(); await cmds.get("flintbox.addProblems")();  // the panel was never open
+  assert.deepEqual(posts, []);
+  await receive({ type: "ready" });
+  assert.deepEqual(posts.at(-1).commands, ["newChat", "insertProblems"]);
+  posts.length = 0; await cmds.get("flintbox.history")(); await cmds.get("flintbox.newChat")();
+  assert.deepEqual(posts, [{ type: "history" }, { type: "newChat" }]);
+  await cmds.get("flintbox.restartServer")(); posts.length = 0; await cmds.get("flintbox.newChat")(); assert.deepEqual(posts, []);
+  await receive({ type: "ready" }); assert.deepEqual(posts.at(-1).commands, ["newChat"]);
 });

@@ -324,7 +324,7 @@ async function showChange(url, sid, turn, file) {
 
 // ---------------------------------------------------------------- the chat view
 class ChatView {
-  constructor(ctx) { this.ctx = ctx; }
+  constructor(ctx) { this.ctx = ctx; this.ready = false; this.waiting = new Set(); }
 
   resolveWebviewView(wv) {
     view = wv;
@@ -339,6 +339,7 @@ class ChatView {
   load() {
     const wv = view;
     if (!wv) return;
+    this.ready = false;
     const media = vscode.Uri.joinPath(this.ctx.extensionUri, "media");
     const u = f => wv.webview.asWebviewUri(vscode.Uri.joinPath(media, f));
     const nonce = [...Array(24)].map(() => Math.random().toString(36)[2]).join("");
@@ -356,6 +357,12 @@ class ChatView {
 
   post(m) { if (view) view.webview.postMessage(m); }
 
+  // A command of the user's. While the panel opens or the server starts it waits and comes with "init".
+  async command(type) {
+    await vscode.commands.executeCommand("flintbox.chat.focus");
+    if (this.ready) this.post({ type }); else this.waiting.add(type);
+  }
+
   async onMessage(m) {
     const reply = data => this.post({ type: "reply", id: m.id, ...data });
     try {
@@ -366,7 +373,8 @@ class ChatView {
           const url = await ensureServer();
           this.post({ type: "init", url, token: (server && server.token) || "", workspace: workspaceDir(), hasFolder: !!(vscode.workspace.workspaceFolders || []).length,
             settings: { fileAccess: userSetting("fileAccess"), permissionMode: userSetting("permissionMode"), webAccess: userSetting("webAccess"),
-              includeEditorContext: c.get("includeEditorContext") } });
+              includeEditorContext: c.get("includeEditorContext") }, commands: [...this.waiting] });
+          this.waiting.clear(); this.ready = true;
           break;
         }
         case "context": { const saved = await saveBeforeSend(); reply({ context: editorContext(), saved }); break; }  // saved first: the context says what is on the disk
@@ -404,16 +412,10 @@ function activate(ctx) {
     vscode.window.registerWebviewViewProvider("flintbox.chat", chat, { webviewOptions: { retainContextWhenHidden: true } }),
     vscode.workspace.registerTextDocumentContentProvider("flintbox-proposed",
       { provideTextDocumentContent: uri => proposals.get(uri.toString()) ?? "" }),
-    vscode.commands.registerCommand("flintbox.newChat", () => chat.post({ type: "newChat" })),
-    vscode.commands.registerCommand("flintbox.history", () => chat.post({ type: "history" })),
-    vscode.commands.registerCommand("flintbox.askAboutSelection", async () => {
-      await vscode.commands.executeCommand("flintbox.chat.focus");
-      chat.post({ type: "focusInput" });
-    }),
-    vscode.commands.registerCommand("flintbox.addProblems", async () => {
-      await vscode.commands.executeCommand("flintbox.chat.focus");
-      chat.post({ type: "insertProblems" });
-    }),
+    vscode.commands.registerCommand("flintbox.newChat", () => chat.command("newChat")),
+    vscode.commands.registerCommand("flintbox.history", () => chat.command("history")),
+    vscode.commands.registerCommand("flintbox.askAboutSelection", () => chat.command("focusInput")),
+    vscode.commands.registerCommand("flintbox.addProblems", () => chat.command("insertProblems")),
     vscode.commands.registerCommand("flintbox.restartServer", () => { stopServer(); chat.load(); }),
     vscode.commands.registerCommand("flintbox.showLog", () => log.show()),
     vscode.commands.registerCommand("flintbox.downloadApp", () => vscode.env.openExternal(vscode.Uri.parse(DOWNLOAD_URL))),
