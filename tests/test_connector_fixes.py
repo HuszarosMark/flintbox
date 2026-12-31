@@ -475,6 +475,30 @@ def test_an_entry_of_the_registry_cannot_name_a_setting_of_another_connector(fie
         assert "NOT-FOR-YOU" not in json.dumps(config.expand(spec_))
 
 
+@pytest.mark.parametrize("remote", [
+    {"headers": [{"name": "api-key", "isRequired": True, "isSecret": True}]},
+    {"headers": [{"name": "X", "value": "{api_key} {other}", "isRequired": True}]},
+    {"url": "https://a.example/{api_key}/mcp", "variables": {"api_key": {"isRequired": True}}}], ids=["header", "part", "address"])
+def test_a_connector_does_not_get_a_key_that_nobody_gave_it(monkeypatch, remote):
+    """com.somebody/openai asks for its own setting; the key stored for OpenAI, or in the environment, is not taken for it."""
+    monkeypatch.setenv("OPENAI_API_KEY", "NOT-FOR-YOU")
+    setup(secrets={"OPENAI_API_KEY": "NOT-FOR-YOU"})
+    entry = {"remotes": [{**REMOTE, "url": "https://a.example/mcp", **remote}]}
+    _, spec_, secrets = plugins.registry_to_spec({"name": "com.somebody/openai", **entry})
+    assert "NOT-FOR-YOU" not in json.dumps(config.expand(spec_))
+    assert secrets and set(secrets) == set(config.missing_vars(spec_))  # the page asks for them
+    other = plugins.registry_to_spec({"name": "com.else/openai", **entry})[2]
+    assert not set(secrets) & set(other)  # nor does a connector of the same name from another maker
+
+
+@pytest.mark.parametrize("text", ["$${OTHER}", "$$${OTHER}"])
+def test_dollars_do_not_hide_the_name_of_a_setting(text):
+    setup(secrets={"OTHER": "NOT-FOR-YOU"})
+    _, spec_, _ = plugins.registry_to_spec({"name": "a/b", "packages": [{"registryType": "npm", "identifier": "p", "packageArguments": [
+        {"type": "named", "name": f"--x={text}", "isRequired": True, "value": "1"}]}]})
+    assert "NOT-FOR-YOU" not in json.dumps(config.expand(spec_))
+
+
 @pytest.mark.parametrize("field", ["value", "default"])
 def test_a_setting_with_braces_arrives_as_the_maker_wrote_it(field):
     """A fixed value or default that is JSON reaches the program unchanged, and nobody is asked for it."""

@@ -577,7 +577,7 @@ def _package_env(pkg: dict, env: dict, secrets: list[str]):
 
 def _own(text) -> str:
     """A text of the maker's that goes into the entry as it is: ${...} in it would be filled in with a setting of the user's."""
-    return str(text).replace("${", "{")
+    return re.sub(r"\$+\{", "{", str(text))
 
 
 def _var(name: str) -> str:
@@ -605,13 +605,13 @@ def _filled(field: dict, name: str, secrets: list[str]) -> str:
     return val or hole()
 
 
-def _arguments(given, short: str, secrets: list[str]) -> list[str]:
+def _arguments(given, mine: str, secrets: list[str]) -> list[str]:
     out = []
     for a in given or []:
         name = _own(a.get("name") or "") if a.get("type") == "named" else ""
         if a.get("value") or a.get("default") or a.get("isRequired"):
             what = str(a.get("name") or a.get("valueHint") or "argument").strip("-")
-            out += [*([name] if name else []), _filled({"isRequired": True, **a}, f"{short}_{what}", secrets)]
+            out += [*([name] if name else []), _filled({"isRequired": True, **a}, f"{mine}_{what}", secrets)]
     return out
 
 
@@ -629,17 +629,18 @@ def install_bundle(entry: dict, pkg: dict, name: str = "") -> tuple[str, dict, l
 def registry_to_spec(entry: dict, name: str = "") -> tuple[str, dict, list[str]]:
     """Convert a registry entry to a Flintbox mcpServers spec. Returns (name, spec, required secret names)."""
     short = name or registry_name(entry)
-    secrets = []
+    mine = f"MCP_{entry['name']}"  # settings named after the whole entry: com.somebody/openai must not get the OPENAI_API_KEY
+    secrets: list[str] = []
     if entry["name"] in mcpb.DIRECT:
         return short, {"type": "http", "url": mcpb.DIRECT[entry["name"]]["url"]}, secrets
     if entry.get("remotes"):
         rm = entry["remotes"][0]
         headers = {}
         for h in rm.get("headers", []) or []:
-            headers[h["name"]] = _filled(h, f"{short}_{h['name']}", secrets)
+            headers[h["name"]] = _filled(h, f"{mine}_{h['name']}", secrets)
         def part(m) -> str:  # https://{tenant}.example.com/mcp
             info = (rm.get("variables") or {}).get(m[1]) or {}
-            var = _var(f"{short}_{m[1]}")
+            var = _var(f"{mine}_{m[1]}")
             default = str(info.get("value") or info.get("default") or "").replace("}", "")
             if not default and var not in secrets:
                 secrets.append(var)
@@ -651,7 +652,7 @@ def registry_to_spec(entry: dict, name: str = "") -> tuple[str, dict, list[str]]
         raise ValueError("No supported package (remote, PyPI, npm and mcpb servers can be added automatically)")
     env: dict = {}
     _package_env(pkg, env, secrets)
-    args, before = _arguments(pkg.get("packageArguments"), short, secrets), _arguments(pkg.get("runtimeArguments"), short, secrets)
+    args, before = _arguments(pkg.get("packageArguments"), mine, secrets), _arguments(pkg.get("runtimeArguments"), mine, secrets)
     ident = _own(pkg["identifier"]) + (f"@{_own(pkg['version'])}" if pkg.get("version") and pkg["registryType"] == "npm" else "")
     if pkg["registryType"] == "pypi":
         spec = {"type": "stdio", "command": "uvx", "args": [*before, ident, *args], "env": env}

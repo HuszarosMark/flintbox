@@ -25,7 +25,7 @@ from .config import DATA_DIR
 
 CONNECTORS = DATA_DIR / "connectors"
 MAX_DOWNLOAD, MAX_UNPACKED, MAX_FILES = 300 << 20, 1 << 30, 50_000
-_REF = re.compile(r"\$\{([^}]*)\}")
+_REF = re.compile(r"\$+\{([^}]*)\}")
 
 # Bundles that only pass requests on to a server inside a running program. Flintbox talks to that server itself: nothing
 # to download, and it connects again by itself when the program is started later.
@@ -160,7 +160,9 @@ def spec_from(manifest: dict, root: Path, short: str) -> tuple[dict, list[str], 
             ref = m.group(1)
             # any other ${NAME} would be filled in with a key of the user's when the server starts
             return " ".join(setting(ref[12:])) if ref.startswith("user_config.") else fixed.get(ref, "")
-        return _REF.sub(one, str(s))
+        text = _REF.sub(one, str(s))
+        mine = "|".join(map(re.escape, names)) or "(?!)"
+        return re.sub(rf"\$+\{{(?!(?:{mine})(?::-|\}}))", "{", text)  # nor one that is put together from pieces: $${x}{NAME}
 
     args = []
     for a in mc.get("args") or []:

@@ -991,7 +991,14 @@ async def registry_add(body: dict = Body(...)):
     cfg = config.load()
     spec.update(enabled=True, registry=body["name"], description=body.get("description", "")[:200],
                 logo=[str(x) for x in (body.get("logo") or [])[:4] if isinstance(x, str)])
+    was = cfg["mcpServers"].get(name) or {}
     cfg["mcpServers"][name] = spec
+    if was.get("registry") == body["name"]:  # the same connector again: what the user gave it before 1.5.2 has a shorter name
+        used = config.missing_vars(was, {"secrets": {}})
+        for s in names:
+            old = next((v for v in used if s.endswith("_" + v)), "")
+            if old and cfg["secrets"].get(old) and not cfg["secrets"].get(s):
+                cfg["secrets"][s] = cfg["secrets"][old]
     for s in names:
         cfg["secrets"].setdefault(s, "")
     config.save(cfg)

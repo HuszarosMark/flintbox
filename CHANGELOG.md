@@ -8,6 +8,10 @@ separately; their changes are listed under the version they belong to.
 
 - *Settings › Data and backups*: going back to the state before a restore, after more than one restore, emptied the data and deleted that
   safety copy, with the message that it was restored. A copy that is being restored is kept now.
+- **Connectors from the registry only get what you enter for them.** The name of a setting was put together from texts of the maker, so a remote
+  connector called `…/openai` could be sent the key stored for OpenAI when it was added. Settings now carry the whole name of the connector
+  (`MCP_…`). Connectors you have keep working. If you added a connector of an unknown maker that is named after a service whose key you store,
+  remove it and replace that key at the service.
 
 ## 1.5.1 – 2026-12-31
 
