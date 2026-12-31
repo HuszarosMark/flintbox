@@ -57,6 +57,8 @@ def hf_stream(d: dict):
 
 ASKS = ("question", "prompt", "instruction", "query", "problem", "input")
 ANSWERS = ("answer", "response", "output", "completion", "solution")
+CONTEXT = ("context", "passage", "document", "paragraph", "schema")  # what a question is about, in a column of its own
+SYSTEM = ("system_prompt", "system")
 ROLES = {"human": "user", "user": "user", "gpt": "assistant", "assistant": "assistant", "bot": "assistant", "model": "assistant", "system": "system"}
 
 
@@ -85,6 +87,11 @@ def conversation(row: dict) -> list[dict]:
         system, ask = ask, more  # the "instruction" is a role, the question stands in "input"
     elif more:
         ask += "\n\n" + more
+    # without them the example asks about a text or a table that the model never sees, and teaches it to make things up
+    about = next((text[k] for k in CONTEXT if k in text), "")
+    if about and about not in ask and about != answer:
+        ask += "\n\n" + about
+    system = system or next((text[k] for k in SYSTEM if k in text), "")
     return ([{"role": "system", "content": system}] if system else []) + [{"role": "user", "content": ask}, {"role": "assistant", "content": answer}]
 
 

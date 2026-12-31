@@ -45,6 +45,8 @@ separately; their changes are listed under the version they belong to.
   saved.
 - Conversations, knowledge bases, plugins, runs and other lists can be used with the keyboard and a screen reader: <kbd>Tab</kbd> reaches the entries, <kbd>Enter</kbd> opens
   them. Only their Delete buttons could be reached.
+- Data Prep: chat examples from Hugging Face datasets that keep a text, a table or a system prompt in a column of its own (Dolly, text-to-SQL, OpenOrca) were
+  taken without it, so they asked about something the model never saw. Prepare such data again to get it.
 
 ## 1.5.3 – 2026-12-31
 

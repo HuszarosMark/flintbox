@@ -428,3 +428,20 @@ def test_a_setup_keeps_its_folder(run, tmp_path, own_home):
 def test_a_folder_the_user_chose_is_used_as_it_is(tmp_path, own_home):
     a = dataprep.save_project(_setup_of(tmp_path, "a", "x ", out_dir=str(tmp_path / "chosen")))
     assert dataprep.folder(a) == tmp_path / "chosen"
+
+
+def test_a_dataset_keeps_what_its_answers_depend_on():
+    """The paragraph of Dolly, the tables of text-to-SQL and the system prompt of OpenOrca have columns of their own and were left out."""
+    from flintbox.hf_export import conversation
+    user = lambda row: next(m["content"] for m in conversation(row) if m["role"] == "user")  # noqa: E731
+    assert user({"instruction": "Summarize it.", "context": "Heat pumps move heat.", "response": "They move heat."}) == "Summarize it.\n\nHeat pumps move heat."
+    assert user({"question": "How many?", "context": "CREATE TABLE head (age INTEGER)", "answer": "SELECT 1"}) == "How many?\n\nCREATE TABLE head (age INTEGER)"
+    assert conversation({"id": "1", "system_prompt": "Explain simply.", "question": "What is rain?", "response": "Water."}) == [
+        {"role": "system", "content": "Explain simply."}, {"role": "user", "content": "What is rain?"}, {"role": "assistant", "content": "Water."}]
+    # nothing twice, nothing empty, and other columns stay out as before
+    for more in ({"context": ""}, {"context": "  "}, {"context": None}, {"context": ["a"]}, {"system_prompt": ""}, {"category": "x", "url": "http://a", "text": "Q A"}):
+        assert conversation({"question": "Q", "answer": "A", **more}) == [{"role": "user", "content": "Q"}, {"role": "assistant", "content": "A"}]
+    assert user({"question": "Read: the text. What is it?", "context": "the text.", "answer": "A"}) == "Read: the text. What is it?"
+    assert user({"instruction": "Translate.", "input": "Hello", "context": "a letter", "output": "Szia"}) == "Translate.\n\nHello\n\na letter"
+    assert conversation({"instruction": "You are a poet.", "input": "Write.", "system": "Other.", "output": "Rose"})[0] == {"role": "system", "content": "You are a poet."}
+    assert conversation({"context": "only a text"}) == []
