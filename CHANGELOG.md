@@ -4,6 +4,10 @@ Versions follow [Semantic Versioning](https://semver.org) from 1.0.0 on: PATCH c
 something you rely on. The [versioning policy](VERSIONING.md) has the details. Before 1.0.0, patch builds were often not published
 separately; their changes are listed under the version they belong to.
 
+## Unreleased
+- Data Prep: two setups with the same name, such as *my-data*, which every new one has at first, used one folder. Preparing the second replaced the
+  finished data of the first without a question. Each has a folder of its own now. If two setups of yours shared one, prepare them again.
+
 ## 1.5.2 – 2026-12-31
 
 - *Settings › Data and backups*: going back to the state before a restore, after more than one restore, emptied the data and deleted that

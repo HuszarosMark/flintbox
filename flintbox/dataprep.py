@@ -242,8 +242,35 @@ def default_dir(name: str) -> Path:
 
 
 def folder(spec: dict) -> Path:
-    p = spec.get("out_dir") or ""
-    return Path(p).expanduser() if p else default_dir(spec.get("name", ""))
+    """Where the data of a setup goes: the folder the user chose, or one named after the setup. When that one holds the data of
+    another setup of the same name, the next free number is added: my-data, my-data-2."""
+    if p := spec.get("out_dir") or "":
+        return Path(p).expanduser()
+    base, free = default_dir(spec.get("name", "")), None
+    for i in range(1, 1000):
+        d = base if i == 1 else base.with_name(f"{base.name}-{i}")
+        whose = _whose(d, spec)
+        if whose == "mine":
+            return d
+        if whose == "free":
+            free = free or d
+            if not d.exists():
+                break
+    return free or base
+
+
+def _whose(d: Path, spec: dict) -> str:
+    """Does this default folder hold data of this setup ("mine"), of another one ("other"), or none ("free")?"""
+    m = _read_json(d / MANIFEST, None)
+    if not isinstance(m, dict) or m.get("format") != FORMAT:
+        return "free"
+    pid = spec.get("id") or ""
+    if "setup" in m:
+        return "mine" if m["setup"] == pid else "other"
+    if m.get("signature") == signature(spec):  # made by 1.5.2 or older, which did not write down whose it is
+        return "mine"
+    return "other" if any(p.get("id") != pid and not p.get("out_dir") and default_dir(p.get("name", "")) == default_dir(spec.get("name", ""))
+                          for p in list_projects()) else "mine"
 
 
 def has_sources(spec: dict) -> bool:
@@ -773,7 +800,7 @@ async def prepare(spec: dict, out: Path, job, llm=None) -> dict:
     rules = q["rules"]
     out.mkdir(parents=True, exist_ok=True)
     man = {"format": FORMAT, "version": VERSION, "name": spec["name"], "created": time.time(), "complete": False,
-           "training_type": spec["type"], "data_format": f_, "suits": SUITS[f_], "signature": signature(spec),
+           "training_type": spec["type"], "data_format": f_, "suits": SUITS[f_], "signature": signature(spec), "setup": spec["id"],
            "spec": {k: spec[k] for k in ("sources", "quality", "chat")}, "sources": {}, "dropped": {}, "counts": {},
            "files": {"text": []}}
     dd = textclean.Dedupe() if q["dedupe"] else None

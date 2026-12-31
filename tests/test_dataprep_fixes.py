@@ -367,3 +367,64 @@ def test_the_rows_of_datasets_that_are_conversations():
     for no in ({"text": "Q"}, {"question": "Q", "answer": None}, {"messages": [ask]}, {"messages": [tell, ask]}, {"messages": "x"},
                {"messages": [ask, {"role": "tool", "content": "x"}, tell]}, {"messages": [{"role": "user", "content": [{"type": "image"}]}, tell]}):
         assert conversation(no) == [], no
+
+
+def _setup_of(tmp_path, folder, text, **kw):
+    d = tmp_path / folder
+    d.mkdir(parents=True, exist_ok=True)
+    (d / "doc.md").write_text(text * 20, encoding="utf-8")
+    return {"name": "my-data", "type": "continued", "sources": {"files": [str(d)]}, "quality": {"llm": "off", "min_chars": 100}, **kw}
+
+
+def _prepared(run, spec):
+    async def go():
+        j = dataprep.start(spec)
+        await j.task
+        assert j.status == "done", j.cfg
+        return Path(j.cfg["out_dir"])
+    return run(go())
+
+
+@pytest.fixture
+def own_home(monkeypatch, tmp_path):
+    monkeypatch.setattr(dataprep, "HOME", tmp_path / "dataprep")
+    monkeypatch.setattr(dataprep, "PROJECTS", tmp_path / "dataprep" / "projects.json")
+    monkeypatch.setattr(dataprep, "FOLDERS", tmp_path / "dataprep" / "folders.json")
+
+
+@pytest.mark.parametrize("old", [False, True], ids=["now", "folder of 1.5.2"])
+def test_setups_of_the_same_name_have_their_own_folders(run, tmp_path, own_home, old):
+    """Every new setup is called my-data at first. Preparing the second one replaced the finished data of the first."""
+    a = dataprep.save_project(_setup_of(tmp_path, "a", "Pumps move water through pipes. "))
+    first = _prepared(run, a)
+    if old:  # it did not say whose data it is
+        m = json.loads((first / dataprep.MANIFEST).read_text(encoding="utf-8"))
+        del m["setup"]
+        (first / dataprep.MANIFEST).write_text(json.dumps(m), encoding="utf-8")
+    b = dataprep.save_project(_setup_of(tmp_path, "b", "Solar panels make electricity from light. "))
+    st = dataprep.status(b)
+    assert not st["ready"] and "manifest" not in st and Path(st["dir"]) != first  # nor is the first one's result shown as its own
+    second = _prepared(run, b)
+    assert str(second) == st["dir"] and second != first
+    assert dataprep.read_manifest(first)["signature"] == dataprep.signature(a) and dataprep.status(a)["up_to_date"]
+    assert dataprep.read_manifest(second)["signature"] == dataprep.signature(b)
+
+
+def test_a_setup_keeps_its_folder(run, tmp_path, own_home):
+    """Changed and prepared again, or with another setup of its name beside it: the same folder, with its cache."""
+    a = dataprep.save_project(_setup_of(tmp_path, "a", "Pumps move water through pipes. "))
+    first = _prepared(run, a)
+    b = dataprep.save_project(_setup_of(tmp_path, "b", "Solar panels make electricity from light. "))
+    second = _prepared(run, b)
+    for s, d in ((a, first), (b, second)):
+        s["quality"]["min_chars"] = 150
+        assert Path(dataprep.status(s)["dir"]) == d and not dataprep.status(s)["up_to_date"]
+        assert _prepared(run, dataprep.save_project(s)) == d
+    dataprep.delete_project(a["id"])
+    assert dataprep.folder(b) == second  # and what a deleted setup made stays
+    assert dataprep.folder(dataprep.save_project(_setup_of(tmp_path, "c", "Wind. "))) not in (first, second)
+
+
+def test_a_folder_the_user_chose_is_used_as_it_is(tmp_path, own_home):
+    a = dataprep.save_project(_setup_of(tmp_path, "a", "x ", out_dir=str(tmp_path / "chosen")))
+    assert dataprep.folder(a) == tmp_path / "chosen"

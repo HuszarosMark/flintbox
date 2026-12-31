@@ -158,7 +158,7 @@ reuse for training. How the assistants work: [Model Builder › Training assista
 
 ## 5 · Output folder
 
-By default `~/.flintbox/dataprep/folders/<name>`; **Choose** any other folder (another drive, for large data). It must be
+By default `~/.flintbox/dataprep/folders/<name>`, with a number (`<name>-2`) when another saved setup of that name has its data there; **Choose** any other folder (another drive, for large data). It must be
 empty, new, or a folder prepared here before – a non-empty foreign folder is refused. **Prepare again** rewrites the
 data files but keeps the cache.
 

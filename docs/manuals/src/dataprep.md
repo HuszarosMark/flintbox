@@ -430,7 +430,7 @@ the same folder can also train QLoRA.
 
 [[fig:dp-output|*4 · Output folder*.]]
 
-The folder where the result is saved. By default it is `%USERPROFILE%\.flintbox\dataprep\folders\<name>`; **Choose**
+The folder where the result is saved. By default it is `%USERPROFILE%\.flintbox\dataprep\folders\<name>`, with a number after the name when another setup of that name has its data there; **Choose**
 picks another one, **Default** goes back. Choose a drive with room to spare if you use Hugging Face datasets.
 
 The folder must be **empty or new**, or a folder prepared by Data Prep before. Data Prep refuses a folder that holds
