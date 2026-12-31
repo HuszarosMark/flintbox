@@ -451,6 +451,12 @@ async def sessions(limit: int = 200):
     return out
 
 
+def _guard_for(level) -> str:
+    """The guard of a conversation of Flintbox RAG, not below what the organization allows."""
+    from . import policy
+    return "off" if policy.guard_level(level) == "off" else "strict"
+
+
 @app.post("/api/sessions")
 async def new_session(body: dict = Body(default={})):
     cfg = config.load()
@@ -461,7 +467,9 @@ async def new_session(body: dict = Body(default={})):
         from . import rag
         all_ids = [c["id"] for c in rag.list_collections()]
         meta.update({"app": "rag", "web": bool(body.get("web", True)), "rag_auto": True,
-                     "collections": [c for c in body.get("collections", all_ids) if c in all_ids]})
+                     "collections": [c for c in body.get("collections", all_ids) if c in all_ids],
+                     # fixed here: what is changed in Flintbox later does not change this conversation
+                     "guard_level": _guard_for(body.get("guard_level") or (cfg.get("security") or {}).get("injection_guard"))})
     private = bool(body.get("incognito"))
     if private and not incognito.allowed():
         raise HTTPException(403, "Your organization keeps a record of what the agent does, so there are no incognito conversations.")
@@ -501,6 +509,15 @@ async def patch_session(sid: str, body: dict = Body(...)):
             cfg = config.load()
             cfg["default_workspace"] = str(p)
             config.save(cfg)
+    if "guard_level" in (body.get("meta") or {}):
+        from . import audit, policy
+        level = body["meta"]["guard_level"]
+        if apps.APP != "rag":
+            raise HTTPException(400, "Only conversations of Flintbox RAG have a guard of their own")
+        if level not in policy.LEVELS:
+            raise HTTPException(400, f"Unknown guard level: {level}")
+        body["meta"]["guard_level"] = level = _guard_for(level)
+        audit.log("settings", changed=["guard_level"], session=sid, security={"injection_guard": level})
     s = store.update_session(sid, title=body.get("title"), workspace=body.get("workspace"), meta=body.get("meta"))
     if body.get("meta") and (r := RUNNERS.get(sid)) and r.running:
         r.agent.settings_changed()

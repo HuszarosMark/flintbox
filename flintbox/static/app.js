@@ -349,7 +349,7 @@ function approvalCard(ev) {
   else if (ev.tool === "edit_file") detail = `<div class="faint mono">${esc(a.path)}</div><pre class="diff">${String(a.old_text ?? "").split("\n").map(l => `<span class="del">- ${esc(l)}</span>`).join("\n")}\n${String(a.new_text ?? "").split("\n").map(l => `<span class="add">+ ${esc(l)}</span>`).join("\n")}</pre>`;
   else detail = `<pre>${esc(JSON.stringify(a, null, 2))}</pre>`;
   const label = ev.tool.startsWith("mcp__") ? ev.tool.split("__").slice(1).join(" · ") : (TOOL_LABEL[ev.tool] || ev.tool);
-  const why = ev.reason ? `<div class="${ev.guard ? "errbox" : "faint"}" style="margin:6px 0">${ev.guard ? "<b>Flintbox guard:</b> " : "Asks because the command "}${esc(ev.reason)}${ev.every_mode ? " It asks in every permission mode, also in Fully automatic. You can change that in Settings › Advanced." : ""}</div>` : "";
+  const why = ev.reason ? `<div class="${ev.guard ? "errbox" : "faint"}" style="margin:6px 0">${ev.guard ? "<b>Flintbox guard:</b> " : "Asks because the command "}${esc(ev.reason)}${!ev.every_mode ? "" : APP === "rag" ? " The Guard menu below the message box is for this conversation." : " It asks in every permission mode, also in Fully automatic. You can change that in Settings › Advanced."}</div>` : "";
   c.innerHTML = `<h4>Approve: ${esc(label)}${ev.agent ? `<span class="badge">${esc(ev.agent)}</span>` : ""}${ev.outside_workspace ? '<span class="badge err">outside the workspace</span>' : ""}${ev.guard ? '<span class="badge warn">guard</span>' : ""}</h4>${why}${detail}
     <div class="btns"><button class="btn pri" data-d="allow">Allow</button>${ev.guard || ev.reason ? "" : `<button class="btn" data-d="always"${ev.tool === "run_command" ? ' title="Commands that stay in the folder and are not risky; others still ask"' : ""}>Always, in this conversation</button>`}<button class="btn ghost" data-d="deny">Deny</button><input class="inp grow" placeholder="Message to the agent (optional)" style="min-width:160px"></div>`;
   c.querySelectorAll("button[data-d]").forEach(b => b.onclick = () => {
@@ -533,6 +533,7 @@ $("#wsChip").onclick = async () => {
 function renderMode() {
   $("#modeSel").value = S.session?.meta.permission_mode || S.cfg.permission_mode;
   $("#thinkSel").value = S.session?.meta.thinking || S.cfg.thinking || "auto";
+  if (APP === "rag") renderGuard();
 }
 $("#thinkSel").onchange = async e => {
   const thinking = e.target.value;
@@ -551,6 +552,7 @@ $("#modeSel").onchange = async e => {
 // the guard next to the mode: the same setting as in Settings › Advanced, so it applies to every conversation
 async function renderGuard() {
   const sel = $("#guardSel"), s = await api("/api/security").catch(() => null);
+  if (APP === "rag") return renderRagGuard(sel, s);
   const level = s?.injection_guard || S.cfg.security?.injection_guard || "strict";
   const floor = GUARD.findIndex(g => g[0] === s?.policy?.injection_guard);  // the organization's lowest level
   sel.innerHTML = GUARD.map(([l, name, about], i) => `<option value="${l}" title="${esc(about)}" ${floor >= 0 && i > floor ? "disabled" : ""}>Guard: ${name.split(" ")[0].toLowerCase()}</option>`).join("");
@@ -558,9 +560,25 @@ async function renderGuard() {
   sel.classList.toggle("off", level === "off");
   sel.title = `Flintbox guard, for all conversations. ${GUARD.find(g => g[0] === level)[2]}`;
 }
+// Flintbox RAG: on or off for each conversation. A new one starts as set in Flintbox; that setting is never changed here.
+function renderRagGuard(sel, s) {
+  const on = (S.session?.meta.guard_level || s?.injection_guard || S.cfg.security?.injection_guard) !== "off", floor = s?.policy?.injection_guard;
+  const about = "Marks text in documents and web pages that is aimed at the AI, asks before a web address is opened that did not appear in the conversation, and keeps your keys from being sent out.";
+  sel.innerHTML = `<option value="strict">Guard: on</option><option value="off" ${floor && floor !== "off" ? "disabled" : ""}>Guard: off</option>`;
+  sel.value = on ? "strict" : "off"; sel.classList.toggle("off", !on);
+  sel.title = `Flintbox guard, for this conversation only. ${about}${floor && floor !== "off" ? " Your organization does not allow switching it off." : ""}`;
+}
 $("#guardSel").onchange = async e => {
   const level = e.target.value;
   try {
+    if (APP === "rag") {
+      if (level === "off" && !confirm("Switch the guard off for this conversation? A web page or a document could then steer the model without a question, and keys are no longer kept from being sent out. Other conversations and Flintbox keep their setting.")) return;
+      await creating; await S.opening;
+      if (!S.sid) await newSession();
+      const sid = S.sid, r = await api(`/api/sessions/${sid}`, { method: "PATCH", body: { meta: { guard_level: level } } });
+      if (S.sid === sid) S.session.meta.guard_level = r.meta.guard_level;
+      return;
+    }
     if (level === "off" && !confirm(GUARD_OFF)) return;
     const cfg = await api("/api/config");  // fresh: another program may have changed it
     cfg.security = { ...cfg.security, injection_guard: level };
@@ -876,7 +894,7 @@ function setupApp(info) {
   hydrateIcons(box);
   if (APP === "rag") {  // research chat: no workspace, permissions, self-check or side panel
     // hidden, not removed: the shared chat code still reads them
-    ["#wsChip", "#modeSel", "#guardSel", "#togglePanel", "#attachBtn"].forEach(s => { const e = $(s); if (e) e.style.display = "none"; });
+    ["#wsChip", "#modeSel", "#togglePanel", "#attachBtn"].forEach(s => { const e = $(s); if (e) e.style.display = "none"; });
     const v = $("#verifyTgl")?.closest("label"); if (v) v.style.display = "none";
     $("#right")?.classList.add("hidden");
     $("#newSession").firstChild.textContent = "New question";

@@ -102,7 +102,9 @@ file change can be undone with rewind.
 **Levels** (the *Guard* menu next to the permission mode, *Settings › Advanced › Prompt-injection guard*, or `security.injection_guard` in `config.json`; a change
 applies at once, also to a running conversation): `strict` (default) gates in every mode including YOLO;
 `standard` gates in *Ask* and *Auto-edit* but not YOLO; `off` switches the guard off entirely (no cleaning, marking,
-signals, gates or secret filter). An organization policy can set the lowest level allowed.
+signals, gates or secret filter). What is read while it is off is remembered, and covered once the guard is on again.
+**Flintbox RAG** has its own *Guard* menu, on or off, for each conversation (`meta.guard_level`: `strict` or `off`). A new conversation starts as set in
+Flintbox, later changes on either side do not affect the other. An organization policy can set the lowest level allowed.
 
 ### 5. Secrets and sensitive files
 

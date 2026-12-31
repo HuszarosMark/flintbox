@@ -65,7 +65,7 @@ conversation searches, and whether the web may be used.]]
 | **Sidebar** | *New question* (<kbd>Ctrl</kbd>+<kbd>K</kbd>), *Knowledge bases*, *Knowledge graph*, the conversation search and your recent questions |
 | **Conversation** | Your questions and the answers, with the sources used |
 | **Sources bar** | The knowledge bases searched in this conversation and the *Web* switch; **Manage** opens the *Knowledge bases* page |
-| **Input box** | Your question, whether the model thinks first (*Thinking: auto / on / off*) and the model picker |
+| **Input box** | Your question, the *Guard* of this conversation (see *Privacy and where data goes*), whether the model thinks first (*Thinking: auto / on / off*) and the model picker |
 
 ## Your first knowledge base in four steps
 
@@ -560,7 +560,11 @@ chosen here; the embedding model per knowledge base.]]
   index and, with *Web* on, the web searches.
 - With a cloud model, the passages found for each question are sent to that service with the question.
 - **Text from outside is treated as data.** A document or website can contain sentences meant to steer AI models. The
-  guard marks such text, shows warning signs, and asks before risky actions. Keys never leave in a web request.
+  guard marks such text, shows warning signs, and asks before the model opens a web address that did not appear in the conversation. Your keys
+  never leave in a web request.
+- **The Guard menu** below the input box switches it on or off **for the open conversation**, at any time. A new conversation starts as set in
+  Flintbox. The two do not affect each other afterwards: switched off here, it stays on in Flintbox and in your other conversations. Leave it
+  on unless it gets in the way. There is no *Ask before changes* here, because the research chat cannot change files or run commands.
 - **Keys** are encrypted for your Windows account, other programs cannot use the program's local address without its
   access token, and an audit log records what was done. The *Flintbox User Manual*, chapter *Security and privacy*,
   explains all of it, including rules for companies.

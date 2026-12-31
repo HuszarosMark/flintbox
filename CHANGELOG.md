@@ -4,6 +4,14 @@ Versions follow [Semantic Versioning](https://semver.org) from 1.0.0 on: PATCH c
 something you rely on. The [versioning policy](VERSIONING.md) has the details. Before 1.0.0, patch builds were often not published
 separately; their changes are listed under the version they belong to.
 
+## Unreleased
+
+- **Flintbox RAG has a guard switch** next to the box for your question. It counts for the open conversation only and can be changed at any time.
+  Flintbox keeps its own setting, and a later change there does not change conversations that exist. Until now Flintbox RAG used the guard as
+  set in Flintbox, but did not show it: when it was off there, it was off here too, without a sign.
+- When the guard is switched on in the middle of a conversation, it also covers what was read while it was off. Before, only what came
+  afterwards was marked and counted.
+
 ## 1.4.0 – 2026-12-31
 
 - **Knowledge bases read pictures.** The printed text in photos of receipts, signs and labels and in screenshots is read by Windows, without a

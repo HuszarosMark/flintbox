@@ -193,7 +193,10 @@ class Agent:
         return bool(self.meta().get("web", True)) and policy.web_allowed()
 
     def guard_level(self) -> str:
-        return policy.guard_level((self.cfg.get("security") or {}).get("injection_guard", "strict"))
+        shared = (self.cfg.get("security") or {}).get("injection_guard", "strict")
+        if self.research():  # its own for each conversation; there are no permission modes, so it is on or off
+            return "off" if policy.guard_level(self.meta().get("guard_level") or shared) == "off" else "strict"
+        return policy.guard_level(shared)
 
     def guarded(self) -> bool:
         """Do the prompt-injection gates apply in the current permission mode?"""
@@ -201,7 +204,8 @@ class Agent:
         return lvl == "strict" or (lvl == "standard" and self.root.setting("permission_mode") != "yolo")
 
     def tainted(self) -> dict:
-        return self.root.meta().get("taint") or {}
+        """Which outside content the conversation has read; nothing while the guard is off."""
+        return {} if self.root.guard_level() == "off" else self.root.meta().get("taint") or {}
 
     def taint(self, source: str, why: str):
         root = self.root
@@ -492,6 +496,7 @@ class Agent:
         # moves on in steps of six messages: every change of an earlier message makes a local model read all after it again
         old = max(0, (n - 8) // 6 * 6)
         pending_ids: list[str] = []
+        off = self.root.guard_level() == "off"
         for i, m in enumerate(msgs):
             if m["role"] != "tool" and pending_ids:  # repair interrupted tool calls
                 out += [{"role": "tool", "tool_call_id": pid, "content": "Cancelled."} for pid in pending_ids]
@@ -520,8 +525,12 @@ class Agent:
                     c += ("\n(The pictures of this result are no longer shown.)" if images else
                           "\n(You cannot see the pictures of this result: the model in use does not read images.)")
                 g = m.get("guard") or {}
-                if g.get("untrusted"):
-                    c = guard.wrap(g.get("source") or m.get("name") or "a tool", c, g.get("signals"), g.get("id"))
+                signals = g.get("signals")
+                if g.get("unchecked") and not off:  # read while the guard was off
+                    c, signals = guard.clean(c)
+                    signals = [x for x in signals + guard.scan(c) if guard.is_external(m.get("name") or "") or x["kind"] in guard.STRONG]
+                if g.get("untrusted") and not (g.get("unchecked") and off):
+                    c = guard.wrap(g.get("source") or m.get("name") or "a tool", c, signals, g.get("id"))
                 out.append({"role": "tool", "tool_call_id": m["tool_call_id"], "content": c})
                 if i in show:
                     src = g.get("source") or m.get("name") or "a tool"
@@ -938,8 +947,9 @@ class Agent:
     def _inspect(self, t: Tool, args: dict, out: str) -> str:
         """Clean and check what a tool brought in; remember (self._guard) how to show it to the model."""
         self._guard = None
-        if self.root.guard_level() == "off" or not guard.needs_marking(t.name):
+        if not guard.needs_marking(t.name):
             return out
+        off, raw = self.root.guard_level() == "off", out
         out, found = guard.clean(out)
         signals = found + guard.scan(out)
         external = guard.is_external(t.name, t.risk)
@@ -955,8 +965,12 @@ class Agent:
         elif args.get("path"):
             src = f"{t.name} {str(args.get('path'))[:120]}"
         self._guard = {"untrusted": True, "source": src, "signals": signals, "id": guard.nonce()}
+        if off:  # nothing changes and nothing is reported, but it is remembered: the guard may be switched on later
+            self._guard = {**self._guard, "signals": [], "unchecked": True}
         if external or signals:
             self.taint(src, "injection signals" if signals else "outside content")
+        if off:
+            return raw
         if signals:
             audit.log("injection_signal", session=self.root.session_id, tool=t.name, source=src,
                       signals=[x["label"] for x in signals], excerpt=signals[0].get("excerpt", ""))

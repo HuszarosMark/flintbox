@@ -42,7 +42,7 @@ print(api.get("/api/app").json())          # which program, which version
 | `POST /api/sessions` | `workspace` (folder), `permission_mode` (`plan`, `ask`, `auto_edit`, `yolo`), `incognito` | the new conversation; its `id` |
 | `GET /api/sessions` | `limit` (in the address, default 200) | the newest conversations and every pinned one |
 | `GET /api/sessions/{id}` | | the conversation with `messages` and `changed_files` |
-| `PATCH /api/sessions/{id}` | `title`, `workspace`, `meta` (e.g. `{"permission_mode": "ask"}`) | the conversation |
+| `PATCH /api/sessions/{id}` | `title`, `workspace`, `meta` (e.g. `{"permission_mode": "ask"}`; in Flintbox RAG also `{"guard_level": "strict"}` or `"off"`) | the conversation |
 | `POST /api/sessions/{id}/rewind` | `turn`, `conversation` (also remove the messages) | `restored`: the files put back; `not_restored`: files of 20 MB or more, of which no copy is kept; `in_use`: files another program has open |
 | `DELETE /api/sessions/{id}` | | `{"ok": true}` |
 

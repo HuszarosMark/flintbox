@@ -85,9 +85,10 @@ class Reader {}
 const session = (id, extra = {}) => ({ id, title: id, workspace: "C:\\w", messages: [], changed_files: [], running: false, meta: {}, ...extra });
 
 // The main page with the markup of index.html, without its start: `answer(method, path, body)` is the server.
-function page(answer, extra = []) {
+function page(answer, extra = [], app = "") {
   const d = dom(), calls = [], toasts = []; Socket.all = [];
   d.body.innerHTML = read("flintbox/static/index.html").replace(/[\s\S]*<body[^>]*>/, "").replace(/<script[\s\S]*?<\/script>|<!--[\s\S]*?-->/g, "");
+  if (app) d.document.documentElement.dataset.app = app;
   const cfg = { providers: [{ id: "p", name: "P", models: ["a", "b"] }], active: { provider: "p", model: "a" }, secrets: {}, web: { engine: "auto" }, default_workspace: "C:\\w", permission_mode: "ask", security: {} };
   const fetch = async (p, o = {}) => {
     const method = o.method || "GET", body = o.body ? JSON.parse(o.body) : undefined; calls.push({ method, path: p, body });
@@ -96,7 +97,7 @@ function page(answer, extra = []) {
     if (r instanceof Error) return { ok: false, statusText: "Error", text: async () => JSON.stringify({ detail: r.message }) };
     return { ok: true, json: async () => plain(r) };
   };
-  const src = read("flintbox/static/app.js").split("(async function boot()")[0] + "\n;globalThis.T = { S, openSession, newSession, renderSessions, loadSessions, showEmpty, handle };";
+  const src = read("flintbox/static/app.js").split("(async function boot()")[0] + "\n;globalThis.T = { S, openSession, newSession, renderSessions, loadSessions, showEmpty, handle, setupApp };";
   const ctx = { ...d, console, fetch, WebSocket: Socket, FileReader: Reader, localStorage: { getItem: () => null, setItem() {} }, location: { protocol: "http:", host: "127.0.0.1:1" }, URL, setTimeout, clearTimeout, setInterval: () => 0,
     confirm: () => true, matchMedia: () => ({ matches: false }), icon: () => "", hydrateIcons() {}, Perf: { event() {}, reset() {}, apply() {} } };
   ctx.window.Perf = ctx.Perf;
@@ -277,4 +278,63 @@ test("a new knowledge base takes a network folder that was typed but not added, 
   assert.deepEqual([made(), p.byId("nNetOut").textContent], [[], "nas has no shared folder called docs."]);
   ok = true; await p.byId("nGo").onclick(); await settle();
   assert.deepEqual(made(), [["\\\\nas\\docs"]]);
+});
+
+// ---------------------------------------------------------------- the guard of Flintbox RAG
+// Flintbox RAG with two conversations; `level` is the setting of Flintbox, `floor` the lowest level the organization allows
+function ragPage(level = "strict", floor = null, slow = null) {
+  const all = { a: session("a", { meta: { app: "rag", guard_level: "strict" } }), b: session("b", { meta: { app: "rag", guard_level: "off" } }) };
+  const p = page(async (m, u, b) => {
+    if (u === "/api/security") return { injection_guard: level, policy: { injection_guard: floor } };
+    if (m === "POST" && u === "/api/sessions") return all.n = session("n", { meta: { app: "rag", guard_level: level === "off" ? "off" : "strict" } });
+    const id = u.match(/^\/api\/sessions\/(\w+)$/)?.[1];
+    if (id && m === "PATCH") { await slow; Object.assign(all[id].meta, b.meta); }
+    return id ? all[id] : undefined;
+  }, [], "rag");
+  const sel = p.byId("guardSel");
+  return { ...p, sel, all, saved: () => p.calls.filter(c => c.method === "PATCH").map(c => [c.path, c.body.meta]), shared: () => p.calls.filter(c => c.method === "PUT") };
+}
+test("RAG: the guard menu is there and shows the open conversation's own setting", async () => {
+  const p = ragPage(); p.setupApp({ siblings: {} });
+  assert.notEqual(p.sel.style.display, "none"); assert.equal(p.byId("modeSel").style.display, "none");  // no permission mode: nothing to ask about
+  await p.openSession("a"); await settle(); assert.equal(p.sel.value, "strict");
+  await p.openSession("b"); await settle(); assert.equal(p.sel.value, "off"); assert.ok(p.sel.classList.contains("off"));
+  await p.openSession("a"); await settle(); assert.equal(p.sel.value, "strict"); assert.ok(!p.sel.classList.contains("off"));
+  assert.deepEqual(p.sel.options.map(o => o.val), ["strict", "off"]);
+});
+test("RAG: switching the guard changes only this conversation, never the setting of Flintbox", async () => {
+  const p = ragPage(); await p.openSession("a"); await settle();
+  await p.sel.change("off"); await settle();
+  assert.deepEqual(p.saved(), [["/api/sessions/a", { guard_level: "off" }]]);
+  assert.equal(p.sel.value, "off");
+  await p.sel.change("strict"); await settle();
+  assert.equal(p.all.a.meta.guard_level, "strict"); assert.equal(p.sel.value, "strict");
+  assert.deepEqual(p.shared(), []);
+});
+test("RAG: chosen before the first question, it counts for the new conversation", async () => {
+  const p = ragPage(); p.showEmpty(); await settle(); assert.equal(p.sel.value, "strict");
+  await p.sel.change("off"); await settle();
+  assert.deepEqual(p.saved(), [["/api/sessions/n", { guard_level: "off" }]]); assert.equal(p.sel.value, "off");
+});
+test("RAG: answering no leaves the guard on", async () => {
+  const p = ragPage(); p.ctx.confirm = () => false; await p.openSession("a"); await settle();
+  await p.sel.change("off"); await settle();
+  assert.deepEqual(p.saved(), []); assert.equal(p.sel.value, "strict");
+});
+test("RAG: another conversation opened while it is saved keeps its own guard", async () => {
+  const [slow, go] = later(), p = ragPage("strict", null, slow); await p.openSession("a"); await settle();
+  const change = p.sel.change("off"); await settle();
+  p.all.b.meta.guard_level = "strict"; await p.openSession("b"); await settle(); go(); await change; await settle();
+  assert.deepEqual(p.saved(), [["/api/sessions/a", { guard_level: "off" }]]);
+  assert.equal(p.S.session.meta.guard_level, "strict"); assert.equal(p.sel.value, "strict");
+});
+test("RAG: off cannot be chosen when the organization forbids it", async () => {
+  const p = ragPage("strict", "standard"); await p.openSession("a"); await settle();
+  assert.ok(p.sel.options[1].disabled); assert.ok(!ragPage().sel.options[1]?.disabled);
+});
+test("Flintbox: its guard menu still changes the setting for all conversations", async () => {
+  const p = page((m, u) => u === "/api/sessions/a" ? session("a") : undefined); await p.openSession("a"); await p.ctx.renderGuard();
+  await p.byId("guardSel").change("standard"); await settle();
+  assert.equal(p.calls.find(c => c.method === "PUT").body.security.injection_guard, "standard");
+  assert.ok(!p.calls.some(c => c.method === "PATCH"));
 });

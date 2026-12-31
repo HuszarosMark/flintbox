@@ -218,7 +218,9 @@ Flintbox RAG's chat is a constrained agent built for questions:
   3. Only then does it search and read the web, and only if web access is on.
 - **Citations:** `[n]` for knowledge-base excerpts with the document name, the URL for web pages. It says what it
   could not find instead of guessing.
-- **Per conversation:** which knowledge bases are searched, and whether web access is allowed (bar above the input).
+- **Per conversation:** which knowledge bases are searched, whether web access is allowed (bar above the input), and whether the
+  [guard](security.md#prompt-injection-guard) is on (menu below the input). A new conversation starts with the guard as set in Flintbox and is then
+  independent of it. There is no permission mode, because the chat has no tool that changes anything.
 
 Models that reason (Qwen3, QwQ-style `<think>` output) do this best. A small model gains the most from a knowledge
 base with a good embedding model.
