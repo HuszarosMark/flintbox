@@ -11,6 +11,8 @@ separately; their changes are listed under the version they belong to.
   set in Flintbox, but did not show it: when it was off there, it was off here too, without a sign.
 - When the guard is switched on in the middle of a conversation, it also covers what was read while it was off. Before, only what came
   afterwards was marked and counted.
+- The Flintbox RAG manual has a new chapter, *The pipeline in technical detail*: every step of indexing and searching with its numbers and
+  reasons, how the ranking model works, what runs at the same time, and what was measured.
 
 ## 1.4.0 – 2026-12-31
 

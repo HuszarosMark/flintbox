@@ -139,6 +139,9 @@ When embeddings are computed, every chunk is also prefixed with its document tit
 Knowledge bases made with 1.1.0 or older keep working as they are. Their page offers **Rebuild this knowledge base** once: that reads
 and embeds every document again in the new way.
 
+The reasons for all of this, what runs at the same time and what was tried and not taken are in the chapter *The pipeline in technical detail* of the
+[Flintbox RAG User Manual](manuals/Flintbox-RAG-User-Manual.pdf).
+
 ## Embeddings
 
 An embedding model is **optional and set per knowledge base**. Without one, search is keyword-only and still works

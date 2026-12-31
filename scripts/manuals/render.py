@@ -9,7 +9,7 @@ Besides standard Markdown (tables, `!!! note` admonitions) the sources use one s
 
     [[fig:image-name|Caption text]]          a screenshot from docs/manuals/images, full width
     [[fig:image-name|Caption text|60%]]      the same, at most as wide as given
-    [[arch:rag]]                             an architecture diagram (diagrams.py)
+    [[arch:rag]]                             an architecture diagram (diagrams.py: rag, ragindex, ragsearch, …)
 """
 from __future__ import annotations
 

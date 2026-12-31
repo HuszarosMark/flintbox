@@ -12,9 +12,9 @@ Follow the arrows. The shape and the colour of a box say what it is; a dashed ar
 |---|---|---|
 | **Structure-aware chunking** | Passages follow headings and pages, and a table keeps its column names in every part | *How a question is answered* |
 | **Hybrid search** | BM25 word search and embedding vectors, plus a search for codes and numbers | *Search modes and embeddings* |
-| **Reciprocal rank fusion** | Joins the lists by rank, so that scores which cannot be compared do not have to be | *How a question is answered* |
-| **Cross-encoder reranking** | A small model reads question and passage together. In our test the text for the model held the answer for 97 % of 225 questions with it, for 90 % without | *Search modes and embeddings* |
-| **1-bit vectors** | Large knowledge bases are searched roughly first, then exactly, and need far less memory | *Search modes and embeddings* |
+| **Reciprocal rank fusion** | Joins the lists by rank, so that scores which cannot be compared do not have to be | *The pipeline in technical detail* |
+| **Cross-encoder reranking** | A small model reads question and passage together. In our test the text for the model held the answer for 97 % of 225 questions with it, for 90 % without | *The pipeline in technical detail* |
+| **1-bit vectors** | Large knowledge bases are searched roughly first, then exactly, and need far less memory | *The pipeline in technical detail* |
 | **Agentic retrieval** | The research chat rewords the question and searches again when the first passages do not answer it | *Asking questions* |
 | **Knowledge graph** | Word statistics (NPMI) and community detection (Louvain) show topics, without a language model | *The knowledge graph* |
 
@@ -336,7 +336,8 @@ For a question, these searches run:
 | **Meaning** | The question is turned into a vector by the same embedding model, and the chunks with the most similar vectors are taken (cosine similarity). | the best 40 |
 
 The lists are merged by **reciprocal rank fusion**: every chunk gets a weight / (60 + its rank) from each list it is in,
-and the scores are added. The weight is 1 for keywords, 1.5 for meaning and 2 for identifiers.
+and the scores are added. The weight is 1 for keywords, 1.5 for meaning and 2 for identifiers. Every step with its reasons is in the next chapter,
+*The pipeline in technical detail*.
 
 With the **ranking model** (see *Search modes and embeddings*), the first chunks (up to 24) are then read once more together with
 the question and sorted by how well they answer it. The **best 8** go to the model, with their document name and position (*part 3 of 12*) and the
@@ -362,6 +363,178 @@ The model receives the passages as numbered sources and the instruction to answe
 statement. If the first passages do not answer the question, it searches again with other words – you see each search
 as a line in the answer. Only when the knowledge bases do not have the answer, and only with *Web* switched on, does
 it search the web. Asked something the sources do not cover, it says so.
+
+# The pipeline in technical detail
+
+<p class="lead">What happens at every step, with the exact numbers, the reason for each choice, and what runs at the same time. You do not need this
+chapter to use Flintbox RAG. It is for those who want to know, compare or tune.</p>
+
+There are two pipelines. **Indexing** runs when documents change and may take minutes. **Searching** runs for every question and must be quick. So
+all work that can be done ahead belongs to indexing.
+
+## Indexing, step by step
+
+[[arch:ragindex]]
+
+| Step | How | Why this way |
+|---|---|---|
+| **1. Find what changed** | Files by their modification time, web pages by a SHA-1 of their text. Unchanged ones are skipped. | Reading and embedding cost the most. A refresh of an unchanged folder takes seconds. |
+| **2. Read** | Every format becomes plain text with three marks: headings (`# …`), tables (one line per row, the cells between vertical bars) and places (`[page 3]`, `[slide 2]`, `[sheet Prices]`). A PDF page with fewer than 15 letters and digits counts as scanned and goes through the text recognition of Windows, up to 300 pages per PDF. Headers and footers that more than 60 % of the pages share are dropped. | The next step needs to know where a section, a table or a page begins. A footer on every page would match every search. |
+| **3. Cut** | Chunks of at most about 400 characters, 800 without an embedding model; see below. | A vector stands for the whole chunk. The fewer topics in it, the more exact it is. |
+| **4. Embed** | Title and chunk go to the embedding model, 32 chunks per request. Models trained with task prefixes get them (*nomic*, *E5*; *mxbai* for questions only). | The title says what a chunk is about when its text does not. Batches use the graphics card better than single texts. |
+| **5. Store** | One SQLite file: the text, a full-text index (FTS5) and the vector, brought to length 1, as 32-bit numbers. Each document is one transaction. | No database server to install. After a crash a document is there in its old or its new form, never half. With vectors of length 1, cosine similarity is a plain dot product. |
+
+### How a text is cut
+
+The size is only a limit. The structure of the document decides first:
+
+1. A chunk ends before a **heading** when it already has a third of the size, and at a **new page or slide** likewise. Very short sections stay
+   together, because a chunk with ten words has little to be found by.
+2. The first line says **where the chunk is from**: `[page 3] Travel rules › Hotels`. *Breakfast is included* alone says nothing; with
+   its headings it can be found and cited.
+3. A **table** is cut between rows, and every part repeats the column names. Without them, `| KX-40 | 12 | 3.5 |` would be three meaningless values.
+4. A **paragraph** that is too long is cut at line breaks, then at the ends of sentences, and only then in the middle. Neighbouring pieces overlap by up to a tenth of the
+   size (40 characters of 400), so that a thought on the border is not lost.
+5. Pieces of 20 characters or less are dropped. A picture with a short label is kept.
+
+### Why 400 characters
+
+Small chunks are found better, large ones tell the model more. Flintbox separates the two: it **searches in small chunks and
+gives the model their surroundings** (step 6 of the search). Measured on 90 questions, with an embedding model and without the ranking model:
+
+| Chunk size | The answer is in the 9,000 characters for the model |
+|---|---|
+| **400** | **97 %** |
+| 800 | 90 % |
+| 1,600 | 89 % |
+
+Without an embedding model it is the other way round, 800 is best: a search by words needs several of the question's words in the same chunk.
+
+## Searching, step by step
+
+[[arch:ragsearch]]
+
+| Step | How | Why this way |
+|---|---|---|
+| **1. By words** | Full-text index, ranked by BM25; at most 16 words joined with OR; the best 40 of all chosen knowledge bases together | Exact, needs no model, and strong with names and technical terms |
+| **2. By identifier** | Up to 8 part numbers, codes and versions from the question, exactly as written; the best 10 | The word search would split `KX-40` into `kx` and `40` and drop both, because they are shorter than three characters |
+| **3. By meaning** | The question's vector is compared with all vectors; the best 40 of **each** knowledge base | Finds other wordings and other languages |
+| **4. Join** | Reciprocal rank fusion | The scores of the lists cannot be compared, their ranks can |
+| **5. Rank again** | The ranking model reads the question with up to 24 chunks | The most accurate judgement, too slow for all chunks |
+| **6. Widen** | The best 8, with the chunk before and after each, up to 9,000 characters | Found by small chunks, answered from larger ones |
+
+### Joining the lists: reciprocal rank fusion
+
+BM25 gives scores such as 14.2, cosine similarity such as 0.71. Adding them would be meaningless, and scaling them depends on the question. Rank
+fusion looks only at the place in each list. The first place has the rank 0:
+
+`score = 1 / (60 + rank by words) + 2 / (60 + rank by identifier) + 1.5 / (60 + rank by meaning)`
+
+A list that does not have the chunk adds nothing. Three examples:
+
+| Chunk | Calculation | Score |
+|---|---|---|
+| First by meaning, fifth by words | 1.5/60 + 1/64 | **0.0406** |
+| First by identifier only | 2/60 | 0.0333 |
+| First by words only | 1/60 | 0.0167 |
+
+- **The 60** is the usual value for this method. It makes the lists flat: being found by two searches counts more than the first place in one.
+- **Identifiers count double**, because whoever writes `E-217` means exactly that.
+- **Meaning counts one and a half times**, because it also finds what is worded differently.
+
+### The ranking model: reranking
+
+The embedding model is a *bi-encoder*: it turns question and chunk into vectors **separately**. That is why the chunks can be prepared and
+thousands be compared at once. The price is accuracy, for the chunk's vector was made without knowing the question.
+
+The ranking model is a *cross-encoder*: it reads question and chunk **together** and gives one number for how well the one answers the other. It notices
+that a passage has the right words but answers something else. Nothing can be prepared, so it only gets the best results of step 4.
+
+| Property | Value | Why |
+|---|---|---|
+| Model | `bge-reranker-v2-m3`, Q4_K_M, 438 MB | Multilingual, free licence (Apache 2.0), small enough for a processor |
+| Reads | Up to 24 chunks: 9,600 characters in all, but always at least 12; at most 2,400 of each | 12 → 24 raised the hits on 90 questions from 89 to 96 %; 48 take twice as long and are no better |
+| Runs on | The processor, with half of its threads and at most 8 | The graphics memory stays free for the chat model |
+| Time | About 3 seconds more per search on a laptop (i7-11800H) | It reads all the text of 24 chunks; comparing vectors is only arithmetic |
+| Starts | With the first search that needs it; stops after 10 idle minutes | No memory in use while nobody asks. The first question takes longer |
+| When it fails | The order of step 4 is used, and it is tried again after 5 minutes | A search must never fail because of an extra |
+
+Its order **replaces** that of step 4; the two are not mixed. What it did not read stays behind what it read.
+
+### Large knowledge bases: 1-bit vectors
+
+A vector of bge-m3 has 1,024 numbers, which is 4 kB per chunk. Up to 256 MB, about 65,000 chunks, a knowledge base stays complete in memory and is compared
+exactly. Above that, Flintbox keeps only the **sign of each number**, 1/32 of the size. Comparing signs is very fast but rough. So it only
+chooses 800 candidates, whose complete vectors are then read from the disk and compared exactly. All knowledge bases together may use about 1 GB; the one that was not
+used for longest gives way first.
+
+There is no approximate index such as HNSW: at this size it is not needed, it would take more memory, and it would have to be maintained with every change.
+
+### Surroundings
+
+For each of the 8 results Flintbox also takes the chunk before and after, the best result first, as long as everything fits into 9,000 characters. Chunks that touch
+become one excerpt, without the doubled overlap. Table rows get no neighbours: the row next to them is about something else.
+
+### From excerpts to the answer
+
+Your question is searched **before** the model starts, so even a small model that does not use tools well gets the passages. They are numbered and marked as
+outside text (see *Privacy and where data goes*). If they are not enough, the model searches again in other words. Such a search returns 6 results unless the model asks for
+another number (15 at most), within half the context length of the chat model counted in characters, at least 3,000 and at most 14,000.
+
+## What runs at the same time, and what does not
+
+| Part | At the same time | Why |
+|---|---|---|
+| **Pages of a website** | 6 requests per site | Quick, without burdening the site |
+| **Embedding** | 32 chunks in one request, one request after the other | The model server computes them together; more requests would only wait there |
+| **Picture descriptions** | 2 at a time; the text in pictures is read ahead for 20 | A vision model on a small graphics card has no room for more |
+| **Ranking model** | 4 chunks at a time, on up to 8 threads | Uses the processor without blocking the computer |
+| **Comparing vectors** | All chunks in one calculation (NumPy) | A single matrix product |
+| **Several knowledge bases** | Each has its own index run | They do not depend on each other |
+| **Searching while indexing** | Yes | SQLite's write-ahead log lets others read while one writes |
+| **Documents of one knowledge base** | No, one after the other | The embedding model is the bottleneck, and a stopped run has a clear state |
+| **The searches by words, identifier and meaning** | No, one after the other | Together with embedding the question they take under 0.1 s in the measurement; the ranking model takes 3 s |
+| **Several searches by the model** | No, one after the other | The model decides about the next one from the result |
+
+All of this happens in the background: the window stays usable while documents are indexed.
+
+## When a part is missing
+
+| Missing | What happens |
+|---|---|
+| No embedding model chosen | Search by words and identifier; the chunks are 800 characters long |
+| The embedding server does not answer a search | Search by words and identifier for this question |
+| The embedding server fails while indexing | The run stops with a message. Finished documents stay, the rest follows with the next run |
+| The ranking model is not there or fails | The order of the rank fusion |
+| A network folder is gone | Its documents stay in the knowledge base and can be searched |
+
+## How good it is, and what was not taken
+
+Measured with 225 questions in Hungarian and English. *Found* means that the exact passage with the answer is in the text the chat model gets.
+
+| | Found | Time per search |
+|---|---|---|
+| Without the ranking model | 90 % | under 0.1 s |
+| **With the ranking model** | **97 %** | 3.1 to 3.4 s |
+
+With the passage there, Qwen4-35B-A3B gave a right answer to 96 % of the questions, with thinking to 99 %. When an answer is wrong, it is therefore most often the search that missed.
+
+| Tried | Result | Decision |
+|---|---|---|
+| Three wordings of each question, searched separately | 2 % more on one set, none on the other, one second slower | Not taken |
+| 36 or 48 chunks for the ranking model | Not better, up to twice as slow | Stays at 24 |
+| Chunks of 1,600 characters | Fewer answers fit into the text for the model | 400, or 800 without an embedding model |
+
+The questions, the scripts and all results are in the repository: *docs/search-test.md* and *scripts/rag_eval*. Your documents are different; judge by your own questions.
+
+## What you can change
+
+| Setting | Where | Effect |
+|---|---|---|
+| Embedding model | Details of a knowledge base › *Search mode* | Adds the search by meaning; everything is embedded again |
+| Ranking model | *Knowledge bases* › *Rank the results again with a small model* | 90 → 97 % found in our test, about 3 seconds more |
+| `rag.k` (8) | `config.json` | Number of results for the first search of a question |
+| `rag.max_chars` (9,000) | `config.json` | Characters for the model. More helps only if its context has room |
 
 # Search modes and embeddings
 
