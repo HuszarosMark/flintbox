@@ -233,15 +233,17 @@ def truncate_messages(sid: str, from_turn: int):
     c.commit()
 
 
-def search(query: str, limit=20, exclude: str | None = None) -> list[dict]:
+def search(query: str, limit=20, exclude: str | None = None, rag: bool | None = None) -> list[dict]:
+    """The best matches, without those of the conversation `exclude`. rag: only of Flintbox RAG (True) or of the others (False)."""
     q = " ".join(f'"{w}"' for w in query.replace('"', " ").split() if w)
     if not q:
         return []
     rows = db().execute(
         "SELECT f.session_id, f.message_id, snippet(messages_fts, 0, '[', ']', '…', 16) AS snip, s.title, s.updated "
-        "FROM messages_fts f JOIN sessions s ON s.id=f.session_id WHERE messages_fts MATCH ? "
-        "ORDER BY rank LIMIT ?", (q, limit * 2)).fetchall()
-    return [dict(r) for r in rows if r["session_id"] != exclude][:limit]
+        "FROM messages_fts f JOIN sessions s ON s.id=f.session_id WHERE messages_fts MATCH ? AND f.session_id<>? "
+        "AND (? IS NULL OR (COALESCE(CASE WHEN json_valid(s.meta) THEN json_extract(s.meta, '$.app') END, 'core')='rag')=?) "
+        "ORDER BY rank LIMIT ?", (q, exclude or "", rag, rag, limit)).fetchall()
+    return [dict(r) for r in rows]
 
 
 # ---- checkpoints (file rewind) ----

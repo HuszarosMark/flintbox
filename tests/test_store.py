@@ -43,3 +43,24 @@ def test_rewind_restores_changed_and_removes_created_files(workspace):
     assert existing.read_text(encoding="utf-8") == "original"
     assert not created.exists()
     assert len(restored) == 2
+
+
+def test_search_is_not_filled_by_the_present_conversation(workspace, ctx, run, monkeypatch):
+    """What was agreed earlier is found, however often the word is in this conversation, or in those of the other program."""
+    from flintbox import apps, server
+    from flintbox.tools import hermes
+    old = store.create_session(str(workspace), "Old one")["id"]
+    kb = store.create_session(str(workspace), "RAG one", meta={"app": "rag"})["id"]
+    store.add_message(old, {"role": "user", "content": "The zirconpump has its bearing changed every 4000 hours, as we agreed after long talks with the maker."}, 1)
+    for i in range(130):
+        store.add_message(ctx.session_id, {"role": "user", "content": f"zirconpump {i}"}, i)
+        store.add_message(kb, {"role": "user", "content": f"zirconpump {i}"}, i)
+    hits = store.search("zirconpump", limit=10, exclude=ctx.session_id, rag=False)
+    assert [h["session_id"] for h in hits] == [old]
+    assert len(store.search("zirconpump", limit=7)) == 7 and store.search("") == []
+    monkeypatch.setattr(apps, "APP", "rag")
+    assert {h["session_id"] for h in run(server.search("zirconpump"))} == {kb}
+    monkeypatch.setattr(apps, "APP", "core")
+    assert kb not in {h["session_id"] for h in run(server.search("zirconpump"))}
+    store.delete_session(kb)
+    assert "4000" in run(hermes.session_search(ctx, "zirconpump"))

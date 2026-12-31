@@ -577,12 +577,7 @@ async def rewind(sid: str, body: dict = Body(...)):
 
 @app.get("/api/search")
 async def search(q: str):
-    out = []
-    for r in store.search(q, limit=60):
-        s = store.get_session(r["session_id"])
-        if s and _mine(s["meta"].get("app", "core")):
-            out.append(r)
-    return out[:30]
+    return store.search(q, limit=30, rag=apps.APP == "rag")
 
 
 @app.get("/api/perf")

@@ -11,6 +11,8 @@ separately; their changes are listed under the version they belong to.
 - The guard breaks up the control tokens of Mistral (`[SYSTEM_PROMPT]`, `[/TOOL_RESULTS]`…) and Gemma 4 (`<|turn>`…) in outside text too, so that a page
   cannot begin a turn of its own with these models.
 - An error that a connector answers with is treated as outside text by the guard, like its results: cleaned, marked, and commands ask afterwards.
+- The search in past conversations, by the agent and in the sidebar, found nothing when the present conversation or those of the other program (Flintbox
+  or Flintbox RAG) had many matches themselves.
 
 ## 1.5.3 – 2026-12-31
 
