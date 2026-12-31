@@ -4,6 +4,11 @@ Versions follow [Semantic Versioning](https://semver.org) from 1.0.0 on: PATCH c
 something you rely on. The [versioning policy](VERSIONING.md) has the details. Before 1.0.0, patch builds were often not published
 separately; their changes are listed under the version they belong to.
 
+## Unreleased
+
+- *Settings › Data and backups*: going back to the state before a restore, after more than one restore, emptied the data and deleted that
+  safety copy, with the message that it was restored. A copy that is being restored is kept now.
+
 ## 1.5.1 – 2026-12-31
 
 - The last page of the setup also offers to launch Flintbox Serve. Until now it did so only when Flintbox itself was not installed.

@@ -269,6 +269,32 @@ def test_over_the_api_a_deleted_conversation_comes_back(workspace):
     assert made not in {b["file"] for b in datafiles.backups()}
 
 
+@pytest.mark.parametrize("key", ["conversations", "settings"])
+def test_going_back_to_the_state_before_several_restores(key, tmp_path):
+    """Only two safety copies are kept. The one that is being restored is not deleted to make room for the next."""
+    def state():
+        return config.load()["secrets"].get("MINE") if key == "settings" else sorted(s["title"] for s in store.list_sessions())
+
+    def change(text):
+        if key == "settings":
+            cfg = config.load()
+            cfg["secrets"]["MINE"] = text
+            config.save(cfg)
+        else:
+            store.create_session(str(tmp_path), text)
+    change("old")
+    old = datafiles.backup(key)["file"]
+    change("precious")
+    before = state()
+    time.sleep(1.1)  # the names of the copies have seconds
+    undo = datafiles.restore(old)["undo"]
+    time.sleep(1.1)
+    datafiles.restore(old)  # another try
+    time.sleep(1.1)
+    datafiles.restore(undo)
+    assert state() == before and (datafiles.BACKUPS / undo).stat().st_size > 0
+
+
 def test_the_search_sees_a_restored_knowledge_base(run):
     c = rag.create_collection("restore-me", "")["id"]
     rag.db().execute("INSERT INTO chunks(coll, doc, ord, text) VALUES(?, 1, 0, 'zq7 zeppelin')", (c,))

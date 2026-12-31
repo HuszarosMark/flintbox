@@ -205,7 +205,8 @@ def _target(key: str, reason: str, suffix: str) -> Path:
     return f
 
 
-def _backup(key: str, reason: str, path: Path | None = None) -> Path:
+def _backup(key: str, reason: str, path: Path | None = None, keep: str = "") -> Path:
+    """keep: a backup that is in use and must not be deleted as one too many."""
     path = Path(path or FILES[key][0])
     if not path.exists():
         raise DataError(f"{FILES[key][1]}: there is nothing to back up yet")
@@ -236,7 +237,8 @@ def _backup(key: str, reason: str, path: Path | None = None) -> Path:
     finally:
         part.unlink(missing_ok=True)
     for old in [b for b in backups(key) if b["reason"] == reason][KEEP.get(reason, 10 ** 6):]:
-        (BACKUPS / old["file"]).unlink(missing_ok=True)
+        if old["file"] != keep:
+            (BACKUPS / old["file"]).unlink(missing_ok=True)
     return out
 
 
@@ -343,7 +345,7 @@ def restore(file: str) -> dict:
         undo = None
         if path.exists() and path.stat().st_size:
             try:
-                undo = _backup(key, "restore").name
+                undo = _backup(key, "restore", keep=file).name
             except DataError as e:
                 if _good(path):  # not damaged, so another reason: do not overwrite what cannot be brought back
                     raise
@@ -355,7 +357,7 @@ def restore(file: str) -> dict:
         if path.exists() and not _readable(path):
             _replace_damaged(key, path)
         path.parent.mkdir(parents=True, exist_ok=True)
-        a, c = sqlite3.connect(src), _connect(path, 5)
+        a, c = sqlite3.connect(f"{src.as_uri()}?mode=ro", uri=True), _connect(path, 5)  # ro: a file that is gone is an error, not an empty database
         try:
             a.backup(c)
         except sqlite3.OperationalError:
