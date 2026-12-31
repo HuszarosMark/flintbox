@@ -17,6 +17,8 @@ separately; their changes are listed under the version they belong to.
   opened again. Conversations that were locked this way open now.
 - A command that starts another program, such as `Start-Process -NoNewWindow` for a server, is over when it is over. The agent waited until the time
   limit and lost the output. After a time limit it also gets what the command had printed until then.
+- Knowledge bases and Data Prep from a website: a site with endless addresses without a text of their own, such as an empty calendar with *next month*,
+  was crawled until you pressed Stop. The crawl ends after five times the page limit now, and says so.
 
 ## 1.5.3 – 2026-12-31
 

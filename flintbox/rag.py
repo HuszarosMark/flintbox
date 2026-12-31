@@ -759,7 +759,8 @@ async def crawl(start: str, depth: int = -1, max_pages: int = WEB_MAX, should_st
     Yields (url, title, text). depth: -1 = unlimited, 0 = only the start page. `stats` counts the pages that could not
     be downloaded, by reason ("HTTP 403", "robots.txt", "error"). `trouble` collects addresses: "busy" (no answer now: too
     many requests, a server error, a timeout), "damaged" (a document that cannot be read), "gone" (404, 410), "refused" (401 or 403 for a
-    page known from before) and "sitemaps" (they did not answer now). `indexed`: pages known from before; when not everything could be
+    page known from before) "sitemaps" (they did not answer now) and "endless" (the number of addresses
+    asked for, when the crawl was ended because hardly any had a text of its own). `indexed`: pages known from before; when not everything could be
     read, those that were not met are asked for one by one, to find out which are gone."""
     st = stats if stats is not None else {}
     trouble = trouble if trouble is not None else {}
@@ -816,8 +817,11 @@ async def crawl(start: str, depth: int = -1, max_pages: int = WEB_MAX, should_st
                     return u, None, str(e)[:160]
                 return u, r, None
 
-        retried = False
+        retried, asked, most = False, 0, max_pages * 5 + 200  # pages without a text of their own do not count as pages
         while (queue or (busy and not retried)) and done < max_pages:
+            if asked >= most:  # a calendar with "next month" for ever, or "not found" pages that link to more of them
+                trouble["endless"] = asked
+                break
             if not queue:  # the site was busy: once more, after a pause
                 retried = True
                 await asyncio.sleep(WEB_PAUSE)
@@ -832,6 +836,7 @@ async def crawl(start: str, depth: int = -1, max_pages: int = WEB_MAX, should_st
             if len(ok) < len(batch):
                 st["robots.txt"] = st.get("robots.txt", 0) + len(batch) - len(ok)
             batch = ok
+            asked += len(batch)
             results = await asyncio.gather(*(fetch(u) for u, _ in batch))
             for (u, d), (_, r, err) in zip(batch, results):
                 if done >= max_pages:
@@ -1304,7 +1309,7 @@ def start_index(cid: str, full: bool = False, paths: set[str] | None = None, loc
                         await failed(url, e)
                 # a site that has no sitemap may answer with an error every time: that matters only when pages are missing
                 lost = trouble["sitemaps"] and any(p not in seen and p not in trouble["gone"] and _in_scope(p, _scope(w)) for p in known)
-                whole = not (trouble["busy"] or trouble["refused"] or lost)
+                whole = not (trouble["busy"] or trouble["refused"] or lost or trouble.get("endless"))
                 seen.update(trouble["damaged"])  # what was read from it before stays
             except (asyncio.CancelledError, Superseded):
                 raise
@@ -1320,6 +1325,10 @@ def start_index(cid: str, full: bool = False, paths: set[str] | None = None, loc
                 scope = _scope(w)
                 seen.update(p for p in known if (p == w or _in_scope(p, scope)) and p not in trouble.get("gone", ()))
                 if not errors or not errors[-1].startswith(w):
+                    if n := trouble.get("endless"):
+                        st = {f"{n:,} addresses were asked for, most without a text of their own, such as an empty calendar. The crawl ended there": 0}
+                        errors.append(f"{w}: {next(iter(st))}; what was indexed before stays")
+                        continue
                     if trouble.get("sitemaps") and not trouble.get("busy") and not trouble.get("refused"):
                         st = {"sitemap that did not answer": len(trouble["sitemaps"])}
                     why = ", ".join(f"{n} × {k}" for k, n in st.items() if n > 0 and k not in ("robots.txt", "HTTP 404", "HTTP 410", "unreadable document"))

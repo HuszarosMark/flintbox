@@ -573,3 +573,43 @@ def test_a_sitemap_that_hangs_is_asked_once(run):
     finally:
         rag.WEB_PAUSE = before
     assert asked == ["/sitemap.xml", "/sitemap.xml", "/sitemap_index.xml"]
+
+
+def test_a_site_with_endless_empty_pages_comes_to_an_end(run, monkeypatch, tmp_path):
+    """An empty calendar links to the next month for ever. Such pages do not count towards the page limit, and the crawl went on until Stop."""
+    asked = []
+
+    def answer(req):
+        if req.url.path == "/":
+            return httpx.Response(200, headers={"content-type": "text/html"}, content=_html("start", "/real", "/cal")[2].encode())
+        if req.url.path == "/real":
+            return httpx.Response(200, headers={"content-type": "text/html"}, content=_html("a real page")[2].encode())
+        if req.url.path != "/cal":
+            return httpx.Response(404)
+        asked.append(1)
+        m = int(req.url.params.get("month", 0))
+        return httpx.Response(200, headers={"content-type": "text/html"}, content=f"<title>Calendar</title><p>No events in this month. Please choose another month.</p>"
+                                                                                  f"<a href='/cal?month={m + 1}'>next</a>".encode())
+    monkeypatch.setattr(rag.httpx, "AsyncClient",
+                        lambda **kw: REAL_CLIENT(**{k: v for k, v in kw.items() if k != "limits"}, transport=httpx.MockTransport(answer)))
+    c = rag.create_collection(f"E {tmp_path.name}")["id"]
+    try:
+        rag.set_sources(c, add=["http://site.test/"], web={"max": 10})
+        t = run(_index(c))
+        assert t.status == "done" and 200 <= len(asked) <= 300 and len(_names(c)) == 3
+        assert "empty calendar" in " ".join(t.result["errors"])
+    finally:
+        rag.delete_collection(c)
+
+
+def test_a_site_with_many_equal_pages_is_read_to_its_end(web, run):
+    """The limit is far above what a site with some hundred copies needs."""
+    cid, site = web
+    rag.set_sources(cid, remove=["http://site.test/"])
+    rag.set_sources(cid, add=["http://site.test/"], web={"max": 20})
+    site["/"] = _html("start", *[f"/copy{i}" for i in range(250)], "/last")
+    for i in range(250):
+        site[f"/copy{i}"] = _html("the same")
+    site["/last"] = _html("last")
+    t = run(_index(cid))
+    assert "last" in _names(cid) and not t.result["errors"]
