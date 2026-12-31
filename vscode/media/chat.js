@@ -290,7 +290,7 @@
     c.querySelectorAll("[data-d]").forEach(btn => btn.onclick = () => {
       if (send({ type: "approval", id: ev.id, decision: btn.dataset.d, text: c.querySelector(".note").value })) approvalDone(ev.id, btn.dataset.d);
     });
-    const d = c.querySelector("[data-x=diff]"); if (d) d.onclick = () => tell("diff", { tool: ev.tool, args: a });
+    const d = c.querySelector("[data-x=diff]"); if (d) d.onclick = () => tell("diff", { tool: ev.tool, args: a, asked: true });
     const o = c.querySelector("[data-x=open]"); if (o) o.onclick = () => tell("open", { path: a.path });
     log.append(c); scroll();
     if (edit) tell("diff", { tool: ev.tool, args: a });

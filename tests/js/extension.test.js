@@ -73,3 +73,32 @@ test("activation shows no prompt and changes no settings", async () => {
   assert.deepEqual(fake.calls.filter(c => c[0] === "info" || c[0] === "update"), []);
   assert.deepEqual(fake.settings, { "flintbox.permissionMode": "auto_edit" });
 });
+
+// ---------------------------------------------------------------- the diff that opens by itself with the question
+const fs = require("node:fs");
+function extension(folder) {
+  const looked = [], shown = [], fake = { ...fs, existsSync: f => { looked.push(f); return false; }, readFileSync: f => { looked.push(f); return ""; } };
+  const uri = { from: o => ({ ...o, toString: () => JSON.stringify(o) }), file: f => ({ fsPath: f }), joinPath: () => "x", parse: x => x };
+  let provider; const nothing = () => ({ dispose() {} });
+  const vscode = { Uri: uri, ConfigurationTarget: { Global: 1 }, env: {}, languages: {},
+    workspace: { getConfiguration: () => ({ get() {}, inspect: () => ({}) }), registerTextDocumentContentProvider: nothing, textDocuments: [], workspaceFolders: [{ uri: { fsPath: folder } }] },
+    window: { createOutputChannel: () => ({ appendLine() {}, append() {} }), registerWebviewViewProvider: (_, x) => { provider = x; }, showErrorMessage() {}, showWarningMessage() {}, showInformationMessage() {} },
+    commands: { registerCommand: nothing, executeCommand: async (...a) => { shown.push(a[0]); } } };
+  const load = Module._load, file = path.resolve(__dirname, "../../vscode/extension.js");
+  Module._load = function (n, ...r) { return n === "vscode" ? vscode : n === "fs" ? fake : load.call(this, n, ...r); };
+  try { delete require.cache[file]; require(file).activate({ subscriptions: [], extensionUri: "x" }); } finally { Module._load = load; delete require.cache[file]; }
+  return { looked, shown, diff: (p, asked) => provider.onMessage({ type: "diff", tool: "write_file", args: { path: p, content: "x" }, asked }) };
+}
+test("a file on another computer is not looked at before the user asks for it", { skip: process.platform !== "win32" }, async () => {
+  for (const p of ["\\\\files.invalid\\share\\a.txt", "//files.invalid/share/a.txt", "\\\\?\\UNC\\files.invalid\\share\\a.txt"]) {
+    const x = extension("C:\\w");
+    await x.diff(p); assert.deepEqual([x.looked, x.shown], [[], []], p);
+    await x.diff(p, true); assert.equal(x.shown.length, 1);  // a click on "show diff" is the user's own decision
+  }
+});
+test("files of this computer and of an opened folder on a NAS show their diff at once", { skip: process.platform !== "win32" }, async () => {
+  for (const [folder, p] of [["C:\\w", "a.txt"], ["C:\\w", "D:\\other\\a.txt"], ["\\\\nas\\work\\project", "src\\a.txt"], ["\\\\nas\\work\\project", "\\\\nas\\work\\project\\a.txt"]]) {
+    const x = extension(folder); await x.diff(p); assert.equal(x.shown.length, 1, p);
+  }
+  const x = extension("\\\\nas\\work\\project"); await x.diff("\\\\nas\\private\\a.txt"); assert.equal(x.looked.length, 0);
+});

@@ -35,6 +35,8 @@ separately; their changes are listed under the version they belong to.
   *Uninstall*.
 - A model of the Flintbox engine whose port another program uses, or Windows has reserved, moves to a free one. It did so only when that program
   answered like a model server; otherwise every start failed with *couldn't bind*.
+- VS Code extension: the diff that opens with the question before a write looked at the file at once, also at a path on another computer, where Windows
+  then signs in with your account. For such a path it opens only when you click *show diff*.
 
 ## 1.5.3 – 2026-12-31
 

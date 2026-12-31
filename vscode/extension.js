@@ -213,8 +213,16 @@ function findText(text, old) {
   return src && one.test(text) ? { one, all: new RegExp(src, "g") } : null;
 }
 
-async function showDiff(tool, args) {
+// A path on another computer: only looking at it makes Windows sign in there. Not so for the opened folder, which may be on a NAS.
+function elsewhere(file) {
+  const rel = path.relative(workspaceDir(), file);
+  return /^[\\/]{2}/.test(file) && (rel.startsWith("..") || path.isAbsolute(rel));
+}
+
+// asked: the user clicked on "show diff"; otherwise the panel shows it by itself with the question
+async function showDiff(tool, args, asked) {
   const file = resolvePath(String(args.path || ""));
+  if (!asked && elsewhere(file)) return;
   let current = "";
   const exists = fs.existsSync(file);
   if (exists) current = fs.readFileSync(file, "utf8");
@@ -347,7 +355,7 @@ class ChatView {
         case "changed": fileChanged(resolvePath(m.path)); break;
         case "showChange": await showChange(m.url, m.sid, m.turn, m.path); break;
         case "problems": reply({ problems: problems(!!m.all) }); break;
-        case "diff": await showDiff(m.tool, m.args || {}); break;
+        case "diff": await showDiff(m.tool, m.args || {}, m.asked); break;
         case "open": {
           const doc = await vscode.workspace.openTextDocument(resolvePath(m.path));
           const ed = await vscode.window.showTextDocument(doc, { preview: true });
