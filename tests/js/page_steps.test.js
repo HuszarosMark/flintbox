@@ -496,3 +496,16 @@ test("VS Code: a chat of this folder is found behind many newer ones of others",
   p.S.workspace = "C:\\w"; await p.message({ type: "history" }); await settle();
   assert.deepEqual(p.byId("hist").querySelectorAll(".hitem").map(e => e.dataset.id), ["mine"]);
 });
+test("VS Code: a long answer is drawn a few times, and to its end", async () => {
+  const p = panel(); let drawn = 0; p.window.MD = { render: s => { drawn++; return `<p>${s}</p>`; } };
+  p.handle({ type: "turn_start" }); p.handle({ type: "assistant_start" });
+  for (let i = 0; i < 3000; i++) p.handle({ type: "text", delta: "w" + i + " " });
+  assert.ok(drawn < 100, `drawn ${drawn} times`);
+  for (let i = 0; i < 3000; i++) p.handle({ type: "thinking", delta: "t" + i + " " });
+  p.handle({ type: "assistant_end" }); p.handle({ type: "assistant_start" }); p.handle({ type: "text", delta: "second" }); p.handle({ type: "turn_end" });
+  await settle(150);
+  const [a, b] = p.log.querySelectorAll(".atext"), think = p.log.querySelector(".think");
+  assert.ok(drawn < 100, `drawn ${drawn} times`);
+  assert.match(a.textContent, /^w0 .* w2999 $/); assert.equal(b.textContent, "second");
+  assert.match(think.textContent, /t0 .* t2999 $/); assert.equal(think.hidden, false);
+});

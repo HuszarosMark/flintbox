@@ -229,7 +229,7 @@
   function assistantBlock() {
     const d = el("div", "msg asst");
     if (S.newTurn) { d.append(el("div", "who", '<span class="av">F</span>Flintbox')); S.newTurn = false; }
-    const think = el("details", "think"); think.hidden = true; think.innerHTML = "<summary>Reasoning</summary><div class='tbody'></div>";
+    const think = el("details", "think"); think.hidden = true; think.innerHTML = '<summary>Reasoning</summary><div class="tbody"></div>';
     const text = el("div", "atext");
     d.append(think, text);
     log.append(d);
@@ -355,12 +355,22 @@
     log.append(c); scroll();
   }
 
+  // The growing answer is drawn whole each time: at most every 60 ms, however fast its pieces come.
+  function draw(b) {
+    b.timer ||= setTimeout(() => {
+      b.timer = null;
+      if (b.rraw) { b.think.hidden = false; b.think.querySelector(".tbody").textContent = b.rraw; }
+      if (b.raw) b.text.innerHTML = md(b.raw);
+      scroll();
+    }, 60);
+  }
+
   function handle(ev) {
     switch (ev.type) {
       case "turn_start": S.speed = { tokens: 0, seconds: 0 }; setRunning(true); S.cur = null; S.newTurn = true; break;
       case "assistant_start": S.cur = assistantBlock(); break;
-      case "text": if (!S.cur) S.cur = assistantBlock(); S.cur.raw += ev.delta; S.cur.text.innerHTML = md(S.cur.raw); scroll(); break;
-      case "thinking": if (!S.cur) S.cur = assistantBlock(); S.cur.think.hidden = false; S.cur.rraw += ev.delta; S.cur.think.querySelector(".tbody").textContent = S.cur.rraw; break;
+      case "text": if (!S.cur) S.cur = assistantBlock(); S.cur.raw += ev.delta; draw(S.cur); break;
+      case "thinking": if (!S.cur) S.cur = assistantBlock(); S.cur.rraw += ev.delta; draw(S.cur); break;
       case "assistant_end": if (ev.cut_off) toast("The answer was cut off at the token limit. Send “continue” for the rest."); break;
       case "tool_call": toolCard(S.cur, ev); break;
       case "tool_result": toolResult(ev); break;
