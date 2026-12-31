@@ -76,7 +76,7 @@ def test_working_directory_outside_the_folder_asks():
 
 @pytest.mark.skipif(__import__("os").name != "nt", reason="Windows")
 @pytest.mark.parametrize("command", [
-    "Set-Content /Users/Public/x.txt hi", "echo hi > /tmp/x.txt", "echo hi >/tmp/x.txt", 'echo hi >> "/tmp/x.txt"', "cp a.txt /backup/a.txt", "mkdir /data", "cat /Windows/win.ini",
+    "Set-Content /Users/Public/x.txt hi", "echo hi > /no-such-top/x.txt", "echo hi >/no-such-top/x.txt", 'echo hi >> "/no-such-top/x.txt"', "echo hi > /no-such-top", "cp a.txt /no-such-top/a.txt", "mkdir /data", "cat /Windows/win.ini",
     "Copy-Item a.txt -Destination /srv/www/a.txt", "cd /; del *.txt", "cd \\; del *.txt", "cd 'Q:'; del *.txt", "cd Q:; del *.txt", "Q:; del *.txt", "Set-Location -Path Q:",
     "del ${env:USERPROFILE}/x", "type ${HOME}/x", "Set-Content ${HOME}\\x hi", "Set-Content ([Environment]::GetFolderPath('Desktop') + '\\x.txt') hi"])
 def test_other_spellings_of_places_outside_the_folder_ask(command):

@@ -47,7 +47,7 @@ _LOOKED_UP = re.compile(r"\bgetfolderpath\b|\bspecialfolder\b|\bgettemp(?:path|f
 # /Users/Public, /tmp/x: Windows takes them from the root of the drive. An option (/c, /p:Name=x) is none, and a text such as
 # "/api/users" only when it is written to or gone to, or when there is such a folder.
 _SLASHED = re.compile(r"""(?:^|[\s"'=(>;|&])(/(?!/)[^\s"'`|;&<>,)/:]+(?:/[^\s"'`|;&<>,)]*)?)""")
-_GOES_TO = re.compile(r"""(?:>|\b(?:cd|chdir|sl|pushd|set-location|push-location|mkdir|md|ni|new-item|sc|set-content|ac|add-content|out-file|tee|cp|copy|copy-item|cpi|mv|move|move-item|mi"""
+_GOES_TO = re.compile(r"""(?:>\s*|\b(?:cd|chdir|sl|pushd|set-location|push-location|mkdir|md|ni|new-item|sc|set-content|ac|add-content|out-file|tee|cp|copy|copy-item|cpi|mv|move|move-item|mi"""
                       r"""|del|erase|rm|remove-item|ri|touch)\b[^|;&\n]*?|-(?:path|literalpath|destination|filepath|outfile)\s+)["']?$""", re.I)
 _TOP = re.compile(r"""(?:^|[;|&({\n])\s*(?!echo\b|write-)[A-Za-z][\w-]*(?:\s+-\w+)*\s+["']?([\\/]|[A-Za-z]:)["']?(?=[\s;|&)]|$)""")  # cd /  del \  dir D:
 _DRIVE = re.compile(r"(?:^|[;|&({\n])\s*([A-Za-z]:)(?=\s*(?:[;|&)\n]|$))")  # D:; del *.txt
