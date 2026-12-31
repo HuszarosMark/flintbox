@@ -64,6 +64,25 @@ def to_wsl(p: str) -> str:
     return f"/mnt/{m.group(1).lower()}/" + m.group(2).replace("\\", "/")
 
 
+def on_network(p: str) -> bool:
+    """Is this Windows path on another computer (\\\\nas\\share, or a drive letter that stands for one)? WSL does not see such folders."""
+    p = str(p or "")
+    if re.match(r"^[\\/]{2}(?![?.][\\/])", p) or re.match(r"^\\\\\?\\UNC\\", p, re.I):
+        return True
+    if not IS_WIN or not re.match(r"^[A-Za-z]:", p):
+        return False
+    import ctypes
+    return ctypes.windll.kernel32.GetDriveTypeW(p[:2] + "\\") == 4  # DRIVE_REMOTE
+
+
+def check_folders(*paths):
+    """A run in WSL would take a network folder for a file name, and its result would end up somewhere else."""
+    for p in paths:
+        if p and on_network(p):
+            raise RuntimeError(f"The training environment in WSL cannot use the network folder {p}. Choose a folder on this computer, or switch the "
+                               "training environment to Windows (Settings of Model Builder).")
+
+
 def to_backend(obj, wsl: bool):
     """Every Windows path inside a config (nested) as the backend sees it."""
     if not wsl:

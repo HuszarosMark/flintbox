@@ -402,6 +402,8 @@ def start_train(cfg: dict) -> Job:
     if not cfg.get("hf_dataset") and not cfg.get("data_dir") and not (ds and ds.exists()):
         raise RuntimeError("Choose the training data")
     root = output_root(cfg)
+    if not machine and trainenv.is_wsl():
+        trainenv.check_folders(root, cfg.get("data_dir"), cfg.get("base_model"))
     if root:
         try:
             Path(root).expanduser().mkdir(parents=True, exist_ok=True)

@@ -492,6 +492,8 @@ async def _start_build(design: dict, force: bool) -> train.Job:
     if users and not force:
         raise GpuBusy(users)
     root = (design.get("out") or {}).get("root") or train.output_root()
+    if trainenv.is_wsl():
+        trainenv.check_folders(root, prep["dir"] if prep else "", design.get("teacher"))
     jid = time.strftime("%Y%m%d-%H%M%S-") + uuid.uuid4().hex[:4]
     od = (Path(root).expanduser() if root else train.JOBS / jid) / (train._safe(design["name"]) if root else "out")
     if root and od.exists() and any(od.iterdir()):

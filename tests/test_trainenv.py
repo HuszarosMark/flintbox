@@ -160,3 +160,29 @@ def test_setup_script_escapes_quotes_for_windows_powershell():
     ps1 = (Path(__file__).parent.parent / "packaging" / "setup-train-env.ps1").read_text(encoding="utf-8-sig")
     assert "PSVersion.Major -lt 7" in ps1 and "-replace '\"', '\\\"'" in ps1
     assert '"' in trainenv.BUILD_TOOLS  # the case that broke
+
+
+@pytest.mark.parametrize("path, far", [(r"\\nas\models", True), ("//nas/models", True), (r"\\?\UNC\nas\models", True), (r"C:\models", False), (r"\\?\C:\models", False),
+                                       ("", False), (None, False), ("Qwen/Qwen3-4B", False), ("/mnt/c/x", False)])
+def test_folders_on_another_computer(path, far):
+    assert trainenv.on_network(path) is far
+
+
+@pytest.mark.parametrize("where", ["output_root", "data_dir", "base_model"])
+def test_a_training_in_wsl_refuses_a_network_folder(monkeypatch, tmp_path, where):
+    """Linux took \\nas\models for a file name: hours of training went to an oddly named folder, and the run seemed to have no result."""
+    from flintbox import policy, train
+    monkeypatch.setattr(trainenv, "ready", lambda *a: True)
+    monkeypatch.setattr(policy, "check_model", lambda *a: None)
+    monkeypatch.setattr(trainenv, "is_wsl", lambda cfg=None: True)
+    before = {p.name for p in train.JOBS.glob("*")} if train.JOBS.exists() else set()
+    made = []
+    monkeypatch.setattr(train, "Job", lambda *a, **k: made.append(a) or 1 / 0)
+    cfg = {"name": "t", "base_model": "Qwen/Qwen3-4B", "data_dir": str(tmp_path), "output_root": str(tmp_path), where: r"\\nas.invalid\models"}
+    with pytest.raises(RuntimeError, match="network folder"):
+        train.start_train(cfg)
+    assert not made and ({p.name for p in train.JOBS.glob("*")} if train.JOBS.exists() else set()) == before
+    monkeypatch.setattr(trainenv, "is_wsl", lambda cfg=None: False)  # the environment in Windows can use it
+    if where != "output_root":
+        with pytest.raises(ZeroDivisionError):
+            train.start_train(cfg)

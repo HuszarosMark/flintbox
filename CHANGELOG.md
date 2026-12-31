@@ -47,6 +47,8 @@ separately; their changes are listed under the version they belong to.
   them. Only their Delete buttons could be reached.
 - Data Prep: chat examples from Hugging Face datasets that keep a text, a table or a system prompt in a column of its own (Dolly, text-to-SQL, OpenOrca) were
   taken without it, so they asked about something the model never saw. Prepare such data again to get it.
+- Model Builder with the training environment in WSL: an output or data folder on a NAS was not seen by Linux, and the result of the training ended up in an
+  oddly named folder. Such a folder is refused with a message before the training starts.
 
 ## 1.5.3 – 2026-12-31
 
