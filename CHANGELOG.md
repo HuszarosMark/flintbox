@@ -20,6 +20,7 @@ separately; their changes are listed under the version they belong to.
 - VS Code extension: when an open file could not be saved before a message, nothing said so, and the other open files, the open file's name and the selection were left out as
   well. The panel names the file now; Flintbox then works with the older text on the disk.
 - VS Code extension: the question before a command names the folder it will run in when the model chose one, as Flintbox does.
+- VS Code extension: *Open an earlier chat* did not list chats of the folder that were older than the 200 newest conversations of all folders and of Flintbox.
 
 ## 1.5.4 – 2026-12-31
 

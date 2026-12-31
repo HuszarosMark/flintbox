@@ -174,7 +174,7 @@
 
   async function showHistory() {
     const box = $("#hist");
-    const all = await api("/api/sessions");
+    const all = await api("/api/sessions?limit=100000");  // those of all folders and of the Flintbox window come together
     const norm = p => (p || "").replace(/[\\/]+$/, "").toLowerCase();
     const mine = all.filter(s => !s.incognito && norm(s.workspace) === norm(S.workspace));
     box.innerHTML = `<div class="ohead"><b>Chats in this folder</b><button class="quiet" id="hx">✕ Close</button></div>` +

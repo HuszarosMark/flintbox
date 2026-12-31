@@ -471,7 +471,7 @@ test("VS Code: a running chat that is opened again shows the diff of the open qu
 });
 test("VS Code: commands given while the server started are carried out", async () => {
   let made = 0;
-  const p = panel((m, u) => m === "POST" ? (made++, session("new")) : u === "/api/sessions" ? [] : u.startsWith("/api/sessions/") ? session("a") : undefined);
+  const p = panel((m, u) => m === "POST" ? (made++, session("new")) : u.startsWith("/api/sessions?") ? [] : u.startsWith("/api/sessions/") ? session("a") : undefined);
   await p.message({ ...init(), commands: ["newChat", "insertProblems", "history"] }); await settle();
   assert.deepEqual([made, p.S.sid, p.byId("hist").hidden], [1, "new", false]);  // one new chat, and not the earlier one
   assert.match(p.input.value, /a\.py:1:1: error/);
@@ -489,4 +489,10 @@ test("VS Code: the question before a command names its folder", () => {
   const p = panel(), ask = args => { p.handle({ type: "approval", id: "x", tool: "run_command", args }); return p.log.querySelectorAll(".approval").at(-1).textContent; };
   assert.match(ask({ command: "Remove-Item *.docx", cwd: "C:\\Users\\me\\<Documents>" }), /folder: C:\\Users\\me\\<Documents>/);
   assert.doesNotMatch(ask({ command: "dir" }), /folder: /);
+});
+test("VS Code: a chat of this folder is found behind many newer ones of others", async () => {
+  const all = [...Array(300).keys()].map(i => session("other" + i, { workspace: "C:\\other", updated: 9e8 - i })).concat(session("mine", { workspace: "c:\\W\\", updated: 1e8 }));
+  const p = panel((m, u) => u.startsWith("/api/sessions") ? all.slice(0, +(u.match(/limit=(\d+)/)?.[1] || 200)) : undefined);  // as the server answers
+  p.S.workspace = "C:\\w"; await p.message({ type: "history" }); await settle();
+  assert.deepEqual(p.byId("hist").querySelectorAll(".hitem").map(e => e.dataset.id), ["mine"]);
 });
