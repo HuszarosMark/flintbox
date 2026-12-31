@@ -14,6 +14,7 @@ separately; their changes are listed under the version they belong to.
   with the message that the edit would fail. Only an open question shows its diff now.
 - VS Code extension: the diffs of files that are not stored as UTF-8 (Windows-1250, UTF-16) had broken letters or did not open, with the message that the edit would fail.
   The edit itself was right.
+- VS Code extension: a path that begins with `~` was looked for in the open folder, so the diff showed an existing file of your user folder as a new one.
 
 ## 1.5.4 – 2026-12-31
 

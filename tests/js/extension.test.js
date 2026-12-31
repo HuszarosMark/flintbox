@@ -127,3 +127,12 @@ test("the diff reads files of older Windows programs as Flintbox does", async t 
   assert.deepEqual(x.said, []);
   assert.deepEqual(x.diffs.map(y => y.slice(0, 2)), [["kőr\r\nA", "kör\r\nA"], ["file le.txt", "körte"], ["file be.txt", "körte"], ["\x81é", "\x81e"], ["file new.txt", "kör"], ["file bom.txt", "kör"]]);
 });
+test("a path that begins with ~ is in the user's folder", async t => {
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), "flintbox-js-")), home = os.homedir; t.after(() => { os.homedir = home; fs.rmSync(d, { recursive: true }); });
+  os.homedir = () => path.join(d, "me"); fs.mkdirSync(path.join(d, "me")); fs.mkdirSync(path.join(d, "work"));
+  fs.writeFileSync(path.join(d, "me", "notes.txt"), "old"); fs.writeFileSync(path.join(d, "work", "~x.txt"), "mine");
+  const x = editor(path.join(d, "work"));
+  for (const p of ["~/notes.txt", "~\\notes.txt"]) await x.edit(p, "old", "new");
+  await x.edit("~x.txt", "mine", "yours");  // only a name
+  assert.deepEqual([x.said, x.diffs.map(y => y[0])], [[], ["file notes.txt", "file notes.txt", "file ~x.txt"]]);
+});

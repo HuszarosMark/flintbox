@@ -203,7 +203,10 @@ function problems(all) {
 }
 
 // ---------------------------------------------------------------- proposed edits as native diffs
-function resolvePath(p) { return path.isAbsolute(p) ? p : path.join(workspaceDir(), p); }
+function resolvePath(p) {  // "~" is the user's folder, as in Flintbox
+  p = p.replace(/^~(?=[\\/]|$)/, () => os.homedir());
+  return path.isAbsolute(p) ? p : path.join(workspaceDir(), p);
+}
 
 // The text to replace may differ from the file in its line ends and in spaces at the end of lines.
 function findText(text, old) {
