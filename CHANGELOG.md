@@ -4,7 +4,7 @@ Versions follow [Semantic Versioning](https://semver.org) from 1.0.0 on: PATCH c
 something you rely on. The [versioning policy](VERSIONING.md) has the details. Before 1.0.0, patch builds were often not published
 separately; their changes are listed under the version they belong to.
 
-## Unreleased
+## 1.5.4 – 2026-12-31
 
 - A tool call that a model only showed as an example in a code block, for example when asked how such calls are written, was carried out. It stays
   text now. A call that is the whole answer still counts when the model puts it into a code block.
