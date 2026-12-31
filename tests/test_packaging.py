@@ -58,3 +58,12 @@ def test_the_last_page_of_the_setup_offers_every_installed_program():
         assert sorted(n for n, _ in shown) == sorted(n for n, c in programs.items() if c in chosen)  # each of them, once
         first = "Flintbox" if "core" in chosen else "Flintbox Serve"
         assert [n for n, unchecked in shown if not unchecked] == [first]  # one starts unless the user changes it
+
+
+def test_an_installation_for_all_users_goes_where_all_can_read_it():
+    """Setup offers "for all users", but put the program into the profile of one: the shortcuts of the others led nowhere."""
+    iss = (ROOT / "packaging" / "flintbox.iss").read_text("utf-8-sig")
+    assert re.search(r"^DefaultDirName=(.*?)\s*$", iss, re.M)[1] == r"{autopf}\Flintbox"
+    for section in ("[Files]", "[Icons]"):  # and nothing of the program goes into a folder of one user by name
+        body = iss.split(section)[1].split("\n[")[0]
+        assert not re.search(r"\{(?:localappdata|userappdata|userpf|userprograms|userdesktop)\}", body), section

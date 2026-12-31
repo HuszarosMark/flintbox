@@ -49,6 +49,8 @@ separately; their changes are listed under the version they belong to.
   taken without it, so they asked about something the model never saw. Prepare such data again to get it.
 - Model Builder with the training environment in WSL: an output or data folder on a NAS was not seen by Linux, and the result of the training ended up in an
   oddly named folder. Such a folder is refused with a message before the training starts.
+- Setup: *Install for all users* put the program into the profile of one user, where the other accounts could not start it. It goes to
+  `C:\Program Files\Flintbox` now. An existing installation stays where it is.
 
 ## 1.5.3 – 2026-12-31
 

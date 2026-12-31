@@ -67,7 +67,7 @@ through menus is written with ›, for example *Settings › Models*. Text you t
 ## Installing
 
 1. Download `Flintbox-Setup-<version>.exe` from the project's GitHub *Releases* page.
-2. Run it. No administrator rights are needed; Flintbox is installed into `%LOCALAPPDATA%\Programs\Flintbox`.
+2. Run it. No administrator rights are needed; Flintbox is installed into `%LOCALAPPDATA%\Programs\Flintbox`. If you choose *Install for all users*, it goes into `C:\Program Files\Flintbox`, which needs an administrator; every account still has its own settings and data.
 3. Choose a setup type. *Flintbox and Flintbox RAG only* is enough for this manual. *Everything* also installs
     Flintbox Data Prep and Flintbox Model Builder, and downloads the training environment (about 6 GB).
 4. Start **Flintbox** from the Start menu.

@@ -17,7 +17,8 @@ VersionInfoProductVersion={#AppVersion}
 VersionInfoVersion={#AppVersion}
 VersionInfoDescription=Flintbox setup
 AppComments=Agent harness, knowledge bases, training data preparation and model training for local LLMs
-DefaultDirName={localappdata}\Programs\Flintbox
+; {autopf}: for one user {localappdata}\Programs, as before; "for all users" {commonpf}, which every account can read
+DefaultDirName={autopf}\Flintbox
 DefaultGroupName=Flintbox
 DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
