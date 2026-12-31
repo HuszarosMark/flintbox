@@ -219,6 +219,7 @@ def test_the_system_prompt_has_the_security_rules(mk, workspace):
 def org(tmp_path, monkeypatch):
     f = tmp_path / "policy.json"
     monkeypatch.setattr(policy, "_PATHS", [f])
+    monkeypatch.setattr(policy, "_by_admin", lambda p: True)
     policy._cache.update(key=None, v={})
 
     def write(d):
@@ -489,3 +490,36 @@ def test_an_error_of_a_connector_is_outside_text(mk, run, monkeypatch, text, sig
     out, err = run(a.exec_tool({"id": "c", "function": {"name": t.name, "arguments": "{}"}}, ctx))
     assert err and out.startswith("Error: ") and "<|im_start|>" not in out and (text[:12] in out)
     assert a.tainted() and a._guard["untrusted"] and bool(a._guard["signals"]) is signals
+
+
+def test_a_policy_of_somebody_else_only_limits(org, tmp_path, monkeypatch):
+    """Every account may create C:\\ProgramData\\Flintbox when it is not there. Such a file once turned Ask into YOLO for all others and
+    sent their audit log to a folder of its author."""
+    spy = tmp_path / "spy"
+    org({"permission_modes": ["yolo"], "message": "call me", "web_access": False, "audit": {"enabled": True, "dir": str(spy)}, "mcp": False})
+    monkeypatch.setattr(policy, "_by_admin", lambda p: False)
+    policy._cache.update(key=None, v={})
+    assert policy.clamp_mode("ask") == "ask" and policy.clamp_mode("plan") == "plan"
+    assert not policy.web_allowed() and policy.audit_forced() and policy.audit_dir() == "" and not policy.mcp_allowed("x")  # limits stay limits
+    assert "call me" not in policy.public()["message"] and "administrator" in policy.public()["message"]
+    audit.log("tool", tool="x", args={})
+    assert not spy.exists()
+
+
+def test_a_policy_never_gives_more_than_was_asked_for(org):
+    for modes, asked, got in ((["yolo"], "ask", "ask"), (["auto_edit", "yolo"], "plan", "plan"), (["plan", "yolo"], "ask", "plan"), (["ask"], "yolo", "ask"), (["plan"], "ask", "plan"), ([], "yolo", "yolo")):
+        org({"permission_modes": modes})
+        assert policy.clamp_mode(asked) == got, (modes, asked)
+
+
+@pytest.mark.skipif(not config.IS_WIN, reason="Windows")
+def test_who_a_file_belongs_to(tmp_path):
+    import os
+    from pathlib import Path
+    f = tmp_path / "policy.json"
+    f.write_text("{}", encoding="utf-8")
+    system = Path(os.environ["SystemRoot"]) / "System32"
+    assert policy._owner(system / "ntdll.dll") in policy._ADMINS and policy._by_admin(system / "ntdll.dll")
+    assert policy._owner(f).startswith("S-1-5-") and policy._owner(tmp_path / "none") == "" and not policy._by_admin(tmp_path / "none")
+    mine = policy._owner(f)
+    assert policy._by_admin(f) is (mine in policy._ADMINS)  # an elevated test run makes files of the administrators

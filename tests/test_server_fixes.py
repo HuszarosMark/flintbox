@@ -44,6 +44,7 @@ def switch_theme(client):
 def org(tmp_path, monkeypatch):
     f = tmp_path / "policy.json"
     monkeypatch.setattr(policy, "_PATHS", [f])
+    monkeypatch.setattr(policy, "_by_admin", lambda p: True)
 
     def write(d):
         f.write_text(json.dumps(d), "utf-8")

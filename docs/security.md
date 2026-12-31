@@ -267,8 +267,9 @@ An organization can forbid it (`"incognito": false`), and where the audit log is
 ## Organization policy
 
 An administrator can fix settings for every user of a computer in **`%ProgramData%\Flintbox\policy.json`**
-(`/etc/flintbox/policy.json` on Linux). Only administrators can write there; Flintbox reads it and no setting or
-environment variable points elsewhere, so a user (or an agent running as the user) cannot loosen it. Changes apply
+(`/etc/flintbox/policy.json` on Linux). Make the folder as an administrator, so that it belongs to
+the administrators: every account may create it when it is not there yet. Of a file or folder with another owner only the limits count, not its
+`message` or `audit.dir`, and the page says so. No setting or environment variable points elsewhere, so a user (or an agent running as the user) cannot loosen it. Changes apply
 without a restart. Every key is optional:
 
 ```json

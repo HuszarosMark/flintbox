@@ -79,6 +79,50 @@ def _check(v: dict):
         raise ValueError('"mcp" must be true, false or {"allowed": [names]}')
 
 
+_ADMINS = ("S-1-5-32-544", "S-1-5-18", "S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464")  # Administrators, Windows, TrustedInstaller
+
+
+def _owner(p: Path) -> str:
+    """The SID of the owner of a file or folder, "" when it cannot be found out."""
+    import ctypes
+    from ctypes import wintypes
+    adv, k = ctypes.WinDLL("advapi32", use_last_error=True), ctypes.WinDLL("kernel32", use_last_error=True)
+    get_info, to_text = adv.GetNamedSecurityInfoW, adv.ConvertSidToStringSidW
+    get_info.argtypes = [wintypes.LPCWSTR, ctypes.c_int, wintypes.DWORD, *[ctypes.POINTER(ctypes.c_void_p)] * 5]
+    to_text.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_wchar_p)]
+    k.LocalFree.argtypes = [ctypes.c_void_p]
+    sid, about, text = ctypes.c_void_p(), ctypes.c_void_p(), ctypes.c_wchar_p()
+    if get_info(str(p), 1, 1, ctypes.byref(sid), None, None, None, ctypes.byref(about)):  # a file, its owner
+        return ""
+    try:
+        if not to_text(sid, ctypes.byref(text)):
+            return ""
+        value = text.value
+        k.LocalFree(text)
+        return value
+    finally:
+        k.LocalFree(about)
+
+
+def _by_admin(p: Path) -> bool:
+    """Do the file and its folder belong to an administrator? Every account may make a folder in C:\\ProgramData when it is not there yet."""
+    try:
+        if os.name == "nt":
+            return all(_owner(x) in _ADMINS for x in (p, p.parent))
+        return all(os.stat(x).st_uid == 0 for x in (p, p.parent))
+    except OSError:
+        return False
+
+
+def _limits_only(v: dict) -> dict:
+    """What counts of a policy file that somebody else than an administrator may have written: its limits, but nothing that gives more
+    freedom, shows a text of theirs or sends the audit log to a place of theirs."""
+    out = {k: x for k, x in v.items() if k not in ("message", "audit")}
+    if (v.get("audit") or {}).get("enabled"):
+        out["audit"] = {"enabled": True}
+    return {**out, "_unverified": True, "message": "The policy file on this computer does not belong to an administrator. Its limits apply; its message and audit folder do not."}
+
+
 _cache: dict = {"key": None, "v": {}}
 
 
@@ -98,6 +142,9 @@ def get() -> dict:
             if not isinstance(v, dict):
                 raise ValueError("not a JSON object")
             _check(v)
+            if not _by_admin(p):
+                log.warning("organization policy %s does not belong to an administrator: only its limits apply", p)
+                v = _limits_only(v)
             v["_path"] = str(p)
         except Exception as e:  # noqa: BLE001
             log.error("organization policy %s cannot be read (%s): using a strict fallback", p, e)
@@ -122,7 +169,7 @@ def clamp_mode(mode: str) -> str:
     for m in reversed(MODES[: MODES.index(mode) + 1] if mode in MODES else MODES):
         if m in allowed:
             return m
-    return allowed[0]
+    return mode if mode in MODES else MODES[0]  # only more permissive ones are allowed: a rule never gives more than was asked for
 
 
 def file_scope(scope: str | None) -> str | None:

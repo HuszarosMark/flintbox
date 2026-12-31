@@ -195,9 +195,10 @@ def test_the_audit_log_of_several_programs_survives_a_bad_disk(tmp_path, monkeyp
     log, rules = tmp_path / "log", tmp_path / "policy.json"
     rules.write_text(json.dumps({"audit": {"enabled": True, "dir": str(log)}}), encoding="utf-8")
     code = ("import sys\nfrom pathlib import Path\nfrom flintbox import audit, policy\n"
-            "policy._PATHS = [Path(sys.argv[1])]\nfor i in range(40): audit.log('other', n=f'{sys.argv[2]}-{i}')\n")
+            "policy._PATHS = [Path(sys.argv[1])]\npolicy._by_admin = lambda p: True\nfor i in range(40): audit.log('other', n=f'{sys.argv[2]}-{i}')\n")
     others = [subprocess.Popen([sys.executable, "-c", code, str(rules), str(k)], cwd=ROOT) for k in (1, 2)]
     monkeypatch.setattr(policy, "_PATHS", [rules])
+    monkeypatch.setattr(policy, "_by_admin", lambda p: True)
     monkeypatch.setattr(audit, "STATE", {"folder": "", "again": 0.0, "error": ""})
     policy._cache.update(key=None, v={})
     real, bad = open, threading.Event()

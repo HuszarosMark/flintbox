@@ -55,6 +55,9 @@ separately; their changes are listed under the version they belong to.
   Setup could not stop Flintbox Serve. The request, with the access token of the local server, went to the proxy; it does not any more.
 - The window holds the port of its server from the moment it has found it. On a computer with several accounts, a program of another signed-in user could take
   the port in between and was given the access token.
+- A policy file for the whole computer counts in full only when it and its folder belong to an administrator. Any account could create it on a computer without one,
+  and so loosen the permission mode of the others or read their audit log. **Administrators:** if you use a policy file, check with the page or the log that it
+  is not reported as belonging to somebody else.
 
 ## 1.5.3 – 2026-12-31
 
