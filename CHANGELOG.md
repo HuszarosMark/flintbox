@@ -4,7 +4,7 @@ Versions follow [Semantic Versioning](https://semver.org) from 1.0.0 on: PATCH c
 something you rely on. The [versioning policy](VERSIONING.md) has the details. Before 1.0.0, patch builds were often not published
 separately; their changes are listed under the version they belong to.
 
-## Unreleased
+## 1.5.5 – 2026-12-31
 
 - VS Code extension: a new chat took the permission mode, file access and web switch of the earlier chat that was open before, so it could start in *Fully automatic*
   with access to the whole computer although the settings said *Ask*. It starts with your settings now.
