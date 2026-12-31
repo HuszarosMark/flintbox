@@ -436,6 +436,8 @@
     let block = "";
     const r = await ask("context"); // also saves the folder's unsaved files (flintbox.saveBeforeSend)
     if (r.saved && r.saved.length) log.append(el("div", "status", `Saved before sending: ${esc(r.saved.join(", "))}`));
+    if (r.unsaved && r.unsaved.length) log.append(el("div", "hint warn", `Could not be saved: ${esc(r.unsaved.join(", "))}. Flintbox works with the older text on the disk, and saving later would overwrite its changes.`));
+    if (r.error) log.append(el("div", "hint warn", `The open file and the selection could not be sent along: ${esc(r.error)}`));
     if ($("#ctx").checked) {
       const c = r.context;
       if (c) {

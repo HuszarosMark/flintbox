@@ -273,15 +273,17 @@ const openDoc = file => vscode.workspace.textDocuments.find(d => d.uri.scheme ==
 
 // Flintbox reads and writes files on disk. Unsaved editor changes are saved first, so both work on the same text.
 async function saveBeforeSend() {
-  if (!cfg().get("saveBeforeSend")) return [];
-  const root = workspaceDir(), saved = [];
+  const root = workspaceDir(), saved = [], unsaved = [];
+  if (!cfg().get("saveBeforeSend")) return { saved, unsaved };
   for (const d of vscode.workspace.textDocuments) {
     if (d.uri.scheme !== "file" || !d.isDirty || d.isUntitled) continue;
     const rel = path.relative(root, d.uri.fsPath);
     if (rel.startsWith("..") || path.isAbsolute(rel)) continue;
-    if (await d.save()) saved.push(rel);
+    let ok = false;
+    try { ok = await d.save(); } catch (e) { log.appendLine(`${rel} could not be saved: ${e.message}`); }
+    (ok ? saved : unsaved).push(rel);
   }
-  return saved;
+  return { saved, unsaved };
 }
 
 // Flintbox changed a file on disk. VS Code reloads a clean editor by itself; an editor with unsaved changes keeps its own
@@ -377,7 +379,7 @@ class ChatView {
           this.waiting.clear(); this.ready = true;
           break;
         }
-        case "context": { const saved = await saveBeforeSend(); reply({ context: editorContext(), saved }); break; }  // saved first: the context says what is on the disk
+        case "context": { const done = await saveBeforeSend(); reply({ context: editorContext(), ...done }); break; }  // saved first: the context says what is on the disk
         case "changed": fileChanged(resolvePath(m.path)); break;
         case "showChange": await showChange(m.url, m.sid, m.turn, m.path); break;
         case "problems": reply({ problems: problems(!!m.all) }); break;

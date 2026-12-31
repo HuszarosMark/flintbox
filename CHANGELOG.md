@@ -17,6 +17,8 @@ separately; their changes are listed under the version they belong to.
 - VS Code extension: a path that begins with `~` was looked for in the open folder, so the diff showed an existing file of your user folder as a new one.
 - VS Code extension: *New chat*, *Open an earlier chat*, *Ask about the selection* and *Add problems* did nothing when the panel had not been open yet or its server was
   still starting. They open the panel and are carried out when it is ready.
+- VS Code extension: when an open file could not be saved before a message, nothing said so, and the other open files, the open file's name and the selection were left out as
+  well. The panel names the file now; Flintbox then works with the older text on the disk.
 
 ## 1.5.4 – 2026-12-31
 

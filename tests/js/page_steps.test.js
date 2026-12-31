@@ -109,14 +109,14 @@ function page(answer, extra = [], app = "") {
   return { ...d, ...ctx.T, ctx, calls, toasts, keys: d.document.keys };
 }
 // The chat panel of the VS Code extension; `slow` is waited for before the editor answers
-function panel(answer) {
+function panel(answer, context = { context: null, saved: [] }) {
   const d = dom(), told = []; Socket.all = []; d.body.innerHTML = '<div id="app"></div>';
   const src = read("vscode/media/chat.js").replace(/tell\("ready"\);\s*\}\)\(\);\s*$/, "globalThis.T = { S, submit, handle, connect, input, log, openSession };\n})();");
   let onMessage = () => {};
   d.window.addEventListener = (t, f) => { if (t === "message") onMessage = f; };
   const ctx = { ...d, console, setTimeout, clearTimeout, WebSocket: Socket, FileReader: Reader,
     fetch: async (u, o = {}) => { const r = await answer?.(o.method || "GET", u.replace("http://127.0.0.1:1", ""), o.body && JSON.parse(o.body)); return r instanceof Error ? { ok: false, statusText: r.message, json: async () => ({ detail: r.message }) } : { ok: true, json: async () => r ?? { providers: [], active: {} } }; },
-    acquireVsCodeApi: () => ({ getState: () => null, setState() {}, postMessage: m => { told.push(m); if (m.type === "problems") setTimeout(() => onMessage({ data: { type: "reply", id: m.id, problems: ["a.py:1:1: error: x"] } }), 1); if (m.type === "context") setTimeout(() => onMessage({ data: { type: "reply", id: m.id, context: null, saved: [] } }), 1); } }) };
+    acquireVsCodeApi: () => ({ getState: () => null, setState() {}, postMessage: m => { told.push(m); if (m.type === "problems") setTimeout(() => onMessage({ data: { type: "reply", id: m.id, problems: ["a.py:1:1: error: x"] } }), 1); if (m.type === "context") setTimeout(() => onMessage({ data: { type: "reply", id: m.id, ...context } }), 1); } }) };
   vm.createContext(ctx); vm.runInContext(src, ctx);
   Object.assign(ctx.T.S, { url: "http://127.0.0.1:1", sid: "a", cfg: { providers: [], active: {} } });
   return { ...d, ...ctx.T, told, message: m => onMessage({ data: m }) };
@@ -477,4 +477,11 @@ test("VS Code: commands given while the server started are carried out", async (
   assert.match(p.input.value, /a\.py:1:1: error/);
   const q = panel((m, u) => m === "POST" ? session("new") : u === "/api/sessions/a" ? session("a") : undefined); await q.message(init()); await settle();
   assert.equal(q.S.sid, "a");  // without a command the last chat opens as before
+});
+test("VS Code: a file that could not be saved is named when the message goes out", async () => {
+  for (const [reply, says] of [[{ context: null, saved: ["b.txt"], unsaved: ["<a>.txt"] }, /Saved before sending: b\.txt[\s\S]*Could not be saved: <a>\.txt/], [{ error: "disk full" }, /could not be sent along: disk full/]]) {
+    const p = panel(undefined, reply); p.connect(); p.input.value = "go on"; await p.submit();
+    assert.match(p.log.textContent, says); assert.deepEqual(sentTo("a"), ["go on"]);
+  }
+  const p = panel(); p.connect(); p.input.value = "go on"; await p.submit(); assert.doesNotMatch(p.log.textContent, /could not/i);
 });

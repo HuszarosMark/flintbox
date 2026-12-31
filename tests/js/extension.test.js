@@ -105,16 +105,17 @@ test("files of this computer and of an opened folder on a NAS show their diff at
 // ---------------------------------------------------------------- the diff shows what Flintbox will really do
 const os = require("node:os");
 const http = require("node:http");
-function editor(folder) {
-  const said = [], diffs = [], nothing = () => ({ dispose() {} }); let provider, texts;
+function editor(folder, docs = [], save = true) {
+  const said = [], diffs = [], posts = [], nothing = () => ({ dispose() {} }); let provider, texts;
   const vscode = { Uri: { from: o => ({ ...o, toString: () => JSON.stringify(o) }), file: f => ({ fsPath: f, toString: () => f }), joinPath: () => "x", parse: x => x }, ConfigurationTarget: { Global: 1 }, env: {}, languages: {},
-    workspace: { getConfiguration: () => ({ get() {}, inspect: () => ({}) }), registerTextDocumentContentProvider: (_, x) => { texts = x; return nothing(); }, textDocuments: [], workspaceFolders: [{ uri: { fsPath: folder } }] },
+    workspace: { getConfiguration: () => ({ get: k => k === "saveBeforeSend" && save, inspect: () => ({}) }), registerTextDocumentContentProvider: (_, x) => { texts = x; return nothing(); }, textDocuments: docs, workspaceFolders: [{ uri: { fsPath: folder } }] },
     window: { createOutputChannel: () => ({ appendLine() {}, append() {} }), registerWebviewViewProvider: (_, x) => { provider = x; }, showErrorMessage: t => said.push(t), showWarningMessage: t => said.push(t), showInformationMessage() {} },
     commands: { registerCommand: nothing, executeCommand: async (c, left, right, title) => { const text = u => u.fsPath ? "file " + path.basename(u.fsPath) : texts.provideTextDocumentContent(u); diffs.push([text(left), text(right), title]); } } };
   const load = Module._load, file = path.join(ROOT, "vscode", "extension.js");
   Module._load = function (n, ...r) { return n === "vscode" ? vscode : load.call(this, n, ...r); };
   try { delete require.cache[require.resolve(file)]; require(file).activate({ subscriptions: [], extensionUri: "x" }); } finally { Module._load = load; }
-  return { said, diffs, send: m => provider.onMessage(m), edit: (p, o, n) => provider.onMessage({ type: "diff", tool: "edit_file", args: { path: p, old_text: o, new_text: n } }) };
+  provider.post = m => posts.push(m);
+  return { said, diffs, posts, send: m => provider.onMessage(m), edit: (p, o, n) => provider.onMessage({ type: "diff", tool: "edit_file", args: { path: p, old_text: o, new_text: n } }) };
 }
 test("the diff reads files of older Windows programs as Flintbox does", async t => {
   const d = fs.mkdtempSync(path.join(os.tmpdir(), "flintbox-js-")); t.after(() => fs.rmSync(d, { recursive: true }));
@@ -156,4 +157,12 @@ test("a command waits for a panel that is not ready, and comes only once", async
   assert.deepEqual(posts, [{ type: "history" }, { type: "newChat" }]);
   await cmds.get("flintbox.restartServer")(); posts.length = 0; await cmds.get("flintbox.newChat")(); assert.deepEqual(posts, []);
   await receive({ type: "ready" }); assert.deepEqual(posts.at(-1).commands, ["newChat"]);
+});
+test("files that cannot be saved are reported, and the others are saved all the same", async () => {
+  const doc = (n, save) => ({ uri: { scheme: "file", fsPath: path.join(ROOT, n) }, isDirty: true, save });
+  const docs = [doc("a.txt", async () => { throw new Error("disk full"); }), doc("b.txt", async () => false), doc("c.txt", async () => true), doc("../d.txt", async () => { throw new Error("not ours"); })];
+  const x = editor(ROOT, docs); await x.send({ type: "context", id: 1 });
+  assert.deepEqual(x.posts, [{ type: "reply", id: 1, context: null, saved: ["c.txt"], unsaved: ["a.txt", "b.txt"] }]);
+  const off = editor(ROOT, docs, false); await off.send({ type: "context", id: 2 });
+  assert.deepEqual(off.posts, [{ type: "reply", id: 2, context: null, saved: [], unsaved: [] }]);
 });
