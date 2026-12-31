@@ -14,6 +14,8 @@ separately; their changes are listed under the version they belong to.
   base. Your files were never touched. If documents are missing, press *Refresh*.
 - Knowledge bases on Windows: a file or folder whose name was changed in upper and lower case only (`report.md` to `Report.md`) stayed in the index
   under its old name too, and answers could come from the old text. The next *Refresh* takes the old one out.
+- Knowledge bases from a website: pages were taken out without a message when, during a *Refresh*, the site refused them (403) or its sitemap did not
+  answer. They stay now, and the run says what could not be read.
 
 ## 1.5.2 – 2026-12-31
 

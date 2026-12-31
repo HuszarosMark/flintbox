@@ -487,3 +487,89 @@ def test_a_name_changed_in_case_only_is_one_document(kb, run, what, watched):
         assert str(f) in paths_now and len(paths_now) == len(before)
     text = " ".join(r["text"] for r in rag.db().execute("SELECT text FROM chunks WHERE coll=?", (cid,)))
     assert "the new price" in text and "the old price" not in text
+
+
+def _sitemap(n):
+    return (200, "application/xml", "<urlset>" + "".join(f"<url><loc>http://site.test/p{i}</loc></url>" for i in range(n)) + "</urlset>")
+
+
+@pytest.mark.parametrize("answer", [(503, "text/plain", "busy"), (429, "text/plain", "slower")])
+def test_pages_stay_when_the_sitemap_does_not_answer(web, run, monkeypatch, answer):
+    monkeypatch.setattr(rag, "WEB_PAUSE", 0)
+    cid, site = web
+    site["/"] = _html("start")
+    for i in range(5):
+        site[f"/p{i}"] = _html(f"page {i}")
+    site["/sitemap.xml"] = _sitemap(5)
+    run(_index(cid))
+    assert len(_names(cid)) == 6
+    site["/sitemap.xml"] = answer
+    del site["/p4"]  # this one is really gone
+    t = run(_index(cid))
+    assert len(_names(cid)) == 5 and "sitemap" in " ".join(t.result["errors"])
+    site["/sitemap.xml"] = _sitemap(3)  # and what the site takes out goes
+    del site["/p3"]
+    t = run(_index(cid))
+    assert len(_names(cid)) == 4 and not t.result["errors"]
+
+
+def test_a_sitemap_that_never_works_is_no_trouble_when_nothing_is_missing(web, run, monkeypatch):
+    monkeypatch.setattr(rag, "WEB_PAUSE", 0)
+    cid, site = web
+    site["/"] = _html("start", "/p0", "/p1")
+    site["/p0"], site["/p1"] = _html("page 0"), _html("page 1")
+    site["/sitemap_index.xml"] = (500, "text/plain", "error")
+    for _ in range(2):
+        t = run(_index(cid))
+        assert len(_names(cid)) == 3 and not t.result["errors"]
+    del site["/p1"]
+    site["/"] = _html("start", "/p0")
+    run(_index(cid))
+    assert len(_names(cid)) == 2
+
+
+@pytest.mark.parametrize("status", [401, 403])
+def test_pages_that_a_site_refuses_for_now_stay(web, run, monkeypatch, status):
+    monkeypatch.setattr(rag, "WEB_PAUSE", 0)
+    cid, site = web
+    site["/"] = _html("start", *[f"/p{i}" for i in range(4)])
+    site["/p0"] = _html("page 0", "/deep")
+    site["/deep"] = _html("deep")
+    for i in range(1, 4):
+        site[f"/p{i}"] = _html(f"page {i}")
+    run(_index(cid))
+    assert len(_names(cid)) == 6
+    for u in ("/p0", "/p1", "/p2"):
+        site[u] = (status, "text/html", "Access denied")
+    del site["/p3"]
+    t = run(_index(cid))
+    assert len(_names(cid)) == 5 and f"HTTP {status}" in " ".join(t.result["errors"])  # /deep is reached only through a refused page
+
+
+def test_a_page_that_was_never_readable_is_no_trouble(web, run):
+    cid, site = web
+    site["/"] = _html("start", "/members", "/p0")
+    site["/p0"], site["/members"] = _html("page 0"), (403, "text/html", "Members only")
+    for _ in range(2):
+        t = run(_index(cid))
+        assert len(_names(cid)) == 2 and not t.result["errors"]
+
+
+def test_a_sitemap_that_hangs_is_asked_once(run):
+    asked = []
+
+    def answer(req):
+        asked.append(req.url.path)
+        raise httpx.ReadTimeout("slow") if "index" in req.url.path else httpx.ConnectError("no")
+
+    async def go():
+        async with REAL_CLIENT(transport=httpx.MockTransport(answer)) as c:
+            missed = set()
+            assert await rag._sitemap_urls(c, "http://site.test/", "", 10, missed) == []
+            assert len(missed) == 2
+    before, rag.WEB_PAUSE = rag.WEB_PAUSE, 0
+    try:
+        run(go())
+    finally:
+        rag.WEB_PAUSE = before
+    assert asked == ["/sitemap.xml", "/sitemap.xml", "/sitemap_index.xml"]

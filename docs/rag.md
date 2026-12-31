@@ -118,7 +118,7 @@ example, `https://example.com/docs/` covers `/docs/…` but not `/blog/…`.
 | Attachments | Linked PDF, DOCX, PPTX, XLSX, ODT, TXT, MD and CSV files under the same scope are indexed as documents. Images, audio, video and archives are skipped |
 | Depth | *Whole site* (default), *1 page*, or *N levels* of links from the start page |
 | Page limit | **3000** pages per source by default; adjustable per source |
-| Failure handling | If a site cannot be reached at all during a refresh, its previously indexed pages are **kept**, not deleted |
+| Failure handling | If a site cannot be reached at all during a refresh, its previously indexed pages are **kept**, not deleted. The same holds for pages that cannot be read this time because the site is busy, refuses them (401, 403) or its sitemap does not answer; the run says so. Pages that the site reports as gone (404, 410) are taken out |
 
 ## Chunking
 

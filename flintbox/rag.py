@@ -694,7 +694,8 @@ def _doc_text(data: bytes, url: str, ct: str) -> str:
         return extract_text(f)
 
 
-async def _sitemap_urls(c: httpx.AsyncClient, root: str, robots_txt: str, limit: int) -> list[str]:
+async def _sitemap_urls(c: httpx.AsyncClient, root: str, robots_txt: str, limit: int, missed: set[str] | None = None) -> list[str]:
+    """The addresses in the sitemaps of a site. missed: gets the sitemaps that did not answer now, also when asked twice."""
     import gzip
     todo = [l.split(":", 1)[1].strip() for l in robots_txt.splitlines() if l.lower().startswith("sitemap:")]
     todo += [root + "sitemap.xml", root + "sitemap_index.xml"]
@@ -705,7 +706,22 @@ async def _sitemap_urls(c: httpx.AsyncClient, root: str, robots_txt: str, limit:
             continue
         seen.add(sm)
         try:
-            r = await c.get(sm)
+            for again in (True, False):
+                try:
+                    r = await c.get(sm)
+                except httpx.TransportError as e:
+                    r = None
+                    again = again and not isinstance(e, httpx.TimeoutException)  # that was long enough
+                if r is not None and r.status_code not in (408, 425, 429) and r.status_code < 500:
+                    break
+                if not again:
+                    r = None
+                    break
+                await asyncio.sleep(WEB_PAUSE)
+            if r is None:
+                if missed is not None:
+                    missed.add(sm)
+                continue
             if r.status_code != 200:
                 continue
             body = r.content
@@ -742,12 +758,15 @@ async def crawl(start: str, depth: int = -1, max_pages: int = WEB_MAX, should_st
     """Breadth-first crawl of every page below `start` (same host, same path prefix), seeded by the site's sitemaps.
     Yields (url, title, text). depth: -1 = unlimited, 0 = only the start page. `stats` counts the pages that could not
     be downloaded, by reason ("HTTP 403", "robots.txt", "error"). `trouble` collects addresses: "busy" (no answer now: too
-    many requests, a server error, a timeout), "damaged" (a document that cannot be read) and "gone" (404, 410). `indexed`: pages known
-    from before; when the site stayed busy, those that were not met are asked for one by one, to find out which are gone."""
+    many requests, a server error, a timeout), "damaged" (a document that cannot be read), "gone" (404, 410), "refused" (401 or 403 for a
+    page known from before) and "sitemaps" (they did not answer now). `indexed`: pages known from before; when not everything could be
+    read, those that were not met are asked for one by one, to find out which are gone."""
     st = stats if stats is not None else {}
     trouble = trouble if trouble is not None else {}
     damaged = trouble.setdefault("damaged", set())
     busy, gone = trouble.setdefault("busy", set()), trouble.setdefault("gone", set())
+    refused, missed = trouble.setdefault("refused", set()), trouble.setdefault("sitemaps", set())
+    before = set(indexed)
     from urllib.parse import urlsplit
     from urllib.robotparser import RobotFileParser
     from .tools.web import UA, _local
@@ -779,7 +798,7 @@ async def crawl(start: str, depth: int = -1, max_pages: int = WEB_MAX, should_st
         queue: list[tuple[str, int]] = [(start, 0)]
         seen = {start}
         if depth < 0:  # "1 level" means the pages linked from here, not everything the site lists
-            for u in map(_link, await _sitemap_urls(c, site, robots_txt, max_pages)):
+            for u in map(_link, await _sitemap_urls(c, site, robots_txt, max_pages, missed)):
                 if u and u not in seen and _in_scope(u, scope):
                     seen.add(u)
                     queue.append((u, 1))
@@ -825,6 +844,8 @@ async def crawl(start: str, depth: int = -1, max_pages: int = WEB_MAX, should_st
                         depths[u], why_of[u] = d, why
                     elif r.status_code in (404, 410):
                         gone.add(u)
+                    elif r.status_code in (401, 403) and u in before:
+                        refused.add(u)
                     continue
                 final = _norm_url(str(r.url))
                 if final != u and (final in seen or not _in_scope(final, scope)):
@@ -880,8 +901,8 @@ async def crawl(start: str, depth: int = -1, max_pages: int = WEB_MAX, should_st
                 given.add(final)
                 yield final, title, text
         # Nothing read at all: the site is down, and asking for every other page would only wait. depth 0: the others are not ours.
-        left = [u for u in indexed if busy and given and depth and u not in given and u not in busy and u not in gone and u not in damaged
-                and allowed(u)][:300]
+        left = [u for u in indexed if (busy or refused or missed) and given and depth and u not in given and u not in busy and u not in gone
+                and u not in damaged and u not in refused and allowed(u)][:300]
         failed = 0
         for i in range(0, len(left), WEB_CONC):
             if should_stop and should_stop():
@@ -889,6 +910,8 @@ async def crawl(start: str, depth: int = -1, max_pages: int = WEB_MAX, should_st
             for u, r, _ in await asyncio.gather(*(fetch(u) for u in left[i:i + WEB_CONC])):
                 if r is not None and r.status_code in (404, 410):
                     gone.add(u)
+                elif r is not None and r.status_code in (401, 403):
+                    refused.add(u)
                 elif r is None or r.status_code == 429 or r.status_code >= 500:
                     failed += WEB_CONC if r is not None and r.status_code == 429 else 1
             if failed >= WEB_CONC:  # the site cannot or will not answer now; the next run asks again
@@ -1279,7 +1302,9 @@ def start_index(cid: str, full: bool = False, paths: set[str] | None = None, loc
                         raise
                     except Exception as e:  # noqa: BLE001
                         await failed(url, e)
-                whole = not trouble["busy"]
+                # a site that has no sitemap may answer with an error every time: that matters only when pages are missing
+                lost = trouble["sitemaps"] and any(p not in seen and p not in trouble["gone"] and _in_scope(p, _scope(w)) for p in known)
+                whole = not (trouble["busy"] or trouble["refused"] or lost)
                 seen.update(trouble["damaged"])  # what was read from it before stays
             except (asyncio.CancelledError, Superseded):
                 raise
@@ -1295,6 +1320,8 @@ def start_index(cid: str, full: bool = False, paths: set[str] | None = None, loc
                 scope = _scope(w)
                 seen.update(p for p in known if (p == w or _in_scope(p, scope)) and p not in trouble.get("gone", ()))
                 if not errors or not errors[-1].startswith(w):
+                    if trouble.get("sitemaps") and not trouble.get("busy") and not trouble.get("refused"):
+                        st = {"sitemap that did not answer": len(trouble["sitemaps"])}
                     why = ", ".join(f"{n} × {k}" for k, n in st.items() if n > 0 and k not in ("robots.txt", "HTTP 404", "HTTP 410", "unreadable document"))
                     errors.append(f"{w}: " + ("could not read a single page" if not crawled_any else "some pages could not be read")
                                   + (f" ({why})" if why else "") + "; what was indexed before stays")
