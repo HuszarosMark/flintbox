@@ -1206,6 +1206,8 @@ knowledge bases of the Flintbox app, which must be installed.
 | **Problems** | Adds the errors and warnings of the open file to your message |
 | **Undo** | Below each answer: restores all files changed in that turn |
 | **Model** | *Same as Flintbox app* follows the app; or choose one for this chat |
+| **Thinking** | *Auto*, *on* or *off* for this chat, as in the app |
+| **Guard** | *Strict*, *standard* or *off*. It is the setting of the app: a change applies to all conversations |
 | **File access** | By default only the open folder can be changed |
 | **Restart** | *Flintbox: Restart the Flintbox server* in the command palette; the chat is kept |
 
