@@ -485,3 +485,8 @@ test("VS Code: a file that could not be saved is named when the message goes out
   }
   const p = panel(); p.connect(); p.input.value = "go on"; await p.submit(); assert.doesNotMatch(p.log.textContent, /could not/i);
 });
+test("VS Code: the question before a command names its folder", () => {
+  const p = panel(), ask = args => { p.handle({ type: "approval", id: "x", tool: "run_command", args }); return p.log.querySelectorAll(".approval").at(-1).textContent; };
+  assert.match(ask({ command: "Remove-Item *.docx", cwd: "C:\\Users\\me\\<Documents>" }), /folder: C:\\Users\\me\\<Documents>/);
+  assert.doesNotMatch(ask({ command: "dir" }), /folder: /);
+});

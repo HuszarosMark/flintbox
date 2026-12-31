@@ -290,7 +290,7 @@
       const mode = $("#mode").value;
       const why = ev.guard ? "" : ev.reason ? `Asks because the command ${esc(ev.reason)}${mode === "ask" ? "" : "; commands that stay in the folder run by themselves"}.`
         : mode === "ask" ? "<i>Ask before changes</i> asks before every command; <i>Edit files freely</i> runs commands that stay in the folder." : "";
-      body = `${askBox(String(a.command ?? ""))}${a.background ? '<div class="faint">runs in the background</div>' : ""}` +
+      body = `${askBox(String(a.command ?? ""))}${a.cwd ? `<div class="faint">folder: ${esc(a.cwd)}</div>` : ""}${a.background ? '<div class="faint">runs in the background</div>' : ""}` +
         (why ? `<div class="faint">${why}${ev.reason ? "" : " <i>Always in this chat</i> does the same for this chat."}</div>` : "");
     }
     else body = askBox(JSON.stringify(a, null, 1));
