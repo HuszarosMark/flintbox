@@ -583,3 +583,48 @@ def test_a_client_that_leaves_is_not_a_failed_request():
     for r in (u["total"], u["days"][-1], u["keys"][0], u["models"][0]):
         assert (r["requests"], r["errors"], r["cancelled"]) == (4, 1, 2)
     assert 'flintbox_errors_total{model="m1",key="Anna"} 1' in serve.metrics()
+
+
+def _line(run, requests, most=10):
+    """Who waits in the line and who was refused, after `requests` (who, priority) came one after the other to a busy model."""
+    async def go():
+        line = serve.Line()
+        await line.enter("running", "normal", 1, most, 30)
+        tasks = []
+        for who, priority in requests:
+            tasks.append((who, asyncio.create_task(line.enter(who, priority, 1, most, 30))))
+            await asyncio.sleep(0)
+        await asyncio.sleep(0.02)
+        refused = [who for who, t in tasks if t.done() and isinstance(t.exception(), serve.Busy) and t.exception().args[0] == 429]
+        waiting = [w[2] for w in line.waiting]
+        assert len(waiting) <= most and len(waiting) + len(refused) == len(requests) and line.running == ["running"]
+        served = []  # and the line goes on as usual
+        while line.waiting:
+            line.leave(line.running[0])
+            served.append(line.running[0])
+        for _, t in tasks:
+            t.cancel()
+        await asyncio.gather(*(t for _, t in tasks), return_exceptions=True)
+        assert sorted(served) == sorted(waiting)
+        return waiting, refused
+    return run(go())
+
+
+def test_one_person_cannot_fill_the_waiting_line(run):
+    """A batch job of one key took every place, and the first request of anybody else was refused."""
+    waiting, refused = _line(run, [("one", "normal")] * 15 + [("two", "normal"), ("three", "normal")])
+    assert waiting.count("two") == waiting.count("three") == 1 and waiting.count("one") == 8 and refused == ["one"] * 7
+    waiting, refused = _line(run, [("one", "normal")] * 15 + [("two", "normal")] * 15)
+    assert waiting.count("one") == waiting.count("two") == 5  # shared evenly, not taken over
+
+
+def test_a_full_line_of_many_people_stays_as_it_is(run):
+    waiting, refused = _line(run, [(f"p{i}", "normal") for i in range(10)] + [("new", "normal"), ("boss", "high")])
+    assert refused == ["new", "boss"] and len(set(waiting)) == 10
+
+
+def test_a_place_is_not_lost_to_a_lower_priority(run):
+    waiting, refused = _line(run, [("one", "high")] * 10 + [("two", "low")])
+    assert refused == ["two"]
+    waiting, refused = _line(run, [("one", "low")] * 10 + [("two", "high")])
+    assert "two" in waiting and refused == ["one"]

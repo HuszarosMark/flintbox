@@ -29,6 +29,7 @@ import socket
 import sqlite3
 import sys
 import time
+from collections import Counter
 import uuid
 from collections import deque
 from pathlib import Path
@@ -368,13 +369,26 @@ class Line:
         if not self.waiting and not self.running:
             self.served.clear()
 
+    def _make_room(self, who: str, rank: int) -> bool:
+        """The line is full: the newest request of whoever has the most in it goes, when that is at least two more than `who` has.
+        Nobody loses a place to somebody of a lower priority."""
+        n = Counter(w[2] for w in self.waiting if w[0] >= rank)
+        most = max(n, key=n.get, default=None)
+        if most is None or n[most] < sum(w[2] == who for w in self.waiting) + 2:
+            return False
+        last = max((w for w in self.waiting if w[2] == most and w[0] >= rank), key=lambda w: w[1])
+        self.waiting.remove(last)
+        if not last[3].done():
+            last[3].set_exception(Busy(429, "The server is busy: you have the most requests waiting for this model, and others need a place. Try again shortly."))
+        return True
+
     async def enter(self, who: str, priority: str, limit: int, most: int, seconds: float):
         self.limit = max(1, limit)
         self._next()
         if len(self.running) < self.limit:
             self._run(who)
             return
-        if len(self.waiting) >= most:
+        if len(self.waiting) >= most and not self._make_room(who, PRIORITY.get(priority, 1)):
             raise Busy(429, f"The server is busy: {len(self.waiting)} requests are waiting for this model already. Try again shortly.")
         self.n += 1
         f = asyncio.get_running_loop().create_future()
@@ -385,6 +399,8 @@ class Line:
         except BaseException as e:  # too long, or the client went away
             if w in self.waiting:
                 self.waiting.remove(w)
+            elif f.done() and not f.cancelled() and f.exception():  # its place went to somebody with fewer requests
+                raise
             elif f.done() and not f.cancelled():  # its turn came at the same moment
                 self.leave(who)
             f.cancel()

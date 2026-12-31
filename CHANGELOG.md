@@ -27,6 +27,8 @@ separately; their changes are listed under the version they belong to.
   unchanged files again: rebuild a knowledge base with such forms once.
 - Search by meaning in several knowledge bases at once, without the ranking model: the best passage of each one pushed out better ones, so most results
   could come from knowledge bases about something else. The closest passages of all of them win now.
+- Flintbox Serve: one key with many requests at once took every place in the waiting line, and everybody else was refused. A newcomer gets a place now;
+  the newest request of whoever has the most waiting is refused instead (429).
 
 ## 1.5.3 – 2026-12-31
 
