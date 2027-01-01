@@ -8,14 +8,14 @@ The extension is the VS Code side of [Flintbox](https://github.com/HuszarosMark/
 
 - **Windows** and the **Flintbox app, 0.17.0 or later**. Download `Flintbox-Setup-<version>.exe` from the [latest release](https://github.com/HuszarosMark/flintbox/releases/latest) and run it; it needs no administrator rights. If Flintbox is missing, the panel shows these steps with a *Download Flintbox* button.
 - The default install folder is `%LOCALAPPDATA%\Programs\Flintbox`. If yours is elsewhere, use *Flintbox is installed elsewhere…* in the panel, or set `flintbox.installPath`.
-- A model set up in Flintbox (*Settings › Providers*, or the built-in Flintbox engine): llama.cpp, Ollama, LM Studio, vLLM or any OpenAI-compatible server, also on another PC in your network.
-- To read images, a vision model. For a Flintbox engine model this means a GGUF with its `mmproj` projector loaded. A text-only model cannot read images.
+- A model set up in Flintbox (*Settings › Models*, or the built-in Flintbox engine): llama.cpp, Ollama, LM Studio, vLLM or any OpenAI-compatible server, also on another PC in your network.
+- To read images, a vision model. For a Flintbox engine model, switch on *It should also see pictures* before the download, so that its `mmproj` file comes along. A text-only model cannot read images.
 
 ## Install
 
 1. Install the Flintbox app (see above).
-2. In VS Code, open the Extensions view (`Ctrl+Shift+X`), search for **Flintbox** and click *Install*. The extension is also on [Open VSX](https://open-vsx.org/), for VSCodium, Cursor and other VS Code–based editors.
-   Without a marketplace: download `flintbox-<version>.vsix` from the [release](https://github.com/HuszarosMark/flintbox/releases/latest), then in the Extensions view **…** › **Install from VSIX…**.
+2. In VS Code, open the Extensions view (`Ctrl+Shift+X`), search for **Flintbox** and click *Install*.
+   In VSCodium, Cursor and other editors without Microsoft's marketplace: download `flintbox-<version>.vsix` from the [release](https://github.com/HuszarosMark/flintbox/releases/latest), then in the Extensions view **…** › **Install from VSIX…**.
 3. Click the Flintbox icon in the activity bar.
 
 ## Using it
@@ -36,7 +36,7 @@ Undo works through Flintbox's own file snapshots, not VS Code's `Ctrl+Z`: Flintb
 
 ## Settings
 
-The model, permission mode, file access and web switch are also in the panel's top bar. A change there applies to the current chat and becomes the default for new chats.
+The model, permission mode, file access, guard, thinking and web switch are in the panel's top bar. A change there applies to the current chat and becomes the default for new chats.
 
 **Model.** The default, *Same as Flintbox app*, uses the model chosen in the Flintbox app and follows it when you switch there – for example to a model served by another PC on your network. Choose a model in the list to keep that model for the chat instead.
 
@@ -89,7 +89,7 @@ The server accepts browser requests only from VS Code webviews (`vscode-webview:
 
 | Problem | What to do |
 |---|---|
-| *Flintbox is not installed* | Install Flintbox 0.13.0 or later, or set `flintbox.installPath`. |
+| *Flintbox is not installed* | Install Flintbox 0.17.0 or later, or set `flintbox.installPath`. |
 | *The Flintbox server did not start* | Look at `%USERPROFILE%\.flintbox\logs\flintbox-headless.log`, and at *Flintbox: Show the server log*. An older Flintbox (before 0.13.0) has no headless mode and opens a window instead: update it. |
 | No models in the list | Set up a provider or an engine model in the Flintbox app first. |
 | The chat uses a different model than the Flintbox app | The chat has its own model chosen in the list. Pick *Same as Flintbox app*. |

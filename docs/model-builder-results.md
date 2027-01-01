@@ -1,8 +1,7 @@
 # Flintbox Model Builder – results: My models, test bench, insight
 
-Flintbox LoRA is part of [Flintbox Model Builder](model-builder.md) since 0.16: adapting a model (methods, base model
-search, data, settings, the training environment) is described there. This page covers what happens with the results:
-the output files, *My models*, the test bench and insight.
+This page covers what [Flintbox Model Builder](model-builder.md) does with a finished training: the output files, *My models*, the
+test bench and insight.
 
 - [Outputs](#outputs)
 - [My models](#my-models)
@@ -21,8 +20,8 @@ Each run writes into its output folder: the training folder you chose, or `~/.fl
 | `adapter-lora.gguf` | The adapter as a GGUF LoRA, for llama.cpp `--lora` |
 | `<name>-<QUANT>.gguf` | A standalone GGUF of the merged model, quantized (Q4_K_M by default; Q5_K_M, Q6_K, Q8_0, F16) |
 
-GGUF conversion uses llama.cpp's `convert_hf_to_gguf.py` and `convert_lora_to_gguf.py` (cloned on first use) and
-`llama-quantize`. A failed export can be repeated from *My models* › **Export GGUF** without training again.
+GGUF conversion uses llama.cpp's `convert_hf_to_gguf.py` and `convert_lora_to_gguf.py` and `llama-quantize`, which the
+installer brings along. A failed export can be repeated from *My models* › **Export GGUF** without training again.
 
 ## My models
 

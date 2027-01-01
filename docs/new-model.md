@@ -237,8 +237,8 @@ description, statistics and a histogram of the values. Mixture-of-experts matric
 
 **How it runs.** A worker process in the training environment, **on the CPU only**, with half of the CPU threads, so it
 never disturbs a training run on the GPU. It keeps the opened model in RAM and quits after 15 minutes of inactivity.
-GGUF files are read with `gguf-py` from Flintbox's llama.cpp converter checkout (`~/.flintbox/tools/llama.cpp`), which the first
-GGUF export downloads. Log: `~/.flintbox/logs/inspector.log`.
+GGUF files are read with the `gguf-py` that ships with Flintbox's GGUF converters (or the one in your own checkout in
+`~/.flintbox/tools/llama.cpp`). Log: `~/.flintbox/logs/inspector.log`.
 
 ## Requirements
 

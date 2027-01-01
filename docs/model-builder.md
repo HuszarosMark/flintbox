@@ -191,7 +191,6 @@ Outputs (in the run's folder):
 | `merged/` | The merged model (adapter methods, kept on request) or the fine-tuned model itself (full fine-tuning) |
 | `adapter-lora.gguf` | The adapter as a GGUF LoRA for llama.cpp `--lora` – adapter methods |
 | `<name>-<QUANT>.gguf` | A standalone GGUF, quantized |
-
 | `checkpoints/checkpoint-<step>/` | While it runs: the newest checkpoint (adapter or weights, optimizer, schedule), every 20 minutes. Removed when the run finishes |
 
 **Continuing a run.** A run that was stopped, failed, or was cut off (power cut, closed program, a rented GPU that went

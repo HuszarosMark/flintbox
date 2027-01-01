@@ -12,6 +12,8 @@ Flintbox is an agent for local and open-weight models. It drives any OpenAI-comp
 - [Checkpoints and rewind](#checkpoints-and-rewind)
 - [Context management](#context-management)
 - [Memory, identity and skills](#memory-identity-and-skills)
+- [Incognito chat](#incognito-chat)
+- [Performance bar](#performance-bar)
 - [Subagents and verification](#subagents-and-verification)
 - [Session context](#session-context)
 - [MCP plugins and extensions](#mcp-plugins-and-extensions)
@@ -107,7 +109,7 @@ a note of how many characters were left out in between.
 | `edit_file` | write | Replace an exact snippet that must occur exactly once |
 | `list_dir` | read | Directory tree (default depth 2) |
 | `glob` | read | Find files by pattern |
-| `grep` | read | Regex search over file contents (ripgrep when installed) |
+| `grep` | read | Regex search over file contents (with the bundled ripgrep) |
 | `run_command` | exec | PowerShell (Windows) or bash, with timeout; `background=true` for long-running processes |
 | `process_output` | read | Status and recent output of background processes |
 | `process_kill` | exec | Stop a background process |
@@ -268,8 +270,8 @@ characters each: `AGENTS.md`, `CLAUDE.md`, `.flintbox.md`, `FLINTBOX.md`, `.curs
   `Authorization` header instead. Details: [Security](security.md#connectors-and-money).
 - **Pictures** in tool results (PNG, JPEG, WebP, GIF; up to 4 per result, 5 MB each) go to models that read images, the
   newest three of a conversation. llama-server, PolyStrata and Ollama say whether the model does; with other servers
-  Flintbox tries once. The Flintbox engine runs models without their image part.
-- **Built in:** GitHub's official remote MCP server. Set `GITHUB_TOKEN` under Settings › Secrets. The
+  Flintbox tries once. A model of the Flintbox engine needs its `mmproj` file for this, see [Flintbox engine](engine.md#adding-a-model).
+- **Built in:** GitHub's official remote MCP server. Set `GITHUB_TOKEN` under *Settings › Keys and web*. The
   `X-MCP-Toolsets` header narrows the tool set; the default is `repos,issues,pull_requests,actions,users`.
 - **Extensions browser:** these sources, with one-click install:
   - the official Claude plugin marketplace (`anthropics/claude-plugins-official`);

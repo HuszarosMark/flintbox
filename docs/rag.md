@@ -6,6 +6,7 @@ them (right panel › Context), and Flintbox Data Prep can turn them into traini
 
 - [Pipeline](#pipeline)
 - [Sources](#sources)
+- [Pictures](#pictures)
 - [Folders on a NAS](#folders-on-a-nas)
 - [Website crawler](#website-crawler)
 - [Chunking](#chunking)
@@ -14,9 +15,11 @@ them (right panel › Context), and Flintbox Data Prep can turn them into traini
 - [Research chat](#research-chat)
 - [Knowledge graph](#knowledge-graph)
 - [Incremental indexing](#incremental-indexing)
+- [Watching folders](#watching-folders)
 - [Database schema](#database-schema)
 - [Inspecting the database](#inspecting-the-database)
 - [Choosing an embedding model](#choosing-an-embedding-model)
+- [Choosing a chat model](#choosing-a-chat-model)
 - [Limits](#limits)
 
 ## Pipeline
@@ -40,7 +43,7 @@ A knowledge base has any number of sources:
 | File | One file of a supported type, up to 30 MB (PDF: 200 MB) |
 | Folder | Every supported file below it, recursively. These folders are skipped: `.git`, `node_modules`, `.venv`, `venv`, `__pycache__`, `.idea`, `.vscode`, `dist`, `build`, `.next`, `.cache`, `target`, `site-packages` |
 | Network folder | A folder on a NAS or another computer, see [below](#folders-on-a-nas) |
-| Single file | Any file with text in it, also of a type that is not in the list below. Other files (an old `.doc`, a zip) are refused with a message |
+| Any other file | A single file you choose may also be of a type that is not in the list below, if it has text in it. Other files (an old `.doc`, a zip) are refused with a message |
 | Upload | Files dropped into the window, stored in the knowledge base's upload folder |
 | Website | Every page below an address, see [Website crawler](#website-crawler) |
 
@@ -50,8 +53,9 @@ A knowledge base has any number of sources:
 - web: `.html .htm .css .scss .vue .svelte`;
 - documents: `.pdf .docx .pptx .xlsx .odt`;
 - notebooks: `.ipynb`;
-- pictures, when the knowledge base takes them: `.jpg .jpeg .png .webp .bmp .gif .tif .tiff .heic .heif`, see [below](#pictures);
 - source code: `.py .js .ts .tsx .jsx .java .kt .c .h .cpp .hpp .cs .go .rs .rb .php .swift .scala .sql .sh .ps1 .bat .lua .r .m`.
+
+And ten picture types, when the knowledge base takes them: `.jpg .jpeg .png .webp .bmp .gif .tif .tiff .heic .heif`, see [below](#pictures).
 
 How the text is extracted (`doctext.py`):
 - **PDF** with `pypdf`, page by page; headers and footers that repeat on most pages are kept once. Pages without text
@@ -346,7 +350,7 @@ the chunks, where a question lands, and its nearest excerpts.
 | `nomic-embed-text` | ~270 MB | 768 | English text, low memory |
 | `mxbai-embed-large` | ~670 MB | 1024 | English text, higher quality |
 
-Both recommended models can be pulled from Flintbox RAG with one click, or found in the Models hub under *Embedding*.
+`bge-m3` and `nomic-embed-text` can be downloaded from Flintbox RAG with one click. Others are found in the Models hub under *Embedding*.
 
 ## Choosing a chat model
 

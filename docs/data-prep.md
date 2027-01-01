@@ -10,7 +10,7 @@ Nothing here trains, so the local model can use the GPU while Data Prep runs.
 1. [Sources](#1--sources)
 2. [Training type](#2--training-type)
 3. [Cleaning and examples](#3--cleaning-and-examples)
-4. [The local model and its instructions](#4--the-local-model-and-its-instructions) · [Data assistant](#data-assistant)
+4. [The model and its instructions](#4--the-model-and-its-instructions) · [Data assistant](#data-assistant)
 5. [Output folder](#5--output-folder)
 6. [Folder format](#6--folder-format)
 7. [Using the folder](#7--using-the-folder)
@@ -124,7 +124,7 @@ at a time), the run stops with an error instead of going on without it. What was
 **Stop** also ends the requests that are on their way. The page shows *Stopping…* until the files are closed; only then can
 another preparation start.
 
-The model works with three **fixed instructions**, shown read-only in the program:
+The model works with four **fixed instructions**, shown read-only in the program:
 
 - **Cleaning** – return only the real content, word for word; answer `NONE` for pages without content.
 - **Writing examples** – self-contained realistic questions of mixed kinds, answers based only on the excerpt, in the

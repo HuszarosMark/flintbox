@@ -10,7 +10,7 @@ which is also shown in the job view. Start there.
 | The installer says a Flintbox program is running | Files in use cannot be replaced | Close all Flintbox programs, then run the installer again |
 | The window stays blank | WebView2 Runtime missing or broken | Install the *Microsoft Edge WebView2 Runtime* (Evergreen) |
 | A second window does not open | Each program allows one instance | The running window is restored and brought to the front instead |
-| Port already in use | Another program holds 7860/7870/7880/7900 | Flintbox picks a free port automatically; set `FLINTBOX_PORT` to choose one |
+| Port already in use | Another program holds 7860, 7870, 7880, 7890 or 7900 | Flintbox picks a free port automatically; set `FLINTBOX_PORT` to choose one |
 
 ## Data and backups
 

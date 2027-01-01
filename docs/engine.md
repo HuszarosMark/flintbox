@@ -13,6 +13,7 @@ run any downloaded GGUF.
 - [Measured speeds](#measured-speeds)
 - [Compared with PolyStrata](#compared-with-polystrata)
 - [GGUF export](#gguf-export)
+- [Ollama](#ollama)
 
 ## Which models run
 
@@ -123,7 +124,7 @@ flintbox plan: MoE split: experts of 40 layers in RAM · context 16384 · KV f16
 | Draft model | `-md` | none | Speculative decoding with a small model of the same tokenizer |
 | Chat template | `--jinja` | always | Uses the template embedded in the GGUF |
 | Flash attention | `-fa auto` | always | |
-| Parallel slots | `-np 1` | always | One request at a time per model |
+| Parallel slots | `-np` | 1 | Requests answered at the same time, up to 32 (`parallel`; in Flintbox Serve *Requests at once*). They share the context |
 | API key | `LLAMA_API_KEY` (environment) | random per model | Other programs and users on the computer cannot use the model; the key is in the model's connection and never on the command line |
 
 Flintbox waits up to 240 seconds for the server to report healthy. If it fails to start, the tail of its log is shown in

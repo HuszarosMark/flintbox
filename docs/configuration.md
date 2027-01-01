@@ -11,7 +11,7 @@ time changes. Keys you leave out take their default values.
 | `providers[]` | `local` (`http://127.0.0.1:8080/v1`), `ollama` (`http://127.0.0.1:11434/v1`) | Model connections: `id`, `name`, `base_url`, `api_key` (encrypted on disk on Windows), `models[]`, `context_length`, optional `headers{}` |
 | `active.provider` / `active.model` | `local` / `""` | The chat model |
 | `subagent.provider` / `subagent.model` | `""` | Model for subagents; empty means the chat model |
-| `permission_mode` | `ask` | `plan`, `ask`, `auto_edit`, `yolo` |
+| `permission_mode` | `ask` | `plan` (*Plan*), `ask` (*Ask before changes*), `auto_edit` (*Edit files freely*), `yolo` (*Fully automatic*) |
 | `thinking` | `auto` | Whether the chat model thinks before it answers, for conversations without a choice of their own: `auto` (the model's own template decides), `on`, `off` |
 | `temperature` | 0.6 | Sampling temperature for the agent |
 | `max_tokens` | 4096 | Maximum answer length per model call |

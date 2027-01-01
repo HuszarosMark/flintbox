@@ -8,7 +8,7 @@ change needs before it is merged.
 
 ## Development setup
 
-You need Windows 10/11, Python 3.12 and [uv](https://docs.astral.sh/uv/). Node.js 20 or later is needed only for the
+You need Windows 10/11, Python 3.12 and [uv](https://docs.astral.sh/uv/). Node.js 22 or later is needed only for the
 JavaScript tests. The desktop window needs the WebView2 runtime (part of Windows 11).
 
 ```powershell
@@ -32,8 +32,8 @@ The web interface (`flintbox/static/`) is plain JavaScript with no build step. R
 
 | Suite | Command | What it covers |
 |---|---|---|
-| Python | `uv run pytest` | Configuration and the data folder, the API's local-only security layer, the session store, file tools, memory and skills, knowledge bases (extraction, chunking, search, incremental re-indexing, folder watching), the LLM response parser, connections, the Hugging Face browser, the test bench metrics, Model Builder sizing and methods, the training environment (Windows / WSL commands), Data Prep, plugins, text cleaning, background tasks |
-| JavaScript | `node --test "tests/js/*.test.js"` | The Markdown renderer (escaping, links, images), the VS Code extension (activation, commands, manifest), the Data Prep page helpers and the Model Builder VRAM estimate |
+| Python | `uv run pytest` | About 2,000 tests of the five programs: the agent and its guard, the local API, knowledge bases, connections and engines, Data Prep, Model Builder, rented machines, Flintbox Serve, migrations and backups |
+| JavaScript | `node --test "tests/js/*.test.js"` | The pages of the programs, the Markdown renderer and the VS Code extension |
 | Lint | `uv run ruff check` | Undefined names, unused imports, syntax and runtime errors |
 
 The [Tests workflow](.github/workflows/tests.yml) runs all three on every push and pull request.
@@ -46,19 +46,20 @@ Rules for tests:
   website; `test_integration.py` and `test_redteam.py` use it. Prefer a test of one function where that is enough.
 - **No model, GPU or network.** Tests must not need a model server, a GPU, the training environment or the internet.
   Code that talks to one is tested through its parsing and decision logic, or with a stub.
-- **Fast.** The Python suite runs in about a minute, whole programs included. A slow scenario, like the folder watcher, shortens its
-  timings with `monkeypatch`.
-- One test file per module, named `test_<module>.py`. A test's name says what behaviour it checks.
+- **Fast.** The whole Python suite takes about ten minutes on GitHub, so run the files of your area while you work. A slow scenario,
+  like the folder watcher, shortens its timings with `monkeypatch`.
+- **Independent of the date.** Compute dates from today instead of writing them down.
+- Test files are named after the module or area they cover. A test's name says what behaviour it checks.
 
 ## Code style
 
 - Python 3.11+ with `from __future__ import annotations`. Lines up to 120 characters.
-- Keep modules self-contained. The repository layout in [README.md](README.md#repository-layout) says what lives where.
+- Keep modules self-contained. [Architecture › Source tree](docs/architecture.md#source-tree) says what lives where.
 - Scripts that run inside the training environment (`*_script.py`, `hf_export.py`) must not import the `flintbox`
   package. They run in a different Python, with PyTorch.
 - User-facing text (UI, errors, docs) is in English. Write it plainly and say what the user can do next.
 - Keep the security rules in [SECURITY.md](SECURITY.md) intact:
-  - every server listens on `127.0.0.1` only;
+  - every server listens on `127.0.0.1` only, except the model server that the user switches on;
   - no HTML from models or files is rendered;
   - ids from the API never leave their folders.
 

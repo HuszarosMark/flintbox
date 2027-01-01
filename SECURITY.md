@@ -27,7 +27,8 @@ The full description, the settings and a checklist for company use are in [docs/
   Flintbox's own settings) always asks. Images in answers are shown as links and never loaded by themselves.
 - **Other programs and users on the same computer.** The API needs an access token (`~/.flintbox/.api-token`,
   readable only by your account); each engine model's llama-server port has its own API key.
-- **Web pages in your browser.** Every Flintbox program serves its interface and API on `127.0.0.1` only. Requests
+- **Web pages in your browser.** Every Flintbox program serves its interface and API on `127.0.0.1` only; other computers reach
+  models only, and only after you switch on network sharing or Flintbox Serve. Requests
   whose `Host` is not `127.0.0.1` / `localhost` / `[::1]` are refused (DNS rebinding), and so are state-changing
   requests and WebSockets whose `Origin` is another site or another local port. CORS is opened only for VS Code
   webviews. Pages carry a strict Content-Security-Policy and may not be framed.
@@ -66,4 +67,5 @@ The full description, the settings and a checklist for company use are in [docs/
 
 Everything stays in `~/.flintbox` (conversations, settings, knowledge bases, training runs). Provider API keys in
 `~/.flintbox/config.json` are encrypted with Windows DPAPI and masked in the settings screens; conversations and
-knowledge bases are not encrypted by Flintbox (use disk encryption). Flintbox sends data only to the model providers you configure and to the sites the tools fetch.
+knowledge bases are not encrypted by Flintbox (use disk encryption). Flintbox sends data only for what
+you set up or start; the [README](README.md#privacy) lists the cases.

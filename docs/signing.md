@@ -4,8 +4,7 @@
 > them on GitHub Actions without signing; the SignPath steps below switch on only after the project has been
 > accepted by SignPath Foundation and the repository secret and variable are set.
 
-
-Flintbox's release files are signed through [SignPath Foundation](https://signpath.org), which gives open-source
+Flintbox's release files are to be signed through [SignPath Foundation](https://signpath.org), which gives open-source
 projects a free code-signing certificate. Windows then shows the publisher instead of *Unknown Publisher*, and
 Microsoft Defender SmartScreen builds reputation for the signed files over time.
 
@@ -16,7 +15,7 @@ from the [release workflow](../.github/workflows/release.yml), never from a loca
 
 ```mermaid
 flowchart LR
-    T[tag v1.2.3] --> B1[build the 4 programs<br/>build.ps1 -Stage exes]
+    T[tag v1.2.3] --> B1[build the 5 programs<br/>build.ps1 -Stage exes]
     B1 --> S1[SignPath: sign programs<br/>manual approval]
     S1 --> B2[build installer + .vsix<br/>build.ps1 -Stage package]
     B2 --> S2[SignPath: sign installer<br/>manual approval]
@@ -38,9 +37,9 @@ variable `SIGNPATH_ORGANIZATION_ID` exists.
 ## One-time setup
 
 SignPath Foundation accepts projects that are open source (OSI licence: Flintbox uses MIT), public, actively maintained,
-already released and built on a CI system. The README carries the required *Code signing policy* section.
+already released and built on a CI system.
 
-1. **Make the repository public** and keep at least one release published.
+1. **Add a *Code signing policy* section to the README**, which SignPath requires. It is not there yet, because nothing is signed.
 2. **Turn on two-factor authentication** for every GitHub account with write access (required by the policy).
 3. **Apply** at [signpath.org/apply](https://signpath.org/apply). Give the repository address, the release page and
    the README's *Code signing policy* section. Approval takes a while; SignPath may ask questions.
@@ -68,7 +67,7 @@ already released and built on a CI system. The README carries the required *Code
   `packaging/flintbox.iss`); SignPath checks both.
 - Every signing request is approved by hand. Do not automate approvals.
 - The policy forbids hacking tools, malware and unwanted programs, and requires that Flintbox sends data only where the
-  user asks (see the README's *Privacy* paragraph). A change to what Flintbox sends over the network needs a matching
+  user asks (see the README's *Privacy* section). A change to what Flintbox sends over the network needs a matching
   change there.
 
 The uninstaller that Inno Setup writes into the install folder is not signed; it runs only when you uninstall Flintbox.

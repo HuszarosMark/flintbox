@@ -71,7 +71,7 @@ When one program saves `config.json`, the others notice the new modification tim
   dataprep/
     folders/<name>/      Data Prep output folders (default location; format in data-prep.md)
     projects.json        saved Data Prep setups
-    folders.json         finished Data Prep folders (the Builder lists them)
+    folders.json         finished Data Prep folders (Model Builder lists them)
   train-env/             Python 3.12 virtual environment for training and inspection
   tools/                 llama.cpp converter sources, an optional llama.cpp binary folder
   serve/                 Flintbox Serve: usage.db (figures), server.crt and server.key (certificate made here)
@@ -99,7 +99,7 @@ Output). Job metadata always stays under `train/jobs`, so *My models* finds ever
 
 | Runtime | Used for | Installed by |
 |---|---|---|
-| Embedded Python (PyInstaller) | The four programs | The installer |
+| Embedded Python (PyInstaller) | The five programs | The installer |
 | Bundled tools (`<install folder>/tools`) | uv/uvx, MinGit, Node.js, ripgrep, llama.cpp (Vulkan + CPU), GGUF converters | The installer; put at the front of `PATH` at start-up (llama.cpp excepted, see below) |
 | `~/.flintbox/train-env` (~6 GB) | Training and building (when Windows is the chosen backend), the test bench, the model inspector, Hugging Face dataset streaming | **Downloaded by the installer** when the *Training environment* component is selected (only useful with Flintbox Model Builder), or later with one click in it. Contents: Python 3.12, PyTorch (CUDA 12.8 or CPU build), transformers, peft, accelerate, datasets, bitsandbytes; flash-linear-attention and triton-windows for Qwen 3.5 models |
 | WSL: `~/.flintbox/train-env` in `FlintboxTrain`, Flintbox's own Ubuntu 24.04 distribution (~7 GB) | Training, building and the GGUF export when WSL is the chosen backend (Model Builder › Adapt a model › Training environment) | The installer's *Training environment – WSL* component (it asks where the distribution goes) or *Install Ubuntu and set up* in Model Builder: the distribution, uv into `~/.local/bin`, Python 3.12, PyTorch (CUDA 12.8), the training libraries, Liger kernels, flash-linear-attention. Started with `wsl.exe -d <distribution> --exec`; see [Model Builder › Training environment](model-builder.md#3--training-environment-windows-or-wsl) |
@@ -126,13 +126,14 @@ Before a training or build job starts, Flintbox:
 2. asks Ollama to unload its loaded models (`keep_alive: 0`);
 3. lists every other process that still holds GPU memory, so you can close it.
 
-The Builder's design assistant uses your chat model, so it is refused while a build is running. Flintbox Data Prep
+Model Builder's design assistant uses your chat model, so it is refused while a build is running. Flintbox Data Prep
 also uses the chat model (cleaning, writing examples) and runs in its own process: prepare the data before a build, not
 during one. The model inspector runs on the CPU and never competes for the GPU.
 
 ## Network and security model
 
-- The servers bind to `127.0.0.1` only. Nothing listens on other network interfaces.
+- The programs' own servers bind to `127.0.0.1` only. The one server that other computers can reach is the model server on
+  port 7850, and it runs only after you switch on network sharing or start Flintbox Serve.
 - The API and WebSockets need the access token from `~/.flintbox/.api-token` (header, bearer, the desktop window's
   HttpOnly cookie, or `?token=` for WebSockets); engine model ports need their own API keys. See
   [Security](security.md#the-local-server-and-its-access-token).
@@ -163,6 +164,71 @@ during one. The model inspector runs on the CPU and never competes for the GPU.
   Every file change is checkpointed and can be rewound.
 - Hugging Face models are loaded with `trust_remote_code` **off**. It runs a repository's own Python code, so it is
   a per-training switch in Model Builder's settings, and you turn it on yourself.
+
+## Source tree
+
+The programs are one Python package; the folders around it are listed in the [README](../README.md#repository-layout).
+
+```
+flintbox/
+  agent.py          agent loop: prompt assembly, tool dispatch, permissions, compaction, subagents, verification
+  cmdcheck.py       decides whether a command stays inside the working folder
+  llm.py            OpenAI-compatible streaming client, Hermes/Qwen tool-call parser, reasoning channel
+  server.py         FastAPI REST + WebSocket API (one server per program)
+  desktop.py        desktop shell (pywebview / WebView2); the server runs in the same process; --headless mode
+  apps.py           the five programs and how they launch each other
+  bundled.py        tools shipped with the installer (uv, git, node, rg, llama.cpp, converters)
+  config.py         configuration, data paths, secret expansion, keys encrypted at rest (DPAPI)
+  auth.py           the local API's access token
+  guard.py          prompt-injection guard: cleaning, marking, signals, secrets, sensitive paths
+  policy.py         organization policy (%ProgramData%\Flintbox\policy.json)
+  audit.py          audit log with a hash chain
+  store.py          SQLite: sessions, messages, FTS5 search, checkpoints
+  datafiles.py      opening, migrating, backing up and recovering the databases and settings
+  incognito.py      conversations that are kept in memory only
+  perf.py           readings of the performance bar (graphics memory, RAM, processor)
+  tasks.py          background tasks with progress: indexing, downloads, data generation
+  repeats.py        stops a model that repeats the same call without a new result
+  mcp_manager.py    MCP client (stdio / streamable HTTP / SSE); mcp_auth.py: sign-in in the browser (OAuth)
+  mcp_notes.py      shortened tool descriptions and notes for particular connectors
+  logos.py          logos of plugins, skills and connectors
+  plugins.py        plugin and skill marketplaces, MCP registry, slash commands
+  mcpb.py           MCP bundles (.mcpb): download, check, unpack, settings
+  importers.py      import from Goose, Claude Desktop, Claude Code, Cursor, VS Code
+  connect.py        model connection wizard: discovery, test, context detection
+  serve.py          Flintbox Serve: keys, limits, waiting line, usage, HTTPS (serve_api.py: its local pages)
+  tls.py            certificates of HTTPS model servers
+  share.py          network sharing: this computer's models at http://<IP>:<port>/v1 for others
+  rag.py            knowledge bases: chunking, crawler, FTS5 + vector search
+  ragwatch.py       watches the folders of knowledge bases and re-indexes what changed
+  netfolder.py      folders on a NAS or another computer
+  doctext.py        text of PDF, Office and other documents; winocr.py reads scanned pages and pictures with Windows' OCR
+  pictures.py       pictures in knowledge bases: their text and descriptions
+  rerank.py         the ranking model that sorts search results again
+  graph.py          the knowledge graph: terms, connections and topics of a knowledge base
+  hub.py            Hugging Face browser, Ollama pull, GGUF download
+  engine.py         Flintbox engine: llama-server discovery and lifecycle, GGUF export
+  llamacpp.py       fetches a newer llama.cpp from its GitHub releases
+  polystrata.py     PolyStrata: install, update, recommend and run its models
+  polystrata_hub.py PolyStrata: further models from Hugging Face and your own GGUF files
+  polystrata_catalog.py  the built-in list of PolyStrata's models (generated)
+  memplan.py        the engine's memory planner: GGUF sizes + real free VRAM/RAM -> where each part goes
+  adapt.py          Model Builder › Adapt a model: methods, validation, VRAM estimate, model search, training assistant
+  train.py          training environment, training jobs, GGUF export, My models (train_script.py runs in the training env)
+  machines.py       rented GPU machines over SSH; rented.py: work on them; machine_agent.py runs there
+  trainenv.py       where training runs: the Windows environment or WSL (commands, paths, setup)
+  evals.py          test bench                                         (eval_script.py runs in the training env)
+  insight.py        model insight from file headers, LoRA ΔW, vector space
+  builder.py        Model Builder › New model: hardware, size advisor, GPU check, jobs, export, design assistant
+  build_script.py   New model training                                 (runs in the training env)
+  dataprep.py       Data Prep: sources, cleaning, example writing, the output folder format
+  assistant.py      the assistants of Data Prep and Model Builder
+  textclean.py      rule-based text quality, shared by the app and the training env
+  hf_export.py      weighted Hugging Face dataset mixing               (runs in the training env)
+  probe.py          model inspector host     (probe_script.py runs in the training env, on the CPU)
+  tools/            agent tools: fs, shell, web, knowledge, hermes (memory, skills, todo…), orchestration
+  static/           web UI: vanilla JavaScript, no build step
+```
 
 ## Environment variables
 

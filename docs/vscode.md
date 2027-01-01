@@ -140,7 +140,7 @@ uv run python packaging/vsix.py
 - Writes `build/installer/flintbox-<version>.vsix`. `packaging/build.ps1` runs it after the installer.
 - The script copies `flintbox/static/md.js` into `vscode/media` first, so the panel renders Markdown the same way as the app.
 - It fails if `vscode/package.json` and `pyproject.toml` have different versions. The extension and Flintbox are
-  released together, and the extension needs a Flintbox with the same or a later version.
+  released together. The extension works with Flintbox 0.17.0 or later; newer functions need the same version on both sides.
 - The package is written directly as a zip in the VSIX format, so no Node.js or `vsce` is needed. It contains
   only the files listed in the script. Its manifest carries the same properties `vsce package` writes (links,
   branding, pricing, extension kind), so the Marketplace takes it as it is.
@@ -148,8 +148,9 @@ uv run python packaging/vsix.py
 ## Publishing
 
 The extension is published as **Flintbox**, ID `flintbox.flintbox` (publisher `flintbox`), to the
-[Visual Studio Marketplace](https://marketplace.visualstudio.com/) and to [Open VSX](https://open-vsx.org/) (VSCodium,
-Cursor and other VS Code–based editors).
+[Visual Studio Marketplace](https://marketplace.visualstudio.com/items?itemName=flintbox.flintbox). Publishing to
+[Open VSX](https://open-vsx.org/) (VSCodium, Cursor and other editors based on VS Code) is prepared but not switched on; there the
+`.vsix` of the release can be installed by hand.
 
 `.github/workflows/marketplace.yml` publishes when a GitHub release is published, or by hand for a tag:
 
@@ -203,4 +204,3 @@ and the WebSocket origin check) and `flintbox/agent.py` (`permit()` and `active_
 - **Undo** uses Flintbox's snapshots, not the editor's undo history.
 - **Terminal and debugger.** Commands run in Flintbox's own shell, with their output in the chat. They do not run in
   a VS Code terminal, and the Debug API is not used.
-- The history lists the chats of the open folder among the 200 most recent chats.

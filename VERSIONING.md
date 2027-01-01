@@ -22,12 +22,12 @@ Semantic Versioning allows for `0.y.z`.
 **1.0.0, published on 28 December 2026, is the first stable version and the baseline for everything on this page.** It was chosen when
 
 - the five programs had the scope that was planned for the first stable version;
-- every fault rated high in three internal reviews of the code was corrected. Faults of medium and low severity were still known; they
-  are corrected in the 1.0.x releases, the most important ones in 1.0.1 and 1.0.2;
+- every fault rated high in three internal reviews of the code was corrected. Faults of medium and low severity were still known and
+  have been corrected step by step since then;
 - the finished programs had passed the [stability test](docs/stability-test.md) with real models on a graphics card, and the installer
   had updated a running older version on a clean Windows without losing data.
 
-From here on the 1.0 line receives corrections only. New functions start a new MINOR version.
+New functions have started a new MINOR version since then, and corrections a new PATCH version.
 
 **What "stable" does not mean.** It is not a claim that Flintbox is free of faults. The changelog names every correction a user can
 notice, also one that concerns data or security. It is not a certification either. The security measures and their limits are described in [SECURITY.md](SECURITY.md) and
@@ -95,6 +95,9 @@ working. It is removed in the next MAJOR version at the earliest.
 |---|---|
 | Newest release of the newest MAJOR version | Yes, security included |
 | All others | No. Update to the newest release |
+
+**Downloads.** The release page offers the newest two versions: the current one, and the one before it in case you have to go back.
+Older ones are archived. Their source code stays available under its tag, and the changelog keeps their history.
 
 There is one supported line and no version with long-term support. Corrections are made as quickly as possible, without a guaranteed
 response time: Flintbox is an open-source project under the [MIT License](LICENSE), which excludes warranty. Report security problems
