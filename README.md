@@ -180,6 +180,7 @@ powershell -File packaging\build.ps1    # programs, installer and VS Code extens
 | `docs/` | The guides; the PDF manuals and their sources are in `docs/manuals/` |
 | `packaging/` | Everything for the installer |
 | `scripts/` | Measurements, the stability test and the tools that make the manuals |
+| `site/` | The [website](https://huszarosmark.github.io/flintbox/) |
 
 ## Versions
 
