@@ -78,13 +78,16 @@ def test_params_from_names():
 
 
 def test_search_filters(run, monkeypatch):
+    from datetime import datetime, timedelta, timezone
+
     from flintbox import hub
+    recent = (datetime.now(timezone.utc) - timedelta(days=30)).strftime("%Y-%m-%d")
     rows = [
         {"id": "Qwen/Qwen3-4B-Instruct-2507", "params_b": 4.0, "created": "2025-08-05T00:00:00Z", "tags": ["qwen3", "conversational"]},
         {"id": "Qwen/Qwen3-4B-Base", "params_b": 4.0, "created": "2025-04-27T00:00:00Z", "tags": ["qwen3"]},
         {"id": "unsloth/Qwen3-4B-Instruct-bnb-4bit", "params_b": 4.0, "created": "2025-08-06T00:00:00Z", "tags": ["conversational"]},
-        {"id": "mlc-ai/gemma-3-1b-it-q4f16_1-MLC", "params_b": 1.0, "created": "2026-01-01T00:00:00Z", "tags": []},
-        {"id": "google/gemma-3-1b-it", "params_b": 1.0, "created": "2026-11-01T00:00:00Z", "tags": ["gemma3", "conversational"]},
+        {"id": "mlc-ai/gemma-3-1b-it-q4f16_1-MLC", "params_b": 1.0, "created": f"{recent}T00:00:00Z", "tags": []},
+        {"id": "google/gemma-3-1b-it", "params_b": 1.0, "created": f"{recent}T00:00:00Z", "tags": ["gemma3", "conversational"]},
     ]
     seen = {}
 
@@ -97,7 +100,7 @@ def test_search_filters(run, monkeypatch):
     assert [m["id"] for m in run(adapt.search(chat=False))] == ["Qwen/Qwen3-4B-Instruct-2507", "Qwen/Qwen3-4B-Base", "google/gemma-3-1b-it"]
     assert [m["id"] for m in run(adapt.search(family="gemma"))] == ["google/gemma-3-1b-it"]
     got = run(adapt.search(since_months=2))
-    assert [m["id"] for m in got] == ["google/gemma-3-1b-it"] and got[0]["released"] == "2026-11-01"
+    assert [m["id"] for m in got] == ["google/gemma-3-1b-it"] and got[0]["released"] == recent
     run(adapt.search(license="apache-2.0"))
     assert seen["license"] == "apache-2.0" and seen["fmt"] == "safetensors"
     # with "official releases only" the family's publisher is searched; a generation in the query is kept
