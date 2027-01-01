@@ -241,6 +241,26 @@ def _with_eyes(quants: list[dict], files: list[dict]) -> list[dict]:
     return quants
 
 
+def eyes_beside(model: str) -> dict | None:
+    """The file in the folder of a GGUF model with which it can see pictures (mmproj): {"path", "size_gb"}. In a folder with
+    several models it has to name this one, otherwise it may belong to another."""
+    p = Path(model)
+    try:
+        files = [{"path": str(f), "size": f.stat().st_size} for f in p.parent.iterdir() if f.suffix.lower() == ".gguf"]
+    except OSError:
+        return None
+    eyes = [f for f in files if "mmproj" in Path(f["path"]).name.lower()]
+    if not eyes:
+        return None
+    bare = lambda f: re.sub(r"[^a-z0-9]", "", re.sub(r"(?i)-\d{5}-of-\d{5}$|(?<![a-z0-9])(ud|bf16|f16|f32|i?q\d(_[a-z0-9]+)*)(?![a-z0-9])", "", Path(f).stem).lower())
+    helper = r"(?i)mmproj|imatrix|draft|(^|[-_.])mtp([-_.]|$)"
+    others = {bare(f["path"]) for f in files if not re.search(helper, Path(f["path"]).name)} - {bare(model)}
+    if others:
+        named = lambda f: re.sub(r"(?i)mmproj|model", "", bare(f["path"]))
+        eyes = [f for f in eyes if named(f) and named(f) in bare(model)]
+    return _with_eyes([{"files": [str(p)]}], eyes)[0].get("eyes")
+
+
 def _matches_quant(q: str, want: str) -> bool:
     q, want = q.upper().replace("UD-", ""), want.upper()
     if want in ("Q2", "Q3", "Q4", "Q5", "Q6", "Q8"):

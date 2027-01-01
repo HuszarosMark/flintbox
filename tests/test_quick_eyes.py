@@ -2,9 +2,11 @@
 from __future__ import annotations
 
 import pytest
+from fastapi.testclient import TestClient
 from test_quick_download import DATA, REPO, download, hf  # noqa: F401
 
-from flintbox import engine, hub, llm, memplan
+from flintbox import auth, engine, hub, llm, memplan
+from flintbox.server import app
 
 
 def quants(*paths):
@@ -88,3 +90,52 @@ def test_the_memory_plan_leaves_room_for_it(monkeypatch, tmp_path):
     engine.make_plan({**m, "mmproj": str(f)})
     assert seen[1][0] - seen[0][0] == 3 + engine.EYES_WORK_MIB
     assert seen[0][1] and not seen[1][1]  # no drafting beside pictures
+
+
+def folder(tmp_path, *names):
+    for n in names:
+        with open(tmp_path / n, "wb") as f:
+            f.truncate(900_000_000 if "mmproj" in n else 2_000)
+    return lambda n: (hub.eyes_beside(str(tmp_path / n)) or {}).get("path", "").rpartition("\\" if "\\" in str(tmp_path) else "/")[2]
+
+
+def test_the_file_beside_a_model_is_found(tmp_path):
+    shards = [f"Qwen4-35B-A3B-UD-Q3_K_XL-0000{i}-of-00002.gguf" for i in (1, 2)]
+    of = folder(tmp_path, *shards, "Qwen4-35B-A3B-Q4_K_M.gguf", "mmproj-BF16.gguf", "mmproj-F32.gguf", "mtp-Qwen4-35B-Q8_0.gguf")
+    assert of(shards[0]) == of("Qwen4-35B-A3B-Q4_K_M.gguf") == "mmproj-BF16.gguf"  # two sizes of one model share it
+
+
+def test_among_several_models_only_its_own_file_counts(tmp_path):
+    of = folder(tmp_path, "See-4B-Q4_K_M.gguf", "Text-8B-Q4_K_M.gguf", "mmproj-F16.gguf", "See-4B-mmproj-F16.gguf")
+    assert of("See-4B-Q4_K_M.gguf") == "See-4B-mmproj-F16.gguf"
+    assert of("Text-8B-Q4_K_M.gguf") == ""
+
+
+def test_no_file_and_no_folder(tmp_path):
+    assert folder(tmp_path, "M-Q4_K_M.gguf")("M-Q4_K_M.gguf") == ""
+    assert hub.eyes_beside(str(tmp_path / "gone" / "M.gguf")) is None
+
+
+def test_the_file_is_offered_not_taken(tmp_path):
+    client = TestClient(app, base_url="http://127.0.0.1", headers=auth.headers())
+    folder(tmp_path, "Own-4B-Q4_K_M.gguf", "mmproj-F16.gguf")
+    m = client.post("/api/engine/models", json={"gguf": str(tmp_path / "Own-4B-Q4_K_M.gguf")}).json()
+    try:
+        assert not m.get("mmproj") and m["eyes_beside"] == {"path": str(tmp_path / "mmproj-F16.gguf"), "size_gb": 0.9, "needs_gb": 1.2}
+        assert "key" not in m
+        listed = lambda: next(x for x in client.get("/api/engine").json()["models"] if x["id"] == m["id"])
+        assert listed()["eyes_beside"] == m["eyes_beside"]
+        client.patch(f"/api/engine/models/{m['id']}", json={"mmproj": m["eyes_beside"]["path"]})
+        assert listed()["mmproj"] == m["eyes_beside"]["path"] and listed()["eyes_beside"] is None
+        again = client.post("/api/engine/models", json={"gguf": str(tmp_path / "Own-4B-Q4_K_M.gguf")}).json()
+        assert again["id"] == m["id"] and again["mmproj"] and again["eyes_beside"] is None  # nothing is asked twice
+    finally:
+        client.delete(f"/api/engine/models/{m['id']}")
+
+
+def test_polystrata_and_a_file_in_the_flags_are_left_alone(tmp_path):
+    folder(tmp_path, "M-Q4_K_M.gguf", "mmproj-F16.gguf")
+    m = {"gguf": str(tmp_path / "M-Q4_K_M.gguf")}
+    assert engine.eyes_beside(m)
+    assert engine.eyes_beside({**m, "kind": "polystrata"}) is None
+    assert engine.eyes_beside({**m, "extra": "--mmproj other.gguf"}) is None

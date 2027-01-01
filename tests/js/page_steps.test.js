@@ -67,6 +67,7 @@ function dom() {
     addEventListener(t, f) { (this.on[t] ||= []).push(f); }
     async click() { const e = { target: this, preventDefault() {}, stopPropagation() {} }; await this.onclick?.(e); for (const f of this.on.click || []) await f(e); }
     async change(v) { if (v !== undefined) typeof v === "boolean" ? this.checked = v : this.value = v; const e = { target: this }; await this.onchange?.(e); for (const f of this.on.change || []) await f(e); }
+    setAttribute(k, v) { this.attrs[k] = String(v); }
     insertAdjacentHTML() {} focus() {} blur() { if (document.activeElement === this) document.activeElement = document.body; } contains(x) { return x === this || this.all().includes(x); } get tagName() { return this.tag.toUpperCase(); }
   }
   const body = new El("body");
@@ -538,4 +539,31 @@ test("VS Code: the guard is Flintbox's own setting, and is switched off only aft
 test("VS Code: the guard's levels are explained as in Flintbox", () => {
   const levels = f => [...read(f).match(/const GUARD = \[[\s\S]*?\n\s*\];/)[0].matchAll(/\["(strict|standard|off)",(?: "[^"]*",)? "([^"]+)"\]/g)].map(m => m.slice(1));
   assert.equal(levels("vscode/media/chat.js").length, 3); assert.deepEqual(levels("vscode/media/chat.js"), levels("flintbox/static/app.js"));
+});
+
+// A GGUF file added by hand: the file for seeing pictures beside it is offered, and only taken with a yes.
+const EYES = { path: "D:\\m\\mmproj-BF16.gguf", size_gb: .9, needs_gb: 1.2 };
+for (const yes of [true, false]) test(`the file for pictures beside a model is ${yes ? "used after a yes" : "left out after a no"}`, async () => {
+  const m = { id: "e1", name: "Own", alias: "own", eyes_beside: EYES }, asked = [];
+  const p = page((method, u) => u === "/api/engine/models" ? m : u === "/api/engine/models/e1" ? { ...m, eyes_beside: null } : undefined, ["hub.js"]);
+  p.ctx.confirm = t => { asked.push(t); return yes; };
+  const got = await p.ctx.window.Hub.add("D:\\m\\own.gguf");
+  assert.equal(got.id, "e1");
+  assert.match(asked[0], /mmproj-BF16\.gguf[\s\S]*1\.2 GB/);
+  assert.deepEqual(sent(p), yes ? [{ mmproj: EYES.path }] : []);
+});
+test("nothing is asked when there is no such file", async () => {
+  const p = page((method, u) => u === "/api/engine/models" ? { id: "e1", eyes_beside: null } : undefined, ["hub.js"]);
+  p.ctx.confirm = () => assert.fail("asked");
+  assert.equal((await p.ctx.window.Hub.add("D:\\m\\own.gguf")).id, "e1");
+});
+test("the settings of a model fill in the file for pictures beside it", async () => {
+  const m = { id: "e1", name: "Own", alias: "own", gguf: "D:\\m\\own.gguf", port: 1, listed: false, ctx: 8192, eyes_beside: EYES };
+  const p = page((method, u) => u === "/api/engine" ? { models: [m], settings: {}, found: { server: "x" }, gpus: [] } : undefined, ["connect.js", "models.js"]), c = new p.El();
+  p.ctx.window.ModelSettings.draw(c); await settle();
+  await c.querySelectorAll("button").find(b => b.title === "Settings and log of this model").click(); await settle();
+  await c.querySelector('[data-a="eyes"]').querySelector("button").click();
+  assert.equal(c.querySelector('[data-k="mmproj"]').value, EYES.path);
+  await c.querySelectorAll("button").find(b => b.textContent === "Save").click(); await settle();
+  assert.equal(sent(p).at(-1).mmproj, EYES.path);
 });

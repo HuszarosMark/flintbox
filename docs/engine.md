@@ -27,7 +27,7 @@ its own: a newer llama.cpp (set its folder in *Settings › Models*) brings its 
 | Files | One GGUF or a sharded one (choose the first shard); any quantization llama.cpp reads |
 | Additions | LoRA adapters in GGUF format with adjustable strength; a draft model with the same tokenizer |
 | Not directly | Safetensors models: convert them first (Model Builder does it for its results), or serve them with another server (vLLM…) and connect to that |
-| Images | Models with a vision projector (`mmproj` file): switch on *It should also see pictures* before the download, or give the file in the model's settings |
+| Images | Models with a vision projector (`mmproj` file): switch on *It should also see pictures* before the download, accept the file Flintbox finds beside a model you add, or give it in the model's settings |
 
 For the agent, choose a model with native tool calling and a chat template in the GGUF.
 
@@ -58,7 +58,11 @@ Q4_K_M, then other Q4 variants, within VRAM + 70% of RAM, then larger ones, and 
 model with it. The switch counts for quick download and the *Flintbox* buttons of the list. The choice of the quantization and the memory plan
 leave room for the file and for 300 MiB of work memory. Such a model
 does not draft with its own prediction layer (MTP), because the two together have not been tested. For a model that is already here, download it again with the switch on: only the missing
-file is fetched, and the settings stay. A file you have yourself goes into *File for seeing pictures* in the model's settings.
+file is fetched, and the settings stay.
+
+A model you add from your own folders is asked about too: when an `mmproj` file lies beside it, Flintbox offers to use it, and *File for
+seeing pictures* in the model's settings has a *Fill in* button for it. In a folder with several models, the file has to name the model.
+Text only is the faster choice: with the file there is less room on the card, and the model does not draft.
 
 ## Finding llama-server
 

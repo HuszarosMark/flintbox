@@ -93,14 +93,14 @@ window.Conn = (() => {
     const use = async (btn, gguf, m) => {
       btn.disabled = true;
       try {
-        m = m || await api("/api/engine/models", { method: "POST", body: { gguf } });
+        m = m || await window.Hub.add(gguf);
         const pid = `flintbox-engine-${m.id}`;
         await chooseModel(pid, m.alias); done(pid);
       } catch (e) { btn.disabled = false; toast(e.message, 6000); }
     };
     const add = async (btn, gguf) => {  // without starting it
       btn.disabled = true;
-      try { const m = await api("/api/engine/models", { method: "POST", body: { gguf } }); toast(`${m.name} is in the model picker`); done(); }
+      try { const m = await window.Hub.add(gguf); toast(`${m.name} is in the model picker`); done(); }
       catch (e) { btn.disabled = false; toast(e.message, 6000); }
     };
     const row = (name, info, label, fn, more) => {

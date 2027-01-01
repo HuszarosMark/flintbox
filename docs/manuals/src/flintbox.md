@@ -658,7 +658,7 @@ Models trained or built in Flintbox Model Builder are added from its *My models*
 | **MoE experts on CPU** | 0 | Only with manual memory: the experts of this many layers stay in main memory |
 | **LoRA scale** | 1 | The strength of an adapter: 0 = the base model, 1 = as trained |
 | **Draft model** | empty | A small GGUF with the same tokenizer that guesses words ahead for the large one |
-| **File for seeing pictures** | empty | The `mmproj` file of a model that can see; filled in when you download it with *It should also see pictures* |
+| **File for seeing pictures** | empty | The `mmproj` file of a model that can see; filled in when you download it with *It should also see pictures*. **Fill in** takes the one that lies beside the model |
 | **Extra flags** | empty | Further options of `llama-server`, for example `--temp 0.7` |
 
 **Start** and **Stop** work by hand, and **Log** shows the output of `llama-server`. **Take out of the picker** only hides the model

@@ -1432,8 +1432,9 @@ def _pub_engine(m: dict) -> dict:
 @app.post("/api/engine/models")
 async def engine_add(body: dict = Body(...)):
     try:
-        return _pub_engine(await asyncio.to_thread(engine.add_gguf, body.get("gguf", ""), body.get("name", ""), int(body.get("ctx") or 0),
-                                           body.get("draft", ""), int(body.get("ncmoe") or 0), body.get("kv", "auto")))
+        m = await asyncio.to_thread(engine.add_gguf, body.get("gguf", ""), body.get("name", ""), int(body.get("ctx") or 0),
+                                    body.get("draft", ""), int(body.get("ncmoe") or 0), body.get("kv", "auto"))
+        return {**_pub_engine(m), "eyes_beside": await asyncio.to_thread(engine.eyes_beside, m)}
     except Exception as e:
         raise HTTPException(400, str(e))
 

@@ -113,7 +113,7 @@ class Reader:
             self.stop = Waiting(f"the model {name} cannot be reached: {str(e)[:200]}")
             raise self.stop from None
         if can is False:
-            self.stop = Waiting(f"the model {name} cannot see pictures (a GGUF model needs its mmproj file for that: download it with *It should also see pictures* on)")
+            self.stop = Waiting(f"the model {name} cannot see pictures (a GGUF model needs its mmproj file for that: download it with *It should also see pictures* on, or give the file in the settings of the model)")
             raise self.stop
 
     async def _ask(self, jpeg: str) -> str:

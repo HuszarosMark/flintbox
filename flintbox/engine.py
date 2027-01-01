@@ -1044,6 +1044,15 @@ def stop(eid: str):
         FREED["t"] = time.time()
 
 
+def eyes_beside(m: dict) -> dict | None:
+    """For a model without a file for seeing pictures: the one in its folder that it could use, see hub.eyes_beside."""
+    from .hub import eyes_beside as beside
+    if is_poly(m) or not m.get("gguf") or m.get("mmproj") or re.search(r"(^|\s)(--mmproj|-mm)\b", str(m.get("extra") or "")):
+        return None
+    f = beside(m["gguf"])
+    return f and {**f, "needs_gb": round(f["size_gb"] + EYES_WORK_MIB / 1024, 1)}
+
+
 async def status() -> list[dict]:
     out, ms = [], models()
     up = await running_map([m["id"] for m in ms])
@@ -1053,7 +1062,7 @@ async def status() -> list[dict]:
                     "ours": bool(p and p.poll() is None), "plan": PLANS.get(m["id"]) or None,
                     "idle_s": int(time.time() - LAST_USED[m["id"]]) if m["id"] in LAST_USED else None,
                     "size_gb": round(sum(p.stat().st_size for p in memplan.shards(m["gguf"]) if p.exists()) / 1e9, 2)
-                    if Path(m.get("gguf", "")).exists() else None})
+                    if Path(m.get("gguf", "")).exists() else None, "eyes_beside": eyes_beside(m)})
     return out
 
 

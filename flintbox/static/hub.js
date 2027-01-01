@@ -226,6 +226,13 @@ window.Hub = (() => {
     catch (e) { toast(e.message, 5000); }
   }
 
+  // A GGUF file as a model of the Flintbox engine. When the file for seeing pictures lies beside it, the user decides: it costs memory and speed.
+  async function add(gguf) {
+    const m = await api("/api/engine/models", { method: "POST", body: { gguf } }), eyes = m.eyes_beside;
+    if (!eyes || !confirm(`The model can also see pictures: ${eyes.path.split(/[\\/]/).pop()} is in the same folder.\n\nIt takes about ${eyes.needs_gb} GB of graphics memory, and the model may write more slowly, also without pictures.\n\nOK: with pictures. Cancel: text only. You can change this later in the settings of the model.`)) return m;
+    return api(`/api/engine/models/${m.id}`, { method: "PATCH", body: { mmproj: eyes.path } });
+  }
+
   async function drawDownloads() {
     const ts = (await api("/api/tasks").catch(() => null))?.filter(t => ["download", "polystrata", "llamacpp"].includes(t.kind));
     if (!ts) return;  // the server is busy: the timer asks again
@@ -248,7 +255,7 @@ window.Hub = (() => {
         e.onclick = async () => {
           e.disabled = true;
           try {
-            const m = added ? { id: t.result.engine, alias: t.result.alias } : await api("/api/engine/models", { method: "POST", body: { gguf: t.result.path } });
+            const m = added ? { id: t.result.engine, alias: t.result.alias } : await add(t.result.path);
             const pid = `flintbox-engine-${m.id}`;
             await chooseModel(pid, m.alias);
             if (box.hasAttribute("data-downloads")) window.ModelSettings.refresh(); else if (H.after) H.after(pid); else showView("chat");
@@ -279,5 +286,5 @@ window.Hub = (() => {
     if (root() && at("#hSys")) { H.sys = await api("/api/hub/system").catch(() => H.sys); drawSys(); }
   }
 
-  return { render, watch: drawDownloads, pickQuant, oversized };
+  return { add, render, watch: drawDownloads, pickQuant, oversized };
 })();

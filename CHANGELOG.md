@@ -4,6 +4,12 @@ Versions follow [Semantic Versioning](https://semver.org) from 1.0.0 on: PATCH c
 something you rely on. The [versioning policy](VERSIONING.md) has the details. Before 1.0.0, patch builds were often not published
 separately; their changes are listed under the version they belong to.
 
+## Unreleased
+
+- A GGUF model that you add from your own folders can see pictures without a search for the right setting: when its `mmproj` file is in the same folder,
+  Flintbox offers to use it, and says how much graphics memory it takes. For a model that is already added, *File for seeing pictures* in its settings
+  has a *Fill in* button.
+
 ## 1.6.0 – 2026-12-31
 
 - VS Code extension: *Thinking: auto / on / off* in the panel decides for each chat whether the model thinks before it answers, as in Flintbox.

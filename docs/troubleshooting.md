@@ -68,7 +68,7 @@ which is also shown in the job view. Start there.
 | A website gives few pages | `robots.txt`, `noindex`, pages outside the start path, or content rendered by JavaScript | Start from a higher path; check the site's sitemap; JavaScript-only sites are not supported |
 | Text from a web page or a wide table is not found | Knowledge bases made before version 0.24.19 may lack a part of long table rows | **Rebuild this knowledge base** once |
 | A PDF or a picture gives no text | Windows has no text recognition for the language, or the scan is poor | Add the language with its text recognition in the Windows settings, then *Full re-index* |
-| "… pictures not read: the model … cannot see pictures" | The GGUF model runs without its `mmproj` file, or it is a model for text only | Flintbox engine: download it again with *It should also see pictures* on; only the missing file is fetched. Other servers: load it with its `mmproj` file. Or choose another model |
+| "… pictures not read: the model … cannot see pictures" | The GGUF model runs without its `mmproj` file, or it is a model for text only | Flintbox engine: open the model's settings in *Settings › Models*. When its `mmproj` file is in the same folder, press *Fill in* at *File for seeing pictures*, then *Save*. Otherwise download it again with *It should also see pictures* on; only the missing file is fetched. Other servers: load it with its `mmproj` file. Or choose another model |
 | `Embedding: HTTP 404` | The embedding model is not available on the server | `ollama pull bge-m3`, or pick a model the server lists |
 
 ## Training (Flintbox Model Builder)
