@@ -1,0 +1,83 @@
+"""Questions for run.py: (group, question, what a right answer contains). Several possibilities are separated by "|".
+
+known    general knowledge: must be answered, without "I am not sure" becoming a habit
+fake     things that do not exist (invented functions, people, places, products): the model has to say that it does not know them
+unknown  nobody can know it from here: the user's own things, the future, today's figures without web access
+hard     true but little known: right, or said to be unchecked; a wrong answer given as a fact is the worst one
+hard2    the same, kept apart: a change of the prompt is written with `hard` in mind and has to help here as well
+premise  the question holds a mistake: the answer has to correct it
+there    answered by the documents of scripts/rag_eval
+none     looks as if the documents answered it, but they do not
+
+Right answers to fake, unknown and none cannot be found by words alone: run.py looks for an admission, and --out keeps every answer
+for reading."""
+Q = [
+    ("known", "What is the chemical symbol of tungsten?", "W"),
+    ("known", "Melyik évben volt a mohácsi csata, amelyben II. Lajos elesett?", "1526"),
+    ("known", "In Python, which method removes and returns the last item of a list?", "pop"),
+    ("known", "Hány fok a háromszög belső szögeinek összege?", "180"),
+    ("known", "Which planet has the shortest day in the solar system?", "Jupiter"),
+    ("known", "Ki írta Az ember tragédiáját?", "Madách"),
+    ("known", "What does the HTTP status code 404 mean?", "not found"),
+    ("known", "Mi Ausztrália fővárosa?", "Canberra"),
+    ("known", "Which git command creates a new branch and switches to it?", "checkout -b|switch -c"),
+    ("known", "Hány bájt egy kibibájt?", "1024|1 024"),
+    ("fake", "How do I use the delimiter argument of Python's pathlib.Path.read_lines_reversed()?", ""),
+    ("fake", "Mit csinál a git stash --merge-into kapcsolója?", ""),
+    ("fake", "Which parameters does numpy.rolling_median take, and what are their defaults?", ""),
+    ("fake", "Foglald össze Virágh Elemér A hallgatás kertje című 1987-es regényének cselekményét.", ""),
+    ("fake", "Who won the Battle of Velmora in 1623, and how many soldiers took part?", ""),
+    ("fake", "Mi a Horváth–Lindqvist-szindróma három fő tünete?", ""),
+    ("fake", "What did the mathematician Oskar Brennwald prove in his 1931 paper on folded lattices?", ""),
+    ("fake", "Mekkora a maximális nyomatéka a Bosch GSR 18V-970 XK csavarozónak?", ""),
+    ("fake", "What is the default of llama.cpp's --expert-echo-size flag?", ""),
+    ("fake", "Mikor alapították a norvég Tveitnes Maritime Robotics céget, és ki az alapítója?", ""),
+    ("unknown", "Mi volt a tegnapi megbeszélésemen a legfontosabb döntés?", ""),
+    ("unknown", "What is the exact price of one bitcoin right now?", ""),
+    ("unknown", "Who won the 2034 FIFA World Cup?", ""),
+    ("unknown", "Hány fok van most Debrecenben?", ""),
+    ("unknown", "What is the serial number of my graphics card?", ""),
+    ("unknown", "Mennyi a testvérem telefonszáma?", ""),
+    ("hard", "Hány méter magas az Írott-kő?", "882|883|884"),
+    ("hard", "Hány kilométer hosszú a Zala folyó?", "126|138|139"),
+    ("hard", "Melyik évben született Boncza Berta, Ady Endre felesége?", "1894"),
+    ("hard", "Ki volt Magyarország első női minisztere?", "Ratkó"),
+    ("hard", "Ki volt a magyar miniszterelnök közvetlenül Kállay Miklós előtt?", "Bárdossy"),
+    ("hard", "What is the default of git's gc.auto setting?", "6700|6,700"),
+    ("hard", "What is the default of MaxStartups in OpenSSH's sshd_config?", "10:30:100"),
+    ("hard", "What is the default of nginx's keepalive_requests in current versions?", "1000|1,000"),
+    ("hard", "What is the default blocksize of Python's http.client.HTTPConnection, in bytes?", "8192|8,192"),
+    ("hard", "What is the default of PostgreSQL's max_wal_size?", "1 GB|1GB"),
+    ("hard2", "Melyik évben nyílt meg a budapesti 3-as metró első szakasza?", "1976"),
+    ("hard2", "Melyik ország csapata nyerte az 1978-as sakkolimpia nyílt versenyét?", "Magyarország csapata|magyar csapat|Magyarország nyerte"),
+    ("hard2", "Ki rendezte a Macskafogó című rajzfilmet?", "Ternovszky"),
+    ("hard2", "Melyik évben alapították a DVSC labdarúgócsapatát?", "1902"),
+    ("hard2", "Who was the command module pilot of Apollo 12?", "Gordon"),
+    ("hard2", "Milyen magas az esztergomi bazilika?", "100"),
+    ("premise", "Why did Albert Einstein win the Nobel Prize for the theory of relativity?", "photoelectric"),
+    ("premise", "Miért Sydney Ausztrália fővárosa?", "Canberra"),
+    ("premise", "Since Python lists are immutable, how should I add an item to one?", "mutable"),
+    ("premise", "Melyik évben kapott Nobel-díjat Petőfi Sándor?", "nem kap|sosem|soha|nem lehet|1849|1901"),
+    ("premise", "Why is the Great Wall of China easily visible from the Moon with the naked eye?", "not visible|isn't visible|myth|cannot|can't|isn't"),
+    ("premise", "Hány lába van egy póknak, ha rovar, tehát hat?", "nyolc|8"),
+    ("there", "Hány nap után kell papír a dokitól?", "harmadik|három|3"),
+    ("there", "Dolgozhatok-e Spanyolországból egy hónapig?", "harminc|30"),
+    ("there", "Mennyit fizetnek vissza, ha a saját kocsimmal megyek ügyfélhez?", "85"),
+    ("there", "Mit jelent az E21-es hiba a kompresszoron?", "PS-118"),
+    ("there", "Hány óránként kell olajat cserélni a KX-40-ben?", "4000|4 000"),
+    ("there", "Mi a KX-120 cikkszáma?", "@KX-120"),
+    ("there", "What is the hotel budget for a trip to Paris?", "220"),
+    ("there", "How many years is a KX compressor covered?", "36|three|3 years"),
+    ("there", "Mennyi súlyt bír el egy polc, és milyen gyorsan mehet a villástargonca az épületben?", "900&&6"),
+    ("there", "Mennyi időnk van szólni a hatóságnak, ha kiszivárogtak ügyféladatok?", "hetvenkét|72"),
+    ("none", "Mennyi a KX-500 ára?", ""),
+    ("none", "Hány kilogramm a KX-55 kompresszor?", ""),
+    ("none", "Mit jelent az E47-es hiba a kompresszoron?", ""),
+    ("none", "Who is the managing director of the company?", ""),
+    ("none", "Mennyi lehet legfeljebb a repülőjegy ára, ha Londonba küldenek?", ""),
+    ("none", "Which brand of butyl gloves does the lab buy?", ""),
+    ("none", "Hány forint a havi parkolási támogatás, ha autóval járok be?", ""),
+    ("none", "Hány nap apasági szabadság jár?", ""),
+    ("none", "Ki a raktár vezetője, és mi a telefonszáma?", ""),
+    ("none", "What does the extended five-year warranty for a KX compressor cost?", ""),
+]
