@@ -4,7 +4,7 @@ Versions follow [Semantic Versioning](https://semver.org) from 1.0.0 on: PATCH c
 something you rely on. The [versioning policy](VERSIONING.md) has the details. Before 1.0.0, patch builds were often not published
 separately; their changes are listed under the version they belong to.
 
-## Unreleased
+## 1.9.0 – 2027-01-02
 
 - Flintbox's own engine: big Mixture-of-Experts models with a prediction layer answer faster on a small NVIDIA card with a long context or little
   graphics memory free: Nemotron-3.5-Lightning-30B-A3B 7 to 13 %, Qwen4-35B-A3B 2 to 11 %. The memory plan keeps the experts of that layer in RAM when

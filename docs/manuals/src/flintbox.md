@@ -706,7 +706,8 @@ rest. The cache fills during the first answers; they are a little slower than th
 Some models carry an extra *multi-token-prediction* (MTP) layer that guesses the token after the next one. The model
 checks the guess while it computes the next step. If it was right, two tokens come out of one step; if not, it is
 thrown away. A guess is kept only when the model itself agrees, so the quality stays the same. Flintbox uses it by itself
-when the GGUF contains the layer and enough of the expert cache remains beside it.
+when the GGUF contains the layer and some of the expert cache remains beside it. On a card that is short of room, most of
+the layer stays in main memory like the other experts.
 
 ### Measured
 
@@ -717,7 +718,7 @@ An RTX 3060 Laptop card with 6 GB and an 8-core laptop processor, Qwen4-35B-A3B 
 | Without cache and drafting | 25–26 |
 | With the expert cache (1,000 MB) | 35 |
 | **With cache and drafting (what Flintbox chooses)** | **37–42** |
-| The same with 65k of context: more context memory, a smaller cache, no drafting | 29–32 |
+| The same with 65k of context: more context memory and a smaller cache | 29–32 |
 | The Vulkan build, without cache | 11 |
 
 Your figures will differ. The lesson is general: context costs speed on a small card, so set it as large as you need,

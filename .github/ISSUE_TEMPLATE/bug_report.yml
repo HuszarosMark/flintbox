@@ -19,7 +19,7 @@ body:
     attributes:
       label: Flintbox version
       description: Shown in Windows under Settings › Apps › Installed apps, or in the installer's file name.
-      placeholder: "1.8.0"
+      placeholder: "1.9.0"
     validations:
       required: true
   - type: textarea
