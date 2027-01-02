@@ -18,6 +18,8 @@ separately; their changes are listed under the version they belong to.
   turned every such letter in the whole file into `�`, without a word.
 - `SOUL.md`, `USER.md` and `MEMORY.md` may have been saved by an older editor in ANSI or UTF-16. Before, one accented letter in such a file ended every
   message in every conversation with an error.
+- *Parallel subagents* must be at least 1. With 0, a request that used a subagent or the self-check waited for ever. A 0 that is stored already counts as
+  the usual 2.
 
 ## 1.9.1 – 2027-01-02
 

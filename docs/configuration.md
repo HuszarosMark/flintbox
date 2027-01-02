@@ -18,7 +18,7 @@ time changes. Keys you leave out take their default values.
 | `max_iterations` | 60 | Tool-loop limit per turn; a model that repeats the same call without a new result is stopped earlier |
 | `auto_verify` | false | The *Verify* switch |
 | `verify_rounds` | 2 | Fix-and-verify rounds after a FAIL |
-| `max_parallel_subagents` | 2 | Subagents running at once |
+| `max_parallel_subagents` | 2 | Subagents running at once, at least 1 |
 | `deferred_tools_threshold` | 12 | Above this number of MCP tools, schemas are loaded on demand |
 | `tool_output_limit` | 12000 | Characters of a tool result passed to the model |
 | `compact_at` | 0.78 | Fraction of the context window that triggers trimming and compaction |

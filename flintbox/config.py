@@ -212,7 +212,7 @@ def _alone(name: str = "config.lock"):
                     msvcrt.locking(fh.fileno(), msvcrt.LK_UNLCK, 1)
 
 
-AT_LEAST_ONE = ("max_tokens", "max_iterations")
+AT_LEAST_ONE = ("max_tokens", "max_iterations", "max_parallel_subagents")
 
 
 def too_small(v) -> bool:
@@ -360,7 +360,7 @@ def _usable(user, text: str = "") -> dict:
     for k in wrong_kinds(user):
         left_out.append(f"“{k}” has a value of the wrong kind")
         del user[k]
-    for k in AT_LEAST_ONE:  # 0 output tokens: no model could answer
+    for k in AT_LEAST_ONE:  # 0 output tokens: no model could answer; 0 subagents at once: each waits for ever
         if k in user and too_small(user[k]):
             del user[k]
     for k in ("providers", "engines"):

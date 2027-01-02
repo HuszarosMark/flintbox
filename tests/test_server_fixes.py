@@ -1,6 +1,7 @@
 """Settings, routes, organization rules and the audit log: regressions."""
 # ruff: noqa: F811
 from __future__ import annotations
+import asyncio
 import collections
 import json
 import os
@@ -421,3 +422,24 @@ def test_deleting_a_linked_skill_keeps_the_folder_it_leads_to(client, skills, tm
     subprocess.run(["cmd", "/c", "mklink", "/J", str(skills / "linked"), str(tmp_path)], check=True, capture_output=True)
     assert delete_like_the_page(client, "linked") == 200
     assert not (skills / "linked").exists() and (tmp_path / "SKILL.md").exists()
+
+
+@pytest.mark.parametrize("value", [0, -1])
+def test_no_subagents_at_once_does_not_hang(client, monkeypatch, tmp_path, value):
+    """0 was accepted, and every delegation and self-check then waited for ever."""
+    r = client.put("/api/config", json={**client.get("/api/config").json(), "max_parallel_subagents": value})
+    assert r.status_code == 400 and "at least 1" in r.json()["detail"]
+    settings(max_parallel_subagents=value)  # as it may stand in the file already
+    from flintbox import agent, store
+
+    async def answer(self, prompt, turn=None, **_):
+        return "done"
+
+    async def emit(_):
+        return None
+    monkeypatch.setattr(agent.Agent, "run_turn", answer)
+
+    async def go():
+        ctx = type("C", (), {"turn": 1, "extra": {"changed": set()}})()
+        return await asyncio.wait_for(agent.Agent(store.create_session(str(tmp_path))["id"], emit).run_subagents([{"goal": "x"}] * 3, ctx), 5)
+    assert asyncio.run(go()) == ["done"] * 3
