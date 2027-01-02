@@ -86,3 +86,20 @@ def test_a_text_that_cannot_be_stored_leaves_the_file_alone(ctx, workspace, run)
         with pytest.raises(ToolError):
             run(call())
     assert f.read_bytes() == "ár\n".encode("cp1250")
+
+
+@pytest.mark.parametrize("raw", [b"\xef\xbb\xbf" + "első sor\n".encode() + "árvíz\n".encode("cp1250"), "\ufeffsor\n".encode("utf-16-le") + b"\x00\xd8"])
+def test_edit_does_not_destroy_bytes_of_another_encoding(ctx, workspace, run, raw):
+    f = workspace / "log.txt"
+    f.write_bytes(raw)
+    with pytest.raises(ToolError, match="nothing was changed"):
+        run(fs.edit_file(ctx, "log.txt", "sor", "SOR"))
+    assert f.read_bytes() == raw
+
+
+@pytest.mark.parametrize("enc", ["utf-8-sig", "utf-16", "utf-8"])
+def test_edit_takes_a_real_replacement_character_for_what_it_is(ctx, workspace, run, enc):
+    f = workspace / "a.txt"
+    f.write_bytes("sor \ufffd ő\n".encode(enc))
+    run(fs.edit_file(ctx, "a.txt", "sor", "SOR"))
+    assert f.read_bytes() == "SOR \ufffd ő\n".encode(enc)

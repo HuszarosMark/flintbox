@@ -145,7 +145,15 @@ async def edit_file(ctx: ToolContext, path: str, old_text: str, new_text: str, r
         raise ToolError(f"{p} is a folder. Give the path of a file.")
     if not old_text:
         raise ToolError("old_text is empty. Give the text to replace, or use write_file for a new file.")
-    text, enc = decode(p.read_bytes())
+    raw = p.read_bytes()
+    text, enc = decode(raw)
+    if "\ufffd" in text:  # from the file itself, or for bytes that are no characters in its encoding?
+        try:
+            raw.decode(enc)
+        except UnicodeDecodeError as e:
+            line = raw.count(b"\n", 0, e.start) + 1
+            raise ToolError(f"{p.name} is marked as {'UTF-8' if enc == 'utf-8-sig' else 'UTF-16'}, but holds bytes of another encoding (the first ones in line {line}). Editing "
+                            "it would destroy them, so nothing was changed. Convert the file with a command first, or ask the user.") from None
     found = _find(text, old_text)
     n = len(found)
     if n == 0:

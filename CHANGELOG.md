@@ -14,6 +14,8 @@ separately; their changes are listed under the version they belong to.
   of Flintbox never send that.
 - *Delete* on a skill removes the skill that you chose. Before, for one in a subfolder nothing was deleted, or another skill whose folder had the same
   name; a skill that is a single file or holds read-only files stayed too.
+- The agent no longer edits a file that is marked as UTF-8 or UTF-16 but also holds text in another encoding, such as some logs. Before, changing one line
+  turned every such letter in the whole file into `�`, without a word.
 
 ## 1.9.1 – 2027-01-02
 
