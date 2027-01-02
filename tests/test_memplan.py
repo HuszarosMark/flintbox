@@ -80,7 +80,8 @@ def test_an_expert_cache_too_small_for_one_token_is_left_out():
 
 
 def shared(free, mtp_mib=0, drafting=True, kv="f16", **kw):
-    prof = profile(n=40, dense_mib=50, expert_mib=400, n_experts=256, experts_used=8, mtp=mtp_mib * MiB, **kw)
+    prof = profile(n=40, dense_mib=50, expert_mib=400, n_experts=256, experts_used=8, mtp=mtp_mib * MiB,
+                   mtp_experts=mtp_mib * MiB * 9 // 10, **kw)
     return prof, mp.plan(prof, 16384, gpu=card(free), ram_avail=64 * GiB, moe_cache=True, moe_share=True, mtp=drafting, kv=kv)
 
 
@@ -100,15 +101,35 @@ def test_the_prediction_layer_drafts_only_beside_a_big_enough_cache():
     assert a[a.index("--spec-type") + 1] == "draft-mtp" and "drafting" in mp.describe(roomy)
     _prof, off = shared(7000, mtp_mib=450, drafting=False)
     assert not off["mtp"] and off["moe_cache_mib"] > roomy["moe_cache_mib"]
-    at = lambda cache, **kw: shared(roomy["gpu"]["total_mib"] + roomy["reserve_mib"] + cache, mtp_mib=450, **kw)[1]  # noqa: E731
-    assert at(320)["mtp"] and 300 <= at(320)["moe_cache_mib"] <= 320  # 0.6 of what one token uses (500 MiB here)
+    assert a[a.index("--n-cpu-moe") + 1] == "40"  # room enough: the whole prediction layer is on the card
+    _prof, off = shared(7000, mtp_mib=450, drafting=False)
+    assert not off["mtp"] and off["moe_cache_mib"] > roomy["moe_cache_mib"]
+    at = lambda cache, **kw: shared(roomy["gpu"]["total_mib"] + roomy["reserve_mib"] - 405 + cache, mtp_mib=450, **kw)[1]  # noqa: E731
+    assert at(140)["mtp"] and 120 <= at(140)["moe_cache_mib"] <= 140  # a quarter of what one token uses (500 MiB here)
     tight = at(40)
     assert not tight["mtp"] and tight["moe_cache_mib"] > 0
 
 
+def test_the_prediction_layers_experts_stay_in_ram_when_room_is_short():
+    """They are nine tenths of the layer. In RAM they use the same cache as the others, so drafting pays on a much fuller card."""
+    _prof, off = shared(7000, mtp_mib=450, drafting=False)
+    free = 7000 - off["moe_cache_mib"] + 600  # 600 MiB for the cache without drafting
+    _prof, off = shared(free, mtp_mib=450, drafting=False)
+    _prof, p = shared(free, mtp_mib=450)
+    assert p["mtp"] and p["ncmoe"] == 40
+    a = mp.args(p, {"--moe-cache-mib"})
+    assert a[a.index("--n-cpu-moe") + 1] == "41"  # the prediction layer comes after the 40 others
+    assert off["moe_cache_mib"] - p["moe_cache_mib"] < 300  # not 450 and its buffers
+    assert p["ram"]["total_mib"] - off["ram"]["total_mib"] in (404, 405)
+    assert p["gpu"]["total_mib"] + p["moe_cache_mib"] <= p["budget_mib"]
+    b = mp.args(off, {"--moe-cache-mib"})
+    assert b[b.index("--n-cpu-moe") + 1] == "40"
+
+
 def planned(free, ctx, kv="auto", mtp=True, **kw):
     """Like Qwen4-35B-A3B: one token uses 480 MiB of experts, and 10 of 40 layers have a KV cache (400 MiB at 16k in f16)."""
-    prof = profile(n=40, dense_mib=50, expert_mib=384, n_experts=256, experts_used=8, mtp=464 * MiB, attn_layers=10, kv_full=12800, **kw)
+    prof = profile(n=40, dense_mib=50, expert_mib=384, n_experts=256, experts_used=8, mtp=464 * MiB, mtp_experts=432 * MiB,
+                   **{"attn_layers": 10, "kv_full": 12800, "ctx_train": 1 << 20, **kw})
     return mp.plan(prof, ctx, gpu=card(free), ram_avail=64 * GiB, moe_cache=True, moe_share=True, mtp=mtp, kv=kv)
 
 
@@ -119,10 +140,10 @@ def edge(ctx, cache, **kw):
 
 
 def test_a_smaller_kv_cache_makes_room_for_drafting():
-    p = edge(32768, 620)
-    assert p["mtp"] and p["kv"] == "q8_0" and p["moe_cache_mib"] >= 0.6 * 480 and any("room for drafting" in n for n in p["notes"])
+    p = edge(32768, 220)
+    assert p["mtp"] and p["kv"] == "q8_0" and p["moe_cache_mib"] >= 0.25 * 480 and any("room for drafting" in n for n in p["notes"])
     assert p["gpu"]["total_mib"] + p["moe_cache_mib"] <= p["budget_mib"]
-    off = edge(32768, 620, kv="f16")  # the user's own choice stays
+    off = edge(32768, 220, kv="f16")  # the user's own choice stays
     assert not off["mtp"] and off["kv"] == "f16"
 
 
@@ -131,6 +152,13 @@ def test_a_smaller_kv_cache_only_for_a_much_bigger_expert_cache():
     assert edge(32768, 200, mtp=False)["kv"] == "q8_0"  # 375 MiB more
     assert edge(16384, 400, mtp=False)["kv"] == "f16"  # only 190 MiB more: slower
     assert edge(32768, 1500, mtp=False)["kv"] == "f16"  # big enough already
+
+
+def test_a_smaller_kv_cache_has_to_bring_more_where_every_layer_has_one():
+    """q8_0 costs work in every layer with a KV cache: with one in all layers the same room made Inkling-2-Mini slower."""
+    every = {"attn_layers": 40, "kv_full": 12800, "mtp": False}
+    assert edge(32768, 400, **every)["kv"] == "f16"  # 375 MiB more, enough for a model with few such layers
+    assert edge(65536, 200, **every)["kv"] == "q8_0"  # 750 MiB more
 
 
 def test_a_card_that_holds_most_experts_keeps_whole_layers():
@@ -279,7 +307,7 @@ def test_prediction_layers_are_not_planned_for(tmp_path):
         ("blk.1.attn_k.weight", [64, 32]), ("blk.1.ffn_up_exps.weight", [64, 128, 4]),
         ("blk.1.nextn.eh_proj.weight", [128, 64])]))
     assert p["n_layer"] == 1 and p["attn_layers"] == 1 and len(p["experts"]) == 1 and not p["recurrent"]
-    assert p["mtp"] == (64 * 32 + 64 * 128 * 4 + 128 * 64) * 2
+    assert p["mtp"] == (64 * 32 + 64 * 128 * 4 + 128 * 64) * 2 and p["mtp_experts"] == 64 * 128 * 4 * 2
 
 
 def test_the_sparse_attention_indexer_has_its_own_key_cache(tmp_path):

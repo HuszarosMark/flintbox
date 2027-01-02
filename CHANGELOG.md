@@ -6,9 +6,11 @@ separately; their changes are listed under the version they belong to.
 
 ## Unreleased
 
-- Flintbox's own engine: big Mixture-of-Experts models with a prediction layer, such as Qwen4-35B-A3B, answer 8 to 15 % faster on a small NVIDIA card with
-  a long context or with less graphics memory free. The memory plan uses the prediction layer more often and makes the conversation memory smaller
-  (q8_0) when the room is worth more elsewhere. A KV type that you chose yourself stays. [Measured speeds](docs/engine.md#measured-speeds)
+- Flintbox's own engine: big Mixture-of-Experts models with a prediction layer answer faster on a small NVIDIA card with a long context or little
+  graphics memory free: Nemotron-3.5-Lightning-30B-A3B 7 to 13 %, Qwen4-35B-A3B 2 to 11 %. The memory plan keeps the experts of that layer in RAM when
+  the card is short of room, so that it can be used much more often, and makes the conversation memory smaller (q8_0) when the room is worth more
+  elsewhere. Where the layer was in use already, nothing changes, and a KV type that you chose yourself stays.
+  [Measured speeds](docs/engine.md#measured-speeds)
 
 ## 1.8.0 – 2027-01-02
 

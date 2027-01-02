@@ -52,12 +52,19 @@ MOE_CACHE_MIN = 1.4
 # 1000 MiB with share 0.5 / 0.8 / 1.0 and drafting 34 / 40 / 29. Drafting without a cache is slower than none (24).
 MOE_CPU_SHARE = 0.8
 MOE_SHARED_MIN = 0.4  # smallest cache, in experts one token uses
-# Smallest cache beside the prediction layer, same unit. Measured at the same free VRAM, without / with drafting: cache of 1000 / 340 MiB
-# 33.6 / 35.1 tokens/s, 800 / 345 (q8_0) 33.9 / 35.5, 32k of context 600 / 310 (q8_0) 31.5 / 34.7; below 0.4 even or uncertain.
-MTP_MIN = 0.6
-# A q8_0 KV cache for a bigger expert cache, same unit: it has to add KV_GAIN to one that is below KV_BELOW. Measured, f16 / q8_0: 64k of context
-# 200 / 950 MiB 29.7 / 32.6 tokens/s, 32k with drafting 300 / 690 33.5 / 35.7, 32k 200 / 580 29.1 / 30.8; but 16k 400 / 590 31.6 / 30.6.
+# Smallest cache beside the prediction layer, same unit. Measured at the same free VRAM, without / with drafting, the layer's own experts in RAM:
+# Qwen4-35B-A3B cache of 450 / 218 MiB 30.7 / 33.0 tokens/s, 576 / 344 30.3 / 33.0; Nemotron-3.5-Lightning-30B-A3B 440 / 210 27.6 / 32.6,
+# 795 / 565 29.4 / 33.6. Guessing two tokens instead of one brought nothing (35.9 / 34.9 and 33.5 / 33.3).
+MTP_MIN = 0.25
+# The layer's own experts (nine tenths of it) stay on the card only when the cache beside them still holds this much: then it is 2 % faster
+# (Qwen4, 517 MiB with them on the card / 949 MiB without, three runs each: 35.9 / 35.2), with less room slower (q8_0 323 / f16 549: 33.9 / 35.5).
+MTP_ON_CARD = 1.0
+# A q8_0 KV cache for a bigger expert cache, same unit: it has to add KV_GAIN to one that is below KV_BELOW. Measured on Qwen4, f16 / q8_0: 64k of
+# context 200 / 950 MiB 29.7 / 32.6 tokens/s, 32k with drafting 300 / 690 33.5 / 35.7, 32k 200 / 580 29.1 / 30.8; but 16k 400 / 590 31.6 / 30.6.
 KV_GAIN = 0.7
+# Qwen4 keeps a KV cache in 10 of 40 layers. Where most layers have one, q8_0 costs more work and has to bring more (Inkling-2-Mini: 32k 782 / 1366
+# 18.9 / 18.3, 1382 / 1974 21.2 / 20.7; 64k 358 / 1422 17.2 / 18.5).
+KV_GAIN_ALL = 1.2
 KV_BELOW = 2.3
 MTP_WORK_MIB = 160  # the drafting context's own buffers
 RECURRENT_MIB = 96  # state of linear-attention / SSM layers and other small buffers
@@ -216,7 +223,7 @@ def profile(path: str | Path) -> dict:
     ssm: set[int] = set()  # … which linear-attention layers have too, but those keep a small fixed state, no KV cache
     # multi-token-prediction layers (the last ones): llama-server leaves them out unless it drafts with them
     first_mtp = n_layer - int(g("nextn_predict_layers") or 0) if n_layer else 1 << 30
-    mtp = 0
+    mtp = mtp_experts = 0
     idx_keys: dict[int, int] = {}  # sparse-attention models keep a second cache with the indexer's keys
     embd = ple = output = other = 0
     for t in tensors:
@@ -227,6 +234,7 @@ def profile(path: str | Path) -> dict:
             i = int(lm.group(1))
             if i >= first_mtp:
                 mtp += b
+                mtp_experts += b if EXPERT_RE.search(name) else 0
                 continue
             if EXPERT_RE.search(name):
                 experts[i] = experts.get(i, 0) + b
@@ -296,7 +304,7 @@ def profile(path: str | Path) -> dict:
             "ctx_train": int(g("context_length") or 0), "moe": bool(experts), "n_experts": int(g("expert_count") or 0),
             "experts_used": int(g("expert_used_count") or 0),
             "dense": [dense.get(i, 0) for i in range(n_layer)], "experts": [experts.get(i, 0) for i in range(n_layer)],
-            "embd": embd, "ple": ple, "mtp": mtp, "output": output, "other": other, "kv_full": kv_full, "kv_swa": kv_swa,
+            "embd": embd, "ple": ple, "mtp": mtp, "mtp_experts": mtp_experts, "output": output, "other": other, "kv_full": kv_full, "kv_swa": kv_swa,
             "kv_layer": kv_layer, "swa_layers": sorted(swa & attn_layers), "window": window, "attn_layers": len(attn_layers), "file_bytes": sum(s.stat().st_size for s in parts),
             "recurrent": len(attn_layers) < n_layer}
     _prof_cache[key] = prof
@@ -398,6 +406,9 @@ def plan(prof: dict, ctx: int, *, gpu: dict | None, ram_avail: int, kv: str = "a
             # 2a) MoE with an expert cache: the most-used experts of all layers on the card. When most experts fit
             # anyway, whole layers (2b) stay the choice: they need no swapping at all.
             per_token = sum(experts) * prof["experts_used"] / prof["n_experts"]
+            # the prediction layer's own experts can stay in RAM like all others and use the same cache
+            mtp_ram = prof.get("mtp_experts", 0)
+            mtp_card = prof.get("mtp", 0) - mtp_ram
             ways = []
             for kvt in kvs:
                 kvb = kv_bytes(prof, ctx, kvt)
@@ -406,28 +417,32 @@ def plan(prof: dict, ctx: int, *, gpu: dict | None, ram_avail: int, kv: str = "a
                 room = budget - (w + kvb + cb)
                 if room >= 0.5 * sum(experts):
                     break
-                ways.append((kvt, kvb, cb, w, room, prof.get("mtp", 0) + kvb // max(prof["attn_layers"], 1) + MTP_WORK_MIB * MiB))
+                ways.append((kvt, kvb, cb, w, room, mtp_card + kvb // max(prof["attn_layers"], 1) + MTP_WORK_MIB * MiB))
             drafts = [x for x in ways if mtp and prof.get("mtp") and x[4] - x[5] >= MTP_MIN * per_token]
             fits = [x for x in ways if x[4] >= MOE_SHARED_MIN * per_token]
             if drafts or fits:
                 # drafting is worth more than the finer KV type, and so is a much bigger cache where it is small
+                gain = KV_GAIN if prof["attn_layers"] < n / 2 else KV_GAIN_ALL
                 best, *smaller = drafts or fits
                 for x in smaller:
                     had = best[4] - (best[5] if drafts else 0)
-                    if had < KV_BELOW * per_token and x[4] - (x[5] if drafts else 0) - had >= KV_GAIN * per_token:
+                    if had < KV_BELOW * per_token and x[4] - (x[5] if drafts else 0) - had >= gain * per_token:
                         best = x
+                if drafts and ways[0][4] - ways[0][5] - mtp_ram >= MTP_ON_CARD * per_token:
+                    best, mtp_card, mtp_ram = (*ways[0][:5], ways[0][5] + mtp_ram), mtp_card + mtp_ram, 0
                 kvt, kvb, cb, w, room, draft = best
                 plain = w + kvb + cb
                 if drafts:
-                    w, cb, room = w + prof["mtp"], cb + draft - prof["mtp"], room - draft
+                    w, cb, room = w + mtp_card, cb + draft - mtp_card, room - draft
                     notes.append("Drafts with the model's own multi-token-prediction layer.")
                 if kvt != kvs[0]:
-                    notes.append(f"KV cache in {kvt} to leave room for drafting." if drafts and fits[0][0] != kvt else
+                    notes.append(f"KV cache in {kvt} to leave room for drafting." if drafts and drafts[0][0] == kvt else
                                  f"KV cache in {kvt} to leave more room for experts.")
                 notes.append("The experts stay in RAM; the card caches the most used ones and the CPU computes most of "
                              "the others.")
-                r = finish(kvt, "all", n, w, kvb, cb, sum(experts) + prof["embd"] + ple_ram, 0, "moe")
-                r.update(moe_cache_mib=int(room // MiB), moe_cpu_share=MOE_CPU_SHARE, mtp=bool(drafts), plain_mib=plain // MiB)
+                r = finish(kvt, "all", n, w, kvb, cb, sum(experts) + (mtp_ram if drafts else 0) + prof["embd"] + ple_ram, 0, "moe")
+                r.update(moe_cache_mib=int(room // MiB), moe_cpu_share=MOE_CPU_SHARE, mtp=bool(drafts), mtp_ram=bool(drafts and mtp_ram),
+                         plain_mib=plain // MiB)
                 return r
         if prof["moe"]:  # 2b) MoE: dense parts and KV on the card, experts of the first layers in RAM
             for kvt in kvs:
@@ -505,7 +520,7 @@ def args(p: dict, flags: set[str]) -> list[str]:
     if p["kv"] != "f16":
         a += ["-ctk", p["kv"], "-ctv", p["kv"]]
     if p["ncmoe"]:
-        a += ["--n-cpu-moe", str(p["ncmoe"])]
+        a += ["--n-cpu-moe", str(p["ncmoe"] + bool(p.get("mtp_ram")))]  # the prediction layer comes after the others
     if p.get("moe_cache_mib") and "--moe-cache-mib" in flags:
         a += ["--moe-cache-mib", str(p["moe_cache_mib"])]
         if p.get("moe_cpu_share"):

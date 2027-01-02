@@ -122,7 +122,7 @@ flintbox plan: MoE split: experts of 40 layers in RAM · context 16384 · KV f16
 |---|---|---|---|
 | Memory | see [Memory](#memory) | Automatic | *Manual* gives the choice back to llama.cpp's `--fit` and the fields below |
 | Context | `-c` | 16384 (8192 for models from Model Builder) | Capped at the context the model was trained for |
-| Conversation memory (KV cache) | `-ctk` / `-ctv` | Automatic | What the model remembers of the conversation; its precision has nothing to do with the quantization of the file (Q4, Q5 …). *Automatic*: f16, or q8_0 when that makes the model fit brings more layers onto the card, or makes room for drafting or much more of the expert cache; `q8_0` halves the KV cache with negligible loss; `q4_0` cuts it to under a third |
+| Conversation memory (KV cache) | `-ctk` / `-ctv` | Automatic | What the model remembers of the conversation; its precision has nothing to do with the quantization of the file (Q4, Q5 …). *Automatic*: f16, or q8_0 when that makes the model fit, brings more layers onto the card, or makes room for drafting or much more of the expert cache; `q8_0` halves the KV cache with negligible loss; `q4_0` cuts it to under a third |
 | MoE experts on CPU | `--n-cpu-moe` | planned | Manual memory only: keeps the expert weights of the first *n* layers in RAM |
 | LoRA | `--lora`, `--lora-scaled` | scale 1 | Base + adapter mode |
 | Draft model | `-md` | none | Speculative decoding with a small model of the same tokenizer |
@@ -155,7 +155,7 @@ llama-server's switches (`flintbox/memplan.py`):
 |---|---|---|
 | All on the GPU | the whole model, KV cache and work buffers fit | `-ngl 999`; KV in f16, or q8_0 if only that fits |
 | Expert cache | a Mixture-of-Experts model that does not fit, on a CUDA llama-server with `--moe-cache-mib` and `--moe-cache-cpu-share`, with VRAM for at least 0.4 times the experts one token uses, but for less than half of all experts | Everything needed for every token on the GPU; **all** experts in RAM; the rest of the card caches the most-used experts of every layer. The CPU computes about 80 % of the experts that are not in the cache in place, because copying them to the card would take longer |
-| + drafting | the expert cache is used, the GGUF has a multi-token-prediction (MTP) layer, and the cache still holds 0.6 times one token's experts next to it. The KV cache is made smaller (q8_0) when that makes the room | The model's own MTP layer guesses one token ahead and the model checks it in the same step (`--spec-type draft-mtp --spec-draft-n-max 1`). A guess is kept only when the model itself agrees, so the quality does not change, only the speed |
+| + drafting | the expert cache is used, the GGUF has a multi-token-prediction (MTP) layer, and the cache still holds a quarter of one token's experts next to it. The layer's own experts stay in RAM when the card is short of room, and the KV cache is made smaller (q8_0) when that makes the room | The model's own MTP layer guesses one token ahead and the model checks it in the same step (`--spec-type draft-mtp --spec-draft-n-max 1`). A guess is kept only when the model itself agrees, so the quality does not change, only the speed |
 | MoE split | any other Mixture-of-Experts model that does not fit | Everything needed for every token (attention, routers, shared experts, norms, head, KV cache) on the GPU; the experts of the first *n* layers in RAM, computed by the CPU (`--n-cpu-moe n`, smallest *n* that fits) |
 | Layers | a dense model that does not fit | The output layer and the last *k* layers (with their KV cache) on the GPU, the rest on the CPU (`-ngl k+1`: llama.cpp counts the output layer) |
 | CPU | not even one layer fits | `-ngl 0 --device none`; the context is halved until its KV cache fits in RAM |
@@ -210,21 +210,29 @@ context, llama.cpp from Ollama's CUDA build. One machine and one model: take the
 | Bundled Vulkan build: MoE split / with the cache | 11 / 8 |
 
 Started by Flintbox itself with the finished planner: 37-42 tokens per second with 16k of context, and 29-32 with 65k,
-where the larger KV cache leaves less room for experts and none for drafting.
+where the larger KV cache left less room for experts and, until 1.8.0, none for drafting.
 
-**After 1.8.0** the planner drafts beside a smaller cache, and takes a q8_0 KV cache when that makes room for drafting or for much more of the expert
-cache (at least 0.7 times one token's experts, where the cache is small). Measured on 2 January 2027 on the same laptop and model, llama.cpp b13726,
-the old and the new plan for the same free VRAM, mean of three answers of 300 tokens:
+**After 1.8.0** the planner drafts beside a much smaller cache. When the card is short of room it keeps the experts of the prediction layer, about
+nine tenths of that layer, in RAM with all the others. It also takes a q8_0 KV cache when that brings much more room for experts. Measured on
+2 January 2027 on the same laptop with llama.cpp b13726: the plan of 1.8.0 and the new one for the same free VRAM, tokens per second, mean of three
+answers of 300 tokens, all files UD-Q3_K_XL from Unsloth:
 
-| Free VRAM | Context | 1.8.0 | Now | |
-|---|---|---|---|---|
-| 5.0 GB | 32k | 33.6 | **37.0** | +10 % |
-| 5.0 GB | 64k | 29.0 | **32.5** | +12 % |
-| 5.25 GB | 64k | 29.6 | **34.1** | +15 % |
-| 4.4 GB | 16k | 32.2 | **34.9** | +8 % |
+| Model | Free VRAM | Context | 1.8.0 | Now | |
+|---|---|---|---|---|---|
+| Nemotron-3.5-Lightning-30B-A3B | 4.4 GB | 16k | 29.3 | **33.2** | +13 % |
+| Nemotron-3.5-Lightning-30B-A3B | 5.0 GB | 16k | 31.0 | **33.9** | +9 % |
+| Nemotron-3.5-Lightning-30B-A3B | 5.0 GB | 32k | 30.5 | **33.8** | +11 % |
+| Nemotron-3.5-Lightning-30B-A3B | 5.0 GB | 64k | 30.5 | **32.6** | +7 % |
+| Qwen4-35B-A3B | 4.4 GB | 16k | 30.0 | **33.2** | +11 % |
+| Qwen4-35B-A3B | 5.0 GB | 16k | 35.4 | 35.4 | same plan |
+| Qwen4-35B-A3B | 5.0 GB | 32k | 31.7 | **35.3** | +11 % |
+| Qwen4-35B-A3B | 4.8 GB | 64k | 29.8 | **30.9** | +4 % |
+| Qwen4-35B-A3B | 5.0 GB | 64k | 31.4 | **32.1** | +2 % |
+| Inkling-2-Mini (no prediction layer) | 5.0 GB | 64k | 16.9 | **18.3** | +8 % |
 
-With 16k and 4.8 GB or more nothing changes: the earlier plan drafted there already. A cache below about 150 MiB beside the prediction layer
-brought nothing, and q8_0 for only 190 MiB more cache was 3 % slower.
+Most settings were measured once; differences of 2 to 4 % are within what two runs of the same setting can differ. Inkling-2-Mini keeps its plan with
+16k and 32k: a q8_0 KV cache made it 2 to 3 % slower there, because it has a KV cache in every layer and Qwen4 only in every fourth. Guessing two
+tokens instead of one brought nothing with either model.
 
 Drafting alone does not pay here: checking a guessed token needs other experts, and those are computed by the slow
 part of the machine. The cache makes that check cheap enough.
