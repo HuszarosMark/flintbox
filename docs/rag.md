@@ -293,7 +293,7 @@ It shows that two things belong together, not how: read the passages, or let *As
 
 | Source | Changed when |
 |---|---|
-| File | Its modification time differs by more than one second |
+| File | Its modification time differs by one second or more, or its size differs |
 | Web page | The SHA-1 of its extracted text differs |
 | Removed file or page | It is deleted from the index (unless its site was unreachable this run) |
 

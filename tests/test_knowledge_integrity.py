@@ -635,3 +635,24 @@ def test_a_sitemap_is_read_with_a_limit(monkeypatch):
 def test_the_addresses_of_a_sitemap(xml, want):
     import gzip
     assert rag._read_sitemap(xml.encode()) == want and rag._read_sitemap(gzip.compress(xml.encode())) == want
+
+
+def test_another_version_with_the_same_time_is_read(kb, run):
+    """Archives, builds and programs that restore the time put a changed file there with its old date."""
+    cid, src = kb
+    run(_index(cid))
+    f = src / "pumps.md"
+    st = os.stat(f)
+    f.write_text(LONG.format("butterfly valves") * 2, encoding="utf-8")
+    os.utime(f, ns=(st.st_atime_ns, st.st_mtime_ns))
+    run(_index(cid))
+    texts = lambda: " ".join(r["text"] for r in rag.db().execute("SELECT text FROM chunks WHERE coll=?", (cid,)))  # noqa: E731
+    assert "butterfly" in texts() and "centrifugal" not in texts()
+    seen = []
+    real = rag._store_doc
+    try:
+        rag._store_doc = lambda *a, **k: seen.append(a[1]) or real(*a, **k)
+        run(_index(cid))
+    finally:
+        rag._store_doc = real
+    assert not seen  # unchanged now, so nothing is read again

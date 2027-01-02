@@ -1053,7 +1053,8 @@ def _look_at(files: list[Path], known: dict[str, dict], full: bool, sources: lis
             continue
         try:
             st = os.stat(f)
-            if full or path not in known or abs(known[path]["mtime"] - st.st_mtime) >= 1:
+            was = known.get(path)
+            if full or not was or abs(was["mtime"] - st.st_mtime) >= 1 or was["size"] != st.st_size:  # a copy can keep its old time
                 out.append((f, st))
         except OSError as e:
             root = next((r for r in sources if _under(path, r)), None)

@@ -22,6 +22,8 @@ separately; their changes are listed under the version they belong to.
   the usual 2.
 - The self-check after a change counts as failed also when the model writes its verdict in bold or as a heading. Before, the agent then did not correct
   what the check had found.
+- Knowledge bases also notice a changed file whose date stayed the same, as after unpacking an archive, when its size differs. Before, the old text
+  stayed in the index.
 
 ## 1.9.1 – 2027-01-02
 
