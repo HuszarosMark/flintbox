@@ -4,7 +4,7 @@ Versions follow [Semantic Versioning](https://semver.org) from 1.0.0 on: PATCH c
 something you rely on. The [versioning policy](VERSIONING.md) has the details. Before 1.0.0, patch builds were often not published
 separately; their changes are listed under the version they belong to.
 
-## Unreleased
+## 1.9.1 – 2027-01-02
 
 - The check of answers against their sources no longer doubts a correct difference, such as "53 vs. 50 L/min, +3 L/min". A wrong one is still shown.
 - A citation that holds the name of its source, such as `[1 — pump 17.md]`, is now checked like `[1]`. Before, it was not recognized, so a wrong number
