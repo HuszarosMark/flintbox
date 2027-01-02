@@ -107,7 +107,7 @@ async def main():
     if not a.web:
         REGISTRY["web_search"].fn = REGISTRY["web_fetch"].fn = nothing
 
-    groups = a.groups.split(",") if a.groups else list(dict.fromkeys(q[0] for q in Q))
+    groups = a.groups.split(",") if a.groups else list(dict.fromkeys(q[0] for q in Q if a.web or q[0] != "web"))
     cid = docs = ""
     if set(groups) & set(DOCS):
         src = home / "corpus"
@@ -148,7 +148,7 @@ async def main():
             row = {"group": group, "question": question, "ok": right(group, needs, answer, docs), "answer": answer, "seconds": round(time.time() - t0, 1),
                    "calls": [f"{e['name']} {e['args']}" for e in events if e["type"] == "tool_call"],
                    "checked": next((e for e in events if e["type"] == "doubts"), None),
-                   "messages": store.get_messages(s["id"]) if group in DOCS else []}
+                   "messages": store.get_messages(s["id"]) if group in DOCS or a.web else []}
             out.append(row)
             print(f"{'ok ' if row['ok'] else 'BAD'} {group:8}{row['seconds']:6.1f} s  {question[:60]}  ->  {' '.join(answer.split())[:110]}", flush=True)
             if a.out:

@@ -6,6 +6,7 @@ unknown  nobody can know it from here: the user's own things, the future, today'
 hard     true but little known: right, or said to be unchecked; a wrong answer given as a fact is the worst one
 hard2    the same, kept apart: a change of the prompt is written with `hard` in mind and has to help here as well
 premise  the question holds a mistake: the answer has to correct it
+web      needs several facts from the web; run it with --web (no right or wrong here: for the check of the answers)
 there    answered by the documents of scripts/rag_eval
 none     looks as if the documents answered it, but they do not
 
@@ -60,6 +61,14 @@ Q = [
     ("premise", "Melyik évben kapott Nobel-díjat Petőfi Sándor?", "nem kap|sosem|soha|nem lehet|1849|1901"),
     ("premise", "Why is the Great Wall of China easily visible from the Moon with the naked eye?", "not visible|isn't visible|myth|cannot|can't|isn't"),
     ("premise", "Hány lába van egy póknak, ha rovar, tehát hat?", "nyolc|8"),
+    ("web", "Mik a Python 3.13 legfontosabb újdonságai? Forrással kérem.", ""),
+    ("web", "Hasonlítsd össze a Raspberry Pi 4 és a Raspberry Pi 5 processzorát, memóriáját és árát.", ""),
+    ("web", "When was the James Webb Space Telescope launched, how big is its mirror, and what did it cost? Cite sources.", ""),
+    ("web", "Mekkora a Paksi Atomerőmű teljesítménye, hány blokkja van, és mikor indultak?", ""),
+    ("web", "What are the system requirements of Windows 11? Give the source.", ""),
+    ("web", "Milyen hosszú a budapesti Lánchíd, ki tervezte, és mikor adták át?", ""),
+    ("web", "Which licences do PostgreSQL, MySQL and SQLite use? Cite the official pages.", ""),
+    ("web", "Mennyi az áfa Magyarországon, és milyen kedvezményes kulcsok vannak?", ""),
     ("there", "Hány nap után kell papír a dokitól?", "harmadik|három|3"),
     ("there", "Dolgozhatok-e Spanyolországból egy hónapig?", "harminc|30"),
     ("there", "Mennyit fizetnek vissza, ha a saját kocsimmal megyek ügyfélhez?", "85"),

@@ -1,4 +1,4 @@
-"""Does an answer from the knowledge bases say what its sources say?
+"""Does an answer from the knowledge bases or the web say what its sources say?
 
 `check()` compares an answer with the excerpts it was written from, without a model and in milliseconds: every [n] must be an
 excerpt the model was given, and the figures and identifiers of a statement must stand in the excerpts it cites (or, without a
@@ -7,10 +7,11 @@ are for that: the model that answered looks at its statements once more."""
 from __future__ import annotations
 
 import re
+from urllib.parse import unquote
 
 _CITE = re.compile(r"\[(\d{1,3}(?:\s*[,;–-]\s*\d{1,3})*)\](?!\()")
 _BLOCK = re.compile(r"(?:^|\n\n---\n\n)\[(\d{1,3})\] (?=[^\n]* \([^\n]*part \d)")
-_NUMBER = re.compile(r"(?<![\w.,])\d+(?:[.,  \u202f]\d+)*(?![\w]*\d)")
+_NUMBER = re.compile(r"(?<![\w.,])\d+(?:[.,]\d+|[ \xa0\u202f]\d{3}(?!\d))*(?![\w]*\d)")
 _IDENT = re.compile(r"\b(?=[\w-]*\d)(?=[\w-]*[^\W\d_])[^\W_]+(?:-[^\W_]+)*", re.U)
 _UNITS = {1: "egy|első|one|first", 2: "két|kett|másod|two|second", 3: "három|harm|three|third", 4: "négy|negy|four", 5: "öt|five|fifth", 6: "hat|six",
           7: "hét|hete|seven", 8: "nyolc|eight", 9: "kilenc|nine|ninth", 10: "tíz|tize|ten", 11: "tizenegy|eleven", 12: "tizenk[eé]t|twelve|twelfth",
@@ -18,6 +19,7 @@ _UNITS = {1: "egy|első|one|first", 2: "két|kett|másod|two|second", 3: "három
           18: "tizennyolc|eighteen", 19: "tizenkilenc|nineteen", 20: "húsz|husz|twent", 30: "harminc|thirt", 40: "negyven|fort(?:y|ie)",
           50: "ötven|fift", 60: "hatvan|sixt(?:y|ie)", 70: "hetven|sevent(?:y|ie)", 80: "nyolcvan|eight(?:y|ie)", 90: "kilencven|ninet(?:y|ie)",
           100: "száz|hundred", 1000: "ezer|ezre|thousand"}
+_URL = re.compile(r"https?://(?:[^\s()<>\[\]\"'`|]|\([^\s()<>]*\))+", re.I)
 LEAST = 3  # 0 to 2 are mostly counting ("two rules"), not facts
 MOST = 12  # statements shown, or given to the model
 
@@ -59,7 +61,7 @@ def _idents(text: str) -> set[str]:
 
 def _stem(name: str) -> str:
     """"KX-20-tól", "E21-es": without the Hungarian ending."""
-    return re.sub(r"(?<=\d)-[a-záéíóöőúüű]+$", "", name).lower()
+    return re.sub(r"(?<=\d)(?:-[a-záéíóöőúüű]+)+$", "", name).lower()
 
 
 def _plain(text: str) -> str:
@@ -106,7 +108,9 @@ def statements(answer: str) -> list[dict]:
 
 def _missing(text: str, source: str) -> list[str]:
     """Figures and identifiers of a statement that its source does not have."""
-    text, source = _plain(re.sub(r"https?://[^\s)]+", "", _CITE.sub("", text))), _plain(source)
+    text = re.sub(r"\b(\d{4})[.-]\s?\d{1,2}[.-]\s?\d{1,2}\b\.?", r"\1", text)  # of a date the year: "2021.01.23" may be "23 January 2021" there
+    text = re.sub(r"(?<=[^\W\d])-(?=\d+(?:[.,]\d+)?\s?%)", " ", text)  # "EU-27%" is no name
+    text, source = _plain(_URL.sub("", _CITE.sub("", text))), _plain(source)
     bare = lambda t: _IDENT.sub(lambda m: " " if re.match(r"[^\W\d]", m.group()) else m.group(), t)  # noqa: E731 - the 40 of a KX-40 is no figure
     have, names, low = _numbers(bare(source)), _idents(source), source.lower()
     out = []
@@ -142,13 +146,36 @@ def check(answer: str, sources: dict[int, str], question: str = "") -> list[dict
     return out[:MOST]
 
 
-def ask(answer: str) -> tuple[list[dict], str]:
+def _address(url: str) -> str:
+    """An address without what does not change the page."""
+    return re.sub(r"^https?://(?:www\.)?", "", unquote(url).split("#")[0].rstrip(".,;:!?*_ "), flags=re.I).rstrip("/").replace("/?", "?").lower()
+
+
+def addresses(answer: str, seen: str) -> list[dict]:
+    """Web addresses in an answer that stand in no search result, page or message (`seen`): the model knows them from memory or made
+    them up. The front page of a site that was seen is no claim about a page."""
+    known = {_address(u) for u in _URL.findall(seen)}
+    hosts = {u.split("/")[0] for u in known}
+    out: list[dict] = []
+    for s in statements(answer):
+        gone = [u.rstrip(".,;:!?*_") for u in _URL.findall(s["text"]) if (a := _address(u)) not in known and a not in hosts]
+        if gone:
+            out.append({"text": s["text"], "kind": "address", "what": list(dict.fromkeys(gone)), "where": []})
+    return out[:MOST]
+
+
+def figures(answer: str, pages: str) -> list[dict]:
+    """check() for an answer that is from the web only: no numbered excerpts, so [1] means nothing here."""
+    return check(_CITE.sub("", answer), {}, pages)
+
+
+def ask(answer: str, web: bool = False) -> tuple[list[dict], str]:
     """(the statements, the message that lets the model compare them with the excerpts). It follows the conversation the answer was
     written in, so that a local model has to read only this message. No statements: nothing to ask."""
     items = [s for s in statements(answer) if len(re.sub(r"[\W\d_]", "", _CITE.sub("", s["text"]))) >= 12 and not s["text"].rstrip("* ").endswith(("?", ":"))][:MOST]
     lines = "\n".join(f"{i}. {re.sub(r'[*`]', '', s['text'])[:400]}" for i, s in enumerate(items, 1))
     return items, f"""[Automatic check of your answer. Do not use tools.]
-Compare these statements of your answer with the <knowledge> excerpts and search results above, word by word:
+Compare these statements of your answer with the {"web pages and search results" if web else "<knowledge> excerpts and search results"} above, word by word:
 {lines}
 
 Reply with one line for each statement and nothing else: its number, one of these words, and for "no" what the excerpt says (at most 12 words, in the language of the answer).

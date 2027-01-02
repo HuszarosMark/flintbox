@@ -81,7 +81,13 @@ laptop, on real answers to questions of the benchmark. The errors were put in on
 | An invented sentence hidden in a long answer (by the model) | 15 of 15 |
 
 Marked although they were right: 3 of 147 statements by the first step, none of 115 by the model. With Flintbox's engine the model needs 3 to 7 seconds, with
-PolyStrata 1 to 12, about 5 in the middle. The sets are small, and the errors are clear ones: take the numbers as a sign, not as a promise.
+PolyStrata 1 to 8. The sets are small, and the errors are clear ones: take the numbers as a sign, not as a promise.
+
+**Answers from the web,** 2 January 2027, the same model: 18 questions such as "Compare the Raspberry Pi 4 and 5" or little known facts, 12 of them answered from
+the web. Models add a lot from memory to what they find: 17 of 91 statements held a figure or name that is on none of the pages, and all 34 figures and
+names marked were really absent. Among them were real mistakes, such as wrong years for three of the four reactors of a power station. Of errors put
+in on purpose, 10 of 12 changed numbers and 13 of 14 changed addresses were found. An invented sentence was found by the model in 9 of 11 answers;
+in the two long ones it took the sentence for a slip and skipped it.
 
 **Tried and not taken:** more rules for honesty in the instructions of the chat (look up what is not common knowledge, mark what is from memory).
 The same model already said so for all 10 invented things it was asked about and for all 10 questions the documents do not answer. With 16

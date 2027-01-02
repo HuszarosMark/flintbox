@@ -573,7 +573,7 @@ newer ones replace them. Incognito conversations are never copied.
 |---|---|---|
 | Max. steps per request | 60 | Tool-call rounds before the agent must stop. An agent that repeats the same call without a new result is stopped earlier. |
 | Parallel subagents | 2 | Subagents running at the same time. Use 1 with a single-slot server. |
-| Let the model compare answers from knowledge bases with their sources | On | A few seconds after each answer from a knowledge base; only with models that Flintbox runs itself |
+| Let the model compare answers from knowledge bases and the web with their sources | On | A few seconds after each answer from a knowledge base or the web; only with models that Flintbox runs itself |
 | Self-check rounds | 2 | Fix-and-verify rounds after a failed self-check |
 | Load MCP tools on demand above this count | 12 | Above this many plugin tools, only their names are sent; the agent loads the ones it needs. This saves context on small models. |
 | Tool output limit | 12000 | Characters of a tool result passed to the model; the middle of longer results is left out |

@@ -26,7 +26,7 @@ time changes. Keys you leave out take their default values.
 | `secrets{}` | `GITHUB_TOKEN`, `BRAVE_API_KEY`, `TAVILY_API_KEY`, `HF_TOKEN` | Referenced as `${NAME}` in headers and MCP configurations |
 | `rag.k` | 8 | Excerpts returned per knowledge search |
 | `rag.max_chars` | 9000 | Characters of excerpts passed to the model |
-| `rag.check` | `true` | Let a model that Flintbox runs compare its answer with the excerpts. See [Flintbox RAG](rag.md#checking-the-answer) |
+| `rag.check` | `true` | Let a model that Flintbox runs compare its answer with the excerpts, or with the web pages it is from. See [Flintbox RAG](rag.md#checking-the-answer) |
 | `rag.rerank` | `true` | Sort the first results again with the ranking model, once it is downloaded. See [Flintbox RAG](rag.md#ranking-model) |
 | `web.engine` | `auto` | `auto`, `tavily`, `brave`, `searxng`, `duckduckgo` |
 | `web.searxng_url` | `""` | Your SearXNG instance |

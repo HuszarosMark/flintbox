@@ -78,6 +78,7 @@ RESEARCH_PROMPT = """# How you work (Flintbox RAG – research assistant)
 
 RESEARCH_TOOLS = {"knowledge_search", "web_search", "web_fetch"}
 WEB_TOOLS = {"web_search", "web_fetch"}
+ASIDE = {"tool_search", "todo_write", "session_notes", "session_search", "memory", "skill_view", "ask_user"}  # no work an answer reports on
 
 READ_RISKS = {"read", "network"}
 OWN_NOTES = ("[Your output was cut off", "[Your tool call could not be read", "[Automatic self-check")  # messages in the user's place that Flintbox writes
@@ -474,27 +475,55 @@ class Agent:
                 texts.append(m["content"])
         return citecheck.excerpts(*texts)
 
+    def web_pages(self) -> bool:
+        """Is the present answer from the web? Not when the agent also did something else, such as running commands: then an answer is
+        about that work, and no page says it."""
+        found = False
+        for m in self.history():
+            if m.get("_turn") == self.turn and m["role"] == "tool":
+                if m.get("name") not in RESEARCH_TOOLS | ASIDE:
+                    return False
+                found = found or m.get("name") in WEB_TOOLS and not m.get("is_error")
+        return found
+
+    def _addresses_seen(self) -> str:
+        """Every text an address in an answer may be from: results, excerpts, the user's messages and the pages that were opened."""
+        out, opened = [], {}
+        for m in self.history():
+            if m["role"] == "assistant":
+                opened.update({c["id"]: c["function"].get("arguments") or "" for c in m.get("tool_calls") or [] if c["function"]["name"] == "web_fetch"})
+            elif not m.get("is_error"):
+                out += [_plain(m.get("content")), m.get("rag") or "", opened.get(m.get("tool_call_id"), "")]
+        return "\n".join(out)
+
     async def _check_sources(self, answer: str, question: str, llm: LLM, schema: list[dict]):
         """Compare an answer with the excerpts it was written from (citecheck.py) and tell the user what does not fit. The answer is
         complete and saved by now: whatever happens here, it stays."""
         try:
-            sources = self.excerpts()
-            if not sources or self.stop_event.is_set():
+            if self.stop_event.is_set():
+                return
+            sources, pages = self.excerpts(), self.web_pages()
+            if not sources and not pages:
                 return
             mine = [m for m in self.history() if m.get("_turn") == self.turn]
-            others = [m["content"] for m in mine if m["role"] == "tool" and m.get("name") != "knowledge_search"]  # a figure may be from the web
-            doubts = citecheck.check(answer, sources, "\n".join([question, *others]))
+            others = "\n".join([question, *(m["content"] for m in mine if m["role"] == "tool" and m.get("name") != "knowledge_search")])
+            doubts = citecheck.check(answer, sources, others) if sources else citecheck.figures(answer, others)
+            if pages:
+                known = {d["text"] for d in doubts}
+                doubts += [d for d in citecheck.addresses(answer, self._addresses_seen()) if d["text"] not in known]
             # the sense only with Flintbox's own engine: it still has the conversation in its memory, so that this takes a second
             if (self.cfg.get("rag") or {}).get("check", True) is not False and llm.provider.get("engine") \
                     and self.last_prompt_tokens < 0.7 * llm.context_length:  # fuller than that, it would be summarized for this
-                items, message = citecheck.ask(answer)
+                items, message = citecheck.ask(answer, web=not sources)
                 if items:
                     await self.emit({"type": "status", "text": "Comparing the answer with its sources…"})
                     # Thinking ends at once, but its switch stays as it was: Qwen 4's template writes it at the very beginning, and the
                     # model would read the whole conversation again (13 s instead of 3).
                     api = [*await self.build_context(schema), {"role": "user", "content": message}]
-                    ok, r = await or_stop(llm.complete(api, schema, 0, 600, None, self.stop_event,
-                                                       extra={**(self.thinking() or {}), "thinking_budget_tokens": 0}), self.stop_event)
+                    from . import engine
+                    # PolyStrata has another word for it, where 0 means no limit
+                    end = {"reasoning_budget_tokens": 1} if engine.is_poly(engine.get(llm.provider["engine"]) or {}) else {"thinking_budget_tokens": 0}
+                    ok, r = await or_stop(llm.complete(api, schema, 0, 800, None, self.stop_event, extra={**(self.thinking() or {}), **end}), self.stop_event)
                     if ok:
                         known = {d["text"] for d in doubts}
                         doubts += [d for d in citecheck.read(r["content"], items) if d["text"] not in known]

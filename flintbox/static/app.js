@@ -336,8 +336,8 @@ function ragNote(parent, hits, error) {
     <div>${error ? esc(error) : hits.map((h, i) => `<div class="faint">[${i + 1}] <span class="mono">${esc(h.path)}</span> · part ${h.part} · ${esc(h.collection)}</div>`).join("")}</div>`);
   parent.append(d); scroll();
 }
-// under an answer from the knowledge bases: what its sources do not say (citecheck.py)
-const DOUBT = { source: "No such excerpt", elsewhere: "Not in the cited excerpt", figure: "Not found in the excerpts",
+// under an answer from the knowledge bases or the web: what its sources do not say (citecheck.py)
+const DOUBT = { source: "No such excerpt", elsewhere: "Not in the cited excerpt", figure: "Not found in the sources", address: "Not among the pages and search results",
   other: "The source says something else", missing: "The sources do not say this" };
 function doubtNote(parent, items) {
   if (!items?.length) return;
@@ -894,7 +894,7 @@ const SET = {
         <div class="faint" id="aGuardInfo" style="font-size:12px;margin-top:4px"></div></div>
       <div class="field"><label class="switch"><input type="checkbox" id="aPerf" ${cfg.perf_bar !== false ? "checked" : ""}><span class="tr"></span>Performance bar above the chat (speed, graphics memory, RAM, processor)</label></div>
       <div class="field"><label class="switch"><input type="checkbox" id="aVerify" ${cfg.auto_verify ? "checked" : ""}><span class="tr"></span>Self-check on by default</label></div>
-      <div class="field"><label class="switch"><input type="checkbox" id="aCheck" ${cfg.rag?.check !== false ? "checked" : ""}><span class="tr"></span>Let the model compare answers from knowledge bases with their sources (Flintbox's own engine and PolyStrata, a few seconds)</label></div>
+      <div class="field"><label class="switch"><input type="checkbox" id="aCheck" ${cfg.rag?.check !== false ? "checked" : ""}><span class="tr"></span>Let the model compare answers from knowledge bases and the web with their sources (Flintbox's own engine and PolyStrata, a few seconds)</label></div>
       <div class="field"><label>External skill folders (one per line)</label><textarea class="inp mono" id="aSkills" rows="3">${esc((cfg.skill_dirs || []).join("\n"))}</textarea></div>
       <button class="btn pri" id="aSave">Save</button>`;
     const sel = $("#aGuard"), about = () => { $("#aGuardInfo").textContent = GUARD.find(g => g[0] === sel.value)[2]; };

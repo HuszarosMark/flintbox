@@ -20,7 +20,7 @@ def kinds(text, question=""):
     "From the **3rd** day [1].", "You need a note from day 3. [1]", "Oil change every 4 000 hours [2].", "Oil change every 4,000 hours [2].",
     "Az E21-es hiba a nyomásérzékelőé: PS‑118 [2].", "A KX-40-ben 3.8 liter olaj van [2].", "Ára 1.584.000 Ft [2].", "Legfeljebb 30 nap [3].",
     "72 órán belül [3], 25 euró [3].", "| Paris | 220 euros | [3] |", "Two rules apply, see [1, 2] and [1-3].",
-    "For 10 days that is 10 × 85 = 850 forint [1].", "```\nprint(99999)\n```", "Nothing with a figure [1].", "See [the docs](https://example.com/2024/57)."])
+    "For 10 days that is 10 × 85 = 850 forint [1].", "```\nprint(99999)\n```", "Nothing with a figure [1].", "Az E21-es-hiba ez [2].", "On 4000.01.23 [2].", "Oil-85% [1].", "A KX-40 2 3.8 literrel [2].", "See [the docs](https://example.com/2024/57)."])
 def test_right_answers_are_left_alone(text):
     assert kinds(text, "How much for 10 days?") == []
 
@@ -123,6 +123,23 @@ def test_a_check_that_fails_does_not_touch_the_answer(make, monkeypatch, run):  
     assert len(asked) == 2 and not [e for e in events if e["type"] in ("doubts", "error")]
 
 
+@pytest.mark.parametrize("kind, word", [("polystrata", {"reasoning_budget_tokens": 1}), ("", {"thinking_budget_tokens": 0})])
+def test_the_check_does_not_think_and_keeps_the_switch(make, monkeypatch, run, kind, word):  # noqa: F811
+    """Without an end to the thoughts PolyStrata used up the tokens before it answered, and nothing was found."""
+    from flintbox import engine, llm
+    a, _, _ = rag_chat(make, monkeypatch, [], thinking="on")
+    monkeypatch.setattr(engine, "get", lambda eid: {"id": eid, "kind": kind})
+    extras = []
+
+    async def complete(self, messages, tools=None, *args, extra=None, **kw):
+        extras.append(extra)
+        return answer(RIGHT if len(extras) == 1 else "1. yes")
+    monkeypatch.setattr(llm.LLM, "complete", complete)
+    run(a.run_turn("How often?"))
+    on = {"chat_template_kwargs": {"enable_thinking": True}}
+    assert extras == [on, {**on, **word}]
+
+
 def test_every_line_of_the_reply_is_read():
     items = [{"text": str(n), "cites": []} for n in range(1, 6)]
     got = citecheck.read("1. missing\n2. no – something\n**3.** Missing\n4: yes\n5. skip\n9. no", items)
@@ -134,3 +151,87 @@ def test_an_answer_without_knowledge_bases_is_not_checked(make, monkeypatch, run
     scripted(monkeypatch, lambda m, n: answer("It is 12345 metres."))
     run(a.run_turn("How high?"))
     assert not [e for e in events if e["type"] == "doubts"]
+
+
+PAGE = ("URL: https://hu.wikipedia.org/wiki/M3_(Budapest)\nTitle: M3\n\nAz első szakasz 1976. december 31-én nyílt meg, hossza 6,4 km.\n"
+        "1. Other\n   https://www.example.org/a%20b/?x=1#top\n   snippet")
+
+
+@pytest.mark.parametrize("text", [
+    "1976-ban nyílt ([Wikipédia](https://hu.wikipedia.org/wiki/M3_(Budapest))).", "See https://example.org/a b.", "See http://example.org/a%20b?x=1.",
+    "Source: https://example.org/a%20b/?x=1", "Their site is https://example.org.", "```\ncurl https://api.nowhere.example/v1\n```", "No address."])
+def test_addresses_that_were_seen_are_left_alone(text):
+    seen = PAGE + "\nhttps://example.org/a"
+    assert citecheck.addresses(text, seen) == []
+
+
+def test_an_address_nobody_saw_is_found():
+    [d] = citecheck.addresses("It opened in 1976 [1](https://hu.wikipedia.org/wiki/M3-as_metro).", PAGE)
+    assert (d["kind"], d["what"]) == ("address", ["https://hu.wikipedia.org/wiki/M3-as_metro"])
+
+
+def test_figures_of_an_answer_from_the_web():
+    assert citecheck.figures("It opened in 1976 [1] and is 6.4 km long [7].", PAGE) == []
+    assert [d["what"] for d in citecheck.figures("It opened in 1970 [1].", PAGE)] == [["1970"]]
+
+
+def web_chat(make, monkeypatch, replies, page=PAGE, **meta):  # noqa: F811
+    from flintbox.tools import REGISTRY, web  # noqa: F401 - registers its tools
+    a, _, events = make(**meta)
+
+    async def fetch(ctx, **kw):
+        if page is None:
+            raise citecheck_error("HTTP 404")
+        return page
+    monkeypatch.setattr(REGISTRY["web_fetch"], "fn", fetch)
+
+    async def yes(*_, **__):
+        return True, ""
+    monkeypatch.setattr(a, "permit", yes)
+    replies = list(replies)
+    return a, events, scripted(monkeypatch, lambda m, n: replies.pop(0))
+
+
+def citecheck_error(text):
+    from flintbox.tools import ToolError
+    return ToolError(text)
+
+
+OPEN = answer(calls=[tc("web_fetch", {"url": "https://hu.wikipedia.org/wiki/M3_(Budapest)"})])
+
+
+def doubts(events):
+    return [(d["kind"], d["what"]) for e in events if e["type"] == "doubts" for d in e["items"]]
+
+
+def test_an_answer_from_the_web_is_compared_with_the_pages(make, monkeypatch, run):  # noqa: F811
+    a, events, _ = web_chat(make, monkeypatch, [OPEN, answer("It opened in 1970.\nSee https://hu.wikipedia.org/wiki/Metro for more.")])
+    run(a.run_turn("When did it open?"))
+    assert doubts(events) == [("figure", ["1970"]), ("address", ["https://hu.wikipedia.org/wiki/Metro"])]
+
+
+def test_the_model_reads_the_pages_again_for_the_sense(make, monkeypatch, run):  # noqa: F811
+    a, events, asked = web_chat(make, monkeypatch, [OPEN, answer("The first section was closed in 1976."), answer("1. no – megnyílt")])
+    a.cfg["providers"][0]["engine"] = "e1"
+
+    async def same(self):
+        return 32768
+    monkeypatch.setattr("flintbox.llm.LLM.real_context", same)
+    run(a.run_turn("When did it open?"))
+    assert doubts(events) == [("other", ["megnyílt"])] and "web pages and search results above" in asked[2][-1]["content"]
+
+
+def test_the_page_of_an_earlier_question_is_still_known(make, monkeypatch, run):  # noqa: F811
+    a, events, _ = web_chat(make, monkeypatch, [OPEN, answer("In 1976."), OPEN, answer("See https://example.org/a%20b?x=1 and https://mine.example/p.")])
+    run(a.run_turn("When? I know https://mine.example/p"))
+    run(a.run_turn("And where is it from?"))
+    assert doubts(events) == []
+
+
+def test_work_and_pages_that_did_not_open_are_no_web_answer(make, monkeypatch, run):  # noqa: F811
+    a, events, _ = web_chat(make, monkeypatch, [OPEN, answer("I think it was 1970.")], page=None)
+    run(a.run_turn("When did it open?"))
+    assert doubts(events) == []
+    a, events, _ = web_chat(make, monkeypatch, [OPEN, answer(calls=[tc("list_dir", {"path": "."})]), answer("I changed 77 files.")])
+    run(a.run_turn("Do it"))
+    assert doubts(events) == []

@@ -6,8 +6,8 @@ separately; their changes are listed under the version they belong to.
 
 ## Unreleased
 
-- Answers from knowledge bases are compared with their sources. Under the answer you see which numbers, names and citations are not in the excerpts, and
-  with models that Flintbox runs itself also statements that the excerpts contradict or do not hold. It can be switched off in *Settings › Advanced*.
+- Answers from knowledge bases and from the web are compared with their sources. Under the answer you see which numbers, names, citations and web addresses are not in the excerpts or pages, and
+  with models that Flintbox runs itself also statements that these contradict or do not hold. It can be switched off in *Settings › Advanced*.
   [What it finds and what it misses](docs/search-test.md#does-the-check-of-the-answers-work)
 - Conversations with a knowledge base answer sooner when the model searches more than once or you ask a second question: local models read the same
   excerpts again at every step, often 10 seconds or more.

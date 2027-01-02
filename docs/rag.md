@@ -217,7 +217,7 @@ If the embedding server is unreachable during a search, the keyword results are 
 ### Checking the answer
 
 When an answer is complete, Flintbox compares it with the excerpts it was written from (`citecheck.py`). This also holds for conversations of the
-Flintbox app that use a knowledge base. What does not fit stands under the answer as *n statements to check against the sources*; the
+Flintbox app that use a knowledge base, and for answers [from the web](#answers-from-the-web). What does not fit stands under the answer as *n statements to check against the sources*; the
 answer itself is not changed.
 
 1. **Figures and identifiers**, without a model, with every connection: each `[n]` must be an excerpt the model was given, and the numbers and
@@ -226,6 +226,17 @@ answer itself is not changed.
 2. **The sense**, with models that Flintbox runs itself (its own engine and PolyStrata): the model looks at up to 12 statements once more and says
    for each whether an excerpt says it, says something else, or whether no excerpt says it. This takes a few seconds, and *Stop* ends it.
    *Settings › Advanced* or `rag.check` switches it off. Other connections are not asked, because that would cost a second request.
+
+#### Answers from the web
+
+When the model searched the web or opened pages for an answer, these take the place of the excerpts:
+
+- **Addresses:** a web address in the answer must be in a search result, in a page, in one of your messages, or be a page that was opened. The
+  front page of a site that was seen is fine. What is left is an address from the model's memory, which may not exist.
+- **Figures and the sense** as above, compared with the search results and the part of the pages that the model read.
+
+A statement marked here is not necessarily wrong: models like to add what they remember to what they found, and the line under the answer shows
+where that happened. Answers after other work, such as running commands or reading files, are not checked, because no page speaks of that work.
 
 Nothing under an answer means that nothing was found, not that the answer is proven. [How much it finds](search-test.md#does-the-check-of-the-answers-work)
 
