@@ -173,6 +173,32 @@ def test_the_user_is_told_that_an_answer_is_incomplete(make, monkeypatch, run):
     assert any(w in json.dumps(ends).lower() for w in ("length", "limit", "cut off", "truncated")), ends
 
 
+@pytest.mark.parametrize("enc", ["cp1250", "utf-8-sig", "utf-16"])
+def test_identity_and_memory_of_an_older_editor_do_not_stop_every_conversation(make, monkeypatch, run, enc):
+    from starlette.testclient import TestClient
+
+    from flintbox import auth, config, server
+    from flintbox.tools import hermes
+    files = {"soul": config.DATA_DIR / "SOUL.md", "user": hermes.mem_path("user"), "memory": hermes.mem_path("memory")}
+    config.ensure_dirs()  # other tests delete them
+    before = {k: f.read_bytes() for k, f in files.items()}
+    try:
+        for k, f in files.items():
+            f.write_bytes(f"Árvíztűrő {k}\r\n§\r\nmásodik".encode(enc))
+        asked = scripted(monkeypatch, lambda m, n: answer("Szia"))
+        assert run(make()[0].run_turn("Szia")) == "Szia"
+        assert all(f"Árvíztűrő {k}" in asked[0][0]["content"] for k in files) and "\ufeff" not in asked[0][0]["content"]
+        assert hermes.mem_entries("user") == ["Árvíztűrő user", "második"]
+        client = TestClient(server.app, base_url="http://127.0.0.1", headers=auth.headers())
+        page = client.get("/api/memory").json()
+        assert page["soul"] == "Árvíztűrő soul\n§\nmásodik"
+        assert client.put("/api/memory", json={"soul": "Új ő", "base": page}).status_code == 200  # not "changed meanwhile"
+        assert files["soul"].read_text("utf-8") == "Új ő"
+    finally:
+        for k, f in files.items():
+            f.write_bytes(before[k])
+
+
 STUCK = "A Balaton vízszintje. Fi" + "í" * 256
 
 

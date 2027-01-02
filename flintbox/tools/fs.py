@@ -28,6 +28,11 @@ def decode(raw: bytes) -> tuple[str, str]:
     return raw.decode("latin-1"), "latin-1"
 
 
+def text_of(p) -> str:
+    """A text file that Flintbox reads for itself, in the encoding it has, with \\n as line end. An older editor may have saved it."""
+    return decode(p.read_bytes())[0].replace("\r\n", "\n")
+
+
 def _part(p, offset: int, limit: int) -> tuple[list[str], int, bool]:
     """(the lines asked for, how many the file has, is that all of them?); [] and -1: not a text file. Of a file above 20 MB
     only the lines up to there are read, never the whole of it at once."""

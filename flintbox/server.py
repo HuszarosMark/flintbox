@@ -766,19 +766,19 @@ async def skill_content(path: str):
 
 @app.get("/api/memory")
 async def memory():
-    return {"memory": (MEMORY_DIR / "MEMORY.md").read_text(encoding="utf-8"),
-            "user": (MEMORY_DIR / "USER.md").read_text(encoding="utf-8"),
-            "soul": (DATA_DIR / "SOUL.md").read_text(encoding="utf-8")}
+    from .tools.fs import text_of
+    return {"memory": text_of(MEMORY_DIR / "MEMORY.md"), "user": text_of(MEMORY_DIR / "USER.md"), "soul": text_of(DATA_DIR / "SOUL.md")}
 
 
 @app.put("/api/memory")
 async def put_memory(body: dict = Body(...)):
     """`base`: the texts as the page got them. The agent writes these files too: what it added meanwhile is not overwritten."""
+    from .tools.fs import text_of
     files = {"memory": MEMORY_DIR / "MEMORY.md", "user": MEMORY_DIR / "USER.md", "soul": DATA_DIR / "SOUL.md"}
     lines = lambda s: s.replace("\r\n", "\n").strip()  # noqa: E731
     base = body.get("base") or {}
     for k, f in files.items():
-        if k in body and k in base and f.exists() and lines(f.read_text(encoding="utf-8")) not in (lines(base[k]), lines(body[k])):
+        if k in body and k in base and f.exists() and lines(text_of(f)) not in (lines(base[k]), lines(body[k])):
             raise HTTPException(409, f"{f.name} was changed meanwhile, probably by the agent. Copy your text, open this page again and add it there.")
     for k, f in files.items():
         if k in body:

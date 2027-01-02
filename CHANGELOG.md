@@ -16,6 +16,8 @@ separately; their changes are listed under the version they belong to.
   name; a skill that is a single file or holds read-only files stayed too.
 - The agent no longer edits a file that is marked as UTF-8 or UTF-16 but also holds text in another encoding, such as some logs. Before, changing one line
   turned every such letter in the whole file into `�`, without a word.
+- `SOUL.md`, `USER.md` and `MEMORY.md` may have been saved by an older editor in ANSI or UTF-16. Before, one accented letter in such a file ended every
+  message in every conversation with an error.
 
 ## 1.9.1 – 2027-01-02
 

@@ -341,7 +341,8 @@ class Agent:
         parts = []
         soul = DATA_DIR / "SOUL.md"
         if self.depth == 0 and soul.exists():
-            parts.append(soul.read_text(encoding="utf-8").strip())
+            from .tools.fs import text_of
+            parts.append(text_of(soul).strip())
         if self.depth > 0:
             custom = None
             if self.role not in ROLE_PROMPTS:

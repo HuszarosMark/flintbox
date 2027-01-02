@@ -24,7 +24,8 @@ def mem_path(target: str) -> Path:
 
 
 def mem_entries(target: str) -> list[str]:
-    t = mem_path(target).read_text(encoding="utf-8") if mem_path(target).exists() else ""
+    from .fs import text_of
+    t = text_of(mem_path(target)) if mem_path(target).exists() else ""
     return [e.strip() for e in t.split(SEP) if e.strip()]
 
 
