@@ -15,6 +15,7 @@ from typing import Awaitable, Callable
 import httpx
 
 from . import tls
+from .repeats import loop
 
 Delta = Callable[[str, str], Awaitable[None]]  # (kind: "text"|"thinking", chunk)
 
@@ -483,7 +484,9 @@ class LLM:
             tool_calls = [tc for tc in tool_calls if _is_object(tc["function"]["arguments"])]  # the last one may be half
         if not tool_calls and ("<tool_call>" in text or "<function=" in text):
             text, tool_calls = parse_text_tool_calls(text)
-        return {"unread_call": not tool_calls and finish != "stopped" and unread_tool_call(text), "content": text.strip(), "reasoning": "".join(reasoning).strip(),
+        # PolyStrata ends an answer that repeats one token and calls it "length"; other servers let it go on to the token limit
+        stuck = finish == "length" and bool(loop("".join(content)) or not text.strip() and loop("".join(reasoning)))
+        return {"stuck": stuck, "unread_call": not tool_calls and finish != "stopped" and unread_tool_call(text), "content": text.strip(), "reasoning": "".join(reasoning).strip(),
                 "tool_calls": tool_calls, "usage": usage, "finish_reason": finish,
                 "speed": speed(usage, timings, t_last - t_first)}
 

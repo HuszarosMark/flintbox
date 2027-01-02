@@ -426,7 +426,8 @@ function handle(ev) {
     case "assistant_start": if (!S.cur) S.cur = aiBlock(); newSegment(S.cur); statusLine("Answering…"); break;
     case "thinking": if (S.cur) { addThinking(S.cur, ev.delta); statusLine("Thinking…"); } break;
     case "text": if (S.cur) addText(S.cur, ev.delta); break;
-    case "assistant_end": if (S.cur) { finishSegment(S.cur, ev.content); speedLine(S.cur, S.cur.last); S.cur.last = null; if (ev.cut_off) S.cur.body.append(el("div", "note", "The answer was cut off at the token limit (Max. output tokens in Settings › Models). Send “continue” for the rest.")); scroll(); } break;
+    case "assistant_end": if (S.cur) { finishSegment(S.cur, ev.content); speedLine(S.cur, S.cur.last); S.cur.last = null; if (ev.cut_off) S.cur.body.append(el("div", "note", "The answer was cut off at the token limit (Max. output tokens in Settings › Models). Send “continue” for the rest."));
+      if (ev.stuck) S.cur.body.append(el("div", "note", "The model got stuck repeating the same text, so the answer ended here. Ask again: the rewind button next to your request puts it back into the input box.")); scroll(); } break;
     case "tool_call": toolCard(S.cur.body, ev.id, ev.name, ev.args); statusLine((TOOL_LABEL[ev.name] || ev.name) + "…"); scroll(); break;
     case "tool_result": toolResult(ev.id, ev.output, ev.is_error, ev.ms, ev.guard, ev.images); break;
     case "subagent": handleSub(ev); break;

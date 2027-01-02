@@ -19,7 +19,7 @@ from . import audit, citecheck, config, guard, incognito, policy, store
 from .config import DATA_DIR, IS_WIN, PERSONAS_DIR
 from .llm import LLM, LLMError, _is_object, or_stop
 from .mcp_manager import MANAGER
-from .repeats import Repeats
+from .repeats import Repeats, without_loop
 from .tools import REGISTRY, Tool, ToolContext, ToolError, fit_args
 from .tools.hermes import all_skills, mem_entries, parse_frontmatter
 
@@ -1136,6 +1136,9 @@ class Agent:
                                  "context_length": llm.context_length})
             if r.get("speed"):
                 await self.emit({"type": "speed", **r["speed"]})
+            stuck = bool(r.get("stuck")) and not r["tool_calls"]
+            if stuck:
+                r["content"], r["reasoning"] = without_loop(r["content"]), without_loop(r["reasoning"])
             msg = {"role": "assistant", "content": r["content"]}
             if r["reasoning"]:
                 msg["reasoning"] = r["reasoning"]
@@ -1146,23 +1149,27 @@ class Agent:
             self._save(msg, turn)
             full = r["finish_reason"] == "length"
             await self.emit({"type": "assistant_end", "content": r["content"], "tool_calls": r["tool_calls"],
-                             "finish_reason": r["finish_reason"], "cut_off": full and bool(r["content"]) and not r["tool_calls"]})
+                             "finish_reason": r["finish_reason"], "cut_off": full and bool(r["content"]) and not r["tool_calls"] and not stuck,
+                             "stuck": stuck and bool(r["content"])})
             if r.get("unread_call") and unread < 2 and not self.stop_event.is_set():
                 unread += 1
                 self._save({"role": "user", "content": "[Your tool call could not be read" + (" because your output was cut off by the token limit" if full else "")
                             + ", so nothing ran. Send it again as valid JSON" + ("; write long files in parts" if full else "") + ".]"}, turn)
                 continue
             if not r["tool_calls"]:
-                final = r["content"] + ("\n[cut off at the token limit]" if full and r["content"] and self.depth > 0 else "")
+                final = r["content"] + (("\n[ended here: the model got stuck repeating the same text]" if stuck else "\n[cut off at the token limit]")
+                                        if full and r["content"] and self.depth > 0 else "")
                 if full and not final:
                     cut += 1
                     if cut >= 3:
                         final = "[stopped: no answer within the token limit]"
-                        await self.emit({"type": "error", "text": f"The model used up its {int(self.cfg.get('max_tokens', 4096)):,} tokens three times "
+                        await self.emit({"type": "error", "text": "The model got stuck repeating the same text while thinking, and trying again did not "
+                                         "help. Send your question again in a new conversation, or use another model."} if stuck else
+                                        {"type": "error", "text": f"The model used up its {int(self.cfg.get('max_tokens', 4096)):,} tokens three times "
                                          "without answering, probably while thinking. Raise Max. output tokens in Settings › Models, or use another model."})
                         break
-                    self._save({"role": "user", "content": "[Your output was cut off by the token limit. Continue, "
-                                "being more concise; split large files into several edits.]"}, turn)
+                    self._save({"role": "user", "content": "[You got stuck repeating the same text, so your output was ended. Start the answer again.]" if stuck else
+                                "[Your output was cut off by the token limit. Continue, being more concise; split large files into several edits.]"}, turn)
                     continue
                 # ---- self-verification ----
                 if (self.depth == 0 and self.setting("auto_verify") and verify_left > 0 and ctx.extra["changed"]

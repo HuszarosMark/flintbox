@@ -569,6 +569,18 @@ test("the settings of a model fill in the file for pictures beside it", async ()
 });
 
 // Under an answer from the knowledge bases: what its sources do not say.
+test("an answer that got stuck is not called cut off at the token limit", async () => {
+  const p = page((m, u) => u === "/api/sessions/a" ? session("a") : undefined);
+  await p.openSession("a"); await settle();
+  const note = ev => { p.handle({ type: "turn_start" }); p.handle({ type: "assistant_start" }); p.handle({ type: "assistant_end", content: "Fiííí…", ...ev }); p.handle({ type: "turn_end" });
+    return [...p.document.querySelectorAll(".note")].map(n => n.textContent).join(" "); };
+  const stuck = note({ stuck: true, cut_off: false });
+  assert.ok(stuck.includes("got stuck") && !stuck.includes("token limit"), stuck);
+  assert.ok(note({ stuck: false, cut_off: true }).includes("token limit"));
+  const v = panel(); v.handle({ type: "assistant_end", content: "x", stuck: true, cut_off: false });
+  const said = v.told.filter(m => m.type === "toast").map(m => m.text);
+  assert.ok(said.length === 1 && said[0].includes("got stuck"), said.join());
+});
 const DOUBTS = [{ text: "Every 5000 hours <b>", kind: "figure", what: ["5000"], where: [] }, { text: "It is 9 mm [1].", kind: "elsewhere", what: ["9"], where: [2] },
   { text: "Anybody may do it.", kind: "other", what: ["by an engineer"], where: [] }, { text: "It is green.", kind: "missing", what: [], where: [] }];
 test("statements that do not fit their sources stand under the answer, live and when the conversation is opened again", async () => {

@@ -405,7 +405,7 @@
       case "assistant_start": S.cur = assistantBlock(); break;
       case "text": if (!S.cur) S.cur = assistantBlock(); S.cur.raw += ev.delta; draw(S.cur); break;
       case "thinking": if (!S.cur) S.cur = assistantBlock(); S.cur.rraw += ev.delta; draw(S.cur); break;
-      case "assistant_end": if (ev.cut_off) toast("The answer was cut off at the token limit. Send “continue” for the rest."); break;
+      case "assistant_end": if (ev.cut_off) toast("The answer was cut off at the token limit. Send “continue” for the rest."); if (ev.stuck) toast("The model got stuck repeating the same text, so the answer ended here. Send your question again."); break;
       case "tool_call": toolCard(S.cur, ev); break;
       case "tool_result": toolResult(ev); break;
       case "approval": approvalCard(ev); break;

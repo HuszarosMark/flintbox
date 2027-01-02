@@ -173,6 +173,62 @@ def test_the_user_is_told_that_an_answer_is_incomplete(make, monkeypatch, run):
     assert any(w in json.dumps(ends).lower() for w in ("length", "limit", "cut off", "truncated")), ends
 
 
+STUCK = "A Balaton vízszintje. Fi" + "í" * 256
+
+
+def streamed(monkeypatch, *replies):
+    """A server that streams (text, thoughts, finish reason); returns what it was asked."""
+    asked, replies, real = [], list(replies), llm.httpx.AsyncClient
+
+    def reply(request):
+        asked.append(json.loads(request.content)["messages"])
+        text, thoughts, finish = replies.pop(0)
+        events = [{"choices": [{"delta": {"reasoning_content": thoughts}}]}] * bool(thoughts) + [{"choices": [{"delta": {"content": text}, "finish_reason": finish}]}]
+        return llm.httpx.Response(200, text="".join(f"data: {json.dumps(e)}\n\n" for e in events) + "data: [DONE]\n\n")
+    monkeypatch.setattr(llm.httpx, "AsyncClient", lambda **kw: real(**{**kw, "transport": llm.httpx.MockTransport(reply)}))
+    return asked
+
+
+def test_a_stuck_answer_is_not_called_cut_off_and_not_shown_to_the_model_again(make, monkeypatch, run):
+    a, _, events = make()
+    asked = streamed(monkeypatch, (STUCK, "", "length"), ("Fine.", "", "stop"))
+    run(a.run_turn("explain"))
+    [end] = [e for e in events if e["type"] == "assistant_end"]
+    assert end["stuck"] and not end["cut_off"]
+    assert end["content"] == a.history()[-1]["content"] == "A Balaton vízszintje. Fiííí…"
+    run(a.run_turn("again"))
+    assert "Fiííí…" in json.dumps(asked[1], ensure_ascii=False) and "í" * 9 not in json.dumps(asked[1], ensure_ascii=False)
+    assert not [e for e in events if e["type"] == "assistant_end"][-1]["stuck"]
+
+
+def test_a_model_stuck_in_its_thoughts_starts_again(make, monkeypatch, run):
+    a, _, events = make()
+    asked = streamed(monkeypatch, ("", "So " + "the the " * 90, "length"), ("42", "", "stop"))
+    run(a.run_turn("think"))
+    assert "stuck" in asked[1][-1]["content"] and "token limit" not in asked[1][-1]["content"]
+    assert a.history()[-1]["content"] == "42" and not [e for e in events if e["type"] == "error"]
+
+
+def test_a_model_that_stays_stuck_in_its_thoughts_does_not_need_more_tokens(make, monkeypatch, run):
+    a, _, events = make()
+    streamed(monkeypatch, *[("", "ha" * 300, "length")] * 3)
+    run(a.run_turn("think"))
+    [e] = [e["text"] for e in events if e["type"] == "error"]
+    assert "stuck" in e and "Max. output tokens" not in e
+
+
+@pytest.mark.parametrize("text, finish", [
+    (STUCK, "stop"),  # it ended by itself: somebody asked for it
+    ("The three steps are: first", "length"), ("| 0 | 0 | 0 |\n" * 10, "length"), ("Title\n" + "-" * 120, "length"),
+    ("\n".join(f"{i}. step {i} of the plan" for i in range(300)), "length")])
+def test_other_answers_are_not_stuck(make, monkeypatch, run, text, finish):
+    a, _, events = make()
+    streamed(monkeypatch, (text, "", finish))
+    run(a.run_turn("explain"))
+    [end] = [e for e in events if e["type"] == "assistant_end"]
+    assert not end["stuck"] and end["cut_off"] == (finish == "length") and end["content"] == text.strip()
+
+
 def test_text_tool_call_can_write_a_json_file(ctx, workspace, run):
     """values of <parameter=...>"""
     _, calls = llm.parse_text_tool_calls('<tool_call>\n<function=write_file>\n<parameter=path>\npackage.json\n</parameter>\n'
