@@ -79,9 +79,9 @@ def test_an_expert_cache_too_small_for_one_token_is_left_out():
     assert mp.plan(prof, 8192, gpu=card(6000), ram_avail=64 * GiB, moe_cache=True)["moe_cache_mib"] == 0
 
 
-def shared(free, mtp_mib=0, drafting=True, **kw):
+def shared(free, mtp_mib=0, drafting=True, kv="f16", **kw):
     prof = profile(n=40, dense_mib=50, expert_mib=400, n_experts=256, experts_used=8, mtp=mtp_mib * MiB, **kw)
-    return prof, mp.plan(prof, 16384, gpu=card(free), ram_avail=64 * GiB, moe_cache=True, moe_share=True, mtp=drafting)
+    return prof, mp.plan(prof, 16384, gpu=card(free), ram_avail=64 * GiB, moe_cache=True, moe_share=True, mtp=drafting, kv=kv)
 
 
 def test_the_expert_cache_replaces_whole_layers_when_the_cpu_takes_the_misses():
@@ -100,9 +100,37 @@ def test_the_prediction_layer_drafts_only_beside_a_big_enough_cache():
     assert a[a.index("--spec-type") + 1] == "draft-mtp" and "drafting" in mp.describe(roomy)
     _prof, off = shared(7000, mtp_mib=450, drafting=False)
     assert not off["mtp"] and off["moe_cache_mib"] > roomy["moe_cache_mib"]
-    free = roomy["gpu"]["total_mib"] + roomy["reserve_mib"] + 300  # less than one token's experts left for the cache
-    _prof, tight = shared(free, mtp_mib=450)
+    at = lambda cache, **kw: shared(roomy["gpu"]["total_mib"] + roomy["reserve_mib"] + cache, mtp_mib=450, **kw)[1]  # noqa: E731
+    assert at(320)["mtp"] and 300 <= at(320)["moe_cache_mib"] <= 320  # 0.6 of what one token uses (500 MiB here)
+    tight = at(40)
     assert not tight["mtp"] and tight["moe_cache_mib"] > 0
+
+
+def planned(free, ctx, kv="auto", mtp=True, **kw):
+    """Like Qwen4-35B-A3B: one token uses 480 MiB of experts, and 10 of 40 layers have a KV cache (400 MiB at 16k in f16)."""
+    prof = profile(n=40, dense_mib=50, expert_mib=384, n_experts=256, experts_used=8, mtp=464 * MiB, attn_layers=10, kv_full=12800, **kw)
+    return mp.plan(prof, ctx, gpu=card(free), ram_avail=64 * GiB, moe_cache=True, moe_share=True, mtp=mtp, kv=kv)
+
+
+def edge(ctx, cache, **kw):
+    """The plan where an f16 KV cache leaves `cache` MiB for the experts without drafting."""
+    p = planned(9000, ctx, kv="f16", mtp=False)
+    return planned(p["gpu"]["total_mib"] + p["reserve_mib"] + cache, ctx, **kw)
+
+
+def test_a_smaller_kv_cache_makes_room_for_drafting():
+    p = edge(32768, 620)
+    assert p["mtp"] and p["kv"] == "q8_0" and p["moe_cache_mib"] >= 0.6 * 480 and any("room for drafting" in n for n in p["notes"])
+    assert p["gpu"]["total_mib"] + p["moe_cache_mib"] <= p["budget_mib"]
+    off = edge(32768, 620, kv="f16")  # the user's own choice stays
+    assert not off["mtp"] and off["kv"] == "f16"
+
+
+def test_a_smaller_kv_cache_only_for_a_much_bigger_expert_cache():
+    assert edge(65536, 200, mtp=False)["kv"] == "q8_0"  # 750 MiB more
+    assert edge(32768, 200, mtp=False)["kv"] == "q8_0"  # 375 MiB more
+    assert edge(16384, 400, mtp=False)["kv"] == "f16"  # only 190 MiB more: slower
+    assert edge(32768, 1500, mtp=False)["kv"] == "f16"  # big enough already
 
 
 def test_a_card_that_holds_most_experts_keeps_whole_layers():

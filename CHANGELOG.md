@@ -4,6 +4,12 @@ Versions follow [Semantic Versioning](https://semver.org) from 1.0.0 on: PATCH c
 something you rely on. The [versioning policy](VERSIONING.md) has the details. Before 1.0.0, patch builds were often not published
 separately; their changes are listed under the version they belong to.
 
+## Unreleased
+
+- Flintbox's own engine: big Mixture-of-Experts models with a prediction layer, such as Qwen4-35B-A3B, answer 8 to 15 % faster on a small NVIDIA card with
+  a long context or with less graphics memory free. The memory plan uses the prediction layer more often and makes the conversation memory smaller
+  (q8_0) when the room is worth more elsewhere. A KV type that you chose yourself stays. [Measured speeds](docs/engine.md#measured-speeds)
+
 ## 1.8.0 – 2027-01-02
 
 - Answers from knowledge bases and from the web are compared with their sources. Under the answer you see which numbers, names, citations and web

@@ -16,7 +16,7 @@ The ideas follow PolyStrata's engine (github.com/simplexai-labs/PolyStrata), car
   the experts asked for most often, from all layers, instead of a few whole layers, and the CPU computes most of the
   misses in place: the heart of PolyStrata's design. When the model has a multi-token-prediction layer and the cache
   stays big enough beside it, that layer guesses the next token and the model checks it in the same pass.
-- The KV cache is quantized (q8_0) only when that lets the model fit or brings more of it onto the card, and the context is lowered only when
+- The KV cache is quantized (q8_0) only when that lets the model fit, brings (much) more of it onto the card or makes room for drafting, and the context is lowered only when
   even RAM cannot hold it.
 - RAM is a budget too: the prompt cache (--cache-ram) gets what is left after the model and a reserve for the user's
   own programs, so a 16 GB PC is not filled by llama-server's 8 GiB default.
@@ -52,7 +52,13 @@ MOE_CACHE_MIN = 1.4
 # 1000 MiB with share 0.5 / 0.8 / 1.0 and drafting 34 / 40 / 29. Drafting without a cache is slower than none (24).
 MOE_CPU_SHARE = 0.8
 MOE_SHARED_MIN = 0.4  # smallest cache, in experts one token uses
-MTP_MIN = 1.0  # smallest cache beside the prediction layer, same unit
+# Smallest cache beside the prediction layer, same unit. Measured at the same free VRAM, without / with drafting: cache of 1000 / 340 MiB
+# 33.6 / 35.1 tokens/s, 800 / 345 (q8_0) 33.9 / 35.5, 32k of context 600 / 310 (q8_0) 31.5 / 34.7; below 0.4 even or uncertain.
+MTP_MIN = 0.6
+# A q8_0 KV cache for a bigger expert cache, same unit: it has to add KV_GAIN to one that is below KV_BELOW. Measured, f16 / q8_0: 64k of context
+# 200 / 950 MiB 29.7 / 32.6 tokens/s, 32k with drafting 300 / 690 33.5 / 35.7, 32k 200 / 580 29.1 / 30.8; but 16k 400 / 590 31.6 / 30.6.
+KV_GAIN = 0.7
+KV_BELOW = 2.3
 MTP_WORK_MIB = 160  # the drafting context's own buffers
 RECURRENT_MIB = 96  # state of linear-attention / SSM layers and other small buffers
 
@@ -392,6 +398,7 @@ def plan(prof: dict, ctx: int, *, gpu: dict | None, ram_avail: int, kv: str = "a
             # 2a) MoE with an expert cache: the most-used experts of all layers on the card. When most experts fit
             # anyway, whole layers (2b) stay the choice: they need no swapping at all.
             per_token = sum(experts) * prof["experts_used"] / prof["n_experts"]
+            ways = []
             for kvt in kvs:
                 kvb = kv_bytes(prof, ctx, kvt)
                 cb = work(ubatch, True, recent=True)
@@ -399,20 +406,28 @@ def plan(prof: dict, ctx: int, *, gpu: dict | None, ram_avail: int, kv: str = "a
                 room = budget - (w + kvb + cb)
                 if room >= 0.5 * sum(experts):
                     break
-                if room < MOE_SHARED_MIN * per_token:
-                    continue
-                draft = prof.get("mtp", 0) + kvb // max(prof["attn_layers"], 1) + MTP_WORK_MIB * MiB
+                ways.append((kvt, kvb, cb, w, room, prof.get("mtp", 0) + kvb // max(prof["attn_layers"], 1) + MTP_WORK_MIB * MiB))
+            drafts = [x for x in ways if mtp and prof.get("mtp") and x[4] - x[5] >= MTP_MIN * per_token]
+            fits = [x for x in ways if x[4] >= MOE_SHARED_MIN * per_token]
+            if drafts or fits:
+                # drafting is worth more than the finer KV type, and so is a much bigger cache where it is small
+                best, *smaller = drafts or fits
+                for x in smaller:
+                    had = best[4] - (best[5] if drafts else 0)
+                    if had < KV_BELOW * per_token and x[4] - (x[5] if drafts else 0) - had >= KV_GAIN * per_token:
+                        best = x
+                kvt, kvb, cb, w, room, draft = best
                 plain = w + kvb + cb
-                use_mtp = bool(mtp and prof.get("mtp") and room - draft >= MTP_MIN * per_token)
-                if use_mtp:
+                if drafts:
                     w, cb, room = w + prof["mtp"], cb + draft - prof["mtp"], room - draft
                     notes.append("Drafts with the model's own multi-token-prediction layer.")
                 if kvt != kvs[0]:
-                    notes.append(f"KV cache in {kvt} to leave more room for experts.")
+                    notes.append(f"KV cache in {kvt} to leave room for drafting." if drafts and fits[0][0] != kvt else
+                                 f"KV cache in {kvt} to leave more room for experts.")
                 notes.append("The experts stay in RAM; the card caches the most used ones and the CPU computes most of "
                              "the others.")
                 r = finish(kvt, "all", n, w, kvb, cb, sum(experts) + prof["embd"] + ple_ram, 0, "moe")
-                r.update(moe_cache_mib=int(room // MiB), moe_cpu_share=MOE_CPU_SHARE, mtp=use_mtp, plain_mib=plain // MiB)
+                r.update(moe_cache_mib=int(room // MiB), moe_cpu_share=MOE_CPU_SHARE, mtp=bool(drafts), plain_mib=plain // MiB)
                 return r
         if prof["moe"]:  # 2b) MoE: dense parts and KV on the card, experts of the first layers in RAM
             for kvt in kvs:
