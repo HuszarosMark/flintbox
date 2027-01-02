@@ -187,6 +187,10 @@ knowledge bases, search the web and read web pages. It works in this order:
 4. It answers with citations: **[1]**, **[2]** for passages from your documents, the address for web pages. If the
     answer is not in the sources, it says so instead of guessing.
 
+Under an answer there may be a line such as **2 statements to check against the sources**. Flintbox has compared the answer with the passages
+and found a number, a name or a claim that they do not hold. Click it to see which, and look it up before you rely on it. No such line
+means that nothing was found, not that everything is proven.
+
 Click the line above the answer to see the passages the model received:
 
 [[fig:rag-answer-sources|The passages behind the answer, with the document and its location.]]

@@ -5,6 +5,7 @@ import asyncio
 import hashlib
 import inspect
 import json
+import logging
 import platform
 import re
 import time
@@ -14,13 +15,15 @@ from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
 
-from . import audit, config, guard, incognito, policy, store
+from . import audit, citecheck, config, guard, incognito, policy, store
 from .config import DATA_DIR, IS_WIN, PERSONAS_DIR
 from .llm import LLM, LLMError, _is_object, or_stop
 from .mcp_manager import MANAGER
 from .repeats import Repeats
 from .tools import REGISTRY, Tool, ToolContext, ToolError, fit_args
 from .tools.hermes import all_skills, mem_entries, parse_frontmatter
+
+log = logging.getLogger("flintbox.agent")
 
 BASE_PROMPT = """# How you work
 ## Match the request
@@ -458,6 +461,49 @@ class Agent:
             self._inspect(Tool("knowledge_search", "", {}, None, "read"), {}, umsg["rag"])  # as if the model had searched itself
             self._guard = keep
         await self.emit({"type": "rag", "hits": umsg.get("rag_hits", [])})
+
+    def excerpts(self) -> dict[int, str]:
+        """{n: text} of what the knowledge bases gave for the present request."""
+        texts = []
+        for m in self.history():
+            if self.depth == 0 and m.get("_turn") != self.turn:
+                continue
+            if m.get("rag"):
+                texts.append(m["rag"])
+            elif m["role"] == "tool" and m.get("name") == "knowledge_search" and not m.get("is_error"):
+                texts.append(m["content"])
+        return citecheck.excerpts(*texts)
+
+    async def _check_sources(self, answer: str, question: str, llm: LLM, schema: list[dict]):
+        """Compare an answer with the excerpts it was written from (citecheck.py) and tell the user what does not fit. The answer is
+        complete and saved by now: whatever happens here, it stays."""
+        try:
+            sources = self.excerpts()
+            if not sources or self.stop_event.is_set():
+                return
+            mine = [m for m in self.history() if m.get("_turn") == self.turn]
+            others = [m["content"] for m in mine if m["role"] == "tool" and m.get("name") != "knowledge_search"]  # a figure may be from the web
+            doubts = citecheck.check(answer, sources, "\n".join([question, *others]))
+            # the sense only with Flintbox's own engine: it still has the conversation in its memory, so that this takes a second
+            if (self.cfg.get("rag") or {}).get("check", True) is not False and llm.provider.get("engine") \
+                    and self.last_prompt_tokens < 0.7 * llm.context_length:  # fuller than that, it would be summarized for this
+                items, message = citecheck.ask(answer)
+                if items:
+                    await self.emit({"type": "status", "text": "Comparing the answer with its sources…"})
+                    # Thinking ends at once, but its switch stays as it was: Qwen 4's template writes it at the very beginning, and the
+                    # model would read the whole conversation again (13 s instead of 3).
+                    api = [*await self.build_context(schema), {"role": "user", "content": message}]
+                    ok, r = await or_stop(llm.complete(api, schema, 0, 600, None, self.stop_event,
+                                                       extra={**(self.thinking() or {}), "thinking_budget_tokens": 0}), self.stop_event)
+                    if ok:
+                        known = {d["text"] for d in doubts}
+                        doubts += [d for d in citecheck.read(r["content"], items) if d["text"] not in known]
+            if doubts:
+                if last := next((m for m in reversed(mine) if m["role"] == "assistant"), None):
+                    store.extend_message(self.session_id, last["_id"], {"doubts": doubts})
+                await self.emit({"type": "doubts", "items": doubts})
+        except Exception:  # noqa: BLE001 - a check must never cost the answer
+            log.warning("the sources of an answer could not be checked", exc_info=True)
 
     def _knowledge(self, items: list) -> str:
         out, budget = [], 8000
@@ -1017,7 +1063,7 @@ class Agent:
         verify_left = int(self.cfg.get("verify_rounds", 2))
         ctx = ToolContext(self.session_id, self.workspace, turn, self.emit, self, self.depth,
                           extra={"stop_event": self.stop_event, "changed": set()})
-        final, n_calls, hinted = "", 0, False
+        final, n_calls, hinted, answered = "", 0, False, False
         repeats, circling, cut, unread = Repeats(), "", 0, 0
         max_iter = int(self.cfg.get("max_iterations", 60)) if self.depth == 0 else 30
         for it in range(max_iter):
@@ -1099,6 +1145,7 @@ class Agent:
                                     "report below. Fix every problem, re-verify, then give the final summary.]\n\n"
                                     + report}, turn)
                         continue
+                answered = bool(final.strip())
                 break
             for call in r["tool_calls"]:
                 if self.stop_event.is_set():
@@ -1148,6 +1195,8 @@ class Agent:
         else:
             final = final or "[stopped: iteration limit reached]"
             await self.emit({"type": "error", "text": "Iteration limit reached"})
+        if self.depth == 0 and answered:
+            await self._check_sources(final, request_text, llm, schema)
         if self.depth == 0 and ctx.extra["changed"]:
             await self.emit({"type": "files_changed", "turn": turn, "files": sorted(ctx.extra["changed"])})
         return final

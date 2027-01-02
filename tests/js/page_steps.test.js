@@ -567,3 +567,23 @@ test("the settings of a model fill in the file for pictures beside it", async ()
   await c.querySelectorAll("button").find(b => b.textContent === "Save").click(); await settle();
   assert.equal(sent(p).at(-1).mmproj, EYES.path);
 });
+
+// Under an answer from the knowledge bases: what its sources do not say.
+const DOUBTS = [{ text: "Every 5000 hours <b>", kind: "figure", what: ["5000"], where: [] }, { text: "It is 9 mm [1].", kind: "elsewhere", what: ["9"], where: [2] },
+  { text: "Anybody may do it.", kind: "other", what: ["by an engineer"], where: [] }, { text: "It is green.", kind: "missing", what: [], where: [] }];
+test("statements that do not fit their sources stand under the answer, live and when the conversation is opened again", async () => {
+  const p = page((m, u) => u === "/api/sessions/a" ? session("a", { messages: [{ role: "user", content: "q", _turn: 1 }, { role: "assistant", content: "Every 5000 hours", doubts: DOUBTS }] }) : undefined);
+  const box = () => p.document.querySelectorAll(".doubts");
+  await p.openSession("a"); await settle();
+  assert.equal(box().length, 1);
+  const text = box()[0].textContent;
+  for (const t of ["4 statements to check", "Not found in the excerpts: 5000", "Every 5000 hours <b>", "Not in the cited excerpt: 9 (but in [2])", "The source says something else: by an engineer", "The sources do not say this", "It is green."]) assert.ok(text.includes(t), t);
+  p.handle({ type: "turn_start" }); p.handle({ type: "assistant_start" }); p.handle({ type: "text", delta: "x" });
+  p.handle({ type: "assistant_end", content: "x" }); p.handle({ type: "doubts", items: DOUBTS.slice(0, 1) });
+  assert.equal(box().length, 2); assert.ok(box()[1].textContent.includes("1 statement to check"));
+});
+test("VS Code: what the sources do not say is told under the answer", () => {
+  const p = panel();
+  p.handle({ type: "doubts", items: DOUBTS });
+  assert.ok(p.log.textContent.includes("5000 · 9 · by an engineer · It is green."));
+});

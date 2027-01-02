@@ -67,6 +67,28 @@ The same model, the same texts, but it thinks before it answers. This is what it
 8 answers became right and 2 were no longer counted as right; one of those two was in fact right. A difference this small can partly be chance. Thinking does not bring back a passage
 that the search missed (2 of 7 right instead of 1). Other models can think much longer.
 
+## Does the check of the answers work?
+
+Flintbox [compares an answer with its excerpts](rag.md#checking-the-answer). Measured on 1 and 2 January 2027 with Qwen4-35B-A3B (UD-Q3_K_XL) on an RTX 3060
+laptop, on real answers to questions of the benchmark. The errors were put in on purpose:
+
+| Error | Found |
+|---|---|
+| A changed number | 24 of 26 |
+| A changed identifier (`PS-118` → `PS-119`) | 21 of 21 |
+| The citation of another excerpt | 9 of 11 |
+| A statement turned into its opposite, or one that no excerpt holds (by the model) | 15 of 15 |
+| An invented sentence hidden in a long answer (by the model) | 15 of 15 |
+
+Marked although they were right: 3 of 147 statements by the first step, none of 115 by the model. With Flintbox's engine the model needs 3 to 7 seconds, with
+PolyStrata 1 to 12, about 5 in the middle. The sets are small, and the errors are clear ones: take the numbers as a sign, not as a promise.
+
+**Tried and not taken:** more rules for honesty in the instructions of the chat (look up what is not common knowledge, mark what is from memory).
+The same model already said so for all 10 invented things it was asked about and for all 10 questions the documents do not answer. With 16
+little known facts, four times each, it answered wrongly without a search 0 times with the old instructions and 3 times with the new ones.
+With the web both had 15 of 16 right, without it most were wrong: for facts a source helps, not an instruction. The questions are in
+[`scripts/honesty`](../scripts/honesty).
+
 ## By kind of question
 
 Found with the ranking model, among the 8 passages of 1.1.0, and now with their surroundings:

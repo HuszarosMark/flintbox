@@ -1,0 +1,170 @@
+"""Does an answer from the knowledge bases say what its sources say?
+
+`check()` compares an answer with the excerpts it was written from, without a model and in milliseconds: every [n] must be an
+excerpt the model was given, and the figures and identifiers of a statement must stand in the excerpts it cites (or, without a
+citation, in any of them). It finds wrong numbers and wrong sources, not a wrong sense in the right words. `ask()` and `read()`
+are for that: the model that answered looks at its statements once more."""
+from __future__ import annotations
+
+import re
+
+_CITE = re.compile(r"\[(\d{1,3}(?:\s*[,;–-]\s*\d{1,3})*)\](?!\()")
+_BLOCK = re.compile(r"(?:^|\n\n---\n\n)\[(\d{1,3})\] (?=[^\n]* \([^\n]*part \d)")
+_NUMBER = re.compile(r"(?<![\w.,])\d+(?:[.,  \u202f]\d+)*(?![\w]*\d)")
+_IDENT = re.compile(r"\b(?=[\w-]*\d)(?=[\w-]*[^\W\d_])[^\W_]+(?:-[^\W_]+)*", re.U)
+_UNITS = {1: "egy|első|one|first", 2: "két|kett|másod|two|second", 3: "három|harm|three|third", 4: "négy|negy|four", 5: "öt|five|fifth", 6: "hat|six",
+          7: "hét|hete|seven", 8: "nyolc|eight", 9: "kilenc|nine|ninth", 10: "tíz|tize|ten", 11: "tizenegy|eleven", 12: "tizenk[eé]t|twelve|twelfth",
+          13: "tizenh[aá]r|thirteen", 14: "tizenn[eé]gy|fourteen", 15: "tizenöt|fifteen", 16: "tizenhat|sixteen", 17: "tizenh[eé]t|seventeen",
+          18: "tizennyolc|eighteen", 19: "tizenkilenc|nineteen", 20: "húsz|husz|twent", 30: "harminc|thirt", 40: "negyven|fort(?:y|ie)",
+          50: "ötven|fift", 60: "hatvan|sixt(?:y|ie)", 70: "hetven|sevent(?:y|ie)", 80: "nyolcvan|eight(?:y|ie)", 90: "kilencven|ninet(?:y|ie)",
+          100: "száz|hundred", 1000: "ezer|ezre|thousand"}
+LEAST = 3  # 0 to 2 are mostly counting ("two rules"), not facts
+MOST = 12  # statements shown, or given to the model
+
+
+def _word(n: int) -> str:
+    """A pattern for a number written as a word, Hungarian or English; "" when there is none."""
+    if n in _UNITS:
+        return _UNITS[n]
+    if 20 < n < 100:
+        ten, one = _UNITS[n // 10 * 10], _UNITS[n % 10]
+        if n // 10 == 2:
+            ten += "|huszon"
+        return rf"(?:{ten})(?:y[- ]?)?(?:{one})"
+    return ""
+
+
+def _values(token: str) -> set[str]:
+    """What a written number may mean: "1.500" is one and a half in English and fifteen hundred in Hungarian."""
+    t = re.sub(r"[  \u202f]", "", token)
+    out = {re.sub(r"[.,]", "", t)} if re.fullmatch(r"\d{1,3}(?:[.,]\d{3})+", t) else set()
+    if t.count(".") + t.count(",") <= 1:
+        out.add(f"{float(t.replace(',', '.')):g}" if re.search(r"[.,]", t) else str(int(t)))
+    return out or {t}
+
+
+def _numbers(text: str) -> set[str]:
+    out = set()
+    for m in _NUMBER.findall(text):
+        out |= _values(m)
+        if " " in m or "\xa0" in m:  # two numbers beside each other, or one with a space for thousands
+            for part in re.split(r"[  \u202f]", m):
+                out |= _values(part)
+    return out
+
+
+def _idents(text: str) -> set[str]:
+    return {_stem(x) for x in _IDENT.findall(text) if re.match(r"[^\W\d]", x)}
+
+
+def _stem(name: str) -> str:
+    """"KX-20-tól", "E21-es": without the Hungarian ending."""
+    return re.sub(r"(?<=\d)-[a-záéíóöőúüű]+$", "", name).lower()
+
+
+def _plain(text: str) -> str:
+    return re.sub(r"[*_`~]|[‐-―−]", lambda m: "-" if m.group() >= "‐" else "", text)
+
+
+def excerpts(*texts: str) -> dict[int, str]:
+    """{n: excerpt} from what rag.format_hits() wrote. The same number twice: both, one after the other."""
+    out: dict[int, str] = {}
+    for text in texts:
+        found = list(_BLOCK.finditer(text or ""))
+        for m, after in zip(found, [*found[1:], None]):
+            body = text[m.end():after.start() if after else len(text)]
+            out[int(m[1])] = (out[int(m[1])] + "\n" + body) if int(m[1]) in out else body
+    return out
+
+
+def cited(text: str) -> list[int]:
+    out: list[int] = []
+    for group in _CITE.findall(text):
+        for part in re.split(r"[,;]", group):
+            ends = [int(x) for x in re.split(r"[–-]", part)]
+            out += range(ends[0], min(ends[-1], ends[0] + 30) + 1) if len(ends) > 1 else ends
+    return list(dict.fromkeys(out))
+
+
+def statements(answer: str) -> list[dict]:
+    """[{text, cites}]: the sentences, list items and table rows of an answer. Code is left out."""
+    out: list[dict] = []
+    for line in re.sub(r"```.*?(?:```|$)", "", answer, flags=re.S).splitlines():
+        line = line.strip()
+        if not line or re.fullmatch(r"[|:\s-]+", line) or line.startswith("#"):
+            continue
+        line = re.sub(r"^(?:[-*•>]|\d{1,2}[.)])\s+", "", line)
+        pieces = [line] if line.startswith("|") else re.split(r"(?<=[.!?:])\s+(?=[\[*„\"“]*[^\W\d_a-záéíóöőúüű]|\[\d)", line)
+        for p in pieces:
+            bare = re.sub(r"[\s.,;()*_|]", "", _CITE.sub("", p))
+            if not bare and out:  # "… the third day. [2]": the citation behind the full stop
+                out[-1]["cites"] += [n for n in cited(p) if n not in out[-1]["cites"]]
+            elif bare:
+                out.append({"text": p, "cites": cited(p)})
+    return out
+
+
+def _missing(text: str, source: str) -> list[str]:
+    """Figures and identifiers of a statement that its source does not have."""
+    text, source = _plain(re.sub(r"https?://[^\s)]+", "", _CITE.sub("", text))), _plain(source)
+    bare = lambda t: _IDENT.sub(lambda m: " " if re.match(r"[^\W\d]", m.group()) else m.group(), t)  # noqa: E731 - the 40 of a KX-40 is no figure
+    have, names, low = _numbers(bare(source)), _idents(source), source.lower()
+    out = []
+    for x in _IDENT.findall(text):
+        if re.match(r"[^\W\d]", x) and (n := _stem(x)) not in names and not any(h.startswith(n + "-") or n.startswith(h + "-") for h in names):
+            out.append(x)
+    for m in _NUMBER.findall(bare(text)):
+        values = _values(m)
+        if values & have or all(re.fullmatch(r"\d+", v) and int(v) < LEAST for v in values):
+            continue
+        if any(re.fullmatch(r"\d+", v) and (w := _word(int(v))) and re.search(rf"\b(?:{w})", low) for v in values):
+            continue
+        out.append(m.strip())
+    return list(dict.fromkeys(out))
+
+
+def check(answer: str, sources: dict[int, str], question: str = "") -> list[dict]:
+    """What does not fit, as [{text, kind, what, where}]. kind: "source" (there is no such excerpt), "elsewhere" (the figures are in
+    other excerpts than the cited ones: `where`), "figure" (in none of them)."""
+    out = []
+    whole = "\n".join(sources.values()) + "\n" + question
+    for s in statements(answer):
+        if gone := [n for n in s["cites"] if n not in sources]:
+            out.append({"text": s["text"], "kind": "source", "what": [f"[{n}]" for n in gone], "where": []})
+            continue
+        if re.search(r"\d\s*[×x*/÷+=≈]\s*\d|=\s*\d", s["text"]):  # a calculation: its result stands nowhere
+            continue
+        if none := _missing(s["text"], whole):
+            out.append({"text": s["text"], "kind": "figure", "what": none, "where": []})
+        elif s["cites"] and (off := _missing(s["text"], "\n".join(sources[n] for n in s["cites"]) + "\n" + question)):
+            where = [n for n, t in sources.items() if not _missing(" ; ".join(off), t)]
+            out.append({"text": s["text"], "kind": "elsewhere", "what": off, "where": where[:3]})
+    return out[:MOST]
+
+
+def ask(answer: str) -> tuple[list[dict], str]:
+    """(the statements, the message that lets the model compare them with the excerpts). It follows the conversation the answer was
+    written in, so that a local model has to read only this message. No statements: nothing to ask."""
+    items = [s for s in statements(answer) if len(re.sub(r"[\W\d_]", "", _CITE.sub("", s["text"]))) >= 12 and not s["text"].rstrip("* ").endswith(("?", ":"))][:MOST]
+    lines = "\n".join(f"{i}. {re.sub(r'[*`]', '', s['text'])[:400]}" for i, s in enumerate(items, 1))
+    return items, f"""[Automatic check of your answer. Do not use tools.]
+Compare these statements of your answer with the <knowledge> excerpts and search results above, word by word:
+{lines}
+
+Reply with one line for each statement and nothing else: its number, one of these words, and for "no" what the excerpt says (at most 12 words, in the language of the answer).
+yes - an excerpt says it, or it follows from one
+no - an excerpt says something else
+missing - a fact about the subject that no excerpt and no web page above says
+skip - no fact from the documents: advice, an offer, a heading, or a remark about the search or that the documents do not contain something"""
+
+
+def read(reply: str, items: list[dict]) -> list[dict]:
+    """The statements the model takes back, like check() reports them: kind "other" (an excerpt says something else: `what`) or
+    "missing"."""
+    out = []
+    for m in re.finditer(r"^[^\w\n]*(\d{1,2})[^\w\n]+(yes|no|missing|skip)\b[^\w\n]*(.*)$", reply, re.M | re.I):
+        n, word = int(m[1]), m[2].lower()
+        if 1 <= n <= len(items) and word in ("no", "missing") and not any(o["n"] == n for o in out):
+            out.append({"n": n, "text": items[n - 1]["text"], "kind": "other" if word == "no" else "missing",
+                        "what": [m[3].strip()[:200]] if word == "no" and m[3].strip() else [], "where": []})
+    return [{k: v for k, v in o.items() if k != "n"} for o in out]

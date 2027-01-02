@@ -205,6 +205,7 @@ flintbox/
   doctext.py        text of PDF, Office and other documents; winocr.py reads scanned pages and pictures with Windows' OCR
   pictures.py       pictures in knowledge bases: their text and descriptions
   rerank.py         the ranking model that sorts search results again
+  citecheck.py      compares an answer with the excerpts it was written from
   graph.py          the knowledge graph: terms, connections and topics of a knowledge base
   hub.py            Hugging Face browser, Ollama pull, GGUF download
   engine.py         Flintbox engine: llama-server discovery and lifecycle, GGUF export

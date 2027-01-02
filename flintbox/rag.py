@@ -1589,13 +1589,20 @@ async def search(query: str, collections: list[str] | None = None, k: int = 5, r
     return await asyncio.to_thread(_widen, out, room) if room else out
 
 
-def format_hits(hits: list[dict], limit_chars: int = 9000) -> str:
+def format_hits(hits: list[dict], limit_chars: int = 9000, known: dict[int, str] | None = None) -> str:
+    """The excerpts as the model gets them. known: {number: excerpt} it already has for this question; numbering goes on after
+    them, and an excerpt found again keeps its number, so that a citation means one excerpt only."""
     out, used = [], 0
-    for n, h in enumerate(hits, 1):
+    given = {t.split("\n", 1)[0]: n for n, t in (known or {}).items()}
+    free = max(known or {0: ""})
+    for h in hits:
         first, last = h.get("first", h["part"]), h.get("last", h["part"])
-        block = f"[{n}] {h['title']} ({h['path']}, part {first if first == last else f'{first}-{last}'}/{h['parts']})\n{h['text']}"
+        head = f"{h['title']} ({h['path']}, part {first if first == last else f'{first}-{last}'}/{h['parts']})"
+        n = given.get(head) or free + 1
+        block = f"[{n}] {head}\n{h['text']}"
         if used + len(block) > limit_chars:
             break
+        free = max(free, n)
         out.append(block)
         used += len(block)
     return "\n\n---\n\n".join(out)

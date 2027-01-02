@@ -424,6 +424,7 @@
       }
       case "verify_start": log.append(el("div", "faint status", "Verifying the work…")); break;
       case "verify_end": log.append(el("div", "faint status", ev.passed ? "Verification: passed" : "Verification: found problems, the agent corrects them")); scroll(); break;
+      case "doubts": log.append(el("div", "faint status", "To check against the sources: " + esc(ev.items.map(x => (x.what || []).join(", ") || x.text).join(" · ")))); scroll(); break;
       case "usage": $("#usage").textContent = ev.context_length ? `${Math.round(100 * ev.prompt_tokens / ev.context_length)}% context` : ""; break;
       case "speed": if (ev.seconds) { S.speed.tokens += ev.tokens; S.speed.seconds += ev.seconds; $("#speed").textContent = `${(S.speed.tokens / S.speed.seconds).toFixed(1)} tok/s`; } break;
       case "error": log.append(el("div", "bubble errbox", `<div class="head">Error</div><div class="what">${esc(ev.text)}</div>`)); scroll(); break;

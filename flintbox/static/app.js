@@ -318,6 +318,7 @@ function renderHistory(msgs) {
       if (m.reasoning) addThinking(blk, m.reasoning);
       finishSegment(blk, m.content);
       for (const tc of m.tool_calls || []) toolCard(blk.body, tc.id, tc.function.name, tc.function.arguments);
+      doubtNote(blk.body, m.doubts);
       speedLine(blk, m.speed);
     } else if (m.role === "tool") toolResult(m.tool_call_id, m.content, m.is_error, null, null, m.images);
   }
@@ -333,6 +334,15 @@ function ragNote(parent, hits, error) {
   const files = [...new Set((hits || []).map(h => h.title))];
   const d = el("details", "ragnote", `<summary>${icon("book", 13)} ${error ? "Knowledge base: error" : `Knowledge base: ${hits.length} excerpts · ${esc(files.slice(0, 3).join(", "))}${files.length > 3 ? "…" : ""}`}</summary>
     <div>${error ? esc(error) : hits.map((h, i) => `<div class="faint">[${i + 1}] <span class="mono">${esc(h.path)}</span> · part ${h.part} · ${esc(h.collection)}</div>`).join("")}</div>`);
+  parent.append(d); scroll();
+}
+// under an answer from the knowledge bases: what its sources do not say (citecheck.py)
+const DOUBT = { source: "No such excerpt", elsewhere: "Not in the cited excerpt", figure: "Not found in the excerpts",
+  other: "The source says something else", missing: "The sources do not say this" };
+function doubtNote(parent, items) {
+  if (!items?.length) return;
+  const d = el("details", "ragnote doubts", `<summary>${icon("book", 13)} ${items.length === 1 ? "1 statement" : `${items.length} statements`} to check against the sources</summary>
+    <div>${items.map(x => `<div><b>${DOUBT[x.kind] || "To check"}${x.what?.length ? ": " : ""}${esc((x.what || []).join(", "))}</b>${x.where?.length ? ` (but in ${x.where.map(n => `[${+n}]`).join(", ")})` : ""}<div class="faint">${esc(x.text)}</div></div>`).join("")}</div>`);
   parent.append(d); scroll();
 }
 function statusLine(text) {
@@ -439,6 +449,7 @@ function handle(ev) {
     case "status": statusLine(ev.text); break;
     case "notice": thread().append(el("div", "note", esc(ev.text))); scroll(); break;
     case "rag": if (S.cur) ragNote(S.cur.body, ev.hits, ev.error); break;
+    case "doubts": if (S.cur) { doubtNote(S.cur.body, ev.items); if (S.cur.speedEl) S.cur.body.append(S.cur.speedEl); } break;
     case "error": (S.cur ? S.cur.body : thread()).append(el("div", "errbox", esc(ev.text))); scroll(); break;
     case "session_updated": $("#title").value = ev.title; loadSessions(); break;
     case "memory_updated": if (S.rtab === "memory" && !typing()) renderRight(); break;
@@ -883,6 +894,7 @@ const SET = {
         <div class="faint" id="aGuardInfo" style="font-size:12px;margin-top:4px"></div></div>
       <div class="field"><label class="switch"><input type="checkbox" id="aPerf" ${cfg.perf_bar !== false ? "checked" : ""}><span class="tr"></span>Performance bar above the chat (speed, graphics memory, RAM, processor)</label></div>
       <div class="field"><label class="switch"><input type="checkbox" id="aVerify" ${cfg.auto_verify ? "checked" : ""}><span class="tr"></span>Self-check on by default</label></div>
+      <div class="field"><label class="switch"><input type="checkbox" id="aCheck" ${cfg.rag?.check !== false ? "checked" : ""}><span class="tr"></span>Let the model compare answers from knowledge bases with their sources (Flintbox's own engine and PolyStrata, a few seconds)</label></div>
       <div class="field"><label>External skill folders (one per line)</label><textarea class="inp mono" id="aSkills" rows="3">${esc((cfg.skill_dirs || []).join("\n"))}</textarea></div>
       <button class="btn pri" id="aSave">Save</button>`;
     const sel = $("#aGuard"), about = () => { $("#aGuardInfo").textContent = GUARD.find(g => g[0] === sel.value)[2]; };
@@ -898,7 +910,7 @@ const SET = {
       const now = S.cfg;  // maybe a newer copy than the one this page was drawn from
       now.security = { ...now.security, injection_guard: sel.value };
       c.querySelectorAll("input[data-k]").forEach(i => { if (i.value !== "") now[i.dataset.k] = +i.value; });
-      now.permission_mode = $("#aMode").value; now.auto_verify = $("#aVerify").checked; now.thinking = $("#aThink").value;
+      now.permission_mode = $("#aMode").value; now.auto_verify = $("#aVerify").checked; now.rag = { ...now.rag, check: $("#aCheck").checked }; now.thinking = $("#aThink").value;
       now.perf_bar = $("#aPerf").checked; Perf.apply();
       now.skill_dirs = $("#aSkills").value.split("\n").map(s => s.trim()).filter(Boolean); saveCfg();
     };

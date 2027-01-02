@@ -228,6 +228,14 @@ def add_message(sid: str, msg: dict, turn: int) -> int:
     return mid
 
 
+def extend_message(sid: str, mid: int, more: dict):
+    """Add fields to a stored message, such as what a later check of it found. Its text stays as it is."""
+    c = db(sid)
+    if r := c.execute("SELECT data FROM messages WHERE id=? AND session_id=?", (mid, sid)).fetchone():
+        c.execute("UPDATE messages SET data=? WHERE id=?", (json.dumps({**json.loads(r["data"]), **whole(more)}, ensure_ascii=False), mid))
+        c.commit()
+
+
 def get_messages(sid: str) -> list[dict]:
     rows = db(sid).execute("SELECT id, data, turn FROM messages WHERE session_id=? ORDER BY id", (sid,)).fetchall()
     out = []

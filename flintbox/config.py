@@ -63,7 +63,7 @@ DEFAULT_CONFIG: dict = {
     "compact_at": 0.78,  # fraction of context window
     "default_workspace": str(Path.home()),
     "secrets": {"GITHUB_TOKEN": "", "BRAVE_API_KEY": "", "TAVILY_API_KEY": "", "HF_TOKEN": ""},
-    "rag": {"k": 8, "max_chars": 9000, "rerank": True},
+    "rag": {"k": 8, "max_chars": 9000, "rerank": True, "check": True},
     # injection_guard: strict (guarded actions ask in every mode) | standard (not in YOLO) | off;
     # require_token: the local API needs the access token; audit: keep the audit log; protect_secrets: encrypt keys
     # in this file with Windows DPAPI (only this Windows account can read them)

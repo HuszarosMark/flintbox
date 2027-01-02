@@ -214,6 +214,23 @@ Up to `rag.max_chars` characters (default 9000) are passed.
 
 If the embedding server is unreachable during a search, the keyword results are still returned.
 
+### Checking the answer
+
+When an answer is complete, Flintbox compares it with the excerpts it was written from (`citecheck.py`). This also holds for conversations of the
+Flintbox app that use a knowledge base. What does not fit stands under the answer as *n statements to check against the sources*; the
+answer itself is not changed.
+
+1. **Figures and identifiers**, without a model, with every connection: each `[n]` must be an excerpt the model was given, and the numbers and
+   names such as `E21` or `KX-40` of a statement must be in the excerpts it cites, or without a citation in any of them. Numbers written as
+   words count (`harminc`, `thirty`), and so do `4 000`, `4,000` and `4000`. Calculations and code are left out.
+2. **The sense**, with models that Flintbox runs itself (its own engine and PolyStrata): the model looks at up to 12 statements once more and says
+   for each whether an excerpt says it, says something else, or whether no excerpt says it. This takes a few seconds, and *Stop* ends it.
+   *Settings › Advanced* or `rag.check` switches it off. Other connections are not asked, because that would cost a second request.
+
+Nothing under an answer means that nothing was found, not that the answer is proven. [How much it finds](search-test.md#does-the-check-of-the-answers-work)
+
+Excerpts keep their number during one request: a second search goes on with the next number, and an excerpt found again has the one it had.
+
 ## Research chat
 
 Flintbox RAG's chat is a constrained agent built for questions:
