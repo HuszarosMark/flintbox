@@ -4,6 +4,7 @@ from __future__ import annotations
 import collections
 import json
 import os
+import shutil
 import subprocess
 import sys
 import threading
@@ -366,3 +367,27 @@ def test_an_unknown_word_in_the_policy_does_not_switch_the_rule_off(org):
         assert next(iter(wrong)) in policy.get()["_error"]
     org({"injection_guard": "off", "file_scope": "full"})  # allowed words that limit nothing
     assert (policy.guard_level("standard"), policy.file_scope("full"), policy.get().get("_error")) == ("standard", "full", None)
+
+
+def own_skill(*where, name):
+    f = config.SKILLS_DIR.joinpath(*where, "SKILL.md")
+    f.parent.mkdir(parents=True, exist_ok=True)
+    f.write_text(f"---\nname: {name}\ndescription: d\n---\nx", encoding="utf-8")
+    return f.parent
+
+
+@pytest.fixture
+def skills():
+    yield config.SKILLS_DIR
+    for p in config.SKILLS_DIR.iterdir():
+        shutil.rmtree(p) if p.is_dir() else p.unlink()
+
+
+@pytest.mark.parametrize("skill", ["..", ".", "C:/", "/", "../..", "nothing", ["x"], "../rag"])
+def test_deleting_what_is_no_skill_deletes_nothing(client, skills, skill):
+    mark = config.DATA_DIR / "rag" / "marker.txt"
+    mark.parent.mkdir(exist_ok=True)
+    mark.write_text("x", encoding="utf-8")
+    own = own_skill("mine", name="mine")
+    r = client.post("/api/plugins/uninstall", json={"skill": skill})
+    assert mark.exists() and own.exists() and r.status_code == 404

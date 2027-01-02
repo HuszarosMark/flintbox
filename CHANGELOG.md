@@ -10,6 +10,8 @@ separately; their changes are listed under the version they belong to.
   next start. Before, Flintbox started empty then, without a message, although the backups were there.
 - Daily backups go on after the computer's clock was ahead for a while. Before, a copy with a date in the future counted as the newest one, and no
   other was made until that day.
+- A request to delete a skill can only delete a skill. Before, a script of your own that sent `..` as its name deleted the whole data folder; the pages
+  of Flintbox never send that.
 
 ## 1.9.1 – 2027-01-02
 

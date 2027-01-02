@@ -904,7 +904,10 @@ async def plugin_uninstall(body: dict = Body(...)):
     if body.get("skill"):
         import shutil as _sh
         from .config import SKILLS_DIR
-        _sh.rmtree(SKILLS_DIR / Path(body["skill"]).name, ignore_errors=True)
+        name = Path(str(body["skill"])).name
+        if name in ("", ".", "..") or not (SKILLS_DIR / name / "SKILL.md").is_file():  # ".." would be the whole data folder
+            raise HTTPException(404, "There is no such skill of your own.")
+        _sh.rmtree(SKILLS_DIR / name, ignore_errors=True)
     else:
         from . import mcp_auth
         servers = [n for n in plugins.plugin_mcp_servers() if n.startswith(body["name"] + ":")]
