@@ -20,6 +20,8 @@ separately; their changes are listed under the version they belong to.
   message in every conversation with an error.
 - *Parallel subagents* must be at least 1. With 0, a request that used a subagent or the self-check waited for ever. A 0 that is stored already counts as
   the usual 2.
+- The self-check after a change counts as failed also when the model writes its verdict in bold or as a heading. Before, the agent then did not correct
+  what the check had found.
 
 ## 1.9.1 – 2027-01-02
 

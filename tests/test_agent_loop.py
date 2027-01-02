@@ -199,6 +199,25 @@ def test_identity_and_memory_of_an_older_editor_do_not_stop_every_conversation(m
             f.write_bytes(before[k])
 
 
+@pytest.mark.parametrize("report, passed", [
+    ("VERDICT: FAIL\n- the file is empty", False), ("**VERDICT:** FAIL\n- empty", False), ("VERDICT: **FAIL**\n- empty", False), ("## Verdict: `FAIL`", False),
+    ("**Final verdict: FAIL**", False), ("VERDICT:\n\n❌ FAIL", False), ("I have to end with 'VERDICT: PASS' or 'VERDICT: FAIL'.\n\n**VERDICT: FAIL**", False),
+    ("The report claims VERDICT: PASS, but the test says VERDICT: FAIL", False),
+    ("VERDICT: PASS", True), ("**VERDICT:** PASS\n", True), ("I have to end with 'VERDICT: PASS' or 'VERDICT: FAIL'.\n\n**VERDICT: PASS**", True),
+    ("I could not finish.", None), ("[subagent failed: no model]", None)])
+def test_the_self_check_counts_however_its_verdict_is_written(make, monkeypatch, run, report, passed):
+    a, _, events = make(auto_verify=True)
+    scripted(monkeypatch, lambda m, n: answer(calls=[tc("write_file", {"path": "a.txt", "content": "x"})]) if n == 1 else answer("Done."))
+    reports = [report]
+
+    async def subagents(tasks, ctx):
+        return [reports.pop(0) if reports else "VERDICT: PASS"]
+    monkeypatch.setattr(a, "run_subagents", subagents)
+    run(a.run_turn("write a.txt"))
+    assert [e["passed"] for e in events if e["type"] == "verify_end"][0] is (passed is True)
+    assert any("self-check FAILED" in str(m["content"]) for m in a.history()) is (passed is False)
+
+
 STUCK = "A Balaton vízszintje. Fi" + "í" * 256
 
 

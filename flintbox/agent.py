@@ -136,6 +136,14 @@ def _plain(content) -> str:
     return content or ""
 
 
+def verdict(report: str) -> bool | None:
+    """Did the verifier pass the work? None: it did not say. Models write "**VERDICT:** FAIL" and "## Verdict: **PASS**" too, and name both
+    words while they explain: the last line that begins with it counts, and without such a line a FAIL anywhere."""
+    lines = re.findall(r"^[\W_]*(?:(?:final|overall)\W+)?verdict[\W_]{1,12}(pass|fail)", report, re.I | re.M)
+    found = lines[-1:] or re.findall(r"verdict[\W_]{1,12}(pass|fail)", report, re.I)
+    return all(x.lower() == "pass" for x in found) if found else None
+
+
 def load_persona(name: str) -> str:
     if not name:
         return ""
@@ -1177,7 +1185,7 @@ class Agent:
                         and not self.stop_event.is_set()):
                     verify_left -= 1
                     report = await self.verify(request_text, final, "", ctx)
-                    if "VERDICT: FAIL" in report.upper():
+                    if verdict(report) is False:
                         self._save({"role": "user", "content": "[Automatic self-check FAILED — independent verifier "
                                     "report below. Fix every problem, re-verify, then give the final summary.]\n\n"
                                     + report}, turn)
@@ -1272,6 +1280,6 @@ class Agent:
                  "\n\nDecide yourself which checks prove it works (run tests, execute the script, inspect output)."))
         await self.emit({"type": "verify_start"})
         [report] = await self.run_subagents([{"goal": goal, "role": "verifier"}], ctx)
-        passed = "VERDICT: PASS" in report.upper()
+        passed = verdict(report) is True
         await self.emit({"type": "verify_end", "passed": passed, "report": report})
         return report
