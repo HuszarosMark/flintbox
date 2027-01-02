@@ -106,6 +106,19 @@ def statements(answer: str) -> list[dict]:
     return out
 
 
+def _difference(found: list[tuple[str, bool]], i: int) -> bool:
+    """Is a figure the difference of the two beside it ("53 vs. 50, +3")? It stands in no source, and is right all the same: the two
+    are compared themselves. Only neighbours, and no "3 %" from two litres: else a wrong figure would often fit by chance."""
+    values = {float(v) for v in _values(found[i][0]) if re.fullmatch(r"[\d.]+", v) and v.count(".") < 2}
+    for a, b in ((i - 2, i - 1), (i - 1, i + 1), (i + 1, i + 2)):
+        if a < 0 or b >= len(found) or found[i][1] != found[a][1] and found[i][1] != found[b][1]:
+            continue
+        x, y = ([float(v) for v in _values(found[k][0]) if re.fullmatch(r"[\d.]+", v) and v.count(".") < 2] for k in (a, b))
+        if any(abs(abs(p - q) - v) < 1e-6 for p in x for q in y for v in values):
+            return True
+    return False
+
+
 def _missing(text: str, source: str) -> list[str]:
     """Figures and identifiers of a statement that its source does not have."""
     text = re.sub(r"\b(\d{4})[.-]\s?\d{1,2}[.-]\s?\d{1,2}\b\.?", r"\1", text)  # of a date the year: "2021.01.23" may be "23 January 2021" there
@@ -117,9 +130,10 @@ def _missing(text: str, source: str) -> list[str]:
     for x in _IDENT.findall(text):
         if re.match(r"[^\W\d]", x) and (n := _stem(x)) not in names and not any(h.startswith(n + "-") or n.startswith(h + "-") for h in names):
             out.append(x)
-    for m in _NUMBER.findall(bare(text)):
+    found = [(m.group(), m.string[m.end():].lstrip(" \xa0\u202f").startswith("%")) for m in _NUMBER.finditer(bare(text))]
+    for i, (m, _) in enumerate(found):
         values = _values(m)
-        if values & have or all(re.fullmatch(r"\d+", v) and int(v) < LEAST for v in values):
+        if values & have or _difference(found, i) or all(re.fullmatch(r"\d+", v) and int(v) < LEAST for v in values):
             continue
         if any(re.fullmatch(r"\d+", v) and (w := _word(int(v))) and re.search(rf"\b(?:{w})", low) for v in values):
             continue

@@ -32,6 +32,26 @@ def test_a_wrong_figure_is_found():
     assert kinds("Legfeljebb 40 nap [3].") == [("figure", ["40"], [])]
 
 
+DELTA = {1: "a.md (C:/a.md, part 1/1)\nP-105 delivers 50 litres at 25 bar.", 2: "b.md (C:/b.md, part 1/1)\nP-106 delivers 53 litres at 26 bar, 1,250.5 kg."}
+
+
+@pytest.mark.parametrize("text", [
+    "P-106 delivers more (53 vs. 50 L/min, +3 L/min) [1][2].", "| Flow | 50 L/min | 53 L/min | +3 L/min | [1, 2] |", "It is 3 litres more: 53 instead of 50 [1, 2].",
+    "From 50 it grows by 3 to 53 [1, 2].", "A különbség 53 és 50 liter között 3 liter [1, 2]."])
+def test_a_difference_of_two_figures_beside_it_is_no_doubt(text):
+    assert citecheck.check(text, DELTA) == []
+
+
+@pytest.mark.parametrize("text, what", [
+    ("P-106 delivers more (53 vs. 50 L/min, +4 L/min) [1, 2].", ["4"]),  # wrongly calculated
+    ("P-106 delivers 3 litres [2].", ["3"]),
+    ("P-106 delivers 53 litres instead of 50, 3 % more [1, 2].", ["3"]),  # the figure of another thing
+    ("P-105 delivers 50 litres at 25 bar, P-106 53 at 26, and it has 3 wheels [1, 2].", ["3"]),
+    ("P-106 delivers more (57 vs. 50 L/min, +7 L/min) [1, 2].", ["57"])])  # calculated from a wrong one
+def test_other_figures_are_still_found_beside_a_difference(text, what):
+    assert [d["what"] for d in citecheck.check(text, DELTA)] == [what]
+
+
 def test_a_figure_from_another_excerpt_and_an_excerpt_that_does_not_exist():
     assert kinds("The budget is 220 euros [1].") == [("elsewhere", ["220"], [3])]
     assert kinds("The budget is 220 euros [7].") == [("source", ["[7]"], [])]
