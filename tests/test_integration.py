@@ -259,7 +259,7 @@ def test_a_cut_off_training_continues_from_its_checkpoint(builder):
     assert builder.get(f"/api/train/jobs/{jid}")["resumable"]
     builder.behave("import json, sys\nopen('resume.txt', 'w').write(str(json.load(open(sys.argv[1]))['resume']))\n")
     builder.post(f"/api/train/jobs/{jid}/resume")
-    builder.until(lambda: (folder / "resume.txt").exists(), "it did not start again")
+    builder.until(lambda: (folder / "resume.txt").exists() and (folder / "resume.txt").read_text(), "it did not start again")
     assert (folder / "resume.txt").read_text() == "True"
     assert [j["id"] for j in builder.get("/api/train/jobs")] == [jid]  # the same run, not a new one
     assert "continuing from checkpoint-7" in (folder / "log.txt").read_text(encoding="utf-8")
