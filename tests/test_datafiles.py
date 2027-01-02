@@ -163,6 +163,37 @@ def test_a_damaged_database_is_replaced_by_the_newest_good_backup(files):
     assert "backup of" in datafiles.NOTICES[0]["text"] and datafiles.NOTICES[0]["level"] == "error"
 
 
+@pytest.mark.parametrize("key", ["conversations", "settings"])
+def test_a_backup_that_cannot_be_put_back_is_tried_again_at_the_next_start(files, monkeypatch, key):
+    """A full disk while the damaged file is replaced: the next start must not take the missing file for a new one."""
+    path = datafiles.FILES[key][0]
+    if key == "settings":
+        path.write_text('{"theme": "light"}', encoding="utf-8")
+        start = datafiles.recover_settings
+    else:
+        fill(files)
+        start = lambda: open_(files, [one])  # noqa: E731
+    datafiles.backup(key)
+    damage(path)
+    before = path.read_bytes()
+
+    def full(src, dst, **_):
+        Path(dst).write_bytes(b"half")
+        raise OSError(28, "No space left on device")
+    with monkeypatch.context() as m:
+        m.setattr(datafiles.shutil, "copyfile", full)
+        with pytest.raises(datafiles.DataError, match="No space left"):
+            start()
+    assert path.read_bytes() == before and not list(files.glob("*.restore"))
+    if key == "settings":
+        assert start() == {"theme": "light"}
+    else:
+        c = start()
+        assert c.execute("SELECT COUNT(*) FROM t").fetchone()[0] == 3
+        c.close()
+    assert "is in use now" in datafiles.NOTICES[-1]["text"]
+
+
 def test_without_a_backup_flintbox_starts_empty_and_keeps_the_damaged_file(files):
     path = fill(files)
     damage(path)

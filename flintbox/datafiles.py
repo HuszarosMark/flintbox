@@ -275,18 +275,25 @@ def _replace_damaged(key: str, path: Path):
     with _alone():
         if path.suffix != ".json" and _readable(path) and path.exists() and path.stat().st_size:
             return  # another program has done it meanwhile
+        b, tmp = _newest(key), path.with_name(path.name + ".restore")
+        if b:  # copied first: when that fails, the damaged file is still there, and the next start tries again
+            try:
+                shutil.copyfile(BACKUPS / b["file"], tmp)
+            except OSError as e:
+                with contextlib.suppress(OSError):
+                    tmp.unlink(missing_ok=True)
+                raise DataError(f"{name}: the file is damaged, and its backup could not be put in its place ({e.strerror or e}). Nothing was "
+                                "deleted. Make room on the disk and start Flintbox again.") from e
         aside = _target(key, "damaged", path.suffix)
         try:
             for end in ("-wal", "-shm", ""):
                 if Path(f"{path}{end}").exists():
                     os.replace(f"{path}{end}", f"{aside}{end}")
         except PermissionError:
+            tmp.unlink(missing_ok=True)
             raise DataError(f"{name}: the file is damaged and another Flintbox program has it open. Close all Flintbox programs "
                             "and start again; the last backup is then used.") from None
-        b = _newest(key)
         if b:
-            tmp = path.with_name(path.name + ".restore")
-            shutil.copyfile(BACKUPS / b["file"], tmp)
             os.replace(tmp, path)
             when = time.strftime("%Y-%m-%d %H:%M", time.localtime(b["time"]))
             notice(f"{name}: the file was damaged. The backup of {when} is in use now; the damaged file was kept in {BACKUPS}.", "error")

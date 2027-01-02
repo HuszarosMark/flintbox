@@ -4,6 +4,11 @@ Versions follow [Semantic Versioning](https://semver.org) from 1.0.0 on: PATCH c
 something you rely on. The [versioning policy](VERSIONING.md) has the details. Before 1.0.0, patch builds were often not published
 separately; their changes are listed under the version they belong to.
 
+## Unreleased
+
+- A damaged conversation, knowledge base or settings file whose backup could not be put back, for example because the disk was full, is replaced at the
+  next start. Before, Flintbox started empty then, without a message, although the backups were there.
+
 ## 1.9.1 – 2027-01-02
 
 - The check of answers against their sources no longer doubts a correct difference, such as "53 vs. 50 L/min, +3 L/min". A wrong one is still shown.
