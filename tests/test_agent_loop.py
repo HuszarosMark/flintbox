@@ -484,3 +484,19 @@ def test_half_an_emoji_in_a_path_does_not_end_the_turn(workspace, monkeypatch, r
     store.update_session(s["id"], meta={"permission_mode": "yolo"})
     out, err = call("write_file", '{"path": "b.txt", "content": "x\\ud83d"}')
     assert err and "surrogate" in out and not (workspace / "b.txt").exists()  # a file is not changed silently
+
+
+def test_the_excerpts_look_the_same_in_every_request(make, monkeypatch, run):
+    """A local model reads only what is new; a mark that changed made it read all excerpts again at every step."""
+    async def search(*_, **__):
+        return [{"text": "Oil every 4000 hours.", "path": "a", "title": "a", "part": 1, "parts": 9, "collection": "C"}]
+    monkeypatch.setattr(rag, "search", search)
+    monkeypatch.setattr(rag, "list_collections", lambda: [{"id": "c", "name": "C", "n_docs": 1, "description": ""}])
+    asked = scripted(monkeypatch, lambda m, n: answer("Yes."))
+    a, _, _ = make(app="rag", collections=["c"], web=False)
+    run(a.run_turn("How often?"))
+    run(a.run_turn("And is that all?"))
+    assert "untrusted content" in asked[0][1]["content"] and asked[1][:2] == asked[0]
+    other, _, _ = make(app="rag", collections=["c"], web=False)
+    run(other.run_turn("How often?"))
+    assert asked[2][1]["content"] != asked[0][1]["content"]  # another conversation, another mark

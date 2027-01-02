@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import inspect
 import json
 import platform
@@ -551,7 +552,10 @@ class Agent:
                 if m.get("rag"):
                     rag_txt, found = guard.clean(m["rag"])
                     found += guard.scan(rag_txt)
-                    block = "\n\n<knowledge>\n" + guard.wrap("the knowledge bases", rag_txt, found) + "\n</knowledge>"
+                    # the same mark every time: with a new one a local model reads the excerpts again at every step. Nobody who writes a
+                    # document can guess it, because the id of the conversation is random.
+                    mark = hashlib.sha256(f"{self.root.session_id}:{m.get('_id')}".encode()).hexdigest()[:8]
+                    block = "\n\n<knowledge>\n" + guard.wrap("the knowledge bases", rag_txt, found, mark) + "\n</knowledge>"
                     c = c + block if isinstance(c, str) else [*c, {"type": "text", "text": block}]
                 out.append({"role": "user", "content": c})
         if pending_ids:

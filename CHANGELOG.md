@@ -4,6 +4,11 @@ Versions follow [Semantic Versioning](https://semver.org) from 1.0.0 on: PATCH c
 something you rely on. The [versioning policy](VERSIONING.md) has the details. Before 1.0.0, patch builds were often not published
 separately; their changes are listed under the version they belong to.
 
+## Unreleased
+
+- Conversations with a knowledge base answer sooner when the model searches more than once or you ask a second question: local models read the same
+  excerpts again at every step, often 10 seconds or more.
+
 ## 1.7.0 – 2027-01-01
 
 - A GGUF model that you add from your own folders can see pictures without a search for the right setting: when its `mmproj` file is in the same folder,
