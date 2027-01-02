@@ -10,6 +10,9 @@ import re
 from urllib.parse import unquote
 
 _CITE = re.compile(r"\[(\d{1,3}(?:\s*[,;–-]\s*\d{1,3})*)\](?!\()")
+# with the name of the source behind the number: [1 — pump 17.md], [1: Dry-run protection], [1, manual.pdf]
+_NAMED = re.compile(r"\[(\d{1,3}(?:\s*[,;–-]\s*\d{1,3})*)(?:(?:\s*—\s*|\s+[–-]\s+|:\s+)(?=[^\W\d]|[^\[\]\n]*\.[a-zA-Z]\w{1,4}\b)[^\[\]\n]{1,200}"
+                    r"|\s*[,;]\s*[^\[\]\n]{1,200}\.[a-zA-Z]\w{1,4}\b[^\[\]\n]{0,40})\](?!\()")
 _BLOCK = re.compile(r"(?:^|\n\n---\n\n)\[(\d{1,3})\] (?=[^\n]* \([^\n]*part \d)")
 _NUMBER = re.compile(r"(?<![\w.,])\d+(?:[.,]\d+|[ \xa0\u202f]\d{3}(?!\d))*(?![\w]*\d)")
 _IDENT = re.compile(r"\b(?=[\w-]*\d)(?=[\w-]*[^\W\d_])[^\W_]+(?:-[^\W_]+)*", re.U)
@@ -92,7 +95,7 @@ def statements(answer: str) -> list[dict]:
     """[{text, cites}]: the sentences, list items and table rows of an answer. Code is left out."""
     out: list[dict] = []
     for line in re.sub(r"```.*?(?:```|$)", "", answer, flags=re.S).splitlines():
-        line = line.strip()
+        line = _NAMED.sub(r"[\1]", line.strip())
         if not line or re.fullmatch(r"[|:\s-]+", line) or line.startswith("#"):
             continue
         line = re.sub(r"^(?:[-*•>]|\d{1,2}[.)])\s+", "", line)
@@ -180,7 +183,7 @@ def addresses(answer: str, seen: str) -> list[dict]:
 
 def figures(answer: str, pages: str) -> list[dict]:
     """check() for an answer that is from the web only: no numbered excerpts, so [1] means nothing here."""
-    return check(_CITE.sub("", answer), {}, pages)
+    return check(_CITE.sub("", _NAMED.sub(r"[\1]", answer)), {}, pages)
 
 
 def ask(answer: str, web: bool = False) -> tuple[list[dict], str]:

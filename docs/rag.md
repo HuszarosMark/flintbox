@@ -220,7 +220,7 @@ When an answer is complete, Flintbox compares it with the excerpts it was writte
 Flintbox app that use a knowledge base, and for answers [from the web](#answers-from-the-web). What does not fit stands under the answer as *n statements to check against the sources*; the
 answer itself is not changed.
 
-1. **Figures and identifiers**, without a model, with every connection: each `[n]` must be an excerpt the model was given, and the numbers and
+1. **Figures and identifiers**, without a model, with every connection: each `[n]` (also `[n — file name]`) must be an excerpt the model was given, and the numbers and
    names such as `E21` or `KX-40` of a statement must be in the excerpts it cites, or without a citation in any of them. Numbers written as
    words count (`harminc`, `thirty`), and so do `4 000`, `4,000` and `4000`. Calculations and code are left out, and so is the
    difference of two figures beside it (`53 vs. 50, +3`) when it is right.

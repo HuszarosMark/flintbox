@@ -66,6 +66,26 @@ def test_statements_keep_their_citation_behind_the_full_stop():
     assert [x["cites"] for x in s] == [[1], [2], [3]]
 
 
+@pytest.mark.parametrize("text, cites", [
+    ("Oil every 4000 hours [2 — kx 17.md].", [2]), ("Oil every 4000 hours [2 – kx.md, part 2].", [2]), ("Oil every 4000 hours [2 - kx.md].", [2]),
+    ("Oil every 4000 hours [2: Maintenance].", [2]), ("Oil every 4000 hours [2 — Dr. Kovacs 01.pdf].", [2]), ("Oil every 4000 hours [2, kx.md].", [2]), ("Oil every 4000 hours [1, 2 — 2023 report.pdf].", [1, 2]),
+    ("Oil every 4000 hours. [2 — kx 17.md]", [2]), ("Oil every 4000 hours [1 — leave.md][2 — kx.md].", [1, 2])])
+def test_a_citation_with_the_name_of_the_source(text, cites):
+    assert [s["cites"] for s in citecheck.statements(text)] == [cites]
+    assert kinds(text) == []
+
+
+def test_a_citation_with_a_name_is_checked_like_any_other():
+    assert kinds("The budget is 220 euros [1 — leave 17.md].") == [("elsewhere", ["220"], [3])]
+    assert kinds("The budget is 220 euros [7 — abroad.md].") == [("source", ["[7]"], [])]
+    assert citecheck.figures("The budget is 220 euros [1 — abroad 17.md].", "220 euros in Paris") == []  # from the web: no numbered excerpts
+
+
+@pytest.mark.parametrize("text", ["[3-axis] mill", "[24 — 26 bar]", "[10 days]", "[12: 30]", "[5, sometimes 6]", "[1 — a.md](https://example.com)", "[2024 — a.md]"])
+def test_other_brackets_are_no_citation(text):
+    assert citecheck.statements(text + " of steel")[0]["cites"] == []
+
+
 def hit(title, part=1, text="text"):
     return {"text": text, "path": title, "title": title, "part": part, "parts": 9, "collection": "C"}
 
