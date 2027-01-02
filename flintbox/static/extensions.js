@@ -161,7 +161,7 @@ window.Ext = (() => {
         li.onclick = async () => { const r = await api(`/api/skills/content?path=${encodeURIComponent(s.path)}`); modal(`<h2>${esc(s.name)}</h2><div class="md" style="margin-top:12px">${MD.render(r.content.replace(/^---[\s\S]*?---/, ""))}</div>`); };
         if (s.own) {
           const b = el("button", "ibtn", icon("trash", 15)); b.title = "Delete";
-          b.onclick = async e => { e.stopPropagation(); if (!confirm(`Delete the skill ${s.name}?`)) return; await api("/api/plugins/uninstall", { method: "POST", body: { skill: s.path.replace(/[\\/]SKILL\.md$/, "") } }); await load(true); drawList(); };
+          b.onclick = async e => { e.stopPropagation(); if (!confirm(`Delete the skill ${s.name}?`)) return; try { await api("/api/plugins/uninstall", { method: "POST", body: { skill: s.path.replace(/[\\/]SKILL\.md$/, "") } }); } catch (err) { toast(err.message, 6000); } await load(true); drawList(); };
           li.append(b);
         }
         mb.append(li);

@@ -4,6 +4,7 @@ from __future__ import annotations
 import collections
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -391,3 +392,32 @@ def test_deleting_what_is_no_skill_deletes_nothing(client, skills, skill):
     own = own_skill("mine", name="mine")
     r = client.post("/api/plugins/uninstall", json={"skill": skill})
     assert mark.exists() and own.exists() and r.status_code == 404
+
+
+def delete_like_the_page(client, name):
+    s = next(x for x in client.get("/api/skills").json() if x["name"] == name)
+    assert s["own"]  # so the page shows "Delete"
+    return client.post("/api/plugins/uninstall", json={"skill": re.sub(r"[\\/]SKILL\.md$", "", s["path"])}).status_code  # extensions.js
+
+
+def test_delete_removes_the_skill_that_was_chosen(client, skills):
+    chosen, other = own_skill("collection", "deploy", name="chosen"), own_skill("deploy", name="other")
+    assert delete_like_the_page(client, "chosen") == 200 and not chosen.exists() and other.exists()
+    assert delete_like_the_page(client, "other") == 200 and not other.exists()
+
+
+def test_a_skill_that_is_one_file_or_read_only_can_be_deleted(client, skills):
+    one, folder = skills / "notes.md", own_skill("repo", name="repo")
+    one.write_text("---\nname: notes\ndescription: d\n---\nx", encoding="utf-8")
+    (folder / "object").write_text("x", encoding="utf-8")
+    (folder / "object").chmod(0o400)  # as git leaves its files
+    assert delete_like_the_page(client, "notes") == 200 and not one.exists()
+    assert delete_like_the_page(client, "repo") == 200 and not folder.exists()
+
+
+@pytest.mark.skipif(os.name != "nt", reason="junctions")
+def test_deleting_a_linked_skill_keeps_the_folder_it_leads_to(client, skills, tmp_path):
+    (tmp_path / "SKILL.md").write_text("---\nname: linked\ndescription: d\n---\nx", encoding="utf-8")
+    subprocess.run(["cmd", "/c", "mklink", "/J", str(skills / "linked"), str(tmp_path)], check=True, capture_output=True)
+    assert delete_like_the_page(client, "linked") == 200
+    assert not (skills / "linked").exists() and (tmp_path / "SKILL.md").exists()

@@ -12,6 +12,8 @@ separately; their changes are listed under the version they belong to.
   other was made until that day.
 - A request to delete a skill can only delete a skill. Before, a script of your own that sent `..` as its name deleted the whole data folder; the pages
   of Flintbox never send that.
+- *Delete* on a skill removes the skill that you chose. Before, for one in a subfolder nothing was deleted, or another skill whose folder had the same
+  name; a skill that is a single file or holds read-only files stayed too.
 
 ## 1.9.1 – 2027-01-02
 

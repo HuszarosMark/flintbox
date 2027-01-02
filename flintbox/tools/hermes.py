@@ -3,8 +3,11 @@ clarifying questions and on-demand tool loading."""
 from __future__ import annotations
 
 import json
+import os
 import re
 import shutil
+import stat
+import sys
 from pathlib import Path
 
 from . import ToolContext, ToolError, tool
@@ -71,6 +74,32 @@ def skill_roots() -> list[tuple[Path, bool]]:
         if p.exists():
             roots.append((p, False))
     return roots
+
+
+def delete_own(skill: str) -> bool:
+    """Delete one of the user's own skills: its folder, its .md file, or the name of its folder. False: there is no such skill."""
+    want = os.path.normcase(os.path.abspath(SKILLS_DIR / skill))
+    for f in [*SKILLS_DIR.glob("*/SKILL.md"), *SKILLS_DIR.glob("*/*/SKILL.md"), *SKILLS_DIR.glob("*.md")]:
+        p = f.parent if f.name == "SKILL.md" and f.parent != SKILLS_DIR else f
+        if os.path.normcase(os.path.abspath(p)) == want:
+            if p.is_symlink():  # only the link, not what it leads to
+                p.unlink()
+            elif getattr(p.lstat(), "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT and p.is_dir():  # the same as a Windows junction
+                p.rmdir()
+            elif p.is_dir():
+                shutil.rmtree(p, **{"onexc" if sys.version_info >= (3, 12) else "onerror": _writable})
+            else:
+                p.unlink()
+            return True
+    return False
+
+
+def _writable(fn, path, _error):
+    """Files of a git repository are read-only, which Windows does not delete."""
+    if fn not in (os.unlink, os.rmdir):
+        raise  # noqa: PLE0704 - called while the error is handled
+    os.chmod(path, 0o700)
+    fn(path)
 
 
 def all_skills() -> dict[str, dict]:

@@ -902,12 +902,13 @@ async def plugin_install(body: dict = Body(...)):
 @app.post("/api/plugins/uninstall")
 async def plugin_uninstall(body: dict = Body(...)):
     if body.get("skill"):
-        import shutil as _sh
-        from .config import SKILLS_DIR
-        name = Path(str(body["skill"])).name
-        if name in ("", ".", "..") or not (SKILLS_DIR / name / "SKILL.md").is_file():  # ".." would be the whole data folder
+        from .tools.hermes import delete_own
+        try:
+            found = await asyncio.to_thread(delete_own, str(body["skill"]))
+        except OSError as e:
+            raise HTTPException(409, f"The skill could not be deleted completely: {e.strerror or e}. Close the programs that use its files.")
+        if not found:
             raise HTTPException(404, "There is no such skill of your own.")
-        _sh.rmtree(SKILLS_DIR / name, ignore_errors=True)
     else:
         from . import mcp_auth
         servers = [n for n in plugins.plugin_mcp_servers() if n.startswith(body["name"] + ":")]
