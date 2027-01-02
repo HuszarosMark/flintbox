@@ -31,6 +31,7 @@ FILES = {  # key -> (file, name for people)
 }
 KEEP = {"daily": 3, "upgrade": 2, "restore": 2, "damaged": 2}  # "manual" ones stay until the user deletes them
 DAY = 20 * 3600
+AHEAD = 2 * 3600  # seconds a copy may be ahead of the clock: the hour that comes twice in autumn is no wrong clock
 NOTICES: list[dict] = []  # what happened to the user's data in this run: {"time", "level", "text"}
 Migration = Callable[[sqlite3.Connection], None]
 _lock = threading.RLock()
@@ -166,8 +167,9 @@ def add_columns(c: sqlite3.Connection, table: str, columns: dict[str, str]):
 
 # ------------------------------------------------------------------ backups
 def backups(key: str = "") -> list[dict]:
-    """[{"file", "key", "name", "reason", "time", "size"}], newest first."""
-    out = []
+    """[{"file", "key", "name", "reason", "time", "size"}], newest first. Copies from the future come last: the clock was wrong when they
+    were made, and else they would count as the newest one until that day."""
+    out, now = [], time.time() + AHEAD
     for f in BACKUPS.glob("*.*") if BACKUPS.exists() else []:
         m = _NAME.fullmatch(f.name)
         if m and (not key or m[1] == key):
@@ -175,7 +177,7 @@ def backups(key: str = "") -> list[dict]:
                 st = f.stat()
                 out.append({"file": f.name, "key": m[1], "name": FILES[m[1]][1], "reason": m[3], "size": st.st_size,
                             "time": time.mktime(time.strptime(m[2], "%Y%m%d-%H%M%S"))})
-    return sorted(out, key=lambda b: (b["time"], b["file"]), reverse=True)
+    return sorted(out, key=lambda b: (b["time"] <= now, b["time"], b["file"]), reverse=True)
 
 
 def _newest(key: str) -> dict | None:
@@ -237,7 +239,7 @@ def _backup(key: str, reason: str, path: Path | None = None, keep: str = "") -> 
     finally:
         part.unlink(missing_ok=True)
     for old in [b for b in backups(key) if b["reason"] == reason][KEEP.get(reason, 10 ** 6):]:
-        if old["file"] != keep:
+        if old["file"] not in (keep, out.name):
             (BACKUPS / old["file"]).unlink(missing_ok=True)
     return out
 
@@ -257,7 +259,7 @@ def daily():
             for key, (path, name) in FILES.items():
                 if not path.exists() or not path.stat().st_size:
                     continue
-                last = max((b["time"] for b in backups(key) if b["reason"] == "daily"), default=0)
+                last = max((b["time"] for b in backups(key) if b["reason"] == "daily" and b["time"] <= time.time() + AHEAD), default=0)
                 changed = max(p.stat().st_mtime for p in (path, Path(f"{path}-wal")) if p.exists())
                 if time.time() - last < DAY or changed <= last:
                     continue

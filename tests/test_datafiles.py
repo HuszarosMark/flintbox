@@ -261,6 +261,42 @@ def test_the_daily_copy(files, monkeypatch):
     assert len(datafiles.backups()) == 3 and "damaged" in datafiles.NOTICES[-1]["text"]  # good copies are not pushed out by a bad one
 
 
+def _from_the_future(reason, n):
+    """The newest copies, as if the clock had been years ahead when they were made."""
+    for i, b in enumerate([b for b in datafiles.backups("conversations") if b["reason"] == reason][:n]):
+        (datafiles.BACKUPS / b["file"]).rename(datafiles.BACKUPS / f"conversations-209901{i + 10}-120000-{reason}.db")
+
+
+def _rows(file):
+    with sqlite3.connect(datafiles.BACKUPS / file) as c:
+        return c.execute("SELECT COUNT(*) FROM t").fetchone()[0]
+
+
+def test_daily_copies_go_on_after_the_clock_was_ahead(files):
+    fill(files, 1)
+    for _ in range(3):
+        datafiles._backup("conversations", "daily")
+    _from_the_future("daily", 3)
+    fill(files, 1)  # now two rows
+    datafiles.daily()
+    b = datafiles.backups("conversations")
+    assert len(b) == 3 and "-2099" not in b[0]["file"] and _rows(b[0]["file"]) == 2  # the new one was not deleted at once as one too many
+    datafiles.daily()
+    assert [x["file"] for x in datafiles.backups("conversations")] == [x["file"] for x in b]  # one a day, as before
+
+
+def test_a_copy_from_the_future_is_not_the_newest_one(files):
+    fill(files, 1)
+    datafiles._backup("conversations", "daily")
+    _from_the_future("daily", 1)
+    fill(files, 1)
+    datafiles._backup("conversations", "daily")
+    damage(datafiles.FILES["conversations"][0])
+    c = open_(files, [one])
+    assert c.execute("SELECT COUNT(*) FROM t").fetchone()[0] == 2
+    c.close()
+
+
 def test_no_backup_without_room_on_the_disk(files, monkeypatch):
     fill(files)
     monkeypatch.setattr(datafiles.shutil, "disk_usage", lambda p: type("U", (), {"free": 1000}))

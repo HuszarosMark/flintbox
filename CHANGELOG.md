@@ -8,6 +8,8 @@ separately; their changes are listed under the version they belong to.
 
 - A damaged conversation, knowledge base or settings file whose backup could not be put back, for example because the disk was full, is replaced at the
   next start. Before, Flintbox started empty then, without a message, although the backups were there.
+- Daily backups go on after the computer's clock was ahead for a while. Before, a copy with a date in the future counted as the newest one, and no
+  other was made until that day.
 
 ## 1.9.1 – 2027-01-02
 
